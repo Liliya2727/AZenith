@@ -154,12 +154,12 @@ import zx.azenith.ui.theme.ColorMode
 import zx.azenith.ui.util.batchResetGameWallpapers
 import zx.azenith.ui.util.batchSetGameWallpaper
 import zx.azenith.ui.util.batchSetGameWallpaperMode
-import zx.azenith.ui.util.clearHeaderImage
-import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.clearGameSpaceHomeWallpaper
+import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 import zx.azenith.ui.util.getHomeWallpaperBlur
 import zx.azenith.ui.util.isHomeWallpaperEnabled
 import zx.azenith.ui.util.resolveGlobalGameWallpaperMode
-import zx.azenith.ui.util.saveHeaderImage
+import zx.azenith.ui.util.saveGameSpaceHomeWallpaper
 import zx.azenith.ui.util.saveMediaDirectly
 import zx.azenith.ui.util.setGlobalGameWallpaperMode
 import zx.azenith.ui.util.setHomeWallpaperBlur
@@ -186,7 +186,7 @@ internal fun SettingsAppearancePane(
     val systemDark = isSystemInDarkTheme()
 
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    var customWallpaperUri by remember { mutableStateOf(context.getHeaderImage()) }
+    var customWallpaperUri by remember { mutableStateOf(context.getGameSpaceHomeWallpaper()) }
     var pendingHomeEditorUri by remember { mutableStateOf<Uri?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
@@ -203,7 +203,7 @@ internal fun SettingsAppearancePane(
             sourceUri = editUri,
             onDismiss = { pendingHomeEditorUri = null },
             onSaved = { savedUri ->
-                context.saveHeaderImage(savedUri)
+                context.saveGameSpaceHomeWallpaper(savedUri)
                 customWallpaperUri = savedUri
                 pendingHomeEditorUri = null
             }
@@ -268,8 +268,8 @@ internal fun SettingsAppearancePane(
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                "header_image_uri" -> {
-                    customWallpaperUri = context.getHeaderImage()
+                "gamespace_home_wallpaper_uri" -> {
+                    customWallpaperUri = context.getGameSpaceHomeWallpaper()
                 }
                 "gamespace_sidepanel_side" -> {
                     sidePanelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
@@ -283,7 +283,7 @@ internal fun SettingsAppearancePane(
                 "gamespace_wallpaper_dimming_intensity" -> {
                     wallpaperDimmingIntensity = prefs.getInt("gamespace_wallpaper_dimming_intensity", 75).coerceIn(15, 100)
                 }
-                "gamespace_wallpaper_enabled", "enable_banner_image" -> {
+                "gamespace_wallpaper_enabled" -> {
                     isWallpaperEnabled = context.isHomeWallpaperEnabled()
                 }
                 "gamespace_wallpaper_blur" -> {
@@ -376,7 +376,7 @@ internal fun SettingsAppearancePane(
                 )
             },
             onResetWallpaper = {
-                context.clearHeaderImage()
+                context.clearGameSpaceHomeWallpaper()
                 customWallpaperUri = null
             },
             onDimmingCommitted = {

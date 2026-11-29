@@ -25,6 +25,7 @@ import java.io.FileOutputStream
 
 private const val PREFS_NAME = "settings"
 private const val KEY_HEADER_IMAGE = "header_image_uri"
+private const val KEY_GAMESPACE_HOME_WALLPAPER = "gamespace_home_wallpaper_uri"
 private const val KEY_ENABLE_BANNER = "enable_banner_image"
 private const val KEY_BANNER_GRADIENT_ALPHA = "banner_gradient_alpha"
 private const val KEY_MEDIA_TRANSFORM_PREFIX = "media_transform_"
@@ -129,6 +130,31 @@ fun Context.clearHeaderImage() {
     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .remove(KEY_HEADER_IMAGE)
+        .apply()
+}
+
+fun Context.getGameSpaceHomeWallpaper(): String? {
+    return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(KEY_GAMESPACE_HOME_WALLPAPER, null)
+}
+
+fun Context.saveGameSpaceHomeWallpaper(uri: String) {
+    val oldUri = getGameSpaceHomeWallpaper()
+    if (oldUri != null && oldUri != uri) {
+        deleteOldBannerFile(oldUri, excludingKey = KEY_GAMESPACE_HOME_WALLPAPER)
+    }
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_GAMESPACE_HOME_WALLPAPER, uri)
+        .apply()
+}
+
+fun Context.clearGameSpaceHomeWallpaper() {
+    val oldUri = getGameSpaceHomeWallpaper()
+    deleteOldBannerFile(oldUri, excludingKey = KEY_GAMESPACE_HOME_WALLPAPER)
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_GAMESPACE_HOME_WALLPAPER)
         .apply()
 }
 
@@ -325,13 +351,12 @@ fun Context.setHomeWallpaperBlur(blur: Int) {
 
 fun Context.isHomeWallpaperEnabled(): Boolean {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getBoolean("gamespace_wallpaper_enabled", prefs.getBoolean(KEY_ENABLE_BANNER, true))
+    return prefs.getBoolean("gamespace_wallpaper_enabled", true)
 }
 
 fun Context.setHomeWallpaperEnabled(enabled: Boolean) {
     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putBoolean("gamespace_wallpaper_enabled", enabled)
-        .putBoolean(KEY_ENABLE_BANNER, enabled)
         .apply()
 }

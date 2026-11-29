@@ -212,7 +212,7 @@ import zx.azenith.ui.util.ConfigUtils
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.viewmodel.AutoModeBus
 import zx.azenith.ui.viewmodel.ApplistViewmodel
-import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 
 internal const val HOME_EXPAND_AT = 90
 
@@ -1361,7 +1361,7 @@ internal fun EngineBannerBentoCard(
     val shape = MaterialTheme.shapes.large
 
     val context = LocalContext.current
-    val customWallpaperUri = remember { context.getHeaderImage() }
+    val customWallpaperUri = remember { context.getGameSpaceHomeWallpaper() }
 
     Surface(
         shape = shape,
