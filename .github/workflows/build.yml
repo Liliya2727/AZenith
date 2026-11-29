@@ -15,7 +15,6 @@ on:
       - "archconfig/**"
       - "archdaemon/**"
       - "binprofiles/**"
-      - "binutils/**"
       - "binder_resolver/**"
       - "sysdaemon/**"
       - "mainfiles/**"
@@ -128,9 +127,6 @@ jobs:
           - name: AZenith Profilesettings
             dir: binprofiles
             bin: azenith-profilesettings
-          - name: AZenith Utility
-            dir: binutils
-            bin: azenith-utilityconf
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
@@ -454,12 +450,6 @@ jobs:
           name: rust-binprofiles
           path: binprofiles/target
 
-      - name: Download Utility
-        uses: actions/download-artifact@v4
-        with:
-          name: rust-binutils
-          path: binutils/target
-
       - name: Download Binder Monitor
         uses: actions/download-artifact@v4
         with:
@@ -474,7 +464,7 @@ jobs:
 
       - name: Restore Executable Permissions
         run: |
-          find archdaemon/target thermalcore/target binprofiles/target binutils/target sysdaemon/target -type f -exec chmod +x {} +
+          find archdaemon/target thermalcore/target binprofiles/target sysdaemon/target -type f -exec chmod +x {} +
 
       - name: Compile Flashable Zip
         id: compileZip
