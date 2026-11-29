@@ -17,7 +17,7 @@ accompanistDrawablePainter = "0.37.3"
 material3 = "1.5.0"
 activity-compose = "1.13.0"
 lifecycle = "2.11.1"
-navigation = "2.10.2"
+navigation = "2.9.8"
 
 # Security & Glassmorphism
 haze = "2.1.0"
