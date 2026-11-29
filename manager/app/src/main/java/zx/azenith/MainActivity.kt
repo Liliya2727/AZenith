@@ -670,7 +670,12 @@ fun MainScreen(fromTileType: String? = null) {
                                 ) {
                             HorizontalPager(
                                 state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
+                                // Register the pager once as the blur source for the outer
+                                // BottomNavBar/NavDock; each tab owns its own HazeState below
+                                // so TopAppBar blurs never collide across overlapping pages.
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (isBlurEnabled) Modifier.hazeSource(hazeState) else Modifier),
                                 // Prefetch all adjacent pages for long jumps.
                                 beyondViewportPageCount = 3
                             ) { page ->
@@ -749,27 +754,32 @@ fun MainScreen(fromTileType: String? = null) {
                                     // geometry and cannot pick one.
                                     .focusProperties { canFocus = page == pagerState.currentPage }
                             ) {
+                                val tabHazeState = remember { HazeState() }
                                 when (pagerRoutes[page]) {
                                     "home" -> zx.azenith.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
+                                            LocalAppHazeState provides tabHazeState,
                                             zx.azenith.ui.component.LocalPagerPageIndex provides page,
                                             zx.azenith.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { HomeScreen() }
                                     }
                                     "applist" -> zx.azenith.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
+                                            LocalAppHazeState provides tabHazeState,
                                             zx.azenith.ui.component.LocalPagerPageIndex provides page,
                                             zx.azenith.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { ApplistScreen(navController) }
                                     }
                                     "tweaks" -> zx.azenith.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
+                                            LocalAppHazeState provides tabHazeState,
                                             zx.azenith.ui.component.LocalPagerPageIndex provides page,
                                             zx.azenith.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { TweakScreen(navController) }
                                     }
                                     "settings" -> zx.azenith.ui.component.CurrentPagerPage(page == pagerState.currentPage) {
                                         CompositionLocalProvider(
+                                            LocalAppHazeState provides tabHazeState,
                                             zx.azenith.ui.component.LocalPagerPageIndex provides page,
                                             zx.azenith.ui.component.LocalMainPagerActive provides isOnMainPager
                                         ) { SettingsScreen(navController) }
