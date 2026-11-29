@@ -50,7 +50,7 @@ pub fn apply_smart_renderer(target_type: &str, saved_ref: &mut [u8], saved_sys: 
 
     if current_renderer != target_type {
         log_info!("render", "renderer changed from={} to={}", current_renderer, target_type);
-        systemv(&format!("sys.azenith-utilityconf setrender {target_type}"));
+        systemv(&format!("sys.azenith-profilesettings setrender {target_type}"));
         let _ = archconfig::update(|c| c.renderer = target_type.to_string());
         return true;
     }
