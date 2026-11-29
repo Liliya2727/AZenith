@@ -654,6 +654,7 @@ impl SfHistDiffer {
 /// active stream: `on_event` counts every event per key, but intervals
 /// and the fps window count only active-stream events. The first event
 /// of any (re)selected stream yields no interval (reset, never bridge).
+#[cfg(any(target_pointer_width = "64", test))]
 struct StreamTracker {
     counts: HashMap<u64, u64>,
     active: Option<u64>,
@@ -664,6 +665,7 @@ struct StreamTracker {
     min_gap_ns: u64,
 }
 
+#[cfg(any(target_pointer_width = "64", test))]
 impl StreamTracker {
     fn new() -> Self {
         StreamTracker {
