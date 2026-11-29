@@ -22,3 +22,9 @@
 
 -keep class org.lsposed.hiddenapibypass.** { *; }
 -keep class zx.azenith.ui.gamespace.ZXFloatingAppRootService { *; }
+
+# Strip verbose and debug log calls in release builds to shrink DEX and strings.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}
