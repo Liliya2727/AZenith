@@ -163,6 +163,7 @@ private class SpaceShooterEngine(
     var shipX: Float = 0f
     var shipY: Float = 0f
     var shipInitialized: Boolean = false
+    var hasPlayerMoved: Boolean = false
 
     var elapsedSec: Float = 0f
     var fireCooldown: Float = 0f
@@ -208,19 +209,22 @@ private class SpaceShooterEngine(
         get() = 1f + min(elapsedSec * 0.032f, 2.6f) + min(score / 1400f, 1.8f)
 
     fun onViewportSized(w: Float, h: Float, dens: Float) {
+        val prevW = width
+        val prevH = height
         width = w
         height = h
         density = dens
         if (w <= 0f || h <= 0f) return
-        if (!shipInitialized) {
+        if (!shipInitialized || !hasPlayerMoved) {
             shipX = w * 0.5f
-            shipY = h * 0.78f
+            shipY = h * 0.80f
             shipInitialized = true
         } else {
-            shipX = shipX.coerceIn(24f * dens, w - 24f * dens)
-            shipY = shipY.coerceIn(80f * dens, h - 40f * dens)
+            shipX = shipX.coerceIn(24f * dens, (w - 24f * dens).coerceAtLeast(24f * dens))
+            shipY = shipY.coerceIn(80f * dens, (h - 40f * dens).coerceAtLeast(80f * dens))
         }
-        if (bgShapes.isEmpty()) {
+        val sizeChangedSignificantly = abs(w - prevW) > 64f * dens || abs(h - prevH) > 64f * dens
+        if (bgShapes.isEmpty() || (!hasPlayerMoved && sizeChangedSignificantly)) {
             seedBackground()
         }
     }
@@ -278,14 +282,16 @@ private class SpaceShooterEngine(
         sparks.clear()
         if (width > 0f && height > 0f) {
             shipX = width * 0.5f
-            shipY = height * 0.78f
+            shipY = height * 0.80f
             shipInitialized = true
+            hasPlayerMoved = false
         }
         syncHud()
     }
 
     fun moveShipBy(dx: Float, dy: Float) {
         if (isGameOver || width <= 0f || height <= 0f) return
+        hasPlayerMoved = true
         val marginX = 22f * density
         val minY = 90f * density
         val maxY = height - 42f * density
