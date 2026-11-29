@@ -296,29 +296,62 @@ fun MediaBannerRenderer(
                 contentScale = ContentScale.Crop
             )
         } else {
+            val density = LocalDensity.current
             var boxSize by remember { mutableStateOf(IntSize.Zero) }
+            var mediaDims by remember(uriString) { mutableStateOf(0f to 0f) }
+
+            val hasDims = boxSize.width > 0 && boxSize.height > 0 && mediaDims.first > 0f && mediaDims.second > 0f
+            val rot = ((transform.rotationDeg % 360) + 360) % 360
+            val s = transform.scale.coerceIn(1f, 5f)
+
+            val imageModifier = if (hasDims) {
+                val bw = boxSize.width.toFloat()
+                val bh = boxSize.height.toFloat()
+                val mw = mediaDims.first
+                val mh = mediaDims.second
+                val effW = if (rot % 180 == 0) mw else mh
+                val effH = if (rot % 180 == 0) mh else mw
+                val baseScale = maxOf(bw / effW, bh / effH)
+                val imgBaseW = with(density) { (mw * baseScale).toDp() }
+                val imgBaseH = with(density) { (mh * baseScale).toDp() }
+                val maxOffX = maxOf(0f, (effW * baseScale * s - bw) / 2f)
+                val maxOffY = maxOf(0f, (effH * baseScale * s - bh) / 2f)
+                val tx = (transform.offsetXNorm * bw).coerceIn(-maxOffX, maxOffX)
+                val ty = (transform.offsetYNorm * bh).coerceIn(-maxOffY, maxOffY)
+
+                Modifier
+                    .requiredSize(imgBaseW, imgBaseH)
+                    .graphicsLayer {
+                        scaleX = s * if (transform.flipX) -1f else 1f
+                        scaleY = s * if (transform.flipY) -1f else 1f
+                        rotationZ = rot.toFloat()
+                        translationX = tx
+                        translationY = ty
+                    }
+            } else {
+                Modifier.fillMaxSize()
+            }
+
             Box(
                 modifier = modifier
                     .clipToBounds()
-                    .onSizeChanged { boxSize = it }
+                    .onSizeChanged { boxSize = it },
+                contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
                     model = uri,
                     imageLoader = imageLoader,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val s = transform.scale.coerceIn(1f, 5f)
-                            scaleX = s * if (transform.flipX) -1f else 1f
-                            scaleY = s * if (transform.flipY) -1f else 1f
-                            rotationZ = transform.rotationDeg.toFloat()
-                            if (boxSize.width > 0 && boxSize.height > 0) {
-                                translationX = transform.offsetXNorm * boxSize.width
-                                translationY = transform.offsetYNorm * boxSize.height
-                            }
+                    contentScale = if (hasDims) ContentScale.FillBounds else ContentScale.Crop,
+                    onSuccess = { state ->
+                        val intrinsic = state.painter.intrinsicSize
+                        if (intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
+                            intrinsic.width > 0f && intrinsic.height > 0f
+                        ) {
+                            mediaDims = intrinsic.width to intrinsic.height
                         }
+                    },
+                    modifier = imageModifier
                 )
             }
         }
