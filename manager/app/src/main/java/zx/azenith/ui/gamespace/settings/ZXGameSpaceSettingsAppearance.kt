@@ -137,7 +137,6 @@ import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
-import zx.azenith.ui.component.BannerAspectPreset
 import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.RegisterGamepadActions
@@ -202,7 +201,6 @@ internal fun SettingsAppearancePane(
     pendingHomeEditorUri?.let { editUri ->
         MediaBannerEditorDialog(
             sourceUri = editUri,
-            defaultAspect = BannerAspectPreset.RATIO_16_9,
             onDismiss = { pendingHomeEditorUri = null },
             onSaved = { savedUri ->
                 context.saveHeaderImage(savedUri)
@@ -1376,7 +1374,6 @@ private fun GameWallpaperSection(
     pendingBatchEditorUri?.let { editUri ->
         MediaBannerEditorDialog(
             sourceUri = editUri,
-            defaultAspect = BannerAspectPreset.RATIO_16_9,
             onDismiss = { pendingBatchEditorUri = null },
             onSaved = { savedUri ->
                 pendingBatchEditorUri = null

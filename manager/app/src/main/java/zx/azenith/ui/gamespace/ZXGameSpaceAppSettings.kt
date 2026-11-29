@@ -142,7 +142,6 @@ import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSliderItem
 import zx.azenith.ui.component.LeadingIcon
-import zx.azenith.ui.component.BannerAspectPreset
 import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.ZXDropDownMenu
@@ -1345,7 +1344,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
         pendingEditorUri?.let { editUri ->
             MediaBannerEditorDialog(
                 sourceUri = editUri,
-                defaultAspect = BannerAspectPreset.RATIO_16_9,
                 onDismiss = { pendingEditorUri = null },
                 onSaved = { savedUri ->
                     if (isHome) {

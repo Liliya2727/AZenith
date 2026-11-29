@@ -295,7 +295,6 @@ fun ColorPaletteScreen(navController: NavController) {
     pendingEditorUri?.let { editUri ->
         MediaBannerEditorDialog(
             sourceUri = editUri,
-            defaultAspect = BannerAspectPreset.RATIO_20_9,
             onDismiss = { pendingEditorUri = null },
             onSaved = { savedUri ->
                 context.saveHeaderImage(savedUri)

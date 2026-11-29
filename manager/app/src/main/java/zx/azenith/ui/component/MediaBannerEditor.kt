@@ -33,7 +33,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,17 +88,11 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-enum class BannerAspectPreset(val label: String, val ratio: Float) {
-    RATIO_20_9("20:9", 20f / 9f),
-    RATIO_16_9("16:9", 16f / 9f),
-    RATIO_4_3("4:3", 4f / 3f),
-    RATIO_1_1("1:1", 1f)
-}
+private const val FIXED_BANNER_ASPECT_RATIO = 2f
 
 @Composable
 fun MediaBannerEditorDialog(
     sourceUri: Uri,
-    defaultAspect: BannerAspectPreset = BannerAspectPreset.RATIO_20_9,
     maxVideoDurationMs: Long = MediaBannerProcessor.MAX_VIDEO_DURATION_MS,
     onDismiss: () -> Unit,
     onSaved: (savedUri: String) -> Unit
@@ -109,7 +102,6 @@ fun MediaBannerEditorDialog(
     val scheme = MaterialTheme.colorScheme
 
     var probeInfo by remember(sourceUri) { mutableStateOf<MediaProbeInfo?>(null) }
-    var aspectPreset by remember(sourceUri, defaultAspect) { mutableStateOf(defaultAspect) }
 
     var scale by remember(sourceUri) { mutableFloatStateOf(1f) }
     var offsetXNorm by remember(sourceUri) { mutableFloatStateOf(0f) }
@@ -177,8 +169,8 @@ fun MediaBannerEditorDialog(
         return rawX.coerceIn(-maxOffXNorm, maxOffXNorm) to rawY.coerceIn(-maxOffYNorm, maxOffYNorm)
     }
 
-    // Re-clamp offsets whenever aspect ratio, rotation, zoom, or viewport size changes.
-    LaunchedEffect(aspectPreset, rotationDeg, scale, cropBoxSize, probeInfo) {
+    // Re-clamp offsets whenever rotation, zoom, or viewport size changes.
+    LaunchedEffect(rotationDeg, scale, cropBoxSize, probeInfo) {
         val (cx, cy) = clampOffsets(offsetXNorm, offsetYNorm)
         offsetXNorm = cx
         offsetYNorm = cy
@@ -218,7 +210,7 @@ fun MediaBannerEditorDialog(
                 BannerMediaKind.IMAGE -> MediaBannerProcessor.exportCroppedImage(
                     context = context,
                     sourceUri = sourceUri,
-                    cropAspectRatio = aspectPreset.ratio,
+                    cropAspectRatio = FIXED_BANNER_ASPECT_RATIO,
                     transform = currentTransform
                 )
                 BannerMediaKind.GIF -> MediaBannerProcessor.exportGif(
@@ -287,7 +279,7 @@ fun MediaBannerEditorDialog(
                             EditorCropStage(
                                 sourceUri = sourceUri,
                                 probeInfo = probeInfo,
-                                aspectRatio = aspectPreset.ratio,
+                                aspectRatio = FIXED_BANNER_ASPECT_RATIO,
                                 transform = currentTransform,
                                 trimStartMs = trimStartMs,
                                 trimEndMs = trimEndMs,
@@ -368,11 +360,9 @@ fun MediaBannerEditorDialog(
                                     }
 
                                     EditorControlsSection(
-                                        aspectPreset = aspectPreset,
                                         scale = scale,
                                         flipX = flipX,
                                         flipY = flipY,
-                                        onAspectSelected = { aspectPreset = it },
                                         onRotate = { rotationDeg = (rotationDeg + 90) % 360 },
                                         onFlipH = { flipX = !flipX },
                                         onFlipV = { flipY = !flipY },
@@ -415,7 +405,7 @@ fun MediaBannerEditorDialog(
                             EditorCropStage(
                                 sourceUri = sourceUri,
                                 probeInfo = probeInfo,
-                                aspectRatio = aspectPreset.ratio,
+                                aspectRatio = FIXED_BANNER_ASPECT_RATIO,
                                 transform = currentTransform,
                                 trimStartMs = trimStartMs,
                                 trimEndMs = trimEndMs,
@@ -478,11 +468,9 @@ fun MediaBannerEditorDialog(
                                 }
 
                                 EditorControlsSection(
-                                    aspectPreset = aspectPreset,
                                     scale = scale,
                                     flipX = flipX,
                                     flipY = flipY,
-                                    onAspectSelected = { aspectPreset = it },
                                     onRotate = { rotationDeg = (rotationDeg + 90) % 360 },
                                     onFlipH = { flipX = !flipX },
                                     onFlipV = { flipY = !flipY },
@@ -1066,11 +1054,9 @@ private fun VideoTrimSection(
 
 @Composable
 private fun EditorControlsSection(
-    aspectPreset: BannerAspectPreset,
     scale: Float,
     flipX: Boolean,
     flipY: Boolean,
-    onAspectSelected: (BannerAspectPreset) -> Unit,
     onRotate: () -> Unit,
     onFlipH: () -> Unit,
     onFlipV: () -> Unit,
@@ -1080,25 +1066,6 @@ private fun EditorControlsSection(
     val scheme = MaterialTheme.colorScheme
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Aspect Ratio Presets
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BannerAspectPreset.entries.forEach { preset ->
-                val selected = preset == aspectPreset
-                FilterChip(
-                    selected = selected,
-                    onClick = { onAspectSelected(preset) },
-                    label = { Text(preset.label) },
-                    shape = RoundedCornerShape(50)
-                )
-            }
-        }
-
         // Transform buttons
         Row(
             modifier = Modifier.fillMaxWidth(),

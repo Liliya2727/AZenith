@@ -727,7 +727,6 @@
     <string name="media_editor_flip_v">Flip V</string>
     <string name="media_editor_reset">Reset</string>
     <string name="media_editor_zoom">Zoom</string>
-    <string name="media_editor_aspect">Aspect Ratio</string>
     <string name="media_editor_trim">Trim Video</string>
     <string name="media_editor_max_duration">Max %1$ds</string>
     <string name="media_editor_export_failed">Failed to save media</string>
