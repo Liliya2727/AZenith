@@ -285,9 +285,7 @@ fun MediaBannerEditorDialog(
             ) {
                 val isLandscape = maxWidth > maxHeight
                 val isVideo = probeInfo?.kind == BannerMediaKind.VIDEO
-                val titleText = stringResource(
-                    if (isVideo) R.string.media_editor_title_video else R.string.media_editor_title
-                )
+                val titleText = stringResource(R.string.media_editor_title)
 
                 if (isLandscape) {
                     Row(

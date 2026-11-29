@@ -719,8 +719,7 @@
     <string name="scale_confirm_countdown">Reverting in %d s…</string>
     <string name="scale_confirm_revert">Revert</string>
     <string name="scale_confirm_keep">Keep</string>
-    <string name="media_editor_title">Edit Banner</string>
-    <string name="media_editor_title_video">Edit Video Banner</string>
+    <string name="media_editor_title">Editor</string>
     <string name="media_editor_apply">Apply</string>
     <string name="media_editor_rotate">Rotate</string>
     <string name="media_editor_flip_h">Flip H</string>
