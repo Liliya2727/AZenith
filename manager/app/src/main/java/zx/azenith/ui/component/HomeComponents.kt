@@ -1121,7 +1121,7 @@ fun RunningGameCard(
                     }
                 } else Modifier
             ),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = cardShape
     ) {
         Row(
@@ -1137,7 +1137,7 @@ fun RunningGameCard(
 
                     CircularWavyProgressIndicator(
                         modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     
 
@@ -1151,7 +1151,7 @@ fun RunningGameCard(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.1f))
+                                    .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f))
                             )
                         } else {
                             Image(
@@ -1178,7 +1178,7 @@ fun RunningGameCard(
                     text = appName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1188,7 +1188,7 @@ fun RunningGameCard(
                         imageVector = Icons.Rounded.Timer,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                     )
                     Spacer(Modifier.width(6.dp))
                     ElapsedTimeText(startTimeStr = startTimeStr)
@@ -1199,14 +1199,14 @@ fun RunningGameCard(
             if (!isNoApp) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.1f),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f),
                     modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(R.string.cd_return),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -1253,6 +1253,6 @@ fun ElapsedTimeText(startTimeStr: String) {
         text = stringResource(R.string.str_elapsed_time_elapsedtime, elapsedTime),
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
     )
 }
