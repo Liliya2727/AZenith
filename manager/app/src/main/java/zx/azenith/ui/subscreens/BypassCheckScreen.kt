@@ -770,7 +770,7 @@ private fun BypassConsole(
     Card(
         modifier = modifier,
         shape = azShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = Color.Black)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // SelectionContainer is focusable for keyboard text selection, but it
