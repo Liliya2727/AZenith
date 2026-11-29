@@ -719,4 +719,16 @@
     <string name="scale_confirm_countdown">Reverting in %d s…</string>
     <string name="scale_confirm_revert">Revert</string>
     <string name="scale_confirm_keep">Keep</string>
+    <string name="media_editor_title">Edit Banner</string>
+    <string name="media_editor_title_video">Edit Video Banner</string>
+    <string name="media_editor_apply">Apply</string>
+    <string name="media_editor_rotate">Rotate</string>
+    <string name="media_editor_flip_h">Flip H</string>
+    <string name="media_editor_flip_v">Flip V</string>
+    <string name="media_editor_reset">Reset</string>
+    <string name="media_editor_zoom">Zoom</string>
+    <string name="media_editor_aspect">Aspect Ratio</string>
+    <string name="media_editor_trim">Trim Video</string>
+    <string name="media_editor_max_duration">Max %1$ds</string>
+    <string name="media_editor_export_failed">Failed to save media</string>
 </resources>

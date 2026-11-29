@@ -1,0 +1,1215 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package zx.azenith.ui.component
+
+import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import zx.azenith.R
+import zx.azenith.ui.util.BannerMediaKind
+import zx.azenith.ui.util.MediaBannerProcessor
+import zx.azenith.ui.util.MediaBannerTransform
+import zx.azenith.ui.util.MediaProbeInfo
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+enum class BannerAspectPreset(val label: String, val ratio: Float) {
+    RATIO_20_9("20:9", 20f / 9f),
+    RATIO_16_9("16:9", 16f / 9f),
+    RATIO_4_3("4:3", 4f / 3f),
+    RATIO_1_1("1:1", 1f)
+}
+
+@Composable
+fun MediaBannerEditorDialog(
+    sourceUri: Uri,
+    defaultAspect: BannerAspectPreset = BannerAspectPreset.RATIO_20_9,
+    maxVideoDurationMs: Long = MediaBannerProcessor.MAX_VIDEO_DURATION_MS,
+    onDismiss: () -> Unit,
+    onSaved: (savedUri: String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+
+    var probeInfo by remember(sourceUri) { mutableStateOf<MediaProbeInfo?>(null) }
+    var aspectPreset by remember(sourceUri, defaultAspect) { mutableStateOf(defaultAspect) }
+
+    var scale by remember(sourceUri) { mutableFloatStateOf(1f) }
+    var offsetXNorm by remember(sourceUri) { mutableFloatStateOf(0f) }
+    var offsetYNorm by remember(sourceUri) { mutableFloatStateOf(0f) }
+    var rotationDeg by remember(sourceUri) { mutableIntStateOf(0) }
+    var flipX by remember(sourceUri) { mutableStateOf(false) }
+    var flipY by remember(sourceUri) { mutableStateOf(false) }
+
+    var trimStartMs by remember(sourceUri) { mutableLongStateOf(0L) }
+    var trimEndMs by remember(sourceUri) { mutableLongStateOf(0L) }
+    var playheadMs by remember(sourceUri) { mutableLongStateOf(0L) }
+    var isPlaying by remember(sourceUri) { mutableStateOf(true) }
+    var seekRequestMs by remember(sourceUri) { mutableStateOf<Long?>(null) }
+    var thumbnails by remember(sourceUri) { mutableStateOf<List<Bitmap>>(emptyList()) }
+
+    var cropBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    var isExporting by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(sourceUri) {
+        val info = MediaBannerProcessor.probeMedia(context, sourceUri)
+        probeInfo = info
+        if (info.kind == BannerMediaKind.VIDEO && info.durationMs > 0L) {
+            trimStartMs = 0L
+            trimEndMs = min(info.durationMs, maxVideoDurationMs)
+            playheadMs = 0L
+            thumbnails = MediaBannerProcessor.extractVideoThumbnails(
+                context = context,
+                uri = sourceUri,
+                durationMs = info.durationMs,
+                count = 8
+            )
+        }
+    }
+
+    DisposableEffect(sourceUri) {
+        onDispose {
+            thumbnails.forEach { bmp ->
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+            thumbnails = emptyList()
+        }
+    }
+
+    fun clampOffsets(
+        rawX: Float,
+        rawY: Float,
+        targetScale: Float = scale,
+        targetRot: Int = rotationDeg
+    ): Pair<Float, Float> {
+        val info = probeInfo
+        val cw = cropBoxSize.width.toFloat()
+        val ch = cropBoxSize.height.toFloat()
+        if (info == null || cw <= 0f || ch <= 0f) {
+            return rawX.coerceIn(-2f, 2f) to rawY.coerceIn(-2f, 2f)
+        }
+        val rot = ((targetRot % 360) + 360) % 360
+        val effW = if (rot % 180 == 0) info.width.toFloat() else info.height.toFloat()
+        val effH = if (rot % 180 == 0) info.height.toFloat() else info.width.toFloat()
+        val baseScale = max(cw / effW, ch / effH)
+        val dispW = effW * baseScale * targetScale
+        val dispH = effH * baseScale * targetScale
+        val maxOffXNorm = max(0f, (dispW - cw) / (2f * cw))
+        val maxOffYNorm = max(0f, (dispH - ch) / (2f * ch))
+        return rawX.coerceIn(-maxOffXNorm, maxOffXNorm) to rawY.coerceIn(-maxOffYNorm, maxOffYNorm)
+    }
+
+    // Re-clamp offsets whenever aspect ratio, rotation, zoom, or viewport size changes.
+    LaunchedEffect(aspectPreset, rotationDeg, scale, cropBoxSize, probeInfo) {
+        val (cx, cy) = clampOffsets(offsetXNorm, offsetYNorm)
+        offsetXNorm = cx
+        offsetYNorm = cy
+    }
+
+    val currentTransform = MediaBannerTransform(
+        scale = scale,
+        offsetXNorm = offsetXNorm,
+        offsetYNorm = offsetYNorm,
+        rotationDeg = rotationDeg,
+        flipX = flipX,
+        flipY = flipY
+    )
+
+    fun resetEdits() {
+        scale = 1f
+        offsetXNorm = 0f
+        offsetYNorm = 0f
+        rotationDeg = 0
+        flipX = false
+        flipY = false
+        val dur = probeInfo?.durationMs ?: 0L
+        if (probeInfo?.kind == BannerMediaKind.VIDEO && dur > 0L) {
+            trimStartMs = 0L
+            trimEndMs = min(dur, maxVideoDurationMs)
+            seekRequestMs = 0L
+        }
+    }
+
+    fun applyEdits() {
+        if (isExporting) return
+        val info = probeInfo ?: return
+        isExporting = true
+        errorText = null
+        scope.launch {
+            val savedUri = when (info.kind) {
+                BannerMediaKind.IMAGE -> MediaBannerProcessor.exportCroppedImage(
+                    context = context,
+                    sourceUri = sourceUri,
+                    cropAspectRatio = aspectPreset.ratio,
+                    transform = currentTransform
+                )
+                BannerMediaKind.GIF -> MediaBannerProcessor.exportGif(
+                    context = context,
+                    sourceUri = sourceUri,
+                    transform = currentTransform
+                )
+                BannerMediaKind.VIDEO -> MediaBannerProcessor.exportVideo(
+                    context = context,
+                    sourceUri = sourceUri,
+                    totalDurationMs = info.durationMs,
+                    trimStartMs = trimStartMs,
+                    trimEndMs = trimEndMs,
+                    transform = currentTransform
+                )
+            }
+            isExporting = false
+            if (savedUri != null) {
+                onSaved(savedUri)
+            } else {
+                errorText = context.getString(R.string.media_editor_export_failed)
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (!isExporting) onDismiss() },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = !isExporting,
+            dismissOnClickOutside = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = scheme.surfaceContainerLowest
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+            ) {
+                val isLandscape = maxWidth > maxHeight
+                val isVideo = probeInfo?.kind == BannerMediaKind.VIDEO
+                val titleText = stringResource(
+                    if (isVideo) R.string.media_editor_title_video else R.string.media_editor_title
+                )
+
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Left: Interactive Crop Stage
+                        Box(
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Color.Black.copy(alpha = 0.88f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EditorCropStage(
+                                sourceUri = sourceUri,
+                                probeInfo = probeInfo,
+                                aspectRatio = aspectPreset.ratio,
+                                transform = currentTransform,
+                                trimStartMs = trimStartMs,
+                                trimEndMs = trimEndMs,
+                                isPlaying = isPlaying,
+                                seekRequestMs = seekRequestMs,
+                                onSeekHandled = { seekRequestMs = null },
+                                onPlayheadChanged = { playheadMs = it },
+                                onCropBoxSized = { cropBoxSize = it },
+                                onTransformGesture = { pan, zoom ->
+                                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                    val cw = cropBoxSize.width.toFloat().coerceAtLeast(1f)
+                                    val ch = cropBoxSize.height.toFloat().coerceAtLeast(1f)
+                                    val (nx, ny) = clampOffsets(
+                                        rawX = offsetXNorm + pan.x / cw,
+                                        rawY = offsetYNorm + pan.y / ch,
+                                        targetScale = newScale
+                                    )
+                                    scale = newScale
+                                    offsetXNorm = nx
+                                    offsetYNorm = ny
+                                }
+                            )
+                        }
+
+                        // Right: Header + Trim + Controls
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            shape = RoundedCornerShape(24.dp),
+                            color = scheme.surfaceContainerLow
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                EditorHeaderRow(
+                                    title = titleText,
+                                    isExporting = isExporting,
+                                    onCancel = onDismiss,
+                                    onApply = ::applyEdits
+                                )
+
+                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.4f))
+
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    errorText?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = scheme.error
+                                        )
+                                    }
+
+                                    if (isVideo && (probeInfo?.durationMs ?: 0L) > 0L) {
+                                        VideoTrimSection(
+                                            durationMs = probeInfo?.durationMs ?: 0L,
+                                            maxDurationMs = maxVideoDurationMs,
+                                            trimStartMs = trimStartMs,
+                                            trimEndMs = trimEndMs,
+                                            playheadMs = playheadMs,
+                                            isPlaying = isPlaying,
+                                            thumbnails = thumbnails,
+                                            onTogglePlay = { isPlaying = !isPlaying },
+                                            onTrimChanged = { newStart, newEnd, seekTo ->
+                                                trimStartMs = newStart
+                                                trimEndMs = newEnd
+                                                seekRequestMs = seekTo
+                                            }
+                                        )
+                                    }
+
+                                    EditorControlsSection(
+                                        aspectPreset = aspectPreset,
+                                        scale = scale,
+                                        flipX = flipX,
+                                        flipY = flipY,
+                                        onAspectSelected = { aspectPreset = it },
+                                        onRotate = { rotationDeg = (rotationDeg + 90) % 360 },
+                                        onFlipH = { flipX = !flipX },
+                                        onFlipV = { flipY = !flipY },
+                                        onReset = ::resetEdits,
+                                        onZoomChange = { newScale ->
+                                            val clampedScale = newScale.coerceIn(1f, 5f)
+                                            val (nx, ny) = clampOffsets(offsetXNorm, offsetYNorm, targetScale = clampedScale)
+                                            scale = clampedScale
+                                            offsetXNorm = nx
+                                            offsetYNorm = ny
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Portrait layout
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        EditorHeaderRow(
+                            title = titleText,
+                            isExporting = isExporting,
+                            onCancel = onDismiss,
+                            onApply = ::applyEdits
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Color.Black.copy(alpha = 0.88f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EditorCropStage(
+                                sourceUri = sourceUri,
+                                probeInfo = probeInfo,
+                                aspectRatio = aspectPreset.ratio,
+                                transform = currentTransform,
+                                trimStartMs = trimStartMs,
+                                trimEndMs = trimEndMs,
+                                isPlaying = isPlaying,
+                                seekRequestMs = seekRequestMs,
+                                onSeekHandled = { seekRequestMs = null },
+                                onPlayheadChanged = { playheadMs = it },
+                                onCropBoxSized = { cropBoxSize = it },
+                                onTransformGesture = { pan, zoom ->
+                                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                    val cw = cropBoxSize.width.toFloat().coerceAtLeast(1f)
+                                    val ch = cropBoxSize.height.toFloat().coerceAtLeast(1f)
+                                    val (nx, ny) = clampOffsets(
+                                        rawX = offsetXNorm + pan.x / cw,
+                                        rawY = offsetYNorm + pan.y / ch,
+                                        targetScale = newScale
+                                    )
+                                    scale = newScale
+                                    offsetXNorm = nx
+                                    offsetYNorm = ny
+                                }
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(24.dp),
+                            color = scheme.surfaceContainerLow
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                errorText?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.error
+                                    )
+                                }
+
+                                if (isVideo && (probeInfo?.durationMs ?: 0L) > 0L) {
+                                    VideoTrimSection(
+                                        durationMs = probeInfo?.durationMs ?: 0L,
+                                        maxDurationMs = maxVideoDurationMs,
+                                        trimStartMs = trimStartMs,
+                                        trimEndMs = trimEndMs,
+                                        playheadMs = playheadMs,
+                                        isPlaying = isPlaying,
+                                        thumbnails = thumbnails,
+                                        onTogglePlay = { isPlaying = !isPlaying },
+                                        onTrimChanged = { newStart, newEnd, seekTo ->
+                                            trimStartMs = newStart
+                                            trimEndMs = newEnd
+                                            seekRequestMs = seekTo
+                                        }
+                                    )
+                                }
+
+                                EditorControlsSection(
+                                    aspectPreset = aspectPreset,
+                                    scale = scale,
+                                    flipX = flipX,
+                                    flipY = flipY,
+                                    onAspectSelected = { aspectPreset = it },
+                                    onRotate = { rotationDeg = (rotationDeg + 90) % 360 },
+                                    onFlipH = { flipX = !flipX },
+                                    onFlipV = { flipY = !flipY },
+                                    onReset = ::resetEdits,
+                                    onZoomChange = { newScale ->
+                                        val clampedScale = newScale.coerceIn(1f, 5f)
+                                        val (nx, ny) = clampOffsets(offsetXNorm, offsetYNorm, targetScale = clampedScale)
+                                        scale = clampedScale
+                                        offsetXNorm = nx
+                                        offsetYNorm = ny
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorHeaderRow(
+    title: String,
+    isExporting: Boolean,
+    onCancel: () -> Unit,
+    onApply: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            FilledTonalIconButton(
+                onClick = onCancel,
+                enabled = !isExporting
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null)
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Button(
+            onClick = onApply,
+            enabled = !isExporting,
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            if (isExporting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = scheme.onPrimary
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.media_editor_apply))
+        }
+    }
+}
+
+@Composable
+private fun EditorCropStage(
+    sourceUri: Uri,
+    probeInfo: MediaProbeInfo?,
+    aspectRatio: Float,
+    transform: MediaBannerTransform,
+    trimStartMs: Long,
+    trimEndMs: Long,
+    isPlaying: Boolean,
+    seekRequestMs: Long?,
+    onSeekHandled: () -> Unit,
+    onPlayheadChanged: (Long) -> Unit,
+    onCropBoxSized: (IntSize) -> Unit,
+    onTransformGesture: (pan: Offset, zoom: Float) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+
+    if (probeInfo == null) {
+        CircularWavyProgressIndicator(
+            modifier = Modifier.size(44.dp),
+            color = scheme.primary
+        )
+        return
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val availW = maxWidth
+        val availH = maxHeight
+        val availRatio = if (availH > 0.dp) availW / availH else 1f
+        val (boxW, boxH) = if (availRatio > aspectRatio) {
+            (availH * aspectRatio) to availH
+        } else {
+            availW to (availW / aspectRatio)
+        }
+
+        val currentOnGesture by rememberUpdatedState(onTransformGesture)
+
+        Box(
+            modifier = Modifier
+                .size(boxW, boxH)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black)
+                .onSizeChanged(onCropBoxSized)
+                .pointerInput(sourceUri, aspectRatio) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        currentOnGesture(pan, zoom)
+                    }
+                }
+        ) {
+            when (probeInfo.kind) {
+                BannerMediaKind.VIDEO -> {
+                    EditorVideoPreview(
+                        sourceUri = sourceUri,
+                        transform = transform,
+                        trimStartMs = trimStartMs,
+                        trimEndMs = trimEndMs,
+                        isPlaying = isPlaying,
+                        seekRequestMs = seekRequestMs,
+                        onSeekHandled = onSeekHandled,
+                        onPlayheadChanged = onPlayheadChanged
+                    )
+                }
+                BannerMediaKind.IMAGE, BannerMediaKind.GIF -> {
+                    val imageLoader = remember {
+                        ImageLoader.Builder(context)
+                            .components {
+                                if (Build.VERSION.SDK_INT >= 28) {
+                                    add(ImageDecoderDecoder.Factory())
+                                } else {
+                                    add(GifDecoder.Factory())
+                                }
+                            }
+                            .build()
+                    }
+                    var innerSize by remember { mutableStateOf(IntSize.Zero) }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clipToBounds()
+                            .onSizeChanged { innerSize = it }
+                    ) {
+                        AsyncImage(
+                            model = sourceUri,
+                            imageLoader = imageLoader,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val s = transform.scale.coerceIn(1f, 5f)
+                                    scaleX = s * if (transform.flipX) -1f else 1f
+                                    scaleY = s * if (transform.flipY) -1f else 1f
+                                    rotationZ = transform.rotationDeg.toFloat()
+                                    if (innerSize.width > 0 && innerSize.height > 0) {
+                                        translationX = transform.offsetXNorm * innerSize.width
+                                        translationY = transform.offsetYNorm * innerSize.height
+                                    }
+                                }
+                        )
+                    }
+                }
+            }
+
+            // Rule-of-thirds crop grid + frame border
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val gridColor = Color.White.copy(alpha = 0.28f)
+                val stroke = 1.dp.toPx()
+                val w = size.width
+                val h = size.height
+                drawLine(gridColor, Offset(w / 3f, 0f), Offset(w / 3f, h), stroke)
+                drawLine(gridColor, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), stroke)
+                drawLine(gridColor, Offset(0f, h / 3f), Offset(w, h / 3f), stroke)
+                drawLine(gridColor, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), stroke)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(
+                        width = 2.dp,
+                        color = scheme.primary,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorVideoPreview(
+    sourceUri: Uri,
+    transform: MediaBannerTransform,
+    trimStartMs: Long,
+    trimEndMs: Long,
+    isPlaying: Boolean,
+    seekRequestMs: Long?,
+    onSeekHandled: () -> Unit,
+    onPlayheadChanged: (Long) -> Unit
+) {
+    var player by remember(sourceUri) { mutableStateOf<MediaPlayer?>(null) }
+    var videoDims by remember(sourceUri) { mutableStateOf(0 to 0) }
+    var isPrepared by remember(sourceUri) { mutableStateOf(false) }
+
+    val latestTransform by rememberUpdatedState(transform)
+    val latestTrimStart by rememberUpdatedState(trimStartMs)
+    val latestTrimEnd by rememberUpdatedState(trimEndMs)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    val latestOnPlayhead by rememberUpdatedState(onPlayheadChanged)
+
+    LaunchedEffect(player, isPrepared, isPlaying) {
+        val mp = player ?: return@LaunchedEffect
+        if (!isPrepared) return@LaunchedEffect
+        try {
+            if (isPlaying && !mp.isPlaying) {
+                mp.start()
+            } else if (!isPlaying && mp.isPlaying) {
+                mp.pause()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    LaunchedEffect(player, isPrepared, seekRequestMs) {
+        val target = seekRequestMs ?: return@LaunchedEffect
+        val mp = player ?: return@LaunchedEffect
+        if (!isPrepared) return@LaunchedEffect
+        try {
+            mp.seekTo(target.toInt())
+            latestOnPlayhead(target)
+        } catch (_: Exception) {
+        }
+        onSeekHandled()
+    }
+
+    LaunchedEffect(player, isPrepared) {
+        val mp = player ?: return@LaunchedEffect
+        if (!isPrepared) return@LaunchedEffect
+        while (isActive) {
+            try {
+                val pos = mp.currentPosition.toLong()
+                latestOnPlayhead(pos)
+                val end = latestTrimEnd
+                val start = latestTrimStart
+                if (end > start && pos >= end) {
+                    mp.seekTo(start.toInt())
+                    if (latestIsPlaying && !mp.isPlaying) {
+                        mp.start()
+                    }
+                }
+            } catch (_: Exception) {
+                break
+            }
+            delay(60L)
+        }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            val textureView = TextureView(ctx)
+            textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                var mp: MediaPlayer? = null
+
+                override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                    val surface = Surface(st)
+                    mp = MediaPlayer().apply {
+                        try {
+                            setDataSource(ctx, sourceUri)
+                            setSurface(surface)
+                            isLooping = true
+                            setVolume(0f, 0f)
+                            setOnVideoSizeChangedListener { _, vw, vh ->
+                                videoDims = vw to vh
+                                if (width > 0 && height > 0 && vw > 0 && vh > 0) {
+                                    textureView.setTransform(
+                                        MediaBannerProcessor.buildTextureViewMatrix(
+                                            viewWidth = textureView.width.toFloat(),
+                                            viewHeight = textureView.height.toFloat(),
+                                            videoWidth = vw.toFloat(),
+                                            videoHeight = vh.toFloat(),
+                                            transform = latestTransform
+                                        )
+                                    )
+                                }
+                            }
+                            setOnPreparedListener { prepared ->
+                                isPrepared = true
+                                player = prepared
+                                if (latestTrimStart > 0L) {
+                                    try {
+                                        prepared.seekTo(latestTrimStart.toInt())
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                                if (latestIsPlaying) {
+                                    prepared.start()
+                                }
+                            }
+                            prepareAsync()
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                }
+
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                    val (vw, vh) = videoDims
+                    if (width > 0 && height > 0 && vw > 0 && vh > 0) {
+                        textureView.setTransform(
+                            MediaBannerProcessor.buildTextureViewMatrix(
+                                viewWidth = width.toFloat(),
+                                viewHeight = height.toFloat(),
+                                videoWidth = vw.toFloat(),
+                                videoHeight = vh.toFloat(),
+                                transform = latestTransform
+                            )
+                        )
+                    }
+                }
+
+                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                    isPrepared = false
+                    player = null
+                    try {
+                        mp?.release()
+                    } catch (_: Exception) {
+                    }
+                    mp = null
+                    return true
+                }
+
+                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            }
+            textureView
+        },
+        update = { textureView ->
+            val (vw, vh) = videoDims
+            if (textureView.width > 0 && textureView.height > 0 && vw > 0 && vh > 0) {
+                textureView.setTransform(
+                    MediaBannerProcessor.buildTextureViewMatrix(
+                        viewWidth = textureView.width.toFloat(),
+                        viewHeight = textureView.height.toFloat(),
+                        videoWidth = vw.toFloat(),
+                        videoHeight = vh.toFloat(),
+                        transform = transform
+                    )
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+@Composable
+private fun VideoTrimSection(
+    durationMs: Long,
+    maxDurationMs: Long,
+    trimStartMs: Long,
+    trimEndMs: Long,
+    playheadMs: Long,
+    isPlaying: Boolean,
+    thumbnails: List<Bitmap>,
+    onTogglePlay: () -> Unit,
+    onTrimChanged: (startMs: Long, endMs: Long, seekToMs: Long) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val minDurMs = min(MediaBannerProcessor.MIN_VIDEO_DURATION_MS, durationMs)
+    val effectiveMaxDurMs = min(maxDurationMs, durationMs)
+    val selectedDurMs = (trimEndMs - trimStartMs).coerceAtLeast(0L)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalIconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.media_editor_trim),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "${formatDurationMs(trimStartMs)} – ${formatDurationMs(trimEndMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = scheme.primaryContainer
+            ) {
+                Text(
+                    text = "${formatSecondsShort(selectedDurMs)} / ${stringResource(R.string.media_editor_max_duration, (maxDurationMs / 1000L).toInt())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        // Interactive dual-handle trim bar with thumbnails
+        val latestStart by rememberUpdatedState(trimStartMs)
+        val latestEnd by rememberUpdatedState(trimEndMs)
+        val latestOnTrim by rememberUpdatedState(onTrimChanged)
+        var trackWidthPx by remember { mutableFloatStateOf(1f) }
+        val handleTouchPx = with(LocalDensity.current) { 26.dp.toPx() }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(scheme.surfaceContainerHighest)
+                .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(durationMs, effectiveMaxDurMs) {
+                    var dragMode = 0 // 1 = left handle, 2 = right handle, 3 = move window
+                    detectDragGestures(
+                        onDragStart = { downOffset ->
+                            val startX = (latestStart.toFloat() / durationMs) * trackWidthPx
+                            val endX = (latestEnd.toFloat() / durationMs) * trackWidthPx
+                            val distStart = abs(downOffset.x - startX)
+                            val distEnd = abs(downOffset.x - endX)
+                            dragMode = when {
+                                distStart <= handleTouchPx && distStart <= distEnd -> 1
+                                distEnd <= handleTouchPx -> 2
+                                downOffset.x in startX..endX -> 3
+                                distStart < distEnd -> 1
+                                else -> 2
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val deltaMs = ((dragAmount.x / trackWidthPx) * durationMs).toLong()
+                            if (deltaMs == 0L) return@detectDragGestures
+                            var s = latestStart
+                            var e = latestEnd
+                            when (dragMode) {
+                                1 -> {
+                                    s = (s + deltaMs).coerceIn(0L, (e - minDurMs).coerceAtLeast(0L))
+                                    if (e - s > effectiveMaxDurMs) {
+                                        e = (s + effectiveMaxDurMs).coerceAtMost(durationMs)
+                                    }
+                                    latestOnTrim(s, e, s)
+                                }
+                                2 -> {
+                                    e = (e + deltaMs).coerceIn((s + minDurMs).coerceAtMost(durationMs), durationMs)
+                                    if (e - s > effectiveMaxDurMs) {
+                                        s = (e - effectiveMaxDurMs).coerceAtLeast(0L)
+                                    }
+                                    latestOnTrim(s, e, (e - 200L).coerceAtLeast(s))
+                                }
+                                3 -> {
+                                    val span = (e - s).coerceIn(minDurMs, effectiveMaxDurMs)
+                                    val newS = (s + deltaMs).coerceIn(0L, (durationMs - span).coerceAtLeast(0L))
+                                    val newE = newS + span
+                                    latestOnTrim(newS, newE, newS)
+                                }
+                            }
+                        }
+                    )
+                }
+        ) {
+            if (thumbnails.isNotEmpty()) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    thumbnails.forEach { bmp ->
+                        if (!bmp.isRecycled) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Dimmed outside regions + active selection border + handles + playhead
+            val startFrac = (trimStartMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+            val endFrac = (trimEndMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, 1f)
+            val playFrac = (playheadMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, endFrac)
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val sx = startFrac * w
+                val ex = endFrac * w
+                val px = playFrac * w
+
+                // Dimmed excluded regions
+                if (sx > 0f) {
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        topLeft = Offset.Zero,
+                        size = androidx.compose.ui.geometry.Size(sx, h)
+                    )
+                }
+                if (ex < w) {
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        topLeft = Offset(ex, 0f),
+                        size = androidx.compose.ui.geometry.Size(w - ex, h)
+                    )
+                }
+
+                // Top & bottom border of active window
+                val borderStroke = 3.dp.toPx()
+                drawLine(scheme.primary, Offset(sx, borderStroke / 2f), Offset(ex, borderStroke / 2f), borderStroke)
+                drawLine(scheme.primary, Offset(sx, h - borderStroke / 2f), Offset(ex, h - borderStroke / 2f), borderStroke)
+
+                // Left & right handles
+                val handleW = 10.dp.toPx()
+                drawRect(
+                    color = scheme.primary,
+                    topLeft = Offset((sx - handleW / 2f).coerceIn(0f, w - handleW), 0f),
+                    size = androidx.compose.ui.geometry.Size(handleW, h)
+                )
+                drawRect(
+                    color = scheme.primary,
+                    topLeft = Offset((ex - handleW / 2f).coerceIn(0f, w - handleW), 0f),
+                    size = androidx.compose.ui.geometry.Size(handleW, h)
+                )
+
+                // Playhead indicator
+                drawLine(
+                    color = Color.White,
+                    start = Offset(px, 0f),
+                    end = Offset(px, h),
+                    strokeWidth = 2.dp.toPx()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorControlsSection(
+    aspectPreset: BannerAspectPreset,
+    scale: Float,
+    flipX: Boolean,
+    flipY: Boolean,
+    onAspectSelected: (BannerAspectPreset) -> Unit,
+    onRotate: () -> Unit,
+    onFlipH: () -> Unit,
+    onFlipV: () -> Unit,
+    onReset: () -> Unit,
+    onZoomChange: (Float) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Aspect Ratio Presets
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BannerAspectPreset.entries.forEach { preset ->
+                val selected = preset == aspectPreset
+                FilterChip(
+                    selected = selected,
+                    onClick = { onAspectSelected(preset) },
+                    label = { Text(preset.label) },
+                    shape = RoundedCornerShape(50)
+                )
+            }
+        }
+
+        // Transform buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EditorActionPill(
+                icon = Icons.AutoMirrored.Rounded.RotateRight,
+                label = stringResource(R.string.media_editor_rotate),
+                active = false,
+                onClick = onRotate,
+                modifier = Modifier.weight(1f)
+            )
+            EditorActionPill(
+                icon = Icons.Rounded.Flip,
+                label = stringResource(R.string.media_editor_flip_h),
+                active = flipX,
+                onClick = onFlipH,
+                modifier = Modifier.weight(1f)
+            )
+            EditorActionPill(
+                icon = Icons.Rounded.SwapVert,
+                label = stringResource(R.string.media_editor_flip_v),
+                active = flipY,
+                onClick = onFlipV,
+                modifier = Modifier.weight(1f)
+            )
+            EditorActionPill(
+                icon = Icons.Rounded.Refresh,
+                label = stringResource(R.string.media_editor_reset),
+                active = false,
+                onClick = onReset,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Precision Zoom Slider
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.media_editor_zoom),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Slider(
+                value = scale,
+                onValueChange = onZoomChange,
+                valueRange = 1f..5f,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = String.format(Locale.US, "%.1fx", scale),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorActionPill(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val container = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh
+    val content = if (active) scheme.onPrimaryContainer else scheme.onSurface
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = container,
+        border = if (active) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.5f)) else null
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = content,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun formatDurationMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d", mins, secs)
+}
+
+private fun formatSecondsShort(ms: Long): String {
+    val sec = ms / 1000f
+    return String.format(Locale.US, "%.1fs", sec)
+}
