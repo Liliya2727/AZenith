@@ -221,9 +221,12 @@ fun Context.resolveGlobalGameWallpaperMode(packages: List<String>): String {
 
 fun Context.getGameWallpaperMode(packageName: String): String {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val explicit = prefs.getString("game_wallpaper_mode_$packageName", null)
+    if (explicit != null) return explicit
     val hasUri = !prefs.getString("game_wallpaper_uri_$packageName", null).isNullOrEmpty()
-    val fallback = if (hasUri) "custom" else (prefs.getString("gamespace_global_game_wallpaper_mode", "default") ?: "default")
-    return prefs.getString("game_wallpaper_mode_$packageName", fallback) ?: fallback
+    if (hasUri) return "custom"
+    val globalMode = prefs.getString("gamespace_global_game_wallpaper_mode", "default") ?: "default"
+    return if (globalMode == "follow_home") "follow_home" else "default"
 }
 
 fun Context.setGameWallpaperMode(packageName: String, mode: String) {

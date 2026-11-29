@@ -156,7 +156,7 @@ internal fun ZXGameSpaceStageBackdrop(
                         val customGameUri = context.getGameWallpaperUri(pkg)
                         val effectiveUri = when (mode) {
                             "follow_home" -> customWallpaperUri
-                            "custom" -> customGameUri ?: customWallpaperUri
+                            "custom" -> customGameUri
                             else -> null
                         }
 
