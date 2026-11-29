@@ -47,7 +47,7 @@ const val GAME_SPACE_MODE_KEY = "game_space_mode"
 
 private const val GAME_SPACE_LAUNCHER_ALIAS = "zx.azenith.ZXGameSpaceLauncher"
 
-/** True when the AZGameSpace launcher should be visible. */
+/** True when the AZenith Space launcher should be visible. */
 fun isGameSpaceLauncherEnabled(context: Context): Boolean {
     val pm = context.packageManager
     val componentName = ComponentName(context, GAME_SPACE_LAUNCHER_ALIAS)
@@ -59,7 +59,7 @@ fun isGameSpaceLauncherEnabled(context: Context): Boolean {
     }
 }
 
-/** Show or hide the AZGameSpace launcher shortcut. */
+/** Show or hide the AZenith Space launcher shortcut. */
 fun setGameSpaceLauncherEnabled(context: Context, enabled: Boolean) {
     val pm = context.packageManager
     val componentName = ComponentName(context, GAME_SPACE_LAUNCHER_ALIAS)
