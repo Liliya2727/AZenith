@@ -281,9 +281,7 @@ fun MediaBannerEditorDialog(
             color = scheme.surfaceContainerLowest
         ) {
             BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
+                modifier = Modifier.fillMaxSize()
             ) {
                 val isLandscape = maxWidth > maxHeight
                 val isVideo = probeInfo?.kind == BannerMediaKind.VIDEO
@@ -295,6 +293,7 @@ fun MediaBannerEditorDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
+                            .systemBarsPadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
@@ -411,115 +410,186 @@ fun MediaBannerEditorDialog(
                         }
                     }
                 } else {
-                    // Portrait layout
+                    // Portrait layout: TopAppBar matches subscreen/pager TopAppBar exactly
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        EditorHeaderRow(
+                        EditorTopAppBar(
                             title = titleText,
                             isExporting = isExporting,
                             onCancel = onDismiss,
                             onApply = ::applyEdits
                         )
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(Color.Black.copy(alpha = 0.88f)),
-                            contentAlignment = Alignment.Center
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            EditorCropStage(
-                                sourceUri = sourceUri,
-                                probeInfo = probeInfo,
-                                aspectRatio = FIXED_BANNER_ASPECT_RATIO,
-                                transform = currentTransform,
-                                trimStartMs = trimStartMs,
-                                trimEndMs = trimEndMs,
-                                isPlaying = isPlaying,
-                                seekRequestMs = seekRequestMs,
-                                onSeekHandled = { seekRequestMs = null },
-                                onPlayheadChanged = { playheadMs = it },
-                                onCropBoxSized = { cropBoxSize = it },
-                                onTransformGesture = { pan, zoom ->
-                                    val newScale = (scale * zoom).coerceIn(1f, 5f)
-                                    val cw = cropBoxSize.width.toFloat().coerceAtLeast(1f)
-                                    val ch = cropBoxSize.height.toFloat().coerceAtLeast(1f)
-                                    val (nx, ny) = clampOffsets(
-                                        rawX = offsetXNorm + pan.x / cw,
-                                        rawY = offsetYNorm + pan.y / ch,
-                                        targetScale = newScale
-                                    )
-                                    scale = newScale
-                                    offsetXNorm = nx
-                                    offsetYNorm = ny
-                                }
-                            )
-                        }
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            color = scheme.surfaceContainerLow
-                        ) {
-                            Column(
+                            Box(
                                 modifier = Modifier
+                                    .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Color.Black.copy(alpha = 0.88f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                errorText?.let { err ->
-                                    Text(
-                                        text = err,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = scheme.error
-                                    )
-                                }
-
-                                if (isVideo && (probeInfo?.durationMs ?: 0L) > 0L) {
-                                    VideoTrimSection(
-                                        durationMs = probeInfo?.durationMs ?: 0L,
-                                        maxDurationMs = maxVideoDurationMs,
-                                        trimStartMs = trimStartMs,
-                                        trimEndMs = trimEndMs,
-                                        playheadMs = playheadMs,
-                                        isPlaying = isPlaying,
-                                        thumbnails = thumbnails,
-                                        onTogglePlay = { isPlaying = !isPlaying },
-                                        onTrimChanged = { newStart, newEnd, seekTo ->
-                                            trimStartMs = newStart
-                                            trimEndMs = newEnd
-                                            seekRequestMs = seekTo
-                                        }
-                                    )
-                                }
-
-                                EditorControlsSection(
-                                    scale = scale,
-                                    flipX = flipX,
-                                    flipY = flipY,
-                                    onRotate = { rotationDeg = (rotationDeg + 90) % 360 },
-                                    onFlipH = { flipX = !flipX },
-                                    onFlipV = { flipY = !flipY },
-                                    onReset = ::resetEdits,
-                                    onZoomChange = { newScale ->
-                                        val clampedScale = newScale.coerceIn(1f, 5f)
-                                        val (nx, ny) = clampOffsets(offsetXNorm, offsetYNorm, targetScale = clampedScale)
-                                        scale = clampedScale
+                                EditorCropStage(
+                                    sourceUri = sourceUri,
+                                    probeInfo = probeInfo,
+                                    aspectRatio = FIXED_BANNER_ASPECT_RATIO,
+                                    transform = currentTransform,
+                                    trimStartMs = trimStartMs,
+                                    trimEndMs = trimEndMs,
+                                    isPlaying = isPlaying,
+                                    seekRequestMs = seekRequestMs,
+                                    onSeekHandled = { seekRequestMs = null },
+                                    onPlayheadChanged = { playheadMs = it },
+                                    onCropBoxSized = { cropBoxSize = it },
+                                    onTransformGesture = { pan, zoom ->
+                                        val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                        val cw = cropBoxSize.width.toFloat().coerceAtLeast(1f)
+                                        val ch = cropBoxSize.height.toFloat().coerceAtLeast(1f)
+                                        val (nx, ny) = clampOffsets(
+                                            rawX = offsetXNorm + pan.x / cw,
+                                            rawY = offsetYNorm + pan.y / ch,
+                                            targetScale = newScale
+                                        )
+                                        scale = newScale
                                         offsetXNorm = nx
                                         offsetYNorm = ny
                                     }
                                 )
+                            }
+
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(24.dp),
+                                color = scheme.surfaceContainerLow
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    errorText?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = scheme.error
+                                        )
+                                    }
+
+                                    if (isVideo && (probeInfo?.durationMs ?: 0L) > 0L) {
+                                        VideoTrimSection(
+                                            durationMs = probeInfo?.durationMs ?: 0L,
+                                            maxDurationMs = maxVideoDurationMs,
+                                            trimStartMs = trimStartMs,
+                                            trimEndMs = trimEndMs,
+                                            playheadMs = playheadMs,
+                                            isPlaying = isPlaying,
+                                            thumbnails = thumbnails,
+                                            onTogglePlay = { isPlaying = !isPlaying },
+                                            onTrimChanged = { newStart, newEnd, seekTo ->
+                                                trimStartMs = newStart
+                                                trimEndMs = newEnd
+                                                seekRequestMs = seekTo
+                                            }
+                                        )
+                                    }
+
+                                    EditorControlsSection(
+                                        scale = scale,
+                                        flipX = flipX,
+                                        flipY = flipY,
+                                        onRotate = { rotationDeg = (rotationDeg + 90) % 360 },
+                                        onFlipH = { flipX = !flipX },
+                                        onFlipV = { flipY = !flipY },
+                                        onReset = ::resetEdits,
+                                        onZoomChange = { newScale ->
+                                            val clampedScale = newScale.coerceIn(1f, 5f)
+                                            val (nx, ny) = clampOffsets(offsetXNorm, offsetYNorm, targetScale = clampedScale)
+                                            scale = clampedScale
+                                            offsetXNorm = nx
+                                            offsetYNorm = ny
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditorTopAppBar(
+    title: String,
+    isExporting: Boolean,
+    onCancel: () -> Unit,
+    onApply: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+    ) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            navigationIcon = {
+                IconButton(
+                    onClick = onCancel,
+                    enabled = !isExporting
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null)
+                }
+            },
+            actions = {
+                Button(
+                    onClick = onApply,
+                    enabled = !isExporting,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(end = 12.dp)
+                ) {
+                    if (isExporting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = scheme.onPrimary
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.media_editor_apply))
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent
+            ),
+            windowInsets = WindowInsets(0, 0, 0, 0)
+        )
     }
 }
 
@@ -538,10 +608,10 @@ private fun EditorHeaderRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f)
         ) {
-            FilledTonalIconButton(
+            IconButton(
                 onClick = onCancel,
                 enabled = !isExporting
             ) {
@@ -550,7 +620,7 @@ private fun EditorHeaderRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = scheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
