@@ -274,6 +274,7 @@ fun MediaBannerEditorDialog(
             @Suppress("DEPRECATION")
             dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
                 dialogWindow.isStatusBarContrastEnforced = false
                 dialogWindow.isNavigationBarContrastEnforced = false
             }

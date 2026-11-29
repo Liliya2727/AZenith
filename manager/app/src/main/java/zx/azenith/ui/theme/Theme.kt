@@ -145,6 +145,18 @@ private fun lerpScheme(from: ColorScheme, to: ColorScheme, t: Float): ColorSchem
     surfaceContainerHighest = lerpColor(from.surfaceContainerHighest, to.surfaceContainerHighest, t),
     surfaceContainerLow = lerpColor(from.surfaceContainerLow, to.surfaceContainerLow, t),
     surfaceContainerLowest = lerpColor(from.surfaceContainerLowest, to.surfaceContainerLowest, t),
+    primaryFixed = lerpColor(from.primaryFixed, to.primaryFixed, t),
+    primaryFixedDim = lerpColor(from.primaryFixedDim, to.primaryFixedDim, t),
+    onPrimaryFixed = lerpColor(from.onPrimaryFixed, to.onPrimaryFixed, t),
+    onPrimaryFixedVariant = lerpColor(from.onPrimaryFixedVariant, to.onPrimaryFixedVariant, t),
+    secondaryFixed = lerpColor(from.secondaryFixed, to.secondaryFixed, t),
+    secondaryFixedDim = lerpColor(from.secondaryFixedDim, to.secondaryFixedDim, t),
+    onSecondaryFixed = lerpColor(from.onSecondaryFixed, to.onSecondaryFixed, t),
+    onSecondaryFixedVariant = lerpColor(from.onSecondaryFixedVariant, to.onSecondaryFixedVariant, t),
+    tertiaryFixed = lerpColor(from.tertiaryFixed, to.tertiaryFixed, t),
+    tertiaryFixedDim = lerpColor(from.tertiaryFixedDim, to.tertiaryFixedDim, t),
+    onTertiaryFixed = lerpColor(from.onTertiaryFixed, to.onTertiaryFixed, t),
+    onTertiaryFixedVariant = lerpColor(from.onTertiaryFixedVariant, to.onTertiaryFixedVariant, t),
 )
 
 private fun lerpColor(from: Color, to: Color, t: Float): Color = Color(

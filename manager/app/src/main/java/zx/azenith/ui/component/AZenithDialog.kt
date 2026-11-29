@@ -214,7 +214,7 @@ fun AZenithDialog(
     ) {
         BackHandler(enabled = visible, onBack = { if (spec.dismissible) onDismiss() })
 
-        val scrimOverlayModifier = if (useSharedBounds && sharedScope != null) {
+        val scrimOverlayModifier = if (useSharedBounds) {
             with(sharedScope) {
                 Modifier.renderInSharedTransitionScopeOverlay(
                     renderInOverlay = { isTransitionActive && visible },
@@ -269,7 +269,7 @@ fun AZenithDialog(
                 }
             ) {
                 val cardShape = azShape(spec.cornerRadius)
-                val sharedModifier = if (useSharedBounds && sharedScope != null && sharedKey != null) {
+                val sharedModifier = if (useSharedBounds) {
                     with(sharedScope) {
                         Modifier.sharedBounds(
                             sharedContentState = rememberSharedContentState(key = sharedKey),

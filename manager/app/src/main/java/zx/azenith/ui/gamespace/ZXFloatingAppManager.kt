@@ -714,6 +714,7 @@ class ZXFloatingAppManager(
             gravity = Gravity.TOP or Gravity.START
             x = session.windowX
             y = session.windowY
+            @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -941,6 +942,7 @@ class ZXFloatingAppManager(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
                 WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            @Suppress("DEPRECATION")
             lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
         }
@@ -1411,7 +1413,7 @@ class ZXFloatingAppManager(
             rawEvent.flags
         )
         try {
-            if (client != null && client.isBinderAlive) {
+            if (client.isBinderAlive) {
                 client.injectMotionEvent(displayId, mapped)
             } else {
                 val actionStr = when (rawEvent.actionMasked) {

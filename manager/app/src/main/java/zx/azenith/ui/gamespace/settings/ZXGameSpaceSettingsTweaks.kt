@@ -79,7 +79,7 @@ import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.ManageSearch
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.RocketLaunch
@@ -1404,7 +1404,7 @@ private fun BypassChargingSubPane(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 SettingsActionCard(
-                    icon = Icons.Rounded.ManageSearch,
+                    icon = Icons.AutoMirrored.Rounded.ManageSearch,
                     title = "Run Compatibility Diagnostics",
                     summary = when {
                         !isCharging -> "Connect charger to run diagnostic probe"

@@ -23,6 +23,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Parcelable
+import kotlinx.parcelize.IgnoredOnParcel
 import android.os.SystemClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -79,7 +80,9 @@ class ApplistViewmodel : ViewModel() {
         // Filtering lowercases every label and package on every keystroke, and
         // the labels are already resolved, so keep the folded forms alongside
         // the original rather than reallocating them per search.
+        @IgnoredOnParcel
         internal val searchLabel: String = label.lowercase(Locale.getDefault())
+        @IgnoredOnParcel
         internal val searchPackage: String = packageName.lowercase(Locale.getDefault())
     }
 

@@ -598,7 +598,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         !isLauncherPackage(currentFg) &&
                         (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
 
-                    if (isConfigured && currentFg != null) {
+                    if (isConfigured) {
                         activeGamePackage = currentFg
                         panelState.activeGamePackage = currentFg
                         activeGameLabel = resolveAppLabel(currentFg)
@@ -1648,14 +1648,17 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             min((panelWidthDp * dm.density).roundToInt(), dm.widthPixels)
         }
 
+        @Suppress("DEPRECATION")
+        val panelFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR
+
         return WindowManager.LayoutParams(
             targetWidth,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR,
+            panelFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or (if (isLeft) Gravity.START else Gravity.END)

@@ -514,11 +514,9 @@ object BgmManager {
         _songChangeNonce.value = 1L
         isInitialized = true
 
-        if (selected != null) {
-            updateAlbumArtForTrack(appContext, selected)
-            if (enabled && isGameHubActive) {
-                playCurrentTrack(appContext)
-            }
+        updateAlbumArtForTrack(appContext, selected)
+        if (enabled && isGameHubActive) {
+            playCurrentTrack(appContext)
         }
     }
 

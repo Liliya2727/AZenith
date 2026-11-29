@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Check
@@ -924,7 +925,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                 // One child, stacked: JumpRow's content is a Box, so a second
                                 // child would sit on top of the first instead of under it.
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    LabeledControl(Icons.Filled.Label, stringResource(R.string.pers_nav_labels))
+                                    LabeledControl(Icons.AutoMirrored.Filled.Label, stringResource(R.string.pers_nav_labels))
                                     ConnectedToggleRow(
                                         options = NavLabelMode.entries,
                                         selected = personalization.navLabels,

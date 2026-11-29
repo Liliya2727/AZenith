@@ -382,6 +382,7 @@ internal fun quickNetworkState(context: Context, manager: ConnectivityManager?):
                 }
                 if (ssid == null || ssid == "<unknown ssid>") {
                     val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    @Suppress("DEPRECATION")
                     ssid = wm?.connectionInfo?.ssid
                 }
                 ssid?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }?.removeSurrounding("\"")

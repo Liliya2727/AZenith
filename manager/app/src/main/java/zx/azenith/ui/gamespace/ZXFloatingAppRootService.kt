@@ -335,7 +335,7 @@ class ZXFloatingAppRootService : RootService() {
                     when {
                         p.name.contains("IVirtualDisplayCallback") || p.isAssignableFrom(cbInterface) -> args[i] = callback
                         p.name.contains("Surface") -> args[i] = surface
-                        p == Int::class.javaPrimitiveType || p == java.lang.Integer::class.java -> {
+                        p == Int::class.javaPrimitiveType || p == Int::class.javaObjectType -> {
                             when (intCount) {
                                 0 -> args[i] = width
                                 1 -> args[i] = height
