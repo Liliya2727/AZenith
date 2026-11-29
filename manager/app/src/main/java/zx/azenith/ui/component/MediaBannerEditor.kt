@@ -92,6 +92,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ui.theme.azShape
+import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.util.BannerMediaKind
 import zx.azenith.ui.util.MediaBannerProcessor
 import zx.azenith.ui.util.MediaBannerTransform
@@ -304,7 +306,7 @@ fun MediaBannerEditorDialog(
                             modifier = Modifier
                                 .weight(1.35f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(azShape(24.dp))
                                 .background(Color.Black.copy(alpha = 0.88f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -341,7 +343,7 @@ fun MediaBannerEditorDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = azShape(24.dp),
                             color = scheme.surfaceContainerLow
                         ) {
                             Column(
@@ -439,7 +441,7 @@ fun MediaBannerEditorDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
+                                    .clip(azShape(24.dp))
                                     .background(Color.Black.copy(alpha = 0.88f)),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -473,7 +475,7 @@ fun MediaBannerEditorDialog(
 
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
+                                shape = azShape(24.dp),
                                 color = scheme.surfaceContainerLow
                             ) {
                                 Column(
@@ -773,6 +775,7 @@ private fun EditorCropStage(
 
         // Layer 2: Dimmed scrim outside the 2:1 crop frame + rule-of-thirds grid + rounded border.
         // Uses drawWithCache so Path.combine is only recomputed when stage/crop dimensions change.
+        val cornerMultiplier = currentPersonalization().cornerMultiplier
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -781,7 +784,7 @@ private fun EditorCropStage(
                     val top = (size.height - cropHPx) / 2f
                     val right = left + cropWPx
                     val bottom = top + cropHPx
-                    val cornerPx = 16.dp.toPx()
+                    val cornerPx = (16.dp * cornerMultiplier).toPx()
 
                     val outerPath = Path().apply {
                         addRect(Rect(0f, 0f, size.width, size.height))
@@ -1082,7 +1085,7 @@ private fun VideoTrimSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(azShape(12.dp))
                 .background(scheme.surfaceContainerHighest)
                 .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(durationMs, effectiveMaxDurMs) {
@@ -1316,11 +1319,12 @@ private fun EditorActionPill(
     val scheme = MaterialTheme.colorScheme
     val container = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh
     val content = if (active) scheme.onPrimaryContainer else scheme.onSurface
+    val pillShape = azShape(14.dp)
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(pillShape)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = pillShape,
         color = container,
         border = if (active) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.5f)) else null
     ) {
