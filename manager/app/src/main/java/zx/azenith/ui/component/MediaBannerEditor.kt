@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -124,8 +125,9 @@ fun MediaBannerEditorDialog(
 
     var trimStartMs by remember(sourceUri) { mutableLongStateOf(0L) }
     var trimEndMs by remember(sourceUri) { mutableLongStateOf(0L) }
-    var playheadMs by remember(sourceUri) { mutableLongStateOf(0L) }
+    val playheadMsState = remember(sourceUri) { mutableLongStateOf(0L) }
     var isPlaying by remember(sourceUri) { mutableStateOf(true) }
+    var isTrimDragging by remember(sourceUri) { mutableStateOf(false) }
     var seekRequestMs by remember(sourceUri) { mutableStateOf<Long?>(null) }
     var thumbnails by remember(sourceUri) { mutableStateOf<List<Bitmap>>(emptyList()) }
 
@@ -139,12 +141,14 @@ fun MediaBannerEditorDialog(
         if (info.kind == BannerMediaKind.VIDEO && info.durationMs > 0L) {
             trimStartMs = 0L
             trimEndMs = min(info.durationMs, maxVideoDurationMs)
-            playheadMs = 0L
+            playheadMsState.longValue = 0L
+            // Let MediaPlayer claim hardware decoder slots first for snappy preview startup.
+            delay(250L)
             thumbnails = MediaBannerProcessor.extractVideoThumbnails(
                 context = context,
                 uri = sourceUri,
                 durationMs = info.durationMs,
-                count = 8
+                count = 6
             )
         }
     }
@@ -311,10 +315,10 @@ fun MediaBannerEditorDialog(
                                 transform = currentTransform,
                                 trimStartMs = trimStartMs,
                                 trimEndMs = trimEndMs,
-                                isPlaying = isPlaying,
+                                isPlaying = isPlaying && !isTrimDragging,
                                 seekRequestMs = seekRequestMs,
                                 onSeekHandled = { seekRequestMs = null },
-                                onPlayheadChanged = { playheadMs = it },
+                                onPlayheadChanged = { playheadMsState.longValue = it },
                                 onCropBoxSized = { cropBoxSize = it },
                                 onTransformGesture = { pan, zoom ->
                                     val newScale = (scale * zoom).coerceIn(1f, 5f)
@@ -375,14 +379,17 @@ fun MediaBannerEditorDialog(
                                             maxDurationMs = maxVideoDurationMs,
                                             trimStartMs = trimStartMs,
                                             trimEndMs = trimEndMs,
-                                            playheadMs = playheadMs,
+                                            playheadMsProvider = { playheadMsState.longValue },
                                             isPlaying = isPlaying,
                                             thumbnails = thumbnails,
                                             onTogglePlay = { isPlaying = !isPlaying },
+                                            onDragStateChanged = { isTrimDragging = it },
                                             onTrimChanged = { newStart, newEnd, seekTo ->
                                                 trimStartMs = newStart
                                                 trimEndMs = newEnd
-                                                seekRequestMs = seekTo
+                                                if (seekTo != null) {
+                                                    seekRequestMs = seekTo
+                                                }
                                             }
                                         )
                                     }
@@ -443,10 +450,10 @@ fun MediaBannerEditorDialog(
                                     transform = currentTransform,
                                     trimStartMs = trimStartMs,
                                     trimEndMs = trimEndMs,
-                                    isPlaying = isPlaying,
+                                    isPlaying = isPlaying && !isTrimDragging,
                                     seekRequestMs = seekRequestMs,
                                     onSeekHandled = { seekRequestMs = null },
-                                    onPlayheadChanged = { playheadMs = it },
+                                    onPlayheadChanged = { playheadMsState.longValue = it },
                                     onCropBoxSized = { cropBoxSize = it },
                                     onTransformGesture = { pan, zoom ->
                                         val newScale = (scale * zoom).coerceIn(1f, 5f)
@@ -489,14 +496,17 @@ fun MediaBannerEditorDialog(
                                             maxDurationMs = maxVideoDurationMs,
                                             trimStartMs = trimStartMs,
                                             trimEndMs = trimEndMs,
-                                            playheadMs = playheadMs,
+                                            playheadMsProvider = { playheadMsState.longValue },
                                             isPlaying = isPlaying,
                                             thumbnails = thumbnails,
                                             onTogglePlay = { isPlaying = !isPlaying },
+                                            onDragStateChanged = { isTrimDragging = it },
                                             onTrimChanged = { newStart, newEnd, seekTo ->
                                                 trimStartMs = newStart
                                                 trimEndMs = newEnd
-                                                seekRequestMs = seekTo
+                                                if (seekTo != null) {
+                                                    seekRequestMs = seekTo
+                                                }
                                             }
                                         )
                                     }
@@ -761,46 +771,54 @@ private fun EditorCropStage(
             }
         }
 
-        // Layer 2: Dimmed scrim outside the 2:1 crop frame + rule-of-thirds grid + rounded border
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val left = (size.width - cropWPx) / 2f
-            val top = (size.height - cropHPx) / 2f
-            val right = left + cropWPx
-            val bottom = top + cropHPx
-            val cornerPx = 16.dp.toPx()
+        // Layer 2: Dimmed scrim outside the 2:1 crop frame + rule-of-thirds grid + rounded border.
+        // Uses drawWithCache so Path.combine is only recomputed when stage/crop dimensions change.
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val left = (size.width - cropWPx) / 2f
+                    val top = (size.height - cropHPx) / 2f
+                    val right = left + cropWPx
+                    val bottom = top + cropHPx
+                    val cornerPx = 16.dp.toPx()
 
-            val outerPath = Path().apply {
-                addRect(Rect(0f, 0f, size.width, size.height))
-            }
-            val holePath = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        left = left,
-                        top = top,
-                        right = right,
-                        bottom = bottom,
-                        cornerRadius = CornerRadius(cornerPx, cornerPx)
-                    )
-                )
-            }
-            val scrimPath = Path.combine(PathOperation.Difference, outerPath, holePath)
-            drawPath(scrimPath, color = Color.Black.copy(alpha = 0.62f))
+                    val outerPath = Path().apply {
+                        addRect(Rect(0f, 0f, size.width, size.height))
+                    }
+                    val holePath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                left = left,
+                                top = top,
+                                right = right,
+                                bottom = bottom,
+                                cornerRadius = CornerRadius(cornerPx, cornerPx)
+                            )
+                        )
+                    }
+                    val scrimPath = Path.combine(PathOperation.Difference, outerPath, holePath)
+                    val gridColor = Color.White.copy(alpha = 0.28f)
+                    val gridStroke = 1.dp.toPx()
+                    val borderStroke = Stroke(width = 2.dp.toPx())
+                    val borderColor = scheme.primary
 
-            val gridColor = Color.White.copy(alpha = 0.28f)
-            val gridStroke = 1.dp.toPx()
-            drawLine(gridColor, Offset(left + cropWPx / 3f, top), Offset(left + cropWPx / 3f, bottom), gridStroke)
-            drawLine(gridColor, Offset(left + 2f * cropWPx / 3f, top), Offset(left + 2f * cropWPx / 3f, bottom), gridStroke)
-            drawLine(gridColor, Offset(left, top + cropHPx / 3f), Offset(right, top + cropHPx / 3f), gridStroke)
-            drawLine(gridColor, Offset(left, top + 2f * cropHPx / 3f), Offset(right, top + 2f * cropHPx / 3f), gridStroke)
-
-            drawRoundRect(
-                color = scheme.primary,
-                topLeft = Offset(left, top),
-                size = Size(cropWPx, cropHPx),
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = 2.dp.toPx())
-            )
-        }
+                    onDrawBehind {
+                        drawPath(scrimPath, color = Color.Black.copy(alpha = 0.62f))
+                        drawLine(gridColor, Offset(left + cropWPx / 3f, top), Offset(left + cropWPx / 3f, bottom), gridStroke)
+                        drawLine(gridColor, Offset(left + 2f * cropWPx / 3f, top), Offset(left + 2f * cropWPx / 3f, bottom), gridStroke)
+                        drawLine(gridColor, Offset(left, top + cropHPx / 3f), Offset(right, top + cropHPx / 3f), gridStroke)
+                        drawLine(gridColor, Offset(left, top + 2f * cropHPx / 3f), Offset(right, top + 2f * cropHPx / 3f), gridStroke)
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(left, top),
+                            size = Size(cropWPx, cropHPx),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            style = borderStroke
+                        )
+                    }
+                }
+        )
     }
 }
 
@@ -847,7 +865,11 @@ private fun EditorVideoPreview(
         val mp = player ?: return@LaunchedEffect
         if (!isPrepared) return@LaunchedEffect
         try {
-            mp.seekTo(target.toInt())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                mp.seekTo(target, MediaPlayer.SEEK_CLOSEST_SYNC)
+            } else {
+                mp.seekTo(target.toInt())
+            }
             latestOnPlayhead(target)
         } catch (_: Exception) {
         }
@@ -859,20 +881,23 @@ private fun EditorVideoPreview(
         if (!isPrepared) return@LaunchedEffect
         while (isActive) {
             try {
-                val pos = mp.currentPosition.toLong()
-                latestOnPlayhead(pos)
-                val end = latestTrimEnd
-                val start = latestTrimStart
-                if (end > start && pos >= end) {
-                    mp.seekTo(start.toInt())
-                    if (latestIsPlaying && !mp.isPlaying) {
-                        mp.start()
+                if (latestIsPlaying && mp.isPlaying) {
+                    val pos = mp.currentPosition.toLong()
+                    latestOnPlayhead(pos)
+                    val end = latestTrimEnd
+                    val start = latestTrimStart
+                    if (end > start && pos >= end) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            mp.seekTo(start, MediaPlayer.SEEK_CLOSEST_SYNC)
+                        } else {
+                            mp.seekTo(start.toInt())
+                        }
                     }
                 }
             } catch (_: Exception) {
                 break
             }
-            delay(60L)
+            delay(80L)
         }
     }
 
@@ -984,11 +1009,12 @@ private fun VideoTrimSection(
     maxDurationMs: Long,
     trimStartMs: Long,
     trimEndMs: Long,
-    playheadMs: Long,
+    playheadMsProvider: () -> Long,
     isPlaying: Boolean,
     thumbnails: List<Bitmap>,
     onTogglePlay: () -> Unit,
-    onTrimChanged: (startMs: Long, endMs: Long, seekToMs: Long) -> Unit
+    onDragStateChanged: (Boolean) -> Unit,
+    onTrimChanged: (startMs: Long, endMs: Long, seekToMs: Long?) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val minDurMs = min(MediaBannerProcessor.MIN_VIDEO_DURATION_MS, durationMs)
@@ -1048,6 +1074,7 @@ private fun VideoTrimSection(
         val latestStart by rememberUpdatedState(trimStartMs)
         val latestEnd by rememberUpdatedState(trimEndMs)
         val latestOnTrim by rememberUpdatedState(onTrimChanged)
+        val latestOnDragState by rememberUpdatedState(onDragStateChanged)
         var trackWidthPx by remember { mutableFloatStateOf(1f) }
         val handleTouchPx = with(LocalDensity.current) { 26.dp.toPx() }
 
@@ -1060,8 +1087,12 @@ private fun VideoTrimSection(
                 .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .pointerInput(durationMs, effectiveMaxDurMs) {
                     var dragMode = 0 // 1 = left handle, 2 = right handle, 3 = move window
+                    var lastSeekWallMs = 0L
+                    var lastPreviewTargetMs = 0L
                     detectDragGestures(
                         onDragStart = { downOffset ->
+                            latestOnDragState(true)
+                            lastSeekWallMs = 0L
                             val startX = (latestStart.toFloat() / durationMs) * trackWidthPx
                             val endX = (latestEnd.toFloat() / durationMs) * trackWidthPx
                             val distStart = abs(downOffset.x - startX)
@@ -1074,32 +1105,48 @@ private fun VideoTrimSection(
                                 else -> 2
                             }
                         },
+                        onDragEnd = {
+                            latestOnTrim(latestStart, latestEnd, lastPreviewTargetMs.coerceIn(latestStart, latestEnd))
+                            latestOnDragState(false)
+                        },
+                        onDragCancel = {
+                            latestOnDragState(false)
+                        },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             val deltaMs = ((dragAmount.x / trackWidthPx) * durationMs).toLong()
                             if (deltaMs == 0L) return@detectDragGestures
                             var s = latestStart
                             var e = latestEnd
+                            val now = System.currentTimeMillis()
+                            val allowSeek = (now - lastSeekWallMs) >= 110L
                             when (dragMode) {
                                 1 -> {
                                     s = (s + deltaMs).coerceIn(0L, (e - minDurMs).coerceAtLeast(0L))
                                     if (e - s > effectiveMaxDurMs) {
                                         e = (s + effectiveMaxDurMs).coerceAtMost(durationMs)
                                     }
-                                    latestOnTrim(s, e, s)
+                                    lastPreviewTargetMs = s
+                                    if (allowSeek) lastSeekWallMs = now
+                                    latestOnTrim(s, e, if (allowSeek) s else null)
                                 }
                                 2 -> {
                                     e = (e + deltaMs).coerceIn((s + minDurMs).coerceAtMost(durationMs), durationMs)
                                     if (e - s > effectiveMaxDurMs) {
                                         s = (e - effectiveMaxDurMs).coerceAtLeast(0L)
                                     }
-                                    latestOnTrim(s, e, (e - 200L).coerceAtLeast(s))
+                                    val target = (e - 200L).coerceAtLeast(s)
+                                    lastPreviewTargetMs = target
+                                    if (allowSeek) lastSeekWallMs = now
+                                    latestOnTrim(s, e, if (allowSeek) target else null)
                                 }
                                 3 -> {
                                     val span = (e - s).coerceIn(minDurMs, effectiveMaxDurMs)
                                     val newS = (s + deltaMs).coerceIn(0L, (durationMs - span).coerceAtLeast(0L))
                                     val newE = newS + span
-                                    latestOnTrim(newS, newE, newS)
+                                    lastPreviewTargetMs = newS
+                                    if (allowSeek) lastSeekWallMs = now
+                                    latestOnTrim(newS, newE, if (allowSeek) newS else null)
                                 }
                             }
                         }
@@ -1123,16 +1170,17 @@ private fun VideoTrimSection(
                 }
             }
 
-            // Dimmed outside regions + active selection border + handles + playhead
+            // Dimmed outside regions + active selection border + handles + playhead.
+            // Reading playheadMsProvider() inside Canvas avoids recomposing the editor during playback.
             val startFrac = (trimStartMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
             val endFrac = (trimEndMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, 1f)
-            val playFrac = (playheadMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, endFrac)
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val sx = startFrac * w
                 val ex = endFrac * w
+                val playFrac = (playheadMsProvider().toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(startFrac, endFrac)
                 val px = playFrac * w
 
                 // Dimmed excluded regions

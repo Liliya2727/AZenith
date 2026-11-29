@@ -177,7 +177,7 @@ object MediaBannerProcessor {
         context: Context,
         uri: Uri,
         durationMs: Long,
-        count: Int = 8
+        count: Int = 6
     ): List<Bitmap> = withContext(Dispatchers.IO) {
         if (durationMs <= 0L || count <= 0) return@withContext emptyList()
         val retriever = MediaMetadataRetriever()
@@ -191,8 +191,8 @@ object MediaBannerProcessor {
                     retriever.getScaledFrameAtTime(
                         timeUs,
                         MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        160,
-                        90
+                        120,
+                        68
                     )
                 } catch (_: Throwable) {
                     retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
