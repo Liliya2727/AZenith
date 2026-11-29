@@ -258,7 +258,7 @@ fun MediaBannerEditorDialog(
         )
     ) {
         val dialogView = LocalView.current
-        val isDarkTheme = scheme.surfaceContainerLowest.luminance() < 0.5f
+        val isDarkTheme = scheme.surface.luminance() < 0.5f
         SideEffect {
             val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
             WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
@@ -278,7 +278,7 @@ fun MediaBannerEditorDialog(
 
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = scheme.surfaceContainerLowest
+            color = scheme.surface
         ) {
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
