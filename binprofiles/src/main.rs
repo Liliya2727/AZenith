@@ -19,6 +19,7 @@ mod utils;
 mod chipsets;
 mod profiles;
 mod prefs;
+mod utility;
 
 use std::env;
 use std::path::Path;
@@ -42,6 +43,18 @@ fn main() {
                 prefs::prefsettings();
                 let _ = Command::new("sync").status();
             }
+            // Merged from binutils.
+            "setsgov" => if args.len() > 2 { utility::setsgov(&args[2]) },
+            "setsIO" => if args.len() > 2 { utility::sets_io(&args[2]) },
+            "setsMaliGov" => if args.len() > 2 { utility::sets_mali_gov(&args[2]) },
+            "setthermalcore" => if args.len() > 2 { utility::setthermalcore(&args[2]) },
+            "checkmalipath" => utility::check_mali_path(),
+            "FSTrim" => utility::fstrim(),
+            "enableDND" => utility::enable_dnd(),
+            "disableDND" => utility::disable_dnd(),
+            "setrefreshrates" => if args.len() > 2 { utility::setrefreshrates(&args[2]) },
+            "restartservice" => utility::restartservice(),
+            "setrender" => if args.len() > 2 { utility::setrender(&args[2]) },
             _ => {
                 if Path::new(&args[1]).exists() || args[1].contains('.') {
                     let _ = Command::new(&args[1])
