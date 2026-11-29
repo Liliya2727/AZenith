@@ -315,7 +315,7 @@ private fun LibraryScopeButton(
         onCheckedChange = { if (it) onClick() },
         shapes = shapes,
         // secondaryContainer keeps primaryContainer reserved for tuned app tiles.
-        colors = ToggleButtonDefaults.toggleButtonColors(
+        colors = ToggleButtonDefaults.colors(
             containerColor = scheme.surfaceContainerHigh,
             contentColor = scheme.onSurfaceVariant,
             checkedContainerColor = scheme.secondaryContainer,
