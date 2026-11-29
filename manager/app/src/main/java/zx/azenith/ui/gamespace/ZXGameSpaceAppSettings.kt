@@ -142,6 +142,8 @@ import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSliderItem
 import zx.azenith.ui.component.LeadingIcon
+import zx.azenith.ui.component.BannerAspectPreset
+import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.ZXDropDownState
@@ -1330,38 +1332,36 @@ internal fun ZXGameSpaceWallpaperOverlay(
             prefs.getInt("gamespace_wallpaper_dimming_intensity", 75)
         }
 
+        var pendingEditorUri by remember(pkg) { mutableStateOf<Uri?>(null) }
+
         val imagePicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.PickVisualMedia()
         ) { uri: Uri? ->
             uri?.let { sourceUri ->
-                scope.launch(Dispatchers.IO) {
-                    val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-                    val isVideo = mimeType.startsWith("video/")
-                    val extension = when {
-                        isVideo -> "mp4"
-                        mimeType == "image/gif" -> "gif"
-                        mimeType == "image/png" -> "png"
-                        mimeType == "image/webp" -> "webp"
-                        else -> "jpg"
-                    }
-                    val savedUri = context.saveMediaDirectly(sourceUri, extension)
-                    if (savedUri != null) {
-                        if (isHome) {
-                            context.saveHeaderImage(savedUri)
-                            context.setHomeWallpaperEnabled(true)
-                        } else {
-                            context.setGameWallpaperUri(pkg, savedUri)
-                            context.setGameWallpaperMode(pkg, "custom")
-                            context.setGameWallpaperEnabled(pkg, true)
-                        }
-                        withContext(Dispatchers.Main) {
-                            customUri = savedUri
-                            selectedMode = "custom"
-                            isWallpaperEnabled = true
-                        }
-                    }
-                }
+                pendingEditorUri = sourceUri
             }
+        }
+
+        pendingEditorUri?.let { editUri ->
+            MediaBannerEditorDialog(
+                sourceUri = editUri,
+                defaultAspect = BannerAspectPreset.RATIO_16_9,
+                onDismiss = { pendingEditorUri = null },
+                onSaved = { savedUri ->
+                    if (isHome) {
+                        context.saveHeaderImage(savedUri)
+                        context.setHomeWallpaperEnabled(true)
+                    } else {
+                        context.setGameWallpaperUri(pkg, savedUri)
+                        context.setGameWallpaperMode(pkg, "custom")
+                        context.setGameWallpaperEnabled(pkg, true)
+                    }
+                    customUri = savedUri
+                    selectedMode = "custom"
+                    isWallpaperEnabled = true
+                    pendingEditorUri = null
+                }
+            )
         }
 
         val insets = WindowInsets.displayCutout.asPaddingValues()

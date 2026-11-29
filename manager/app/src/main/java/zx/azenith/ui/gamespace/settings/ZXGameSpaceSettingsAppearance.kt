@@ -137,6 +137,8 @@ import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
+import zx.azenith.ui.component.BannerAspectPreset
+import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaleConfirmationDialog
@@ -186,31 +188,28 @@ internal fun SettingsAppearancePane(
 
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var customWallpaperUri by remember { mutableStateOf(context.getHeaderImage()) }
+    var pendingHomeEditorUri by remember { mutableStateOf<Uri?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let { sourceUri ->
-            coroutineScope.launch(Dispatchers.IO) {
-                val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-                val isVideo = mimeType.startsWith("video/")
-                val extension = when {
-                    isVideo -> "mp4"
-                    mimeType == "image/gif" -> "gif"
-                    mimeType == "image/png" -> "png"
-                    mimeType == "image/webp" -> "webp"
-                    else -> "jpg"
-                }
-                val savedUri = context.saveMediaDirectly(sourceUri, extension)
-                if (savedUri != null) {
-                    context.saveHeaderImage(savedUri)
-                    withContext(Dispatchers.Main) {
-                        customWallpaperUri = savedUri
-                    }
-                }
-            }
+            pendingHomeEditorUri = sourceUri
         }
+    }
+
+    pendingHomeEditorUri?.let { editUri ->
+        MediaBannerEditorDialog(
+            sourceUri = editUri,
+            defaultAspect = BannerAspectPreset.RATIO_16_9,
+            onDismiss = { pendingHomeEditorUri = null },
+            onSaved = { savedUri ->
+                context.saveHeaderImage(savedUri)
+                customWallpaperUri = savedUri
+                pendingHomeEditorUri = null
+            }
+        )
     }
 
     var sidePanelSide by remember {
@@ -1364,29 +1363,27 @@ private fun GameWallpaperSection(
         }
     }
 
+    var pendingBatchEditorUri by remember { mutableStateOf<Uri?>(null) }
+
     val batchImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let { sourceUri ->
-            coroutineScope.launch(Dispatchers.IO) {
-                val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-                val isVideo = mimeType.startsWith("video/")
-                val extension = when {
-                    isVideo -> "mp4"
-                    mimeType == "image/gif" -> "gif"
-                    mimeType == "image/png" -> "png"
-                    mimeType == "image/webp" -> "webp"
-                    else -> "jpg"
-                }
-                val savedUri = context.saveMediaDirectly(sourceUri, extension)
-                if (savedUri != null) {
-                    withContext(Dispatchers.Main) {
-                        pendingBatchUri = savedUri
-                        showBatchDialog = true
-                    }
-                }
-            }
+            pendingBatchEditorUri = sourceUri
         }
+    }
+
+    pendingBatchEditorUri?.let { editUri ->
+        MediaBannerEditorDialog(
+            sourceUri = editUri,
+            defaultAspect = BannerAspectPreset.RATIO_16_9,
+            onDismiss = { pendingBatchEditorUri = null },
+            onSaved = { savedUri ->
+                pendingBatchEditorUri = null
+                pendingBatchUri = savedUri
+                showBatchDialog = true
+            }
+        )
     }
 
     Surface(
