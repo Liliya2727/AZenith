@@ -62,7 +62,9 @@
 // and current_fps is not deleted but holds the single line NO_ACTIVE_GAME, so the manager can
 // tell "no game" from "daemon dead / file missing". The first real reading replaces it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+#[cfg(any(target_pointer_width = "64", test))]
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufReader};
 use std::os::unix::fs::PermissionsExt;
