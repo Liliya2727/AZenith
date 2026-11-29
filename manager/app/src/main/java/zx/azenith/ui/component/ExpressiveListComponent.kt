@@ -575,7 +575,6 @@ fun ExpressiveDropdownItem(
             } else {
                 Log.d("PAD", "dropdown activate ignored title=$title enabled=$latestEnabled")
             }
-            Unit
         }
     }
     var seenMenuState by remember { mutableStateOf(false) }

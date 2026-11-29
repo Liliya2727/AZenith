@@ -1293,10 +1293,19 @@ private fun EditorControlsSection(
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant
             )
-            Slider(
+            val zoomSliderState = rememberSliderState(
                 value = scale,
-                onValueChange = onZoomChange,
-                valueRange = 1f..5f,
+                trackRange = 1f..5f
+            )
+            LaunchedEffect(scale) {
+                if (zoomSliderState.value != scale) zoomSliderState.value = scale
+            }
+            Slider(
+                state = zoomSliderState,
+                onValueChange = {
+                    zoomSliderState.value = it
+                    onZoomChange(it)
+                },
                 modifier = Modifier.weight(1f)
             )
             Text(

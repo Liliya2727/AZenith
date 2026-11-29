@@ -121,6 +121,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -4849,10 +4850,20 @@ private fun PanelSettingSlider(
                 color = if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f)
             )
         }
-        Slider(
+        val sliderState = rememberSliderState(
             value = value.toFloat(),
-            onValueChange = { onValueChanged(it.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
+            trackRange = range.first.toFloat()..range.last.toFloat()
+        )
+        LaunchedEffect(value) {
+            val target = value.toFloat()
+            if (sliderState.value != target) sliderState.value = target
+        }
+        Slider(
+            state = sliderState,
+            onValueChange = {
+                sliderState.value = it
+                onValueChanged(it.roundToInt())
+            },
             enabled = enabled,
             modifier = Modifier.fillMaxWidth()
         )
