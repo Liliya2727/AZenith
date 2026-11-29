@@ -89,8 +89,7 @@ private enum class EnemyType {
 private enum class PowerUpKind(val label: String, val color: Color) {
     SPREAD("SPREAD +1", Color(0xFF4DD0E1)),
     RAPID("RAPID FIRE", Color(0xFFFFD54F)),
-    SHIELD("SHIELD ON", Color(0xFF69F0AE)),
-    PIERCE("PIERCING", Color(0xFFCE93D8))
+    SHIELD("SHIELD ON", Color(0xFF69F0AE))
 }
 
 private class BgShapeParticle(
@@ -117,8 +116,14 @@ private class Bullet(
     var x: Float,
     var y: Float,
     var vx: Float,
-    var vy: Float,
-    var piercing: Boolean
+    var vy: Float
+)
+
+private class EnemyBullet(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float
 )
 
 private class Enemy(
@@ -130,6 +135,7 @@ private class Enemy(
     var maxHp: Int,
     var speed: Float,
     var phase: Float,
+    var shootCooldown: Float,
     var type: EnemyType
 )
 
@@ -174,7 +180,6 @@ private class SpaceShooterEngine(
 
     var spreadLevel: Int = 1
     var rapidTimer: Float = 0f
-    var pierceTimer: Float = 0f
     var hasShield: Boolean = false
 
     var score: Int = 0
@@ -189,6 +194,7 @@ private class SpaceShooterEngine(
     val bgShapes = mutableListOf<BgShapeParticle>()
     val speedLines = mutableListOf<SpeedLine>()
     val bullets = mutableListOf<Bullet>()
+    val enemyBullets = mutableListOf<EnemyBullet>()
     val enemies = mutableListOf<Enemy>()
     val bubbles = mutableListOf<PowerUpBubble>()
     val sparks = mutableListOf<Spark>()
@@ -201,7 +207,6 @@ private class SpaceShooterEngine(
     var hudSpread by mutableIntStateOf(1)
     var hudRapidActive by mutableStateOf(false)
     var hudShieldActive by mutableStateOf(false)
-    var hudPierceActive by mutableStateOf(false)
     var hudPickupText by mutableStateOf<String?>(null)
     var hudPickupColor by mutableStateOf(Color.White)
 
@@ -269,7 +274,6 @@ private class SpaceShooterEngine(
         invulnTimer = 0f
         spreadLevel = 1
         rapidTimer = 0f
-        pierceTimer = 0f
         hasShield = false
         score = 0
         isGameOver = false
@@ -277,6 +281,7 @@ private class SpaceShooterEngine(
         pickupBannerText = null
         pickupBannerTimer = 0f
         bullets.clear()
+        enemyBullets.clear()
         enemies.clear()
         bubbles.clear()
         sparks.clear()
@@ -318,10 +323,6 @@ private class SpaceShooterEngine(
             rapidTimer = (rapidTimer - dt).coerceAtLeast(0f)
             if (rapidTimer == 0f) hudDirty = true
         }
-        if (pierceTimer > 0f) {
-            pierceTimer = (pierceTimer - dt).coerceAtLeast(0f)
-            if (pierceTimer == 0f) hudDirty = true
-        }
         if (pickupBannerTimer > 0f) {
             pickupBannerTimer = (pickupBannerTimer - dt).coerceAtLeast(0f)
             if (pickupBannerTimer == 0f) {
@@ -341,13 +342,13 @@ private class SpaceShooterEngine(
         spawnCooldown -= dt
         if (spawnCooldown <= 0f) {
             spawnWave()
-            val baseInterval = (0.92f - elapsedSec * 0.011f).coerceAtLeast(0.22f)
-            spawnCooldown = baseInterval * (0.78f + Random.nextFloat() * 0.44f)
+            val baseInterval = (0.98f - elapsedSec * 0.010f).coerceAtLeast(0.26f)
+            spawnCooldown = baseInterval * (0.80f + Random.nextFloat() * 0.42f)
         }
 
-        // Safety bubble timer so player regularly gets upgrades
+        // Safety bubble timer so player regularly gets upgrades (reduced frequency)
         bubbleSafetyTimer += dt
-        if (bubbleSafetyTimer >= 13.5f) {
+        if (bubbleSafetyTimer >= 18f) {
             bubbleSafetyTimer = 0f
             spawnBubble(
                 x = (36f * density) + Random.nextFloat() * (width - 72f * density).coerceAtLeast(1f),
@@ -355,7 +356,7 @@ private class SpaceShooterEngine(
             )
         }
 
-        // Update bullets
+        // Update player bullets
         val bIter = bullets.iterator()
         while (bIter.hasNext()) {
             val b = bIter.next()
@@ -366,8 +367,42 @@ private class SpaceShooterEngine(
             }
         }
 
-        // Update power-up bubbles & pickup check
         val shipRadius = 18f * density
+
+        // Update enemy bullets (red projectiles) & check player hit
+        val ebIter = enemyBullets.iterator()
+        while (ebIter.hasNext()) {
+            val eb = ebIter.next()
+            eb.x += eb.vx * dt
+            eb.y += eb.vy * dt
+            if (eb.y > height + 30f * density || eb.x < -30f * density || eb.x > width + 30f * density) {
+                ebIter.remove()
+                continue
+            }
+            val distShip = hypot(eb.x - shipX, eb.y - shipY)
+            if (distShip <= shipRadius * 0.78f + 5f * density && invulnTimer <= 0f) {
+                ebIter.remove()
+                if (hasShield) {
+                    hasShield = false
+                    invulnTimer = 1.25f
+                    emitSparks(shipX, shipY, PowerUpKind.SHIELD.color, 18)
+                    onHaptic(true)
+                    hudDirty = true
+                } else {
+                    isGameOver = true
+                    emitSparks(shipX, shipY, Color(0xFFFF3B30), 28)
+                    onHaptic(true)
+                    hudDirty = true
+                    break
+                }
+            }
+        }
+        if (isGameOver) {
+            syncHud()
+            return
+        }
+
+        // Update power-up bubbles & pickup check
         val bubIter = bubbles.iterator()
         while (bubIter.hasNext()) {
             val bub = bubIter.next()
@@ -392,8 +427,21 @@ private class SpaceShooterEngine(
             val e = eIter.next()
             e.y += e.speed * dt
             if (e.type == EnemyType.STRIKER) {
-                e.phase += dt * 3.2f
-                e.x = (e.baseX + sin(e.phase) * 52f * density).coerceIn(e.radius, width - e.radius)
+                e.phase += dt * 2.4f
+                e.x = (e.baseX + sin(e.phase) * 42f * density).coerceIn(e.radius, width - e.radius)
+            }
+
+            // Enemy firing (red bullets) while safely in upper/mid screen
+            if (e.y in (28f * density)..(height * 0.65f)) {
+                e.shootCooldown -= dt
+                if (e.shootCooldown <= 0f) {
+                    spawnEnemyShot(e)
+                    e.shootCooldown = when (e.type) {
+                        EnemyType.SCOUT -> 2.6f + Random.nextFloat() * 1.4f
+                        EnemyType.STRIKER -> 2.0f + Random.nextFloat() * 1.1f
+                        EnemyType.HEAVY -> 2.2f + Random.nextFloat() * 1.1f
+                    }
+                }
             }
 
             // Bullet hits
@@ -406,9 +454,7 @@ private class SpaceShooterEngine(
                 val hitR = e.radius + 6f * density
                 if (dx * dx + dy * dy <= hitR * hitR) {
                     e.hp -= 1
-                    if (!b.piercing) {
-                        hitIter.remove()
-                    }
+                    hitIter.remove()
                     emitSparks(b.x, b.y, Color.White, 4)
                     if (e.hp <= 0) {
                         destroyed = true
@@ -435,7 +481,7 @@ private class SpaceShooterEngine(
                     EnemyType.HEAVY -> Color(0xFFEA80FC)
                 }
                 emitSparks(e.x, e.y, burstColor, if (e.type == EnemyType.HEAVY) 16 else 9)
-                if (Random.nextFloat() < if (e.type == EnemyType.HEAVY) 0.35f else 0.14f) {
+                if (Random.nextFloat() < if (e.type == EnemyType.HEAVY) 0.26f else 0.10f) {
                     bubbleSafetyTimer = 0f
                     spawnBubble(e.x, e.y)
                 }
@@ -512,27 +558,49 @@ private class SpaceShooterEngine(
     private fun spawnBullets() {
         val bulletSpeed = -680f * density
         val noseY = shipY - 22f * density
-        val piercing = pierceTimer > 0f
         when (spreadLevel) {
             1 -> {
-                bullets.add(Bullet(shipX, noseY, 0f, bulletSpeed, piercing))
+                bullets.add(Bullet(shipX, noseY, 0f, bulletSpeed))
             }
             2 -> {
                 val off = 9f * density
-                bullets.add(Bullet(shipX - off, noseY + 4f * density, -22f * density, bulletSpeed, piercing))
-                bullets.add(Bullet(shipX + off, noseY + 4f * density, 22f * density, bulletSpeed, piercing))
+                bullets.add(Bullet(shipX - off, noseY + 4f * density, -22f * density, bulletSpeed))
+                bullets.add(Bullet(shipX + off, noseY + 4f * density, 22f * density, bulletSpeed))
             }
             3 -> {
-                bullets.add(Bullet(shipX, noseY, 0f, bulletSpeed, piercing))
-                bullets.add(Bullet(shipX - 8f * density, noseY + 4f * density, -95f * density, bulletSpeed * 0.97f, piercing))
-                bullets.add(Bullet(shipX + 8f * density, noseY + 4f * density, 95f * density, bulletSpeed * 0.97f, piercing))
+                bullets.add(Bullet(shipX, noseY, 0f, bulletSpeed))
+                bullets.add(Bullet(shipX - 8f * density, noseY + 4f * density, -95f * density, bulletSpeed * 0.97f))
+                bullets.add(Bullet(shipX + 8f * density, noseY + 4f * density, 95f * density, bulletSpeed * 0.97f))
             }
             else -> {
                 val off = 7f * density
-                bullets.add(Bullet(shipX - off, noseY, -36f * density, bulletSpeed, piercing))
-                bullets.add(Bullet(shipX + off, noseY, 36f * density, bulletSpeed, piercing))
-                bullets.add(Bullet(shipX - off * 1.8f, noseY + 5f * density, -130f * density, bulletSpeed * 0.95f, piercing))
-                bullets.add(Bullet(shipX + off * 1.8f, noseY + 5f * density, 130f * density, bulletSpeed * 0.95f, piercing))
+                bullets.add(Bullet(shipX - off, noseY, -36f * density, bulletSpeed))
+                bullets.add(Bullet(shipX + off, noseY, 36f * density, bulletSpeed))
+                bullets.add(Bullet(shipX - off * 1.8f, noseY + 5f * density, -130f * density, bulletSpeed * 0.95f))
+                bullets.add(Bullet(shipX + off * 1.8f, noseY + 5f * density, 130f * density, bulletSpeed * 0.95f))
+            }
+        }
+    }
+
+    private fun spawnEnemyShot(e: Enemy) {
+        val baseVy = (240f + min(elapsedSec * 2.2f, 110f)) * density
+        val muzzleY = e.y + e.radius * 0.85f
+        when (e.type) {
+            EnemyType.SCOUT -> {
+                if (elapsedSec >= 6f) {
+                    enemyBullets.add(EnemyBullet(e.x, muzzleY, 0f, baseVy))
+                }
+            }
+            EnemyType.STRIKER -> {
+                val dx = shipX - e.x
+                val dy = (shipY - muzzleY).coerceAtLeast(60f * density)
+                val aimVx = ((dx / dy) * baseVy * 0.55f).coerceIn(-130f * density, 130f * density)
+                enemyBullets.add(EnemyBullet(e.x, muzzleY, aimVx, baseVy * 1.05f))
+            }
+            EnemyType.HEAVY -> {
+                val spreadVx = 70f * density
+                enemyBullets.add(EnemyBullet(e.x - 8f * density, muzzleY, -spreadVx, baseVy * 0.95f))
+                enemyBullets.add(EnemyBullet(e.x + 8f * density, muzzleY, spreadVx, baseVy * 0.95f))
             }
         }
     }
@@ -543,7 +611,7 @@ private class SpaceShooterEngine(
             elapsedSec > 18f && Random.nextFloat() < 0.4f -> 2
             else -> 1
         }
-        val spdScale = 1f + min(elapsedSec * 0.02f, 1.35f)
+        val spdScale = 1f + min(elapsedSec * 0.013f, 0.95f)
         repeat(count) { idx ->
             val roll = Random.nextFloat()
             val type = when {
@@ -562,9 +630,14 @@ private class SpaceShooterEngine(
                 EnemyType.HEAVY -> 3 + (elapsedSec / 22f).toInt()
             }
             val speed = when (type) {
-                EnemyType.SCOUT -> (175f + Random.nextFloat() * 75f) * density * spdScale
-                EnemyType.STRIKER -> (140f + Random.nextFloat() * 55f) * density * spdScale
-                EnemyType.HEAVY -> (95f + Random.nextFloat() * 35f) * density * spdScale
+                EnemyType.SCOUT -> (125f + Random.nextFloat() * 50f) * density * spdScale
+                EnemyType.STRIKER -> (100f + Random.nextFloat() * 40f) * density * spdScale
+                EnemyType.HEAVY -> (70f + Random.nextFloat() * 25f) * density * spdScale
+            }
+            val initShootCd = when (type) {
+                EnemyType.SCOUT -> 1.4f + Random.nextFloat() * 1.4f
+                EnemyType.STRIKER -> 1.1f + Random.nextFloat() * 1.0f
+                EnemyType.HEAVY -> 1.2f + Random.nextFloat() * 1.0f
             }
             val x = radius + Random.nextFloat() * (width - radius * 2f).coerceAtLeast(1f)
             val y = -radius - idx * 28f * density
@@ -578,6 +651,7 @@ private class SpaceShooterEngine(
                     maxHp = hp,
                     speed = speed,
                     phase = Random.nextFloat() * (2f * PI.toFloat()),
+                    shootCooldown = initShootCd,
                     type = type
                 )
             )
@@ -592,14 +666,13 @@ private class SpaceShooterEngine(
             }
             add(PowerUpKind.RAPID)
             if (!hasShield) add(PowerUpKind.SHIELD)
-            add(PowerUpKind.PIERCE)
         }
         val kind = candidates[Random.nextInt(candidates.size)]
         bubbles.add(
             PowerUpBubble(
                 x = x.coerceIn(24f * density, (width - 24f * density).coerceAtLeast(24f * density)),
                 y = y,
-                vy = 105f * density,
+                vy = 95f * density,
                 phase = Random.nextFloat() * 6.28f,
                 kind = kind
             )
@@ -623,15 +696,11 @@ private class SpaceShooterEngine(
                 }
             }
             PowerUpKind.RAPID -> {
-                rapidTimer = 8.5f
+                rapidTimer = 8.0f
                 pickupBannerText = kind.label
             }
             PowerUpKind.SHIELD -> {
                 hasShield = true
-                pickupBannerText = kind.label
-            }
-            PowerUpKind.PIERCE -> {
-                pierceTimer = 7.5f
                 pickupBannerText = kind.label
             }
         }
@@ -666,7 +735,6 @@ private class SpaceShooterEngine(
         hudSpread = spreadLevel
         hudRapidActive = rapidTimer > 0f
         hudShieldActive = hasShield
-        hudPierceActive = pierceTimer > 0f
         hudPickupText = pickupBannerText
         hudPickupColor = pickupBannerColor
     }
@@ -783,15 +851,31 @@ fun ZenithSpaceShooterContent(
                 drawPowerUpBubble(bub, d)
             }
 
-            // 4. Bullets
+            // 4. Player Bullets
             for (b in engine.bullets) {
-                val bulletColor = if (b.piercing) PowerUpKind.PIERCE.color else Color.White
-                val len = if (b.piercing) 18f * d else 11f * d
                 drawLine(
-                    color = bulletColor,
+                    color = Color.White,
                     start = Offset(b.x, b.y),
-                    end = Offset(b.x, b.y + len),
-                    strokeWidth = if (b.piercing) 2.8f * d else 2.1f * d,
+                    end = Offset(b.x, b.y + 11f * d),
+                    strokeWidth = 2.1f * d,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // 4b. Enemy Bullets (red projectiles)
+            for (eb in engine.enemyBullets) {
+                drawLine(
+                    color = Color(0xFFFF3B30).copy(alpha = 0.32f),
+                    start = Offset(eb.x, eb.y),
+                    end = Offset(eb.x, eb.y - 12f * d),
+                    strokeWidth = 5.2f * d,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFFF3B30),
+                    start = Offset(eb.x, eb.y),
+                    end = Offset(eb.x, eb.y - 11f * d),
+                    strokeWidth = 2.3f * d,
                     cap = StrokeCap.Round
                 )
             }
@@ -865,9 +949,6 @@ fun ZenithSpaceShooterContent(
                     }
                     if (engine.hudShieldActive) {
                         HudFeatPill("SHIELD", PowerUpKind.SHIELD.color)
-                    }
-                    if (engine.hudPierceActive) {
-                        HudFeatPill("PIERCE", PowerUpKind.PIERCE.color)
                     }
                 }
             }
@@ -1266,17 +1347,6 @@ private fun DrawScope.drawPowerUpBubble(bub: PowerUpBubble, d: Float) {
                 lineTo(bub.x - 4.5f * d, bub.y + 3f * d)
                 lineTo(bub.x - 5.5f * d, bub.y - 3.5f * d)
                 close()
-            }
-            drawPath(p, color = c, style = iconStroke)
-        }
-        PowerUpKind.PIERCE -> {
-            // Spear bolt
-            val p = Path().apply {
-                moveTo(bub.x, bub.y - 7f * d)
-                lineTo(bub.x, bub.y + 7f * d)
-                moveTo(bub.x - 4.5f * d, bub.y - 2.5f * d)
-                lineTo(bub.x, bub.y - 7f * d)
-                lineTo(bub.x + 4.5f * d, bub.y - 2.5f * d)
             }
             drawPath(p, color = c, style = iconStroke)
         }
