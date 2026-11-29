@@ -30,7 +30,6 @@ tracing = "1.3.0"
 coil = "2.7.0"
 media3 = "1.3.0"
 appiconloader-coil = "1.5.0"
-ucrop = "2.2.11-native"
 
 # Baseline profile
 #
@@ -87,7 +86,6 @@ coil-gif = { group = "io.coil-kt", name = "coil-gif", version.ref = "coil" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 me-zhanghai-android-appiconloader-coil = { group = "me.zhanghai.android.appiconloader", name = "appiconloader-coil", version.ref = "appiconloader-coil" }
-yalantis-ucrop = { group = "com.github.yalantis", name = "ucrop", version.ref = "ucrop" }
 
 # StringFog (Security)
 stringfog-xor = { group = "com.github.megatronking.stringfog", name = "xor", version.ref = "stringfogXor" }

@@ -144,7 +144,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.tracing)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.yalantis.ucrop)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.transition)
     implementation(libs.kotlinx.serialization.json)

@@ -82,11 +82,6 @@
             android:name=".ui.gamespace.ZXFloatingAppRootService"
             android:exported="false"
             tools:ignore="Instantiatable" />
-        
-        <activity
-            android:name="com.yalantis.ucrop.UCropActivity"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
 
         <activity
             android:name=".MainActivity"
