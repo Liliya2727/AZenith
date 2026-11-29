@@ -27,6 +27,38 @@ private const val PREFS_NAME = "settings"
 private const val KEY_HEADER_IMAGE = "header_image_uri"
 private const val KEY_ENABLE_BANNER = "enable_banner_image"
 private const val KEY_BANNER_GRADIENT_ALPHA = "banner_gradient_alpha"
+private const val KEY_MEDIA_TRANSFORM_PREFIX = "media_transform_"
+
+private fun mediaTransformKey(uriString: String): String {
+    val fileName = Uri.parse(uriString).lastPathSegment?.takeIf { it.isNotBlank() }
+        ?: uriString.hashCode().toString()
+    return KEY_MEDIA_TRANSFORM_PREFIX + fileName
+}
+
+fun Context.saveMediaTransform(uriString: String, transform: MediaBannerTransform) {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val key = mediaTransformKey(uriString)
+    if (transform.isIdentity) {
+        prefs.edit().remove(key).apply()
+    } else {
+        prefs.edit().putString(key, transform.serialize()).apply()
+    }
+}
+
+fun Context.getMediaTransform(uriString: String?): MediaBannerTransform {
+    if (uriString.isNullOrBlank()) return MediaBannerTransform()
+    val raw = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(mediaTransformKey(uriString), null)
+    return MediaBannerTransform.deserialize(raw) ?: MediaBannerTransform()
+}
+
+fun Context.clearMediaTransform(uriString: String?) {
+    if (uriString.isNullOrBlank()) return
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(mediaTransformKey(uriString))
+        .apply()
+}
 
 fun Context.saveMediaDirectly(sourceUri: Uri, extension: String): String? {
     return try {
@@ -64,6 +96,7 @@ private fun Context.deleteOldBannerFile(uriString: String?, excludingKey: String
         if (file.exists() && file.absolutePath.startsWith(filesDir.absolutePath)) {
             file.delete()
         }
+        clearMediaTransform(uriString)
     } catch (e: Exception) {
         e.printStackTrace()
     }

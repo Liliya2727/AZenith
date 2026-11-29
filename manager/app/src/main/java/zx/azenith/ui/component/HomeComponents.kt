@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -78,14 +79,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
@@ -97,10 +101,13 @@ import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zx.azenith.R
+import zx.azenith.ui.util.MediaBannerProcessor
+import zx.azenith.ui.util.MediaBannerTransform
 import zx.azenith.ui.util.getAppVersion
 import zx.azenith.ui.util.getBannerGradientAlpha
 import zx.azenith.ui.util.getChipsetName
 import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.getMediaTransform
 import zx.azenith.ui.util.getRealDeviceName
 import zx.azenith.ui.util.getSELinuxStatus
 import zx.azenith.ui.theme.currentPersonalization
@@ -133,97 +140,139 @@ fun MediaBannerRenderer(
     }
 
     val isVideo = mimeType.startsWith("video/")
+    val transform = remember(uriString) { context.getMediaTransform(uriString) }
 
     if (isVideo) {
-        var isVideoReady by remember { mutableStateOf(false) }
+        key(uriString) {
+            var isVideoReady by remember { mutableStateOf(false) }
+            var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
-        val videoAlpha by animateFloatAsState(
-            targetValue = if (isVideoReady) 1f else 0f,
-            animationSpec = tween(500),
-            label = "videoFade"
-        )
+            val videoAlpha by animateFloatAsState(
+                targetValue = if (isVideoReady) 1f else 0f,
+                animationSpec = tween(500),
+                label = "videoFade"
+            )
 
-        Box(modifier = modifier) {
-            if (!isVideoReady) {
-                CircularWavyProgressIndicator(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.primary
-                )
+            // Fallback loop guard when a video was saved with playback trim bounds
+            // (e.g. if lossless muxer trim could not handle an uncommon container).
+            val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
+            val trimEndMs = transform.trimEndMs
+            LaunchedEffect(activePlayer, trimStartMs, trimEndMs) {
+                val player = activePlayer ?: return@LaunchedEffect
+                if (trimEndMs > trimStartMs) {
+                    while (isActive) {
+                        try {
+                            if (player.isPlaying) {
+                                val pos = player.currentPosition.toLong()
+                                if (pos >= trimEndMs || pos < trimStartMs - 250L) {
+                                    player.seekTo(trimStartMs.toInt())
+                                }
+                            }
+                        } catch (_: Exception) {
+                            break
+                        }
+                        delay(100L)
+                    }
+                }
             }
 
-            AndroidView(
-                factory = { ctx ->
-                    val textureView = TextureView(ctx)
-                    
-                    textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        var mediaPlayer: MediaPlayer? = null
+            Box(modifier = modifier.clipToBounds()) {
+                if (!isVideoReady) {
+                    CircularWavyProgressIndicator(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .align(Alignment.Center),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
-                        override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-                            val surface = Surface(surfaceTexture)
-                            mediaPlayer = MediaPlayer().apply {
-                                setDataSource(ctx, uri)
-                                setSurface(surface)
-                                isLooping = true
-                                setVolume(0f, 0f)
+                AndroidView(
+                    factory = { ctx ->
+                        val textureView = TextureView(ctx)
+                        var knownVideoW = 0
+                        var knownVideoH = 0
 
-                                setOnInfoListener { _, what, _ ->
-                                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                                        isVideoReady = true 
-                                        true
-                                    } else {
-                                        false
+                        fun applyVideoMatrix(viewW: Int, viewH: Int) {
+                            if (viewW <= 0 || viewH <= 0 || knownVideoW <= 0 || knownVideoH <= 0) return
+                            val matrix = MediaBannerProcessor.buildTextureViewMatrix(
+                                viewWidth = viewW.toFloat(),
+                                viewHeight = viewH.toFloat(),
+                                videoWidth = knownVideoW.toFloat(),
+                                videoHeight = knownVideoH.toFloat(),
+                                transform = transform
+                            )
+                            textureView.setTransform(matrix)
+                        }
+
+                        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            var mediaPlayer: MediaPlayer? = null
+
+                            override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                                val surface = Surface(surfaceTexture)
+                                mediaPlayer = MediaPlayer().apply {
+                                    try {
+                                        setDataSource(ctx, uri)
+                                        setSurface(surface)
+                                        isLooping = true
+                                        setVolume(0f, 0f)
+
+                                        setOnInfoListener { _, what, _ ->
+                                            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                                                isVideoReady = true
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+
+                                        setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
+                                            knownVideoW = videoWidth
+                                            knownVideoH = videoHeight
+                                            applyVideoMatrix(textureView.width, textureView.height)
+                                        }
+
+                                        setOnPreparedListener { mp ->
+                                            if (trimStartMs > 0L) {
+                                                try {
+                                                    mp.seekTo(trimStartMs.toInt())
+                                                } catch (_: Exception) {
+                                                }
+                                            }
+                                            mp.start()
+                                            activePlayer = mp
+                                        }
+
+                                        prepareAsync()
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
                                     }
                                 }
-
-                                setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
-                                    val viewWidth = textureView.width.toFloat()
-                                    val viewHeight = textureView.height.toFloat()
-                                    
-                                    if (viewWidth == 0f || viewHeight == 0f || videoWidth == 0 || videoHeight == 0) return@setOnVideoSizeChangedListener
-
-                                    val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
-                                    val viewRatio = viewWidth / viewHeight
-
-                                    val scaleX: Float
-                                    val scaleY: Float
-
-                                    if (videoRatio > viewRatio) {
-                                        scaleX = (viewHeight * videoRatio) / viewWidth
-                                        scaleY = 1f
-                                    } else {
-                                        scaleX = 1f
-                                        scaleY = (viewWidth / videoRatio) / viewHeight
-                                    }
-
-                                    val matrix = Matrix()
-                                    matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
-                                    textureView.setTransform(matrix)
-                                }
-
-                                prepareAsync() 
-                                setOnPreparedListener { start() } 
                             }
+
+                            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                                applyVideoMatrix(width, height)
+                            }
+
+                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                activePlayer = null
+                                try {
+                                    mediaPlayer?.release()
+                                } catch (_: Exception) {
+                                }
+                                mediaPlayer = null
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
                         }
 
-                        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
-                        
-                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                            mediaPlayer?.release()
-                            mediaPlayer = null
-                            return true
-                        }
-                        
-                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
-                    }
-                    
-                    textureView
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(videoAlpha) 
-            )
+                        textureView
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(videoAlpha)
+                )
+            }
         }
     } else {
         val imageLoader = remember {
@@ -238,13 +287,41 @@ fun MediaBannerRenderer(
                 .build()
         }
 
-        AsyncImage(
-            model = uri,
-            imageLoader = imageLoader,
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
+        if (transform.isIdentity) {
+            AsyncImage(
+                model = uri,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                modifier = modifier,
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            var boxSize by remember { mutableStateOf(IntSize.Zero) }
+            Box(
+                modifier = modifier
+                    .clipToBounds()
+                    .onSizeChanged { boxSize = it }
+            ) {
+                AsyncImage(
+                    model = uri,
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = transform.scale.coerceIn(1f, 5f)
+                            scaleX = s * if (transform.flipX) -1f else 1f
+                            scaleY = s * if (transform.flipY) -1f else 1f
+                            rotationZ = transform.rotationDeg.toFloat()
+                            if (boxSize.width > 0 && boxSize.height > 0) {
+                                translationX = transform.offsetXNorm * boxSize.width
+                                translationY = transform.offsetYNorm * boxSize.height
+                            }
+                        }
+                )
+            }
+        }
     }
 }
 
