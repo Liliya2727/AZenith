@@ -22,6 +22,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.GZIPInputStream
 
 
 fun getRealDeviceName(context: Context): String {
@@ -47,7 +48,7 @@ fun getRealDeviceName(context: Context): String {
     if (!dbFile.exists()) {
         try {
             dbFile.parentFile?.mkdirs()
-            context.assets.open(dbName).use { input ->
+            GZIPInputStream(context.assets.open("$dbName.gz")).use { input ->
                 FileOutputStream(dbFile).use { output ->
                     input.copyTo(output)
                 }
