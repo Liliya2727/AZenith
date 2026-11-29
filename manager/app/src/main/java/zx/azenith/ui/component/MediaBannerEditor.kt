@@ -53,9 +53,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -577,14 +584,23 @@ private fun EditorCropStage(
         return
     }
 
+    val density = LocalDensity.current
+    val currentOnGesture by rememberUpdatedState(onTransformGesture)
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .clipToBounds()
+            .pointerInput(sourceUri, aspectRatio) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    currentOnGesture(pan, zoom)
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
-        val availW = maxWidth
-        val availH = maxHeight
+        val stagePad = 16.dp
+        val availW = (maxWidth - stagePad * 2).coerceAtLeast(1.dp)
+        val availH = (maxHeight - stagePad * 2).coerceAtLeast(1.dp)
         val availRatio = if (availH > 0.dp) availW / availH else 1f
         val (boxW, boxH) = if (availRatio > aspectRatio) {
             (availH * aspectRatio) to availH
@@ -592,94 +608,105 @@ private fun EditorCropStage(
             availW to (availW / aspectRatio)
         }
 
-        val currentOnGesture by rememberUpdatedState(onTransformGesture)
+        val cropWPx = with(density) { boxW.toPx() }.coerceAtLeast(1f)
+        val cropHPx = with(density) { boxH.toPx() }.coerceAtLeast(1f)
 
-        Box(
-            modifier = Modifier
-                .size(boxW, boxH)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black)
-                .onSizeChanged(onCropBoxSized)
-                .pointerInput(sourceUri, aspectRatio) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        currentOnGesture(pan, zoom)
-                    }
-                }
-        ) {
-            when (probeInfo.kind) {
-                BannerMediaKind.VIDEO -> {
-                    EditorVideoPreview(
-                        sourceUri = sourceUri,
-                        transform = transform,
-                        trimStartMs = trimStartMs,
-                        trimEndMs = trimEndMs,
-                        isPlaying = isPlaying,
-                        seekRequestMs = seekRequestMs,
-                        onSeekHandled = onSeekHandled,
-                        onPlayheadChanged = onPlayheadChanged
-                    )
-                }
-                BannerMediaKind.IMAGE, BannerMediaKind.GIF -> {
-                    val imageLoader = remember {
-                        ImageLoader.Builder(context)
-                            .components {
-                                if (Build.VERSION.SDK_INT >= 28) {
-                                    add(ImageDecoderDecoder.Factory())
-                                } else {
-                                    add(GifDecoder.Factory())
-                                }
+        LaunchedEffect(cropWPx, cropHPx) {
+            onCropBoxSized(IntSize(cropWPx.toInt(), cropHPx.toInt()))
+        }
+
+        // Layer 1: Full-stage unclipped media preview (visible outside the 2:1 crop box)
+        when (probeInfo.kind) {
+            BannerMediaKind.VIDEO -> {
+                EditorVideoPreview(
+                    sourceUri = sourceUri,
+                    transform = transform,
+                    cropWidthPx = cropWPx,
+                    cropHeightPx = cropHPx,
+                    trimStartMs = trimStartMs,
+                    trimEndMs = trimEndMs,
+                    isPlaying = isPlaying,
+                    seekRequestMs = seekRequestMs,
+                    onSeekHandled = onSeekHandled,
+                    onPlayheadChanged = onPlayheadChanged
+                )
+            }
+            BannerMediaKind.IMAGE, BannerMediaKind.GIF -> {
+                val imageLoader = remember {
+                    ImageLoader.Builder(context)
+                        .components {
+                            if (Build.VERSION.SDK_INT >= 28) {
+                                add(ImageDecoderDecoder.Factory())
+                            } else {
+                                add(GifDecoder.Factory())
                             }
-                            .build()
-                    }
-                    var innerSize by remember { mutableStateOf(IntSize.Zero) }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clipToBounds()
-                            .onSizeChanged { innerSize = it }
-                    ) {
-                        AsyncImage(
-                            model = sourceUri,
-                            imageLoader = imageLoader,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val s = transform.scale.coerceIn(1f, 5f)
-                                    scaleX = s * if (transform.flipX) -1f else 1f
-                                    scaleY = s * if (transform.flipY) -1f else 1f
-                                    rotationZ = transform.rotationDeg.toFloat()
-                                    if (innerSize.width > 0 && innerSize.height > 0) {
-                                        translationX = transform.offsetXNorm * innerSize.width
-                                        translationY = transform.offsetYNorm * innerSize.height
-                                    }
-                                }
-                        )
-                    }
+                        }
+                        .build()
                 }
-            }
+                val rot = ((transform.rotationDeg % 360) + 360) % 360
+                val effW = if (rot % 180 == 0) probeInfo.width.toFloat() else probeInfo.height.toFloat()
+                val effH = if (rot % 180 == 0) probeInfo.height.toFloat() else probeInfo.width.toFloat()
+                val baseScale = max(cropWPx / effW.coerceAtLeast(1f), cropHPx / effH.coerceAtLeast(1f))
+                val imgBaseW = with(density) { (probeInfo.width * baseScale).toDp() }
+                val imgBaseH = with(density) { (probeInfo.height * baseScale).toDp() }
 
-            // Rule-of-thirds crop grid + frame border
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val gridColor = Color.White.copy(alpha = 0.28f)
-                val stroke = 1.dp.toPx()
-                val w = size.width
-                val h = size.height
-                drawLine(gridColor, Offset(w / 3f, 0f), Offset(w / 3f, h), stroke)
-                drawLine(gridColor, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), stroke)
-                drawLine(gridColor, Offset(0f, h / 3f), Offset(w, h / 3f), stroke)
-                drawLine(gridColor, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), stroke)
+                AsyncImage(
+                    model = sourceUri,
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .requiredSize(imgBaseW, imgBaseH)
+                        .graphicsLayer {
+                            val s = transform.scale.coerceIn(1f, 5f)
+                            scaleX = s * if (transform.flipX) -1f else 1f
+                            scaleY = s * if (transform.flipY) -1f else 1f
+                            rotationZ = transform.rotationDeg.toFloat()
+                            translationX = transform.offsetXNorm * cropWPx
+                            translationY = transform.offsetYNorm * cropHPx
+                        }
+                )
             }
+        }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(
-                        width = 2.dp,
-                        color = scheme.primary,
-                        shape = RoundedCornerShape(16.dp)
+        // Layer 2: Dimmed scrim outside the 2:1 crop frame + rule-of-thirds grid + rounded border
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val left = (size.width - cropWPx) / 2f
+            val top = (size.height - cropHPx) / 2f
+            val right = left + cropWPx
+            val bottom = top + cropHPx
+            val cornerPx = 16.dp.toPx()
+
+            val outerPath = Path().apply {
+                addRect(Rect(0f, 0f, size.width, size.height))
+            }
+            val holePath = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        left = left,
+                        top = top,
+                        right = right,
+                        bottom = bottom,
+                        cornerRadius = CornerRadius(cornerPx, cornerPx)
                     )
+                )
+            }
+            val scrimPath = Path.combine(PathOperation.Difference, outerPath, holePath)
+            drawPath(scrimPath, color = Color.Black.copy(alpha = 0.62f))
+
+            val gridColor = Color.White.copy(alpha = 0.28f)
+            val gridStroke = 1.dp.toPx()
+            drawLine(gridColor, Offset(left + cropWPx / 3f, top), Offset(left + cropWPx / 3f, bottom), gridStroke)
+            drawLine(gridColor, Offset(left + 2f * cropWPx / 3f, top), Offset(left + 2f * cropWPx / 3f, bottom), gridStroke)
+            drawLine(gridColor, Offset(left, top + cropHPx / 3f), Offset(right, top + cropHPx / 3f), gridStroke)
+            drawLine(gridColor, Offset(left, top + 2f * cropHPx / 3f), Offset(right, top + 2f * cropHPx / 3f), gridStroke)
+
+            drawRoundRect(
+                color = scheme.primary,
+                topLeft = Offset(left, top),
+                size = Size(cropWPx, cropHPx),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                style = Stroke(width = 2.dp.toPx())
             )
         }
     }
@@ -689,6 +716,8 @@ private fun EditorCropStage(
 private fun EditorVideoPreview(
     sourceUri: Uri,
     transform: MediaBannerTransform,
+    cropWidthPx: Float,
+    cropHeightPx: Float,
     trimStartMs: Long,
     trimEndMs: Long,
     isPlaying: Boolean,
@@ -701,6 +730,8 @@ private fun EditorVideoPreview(
     var isPrepared by remember(sourceUri) { mutableStateOf(false) }
 
     val latestTransform by rememberUpdatedState(transform)
+    val latestCropW by rememberUpdatedState(cropWidthPx)
+    val latestCropH by rememberUpdatedState(cropHeightPx)
     val latestTrimStart by rememberUpdatedState(trimStartMs)
     val latestTrimEnd by rememberUpdatedState(trimEndMs)
     val latestIsPlaying by rememberUpdatedState(isPlaying)
@@ -769,14 +800,16 @@ private fun EditorVideoPreview(
                             setVolume(0f, 0f)
                             setOnVideoSizeChangedListener { _, vw, vh ->
                                 videoDims = vw to vh
-                                if (width > 0 && height > 0 && vw > 0 && vh > 0) {
+                                if (textureView.width > 0 && textureView.height > 0 && vw > 0 && vh > 0) {
                                     textureView.setTransform(
                                         MediaBannerProcessor.buildTextureViewMatrix(
                                             viewWidth = textureView.width.toFloat(),
                                             viewHeight = textureView.height.toFloat(),
                                             videoWidth = vw.toFloat(),
                                             videoHeight = vh.toFloat(),
-                                            transform = latestTransform
+                                            transform = latestTransform,
+                                            cropWidth = latestCropW,
+                                            cropHeight = latestCropH
                                         )
                                     )
                                 }
@@ -810,7 +843,9 @@ private fun EditorVideoPreview(
                                 viewHeight = height.toFloat(),
                                 videoWidth = vw.toFloat(),
                                 videoHeight = vh.toFloat(),
-                                transform = latestTransform
+                                transform = latestTransform,
+                                cropWidth = latestCropW,
+                                cropHeight = latestCropH
                             )
                         )
                     }
@@ -840,7 +875,9 @@ private fun EditorVideoPreview(
                         viewHeight = textureView.height.toFloat(),
                         videoWidth = vw.toFloat(),
                         videoHeight = vh.toFloat(),
-                        transform = transform
+                        transform = transform,
+                        cropWidth = cropWidthPx,
+                        cropHeight = cropHeightPx
                     )
                 )
             }

@@ -213,47 +213,49 @@ object MediaBannerProcessor {
 
     /**
      * Computes a [Matrix] for [android.view.TextureView.setTransform] that applies base
-     * ContentScale.Crop plus user zoom, 90-degree rotation, flip, and clamped normalized pan.
+     * ContentScale.Crop relative to [cropWidth]x[cropHeight] (defaults to the full view),
+     * plus user zoom, 90-degree rotation, flip, and clamped normalized pan.
      */
     fun buildTextureViewMatrix(
         viewWidth: Float,
         viewHeight: Float,
         videoWidth: Float,
         videoHeight: Float,
-        transform: MediaBannerTransform
+        transform: MediaBannerTransform,
+        cropWidth: Float = viewWidth,
+        cropHeight: Float = viewHeight
     ): Matrix {
         val matrix = Matrix()
-        if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0f || videoHeight <= 0f) {
+        if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0f || videoHeight <= 0f || cropWidth <= 0f || cropHeight <= 0f) {
             return matrix
         }
         val rot = ((transform.rotationDeg % 360) + 360) % 360
         val effW = if (rot % 180 == 0) videoWidth else videoHeight
         val effH = if (rot % 180 == 0) videoHeight else videoWidth
 
-        val baseScale = max(viewWidth / effW, viewHeight / effH)
+        val baseScale = max(cropWidth / effW, cropHeight / effH)
         val userScale = transform.scale.coerceIn(1f, 5f)
         val totalScale = baseScale * userScale
 
         val dispW = effW * totalScale
         val dispH = effH * totalScale
-        val maxOffX = max(0f, (dispW - viewWidth) / 2f)
-        val maxOffY = max(0f, (dispH - viewHeight) / 2f)
-        val tx = (transform.offsetXNorm * viewWidth).coerceIn(-maxOffX, maxOffX)
-        val ty = (transform.offsetYNorm * viewHeight).coerceIn(-maxOffY, maxOffY)
+        val maxOffX = max(0f, (dispW - cropWidth) / 2f)
+        val maxOffY = max(0f, (dispH - cropHeight) / 2f)
+        val tx = (transform.offsetXNorm * cropWidth).coerceIn(-maxOffX, maxOffX)
+        val ty = (transform.offsetYNorm * cropHeight).coerceIn(-maxOffY, maxOffY)
 
         val cx = viewWidth / 2f
         val cy = viewHeight / 2f
 
         matrix.postTranslate(-cx, -cy)
         matrix.postScale(videoWidth / viewWidth, videoHeight / viewHeight)
-        matrix.postScale(totalScale, totalScale)
+        matrix.postScale(
+            totalScale * if (transform.flipX) -1f else 1f,
+            totalScale * if (transform.flipY) -1f else 1f
+        )
         if (rot != 0) {
             matrix.postRotate(rot.toFloat())
         }
-        matrix.postScale(
-            if (transform.flipX) -1f else 1f,
-            if (transform.flipY) -1f else 1f
-        )
         matrix.postTranslate(cx + tx, cy + ty)
         return matrix
     }
@@ -305,12 +307,11 @@ object MediaBannerProcessor {
 
             val matrix = Matrix().apply {
                 postTranslate(-bmpW / 2f, -bmpH / 2f)
-                postScale(totalScale, totalScale)
-                if (rot != 0) postRotate(rot.toFloat())
                 postScale(
-                    if (transform.flipX) -1f else 1f,
-                    if (transform.flipY) -1f else 1f
+                    totalScale * if (transform.flipX) -1f else 1f,
+                    totalScale * if (transform.flipY) -1f else 1f
                 )
+                if (rot != 0) postRotate(rot.toFloat())
                 postTranslate(outW / 2f + tx, outH / 2f + ty)
             }
 
