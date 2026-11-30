@@ -18,12 +18,13 @@
 
 package zx.azenith.ui.gamespace
 
+import android.graphics.RuntimeShader
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -49,6 +50,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,10 +60,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.random.Random
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,15 +77,108 @@ import zx.azenith.ui.util.SoundEffectsState
 const val GAME_SPACE_INTRO_MS = 5000
 
 private const val WORDMARK_FADE_MS = 3000
-private const val GLOW_RAMP_MS = 5000
-private const val LEFT_GLOW_DELAY_MS = 900L
-private const val GLOW_FLY_OUT_MS = 380
+private const val WAVE_FADE_IN_MS = 4200
+private const val WAVE_MAX_OPACITY = 0.85f
+private const val DARK_VEIL_MIN_OPACITY = 0.85f
 private const val DARK_BG_FADE_OUT_MS = 320
 private const val WORDMARK_MORPH_MS = 520
 private const val BACKDROP_REVEAL_MS = 680
+private const val PARTICLE_SCATTER_MS = 760
 private const val RIBBON_DELAY_MS = 120L
 private const val CHROME_DELAY_MS = 340L
 private const val CHROME_REVEAL_MS = 380
+
+/**
+ * AGSL fragment shader inspired by the PlayStation 3 XMB silky multi-layer wave ribbon.
+ * Renders 3 undulating translucent silk ribbons with soft specular crest highlights tinted
+ * by the active Material You palette. Outputs premultiplied alpha.
+ */
+private const val PS3_XMB_WAVE_AGSL = """
+    uniform float2 iResolution;
+    uniform float iTime;
+    uniform float iOpacity;
+    uniform float3 iPrimary;
+    uniform float3 iTertiary;
+
+    float waveBand(float2 uv, float baseY, float freq1, float freq2, float amp1, float amp2, float speed, float phase) {
+        float x = uv.x;
+        float curve = baseY
+            + amp1 * sin(x * freq1 + iTime * speed + phase)
+            + amp2 * cos(x * freq2 - iTime * speed * 0.72 + phase * 1.4);
+        float d = uv.y - curve;
+        float crest = exp(-abs(d) * 70.0) * 0.65;
+        float drape = smoothstep(0.30, 0.0, d) * smoothstep(-0.018, 0.010, d) * 0.32;
+        float upperGlow = smoothstep(-0.09, 0.0, d) * smoothstep(0.012, -0.004, d) * 0.14;
+        return crest + drape + upperGlow;
+    }
+
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / iResolution;
+        float w1 = waveBand(uv, 0.66, 3.2, 5.8, 0.055, 0.022, 0.75, 0.0);
+        float w2 = waveBand(uv, 0.71, 2.7, 4.9, 0.062, 0.026, 0.62, 2.1);
+        float w3 = waveBand(uv, 0.62, 3.8, 6.4, 0.044, 0.018, 0.88, 4.3);
+
+        // Soft horizontal edge vignette so the silk ribbons breathe naturally into the sides
+        float edgeMask = smoothstep(0.0, 0.14, uv.x) * smoothstep(1.0, 0.86, uv.x);
+
+        float3 c1 = mix(iPrimary, iTertiary, clamp(uv.x * 0.85 + 0.10, 0.0, 1.0));
+        float3 c2 = mix(iTertiary, iPrimary, clamp(uv.x * 0.75 + 0.15, 0.0, 1.0));
+        float3 silkWhite = float3(0.95, 0.97, 1.0);
+
+        float3 col = c1 * w1 + c2 * w2 + mix(c1, silkWhite, 0.35) * w3 * 0.85;
+        float highlight = pow(clamp(w1 + w2 + w3, 0.0, 1.5), 2.0) * 0.18;
+        col += silkWhite * highlight;
+
+        float alpha = clamp((w1 + w2 + w3 * 0.85) * 0.52 * edgeMask * iOpacity, 0.0, iOpacity);
+        return half4(col * alpha, alpha);
+    }
+"""
+
+private data class IntroParticle(
+    val baseX: Float,
+    val baseY: Float,
+    val driftAmpX: Float,
+    val driftAmpY: Float,
+    val phase: Float,
+    val scatterDirX: Float,
+    val scatterDirY: Float,
+    val scatterDistance: Float,
+    val radiusDp: Float,
+    val baseAlpha: Float,
+    val useTertiary: Boolean
+)
+
+private fun buildIntroParticles(count: Int = 36): List<IntroParticle> {
+    val rng = Random(20261130)
+    return List(count) {
+        val bx = 0.06f + rng.nextFloat() * 0.88f
+        val by = 0.38f + rng.nextFloat() * 0.44f
+        val dx = bx - 0.5f
+        val dy = by - 0.5f
+        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.06f)
+        // Slight angular jitter so particles disperse organically outward
+        val angleJitter = (rng.nextFloat() - 0.5f) * 0.45f
+        val nx = dx / len
+        val ny = dy / len
+        val cosJ = cos(angleJitter)
+        val sinJ = sin(angleJitter)
+        val dirX = nx * cosJ - ny * sinJ
+        val dirY = nx * sinJ + ny * cosJ
+        IntroParticle(
+            baseX = bx,
+            baseY = by,
+            driftAmpX = 0.012f + rng.nextFloat() * 0.022f,
+            driftAmpY = 0.010f + rng.nextFloat() * 0.020f,
+            phase = rng.nextFloat() * (2f * PI.toFloat()),
+            scatterDirX = dirX,
+            scatterDirY = dirY,
+            scatterDistance = 0.36f + rng.nextFloat() * 0.52f,
+            radiusDp = 1.6f + rng.nextFloat() * 2.6f,
+            baseAlpha = 0.22f + rng.nextFloat() * 0.42f,
+            useTertiary = rng.nextBoolean()
+        )
+    }
+}
 
 /**
  * Shared choreography state between [ZXGameSpaceIntro] and the Hub underneath.
@@ -115,13 +214,14 @@ internal class IntroRevealState {
 internal val LocalIntroRevealState = staticCompositionLocalOf<IntroRevealState?> { null }
 
 /**
- * Revamped Game Space Intro:
- * 1. `0s..4s`: "AZenith" wordmark fades in slowly at center on a pitch-black screen.
- * 2. `0s..5s`: Thin ambient Material You glows drift slowly across the background and
- *    gradually grow brighter.
- * 3. `5s`: The wordmark morphs directly into `HomeWordmark`'s exact position/size while
- *    the dark backdrop fades out quickly, then the Game Ribbon rises/expands from center
- *    followed shortly by the rest of the Hub UI scaling up from 0.9 + fading in.
+ * Revamped PS3-XMB-inspired Game Space Intro:
+ * 1. `0s..3s`: "AZenith" wordmark fades in slowly at center on a pitch-black screen while
+ *    `R.raw.startup` plays.
+ * 2. `0s..5s`: Silky PS3 XMB wave ribbon fades in slowly up to 85% opacity with gentle drifting
+ *    particles, while the dark backdrop slowly eases from 100% down to 85% opacity.
+ * 3. `5s`: The wordmark morphs directly into `HomeWordmark`'s exact position/size, the dark
+ *    backdrop & wave fade out quickly, the particles scatter outward, the wallpaper un-zooms
+ *    from blur (`1.03x -> 1.00x`), the Game Ribbon rises from center, and the Hub UI spawns.
  */
 @Composable
 fun ZXGameSpaceIntro(
@@ -133,6 +233,15 @@ fun ZXGameSpaceIntro(
     val reveal = LocalIntroRevealState.current
 
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
+    val particles = remember { buildIntroParticles() }
+
+    val agslShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(PS3_XMB_WAVE_AGSL) }.getOrNull()
+        } else {
+            null
+        }
+    }
 
     DisposableEffect(Unit) {
         val player = if (SoundEffectsState.enabled.value) {
@@ -170,17 +279,16 @@ fun ZXGameSpaceIntro(
 
     val wordmarkAlpha = remember { Animatable(0f) }
     val wordmarkBreathScale = remember { Animatable(0.95f) }
-    val rightGlowBrightness = remember { Animatable(0f) }
-    val leftGlowBrightness = remember { Animatable(0f) }
-    val glowPhase = remember { Animatable(0f) }
-    val glowFlyOut = remember { Animatable(0f) }
+    val waveAlpha = remember { Animatable(0f) }
+    val waveTime = remember { Animatable(0f) }
+    val particleScatter = remember { Animatable(0f) }
 
     val darkBgAlpha = remember { Animatable(1f) }
     val morphProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // Phase 1 (0s..5s): 3s slow wordmark fade-in + staggered upper-right then upper-left
-        // very slowly drifting ambient glows.
+        // Phase 1 (0s..5s): 3s slow wordmark fade-in, PS3 XMB wave fades in slowly to 85%
+        // opacity, and dark veil slowly eases from 100% down to 85% opacity.
         coroutineScope {
             launch {
                 wordmarkAlpha.animateTo(
@@ -195,33 +303,35 @@ fun ZXGameSpaceIntro(
                 )
             }
             launch {
-                rightGlowBrightness.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = FastOutSlowInEasing)
+                waveAlpha.animateTo(
+                    targetValue = WAVE_MAX_OPACITY,
+                    animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
                 )
             }
             launch {
-                delay(LEFT_GLOW_DELAY_MS)
-                leftGlowBrightness.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = (GLOW_RAMP_MS - LEFT_GLOW_DELAY_MS.toInt()).coerceAtLeast(500),
-                        easing = FastOutSlowInEasing
-                    )
+                darkBgAlpha.animateTo(
+                    targetValue = DARK_VEIL_MIN_OPACITY,
+                    animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = FastOutSlowInEasing)
                 )
             }
             launch {
-                glowPhase.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = LinearEasing)
+                waveTime.animateTo(
+                    targetValue = 5.0f,
+                    animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = LinearEasing)
                 )
             }
         }
 
-        // Phase 2 (t = 5s): morph wordmark to HomeWordmark + glows fly off screen +
-        // fast dark backdrop fade-out + wallpaper zoom-from-blur + staggered Hub reveal.
+        // Phase 2 (t = 5s): morph wordmark to HomeWordmark + scatter particles outward +
+        // fast dark backdrop & wave fade-out + wallpaper zoom-from-blur + staggered Hub reveal.
         onTransitionStart()
         coroutineScope {
+            launch {
+                waveTime.animateTo(
+                    targetValue = 5.8f,
+                    animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
+                )
+            }
             launch {
                 darkBgAlpha.animateTo(
                     targetValue = 0f,
@@ -229,9 +339,15 @@ fun ZXGameSpaceIntro(
                 )
             }
             launch {
-                glowFlyOut.animateTo(
+                waveAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = DARK_BG_FADE_OUT_MS + 100, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                particleScatter.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = GLOW_FLY_OUT_MS, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = FastOutSlowInEasing)
                 )
             }
             launch {
@@ -291,7 +407,7 @@ fun ZXGameSpaceIntro(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Pitch-black backdrop that fades out quickly at second 5.
+        // Dark veil: eases from 100% down to 85% opacity during the intro, then fades out quickly at 5s.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -299,68 +415,107 @@ fun ZXGameSpaceIntro(
                 .background(Color.Black)
         )
 
-        // Subtle corner glows (bottom-right first, top-left shortly after): kept tight to the
-        // corners so the center behind the "AZenith" wordmark stays clean pitch-black.
+        // PS3 XMB silky wave ribbon (AGSL RuntimeShader on Android 13+, Canvas fallback on Android 10-12)
+        // + gently drifting sparkle particles that scatter outward when the UI reveals.
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val fly = glowFlyOut.value
-            val flyFade = (1f - fly).coerceIn(0f, 1f)
-            if (flyFade <= 0.002f) return@Canvas
-
-            val t = glowPhase.value * (2f * PI.toFloat())
             val w = size.width
             val h = size.height
-            val minDim = minOf(w, h)
+            if (w <= 1f || h <= 1f) return@Canvas
 
-            // Bottom-right glow (appears first, drifts very slowly, flies out bottom-right)
-            val rightInt = rightGlowBrightness.value
-            if (rightInt > 0.002f) {
-                val cRight = Offset(
-                    x = w * (0.88f + 0.035f * sin(t * 0.35f) + 0.38f * fly),
-                    y = h * (0.90f + 0.030f * cos(t * 0.28f) + 0.40f * fly)
-                )
-                val rRight = minDim * (0.38f + 0.08f * rightInt)
-                val aRight = (0.010f + 0.065f * rightInt) * flyFade
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to primaryGlow.copy(alpha = aRight),
-                            0.48f to primaryGlow.copy(alpha = aRight * 0.32f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = cRight,
-                        radius = rRight
-                    ),
-                    radius = rRight,
-                    center = cRight
-                )
+            val wAlpha = waveAlpha.value.coerceIn(0f, WAVE_MAX_OPACITY)
+            val t = waveTime.value
+
+            if (wAlpha > 0.002f) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null) {
+                    agslShader.setFloatUniform("iResolution", w, h)
+                    agslShader.setFloatUniform("iTime", t)
+                    agslShader.setFloatUniform("iOpacity", wAlpha)
+                    agslShader.setFloatUniform("iPrimary", primaryGlow.red, primaryGlow.green, primaryGlow.blue)
+                    agslShader.setFloatUniform("iTertiary", tertiaryGlow.red, tertiaryGlow.green, tertiaryGlow.blue)
+                    drawRect(brush = ShaderBrush(agslShader))
+                } else {
+                    // Android 10-12 smooth multi-ribbon Canvas fallback
+                    val steps = 40
+                    val specs = arrayOf(
+                        floatArrayOf(0.66f, 3.2f, 5.8f, 0.055f, 0.022f, 0.75f, 0.0f),
+                        floatArrayOf(0.71f, 2.7f, 4.9f, 0.062f, 0.026f, 0.62f, 2.1f),
+                        floatArrayOf(0.62f, 3.8f, 6.4f, 0.044f, 0.018f, 0.88f, 4.3f)
+                    )
+                    specs.forEachIndexed { idx, s ->
+                        val path = Path()
+                        val startY = h * (s[0] + s[3] * sin(t * s[5] + s[6]) + s[4] * cos(-t * s[5] * 0.72f + s[6] * 1.4f))
+                        path.moveTo(0f, startY)
+                        for (i in 1..steps) {
+                            val fx = i.toFloat() / steps
+                            val y = h * (
+                                s[0] +
+                                    s[3] * sin(fx * s[1] + t * s[5] + s[6]) +
+                                    s[4] * cos(fx * s[2] - t * s[5] * 0.72f + s[6] * 1.4f)
+                                )
+                            path.lineTo(w * fx, y)
+                        }
+                        path.lineTo(w, h)
+                        path.lineTo(0f, h)
+                        path.close()
+                        val tint = if (idx == 1) tertiaryGlow else primaryGlow
+                        drawPath(
+                            path = path,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    tint.copy(alpha = 0.24f * wAlpha),
+                                    tint.copy(alpha = 0.06f * wAlpha),
+                                    Color.Transparent
+                                ),
+                                startY = h * (s[0] - 0.08f),
+                                endY = h * (s[0] + 0.30f)
+                            )
+                        )
+                    }
+                }
             }
 
-            // Top-left glow (appears shortly after right, drifts very slowly, flies out top-left)
-            val leftInt = leftGlowBrightness.value
-            if (leftInt > 0.002f) {
-                val cLeft = Offset(
-                    x = w * (0.12f - 0.035f * cos(t * 0.32f) - 0.38f * fly),
-                    y = h * (0.10f + 0.030f * sin(t * 0.30f) - 0.40f * fly)
-                )
-                val rLeft = minDim * (0.36f + 0.08f * leftInt)
-                val aLeft = (0.008f + 0.052f * leftInt) * flyFade
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to tertiaryGlow.copy(alpha = aLeft),
-                            0.48f to tertiaryGlow.copy(alpha = aLeft * 0.32f),
-                            1.0f to Color.Transparent
+            // PS3 XMB bokeh sparkle particles: drift gently during 0..5s, scatter outward at 5s.
+            val scatter = particleScatter.value
+            val scatterFade = (1f - scatter).coerceIn(0f, 1f)
+            val baseVis = if (scatter > 0.001f) {
+                scatterFade
+            } else {
+                (wAlpha / WAVE_MAX_OPACITY).coerceIn(0f, 1f)
+            }
+            if (baseVis > 0.005f) {
+                val spreadScale = scatter * scatter * 0.35f + scatter * 0.65f
+                particles.forEach { p ->
+                    val driftX = p.driftAmpX * sin(t * 0.55f + p.phase)
+                    val driftY = p.driftAmpY * cos(t * 0.45f + p.phase * 1.3f)
+                    val px = w * (p.baseX + driftX + p.scatterDirX * p.scatterDistance * spreadScale)
+                    val py = h * (p.baseY + driftY + p.scatterDirY * p.scatterDistance * spreadScale)
+                    if (px < -40f || px > w + 40f || py < -40f || py > h + 40f) return@forEach
+
+                    val twinkle = 0.72f + 0.28f * sin(t * 1.4f + p.phase)
+                    val alpha = (p.baseAlpha * twinkle * baseVis).coerceIn(0f, 0.85f)
+                    if (alpha <= 0.005f) return@forEach
+
+                    val radiusPx = p.radiusDp.dp.toPx() * (1f - 0.35f * scatter)
+                    val pColor = if (p.useTertiary) tertiaryGlow else primaryGlow
+                    val glowRadius = radiusPx * 3.2f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.White.copy(alpha = alpha * 0.9f),
+                                0.35f to pColor.copy(alpha = alpha * 0.55f),
+                                1.0f to Color.Transparent
+                            ),
+                            center = Offset(px, py),
+                            radius = glowRadius
                         ),
-                        center = cLeft,
-                        radius = rLeft
-                    ),
-                    radius = rLeft,
-                    center = cLeft
-                )
+                        radius = glowRadius,
+                        center = Offset(px, py)
+                    )
+                }
             }
         }
 
-        // Centered "AZenith" wordmark that fades in over 4s and morphs at 5s directly
+        // Centered "AZenith" wordmark that fades in over 3s and morphs at 5s directly
         // into HomeWordmark's exact measured window bounds.
         val m = morphProgress.value
         val textColor = lerp(Color.White, scheme.onSurface, m)
