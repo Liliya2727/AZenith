@@ -19,8 +19,10 @@
 package zx.azenith.ui.gamespace
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
@@ -89,16 +92,39 @@ fun setHandoffDone(done: Boolean) {
     handoffDone = done
 }
 
-fun launchGameSpaceDirectly(activity: Activity) {
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Launches [ZXGameSpaceActivity] with zero system window animation so Compose's
+ * in-app shared-element / fade handoff transitions seamlessly without a system cut.
+ */
+fun launchGameSpaceSeamless(context: Context) {
     handoffDone = true
-    val intent = Intent(activity, ZXGameSpaceActivity::class.java)
-    activity.startActivity(intent)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
-    } else {
-        @Suppress("DEPRECATION")
-        activity.overridePendingTransition(0, 0)
+    val activity = context.findActivity()
+    val intent = Intent(context, ZXGameSpaceActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        if (activity == null) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
     }
+    val options = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+    context.startActivity(intent, options)
+    activity?.let { act ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            act.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            act.overridePendingTransition(0, 0)
+        }
+    }
+}
+
+fun launchGameSpaceDirectly(activity: Activity) {
+    launchGameSpaceSeamless(activity)
 }
 
 /**
@@ -130,7 +156,7 @@ private fun GameSpaceFade(
             handoffDone = true
         }
         fade.animateTo(1f, motion.defaultEffectsSpec())
-        context.startActivity(Intent(context, ZXGameSpaceActivity::class.java))
+        launchGameSpaceSeamless(context)
         // Slower than the launch itself, so a late shell leaves the manager fading back in rather
         // than cutting to it behind the transition.
         delay(320)
@@ -143,7 +169,7 @@ private fun GameSpaceFade(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = fade.value }
-            .background(MaterialTheme.colorScheme.surface)
+            .background(Color.Black)
     )
 }
 

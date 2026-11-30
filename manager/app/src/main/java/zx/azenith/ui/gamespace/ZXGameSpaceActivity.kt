@@ -16,7 +16,6 @@
 
 package zx.azenith.ui.gamespace
 
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -32,11 +31,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -44,8 +38,6 @@ import zx.azenith.ui.component.GamepadDirectionRepeat
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.GamepadStickScroll
 import zx.azenith.ui.theme.AZenithTheme
-import zx.azenith.ui.theme.ColorMode
-import zx.azenith.ui.theme.ThemeController
 import zx.azenith.ui.util.BgmManager
 import zx.azenith.ui.util.TapHapticState
 import zx.azenith.ui.util.tapHaptic
@@ -196,6 +188,12 @@ class ZXGameSpaceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
         StatusBarGuard.restoreIfPending(this)
         wireGamepadDirectionRepeat()
         TapHapticState.init(this)
@@ -204,9 +202,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
         zx.azenith.ui.util.AudioUtil.init(this)
         BgmManager.init(this)
 
-        // The window background shows through until the first Compose frame, so it follows the same
-        // scheme the shell wears rather than a fixed colour — a hardcoded one flashes against it.
-        window.setBackgroundDrawable(ColorDrawable(windowSurface()))
+        // Pitch-black window background so the shared-element morph to pure black from
+        // Manager's HomeScreen hands off with zero flash before the first Compose frame.
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -241,20 +239,14 @@ class ZXGameSpaceActivity : ComponentActivity() {
         }
     }
 
-    /** The surface [AZenithTheme] resolves to for the saved prefs, so the window agrees with it. */
-    private fun windowSurface(): Int {
-        val settings = ThemeController.getAppSettings(this)
-        if (settings.colorMode == ColorMode.DARKAMOLED) return Color.BLACK
-
-        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val dark = settings.colorMode.getDarkThemeValue(systemDark)
-        val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+    override fun finish() {
+        super.finish()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         } else {
-            if (dark) darkColorScheme() else lightColorScheme()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
-        return scheme.surface.toArgb()
     }
 
     override fun onStart() {

@@ -34,6 +34,7 @@ import zx.azenith.ui.util.RootUtils
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -67,10 +68,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.materialkolor.rememberDynamicColorScheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.*
-import zx.azenith.ui.gamespace.ZXGameSpaceEntry
+import zx.azenith.ui.gamespace.launchGameSpaceSeamless
 import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.util.getCachedBannerSeedColor
@@ -80,6 +82,8 @@ import zx.azenith.ui.viewmodel.HomeViewModel
 import zx.azenith.ui.viewmodel.RootStatusState
 import zx.azenith.ui.viewmodel.StartupStage
 
+
+private const val LAUNCH_SPACE_SHARED_KEY = "home_launch_azenith_space_shared"
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
@@ -170,6 +174,15 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     // open across that change would keep offering a choice that no longer applies.
     LaunchedEffect(uiState.autoMode) {
         if (uiState.autoMode != "0") showProfileDialog = false
+    }
+
+    LaunchedEffect(enteringGameSpace) {
+        if (!enteringGameSpace) return@LaunchedEffect
+        // Let the sharedBounds morph expand the row into the pitch-black full screen first.
+        delay(270)
+        launchGameSpaceSeamless(context)
+        delay(380)
+        enteringGameSpace = false
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -285,6 +298,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         {
                                             LaunchAZenithSpaceRow(
                                                 seedColor = if (uiState.isBannerEnabled) bannerSeedColor else null,
+                                                isEntering = enteringGameSpace,
                                                 onClick = { enteringGameSpace = true }
                                             )
                                         }
@@ -395,6 +409,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 {
                                     LaunchAZenithSpaceRow(
                                         seedColor = if (uiState.isBannerEnabled) bannerSeedColor else null,
+                                        isEntering = enteringGameSpace,
                                         onClick = { enteringGameSpace = true }
                                     )
                                 }
@@ -498,9 +513,36 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             item { LinkCard(Icons.Rounded.Info, R.string.learn_more, R.string.learn_more_desc) { uriHandler.openUri("https://github.com/Liliya2727/AZenith") } }
         }
         }
+    }
 
-        // Last in the Box, so the cover lands over Home when launching AZenith Space.
-        ZXGameSpaceEntry(armed = enteringGameSpace, onLifted = { enteringGameSpace = false })
+    RootAppDialog {
+        AnimatedVisibility(
+            visible = enteringGameSpace,
+            enter = fadeIn(animationSpec = tween(260)),
+            exit = fadeOut(animationSpec = tween(200)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val sharedOverlayModifier = if (sharedScope != null) {
+                with(sharedScope) {
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        enter = fadeIn(animationSpec = tween(260)),
+                        exit = fadeOut(animationSpec = tween(200)),
+                        resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                        zIndexInOverlay = 3f
+                    )
+                }
+            } else {
+                Modifier
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(sharedOverlayModifier)
+                    .background(Color.Black)
+            )
+        }
     }
 
     RootAppDialog {
@@ -556,9 +598,12 @@ private fun rootTone(state: RootStatusState) = when (state) {
 @Composable
 private fun LaunchAZenithSpaceRow(
     seedColor: Color?,
+    isEntering: Boolean,
     onClick: () -> Unit
 ) {
     val baseScheme = MaterialTheme.colorScheme
+    val sharedScope = LocalSharedTransitionScope.current
+    val rowShape = bottomShape(currentPersonalization().cornerMultiplier)
     val isDark = baseScheme.surface.luminance() < 0.5f
     val tonalScheme = if (seedColor != null) {
         rememberDynamicColorScheme(
@@ -591,46 +636,76 @@ private fun LaunchAZenithSpaceRow(
         label = "launchRowIconTint"
     )
 
-    ExpressiveListItemHighlight(
-        onClick = onClick,
-        containerColor = containerColor,
-        focusKey = "home.launch_azenith_space",
-        headlineContent = {
-            Text(
-                text = stringResource(R.string.launch_azenith_space),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor
-            )
-        },
-        leadingContent = {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(azShape(12.dp))
-                    .background(iconBoxColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .graphicsLayer {
-                            scaleX = 1.65f
-                            scaleY = 1.65f
-                        },
-                    tint = iconTint
-                )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .background(containerColor)
+    ) {
+        AnimatedVisibility(
+            visible = !isEntering,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(140)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val sharedRowModifier = if (sharedScope != null) {
+                with(sharedScope) {
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        enter = fadeIn(animationSpec = tween(220)),
+                        exit = fadeOut(animationSpec = tween(140)),
+                        resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                        clipInOverlayDuringTransition = OverlayClip(rowShape),
+                        zIndexInOverlay = if (isEntering) 0f else 2f
+                    )
+                }
+            } else {
+                Modifier
             }
-        },
-        trailingContent = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = contentColor
+            ExpressiveListItemHighlight(
+                onClick = onClick,
+                containerColor = containerColor,
+                modifier = sharedRowModifier,
+                focusKey = "home.launch_azenith_space",
+                headlineContent = {
+                    Text(
+                        text = stringResource(R.string.launch_azenith_space),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
+                    )
+                },
+                leadingContent = {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(azShape(12.dp))
+                            .background(iconBoxColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = 1.65f
+                                    scaleY = 1.65f
+                                },
+                            tint = iconTint
+                        )
+                    }
+                },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = contentColor
+                    )
+                }
             )
         }
-    )
+    }
 }
 
