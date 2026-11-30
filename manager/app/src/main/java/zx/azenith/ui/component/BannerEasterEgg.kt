@@ -68,7 +68,7 @@ fun BannerWithEasterEgg(
     modifier: Modifier = Modifier,
     tone: BannerTone = BannerTone.Neutral,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
-    shape: RoundedCornerShape = currentPersonalization().bannerCorner(),
+    shape: androidx.compose.ui.graphics.Shape = currentPersonalization().bannerCorner(),
     onClick: () -> Unit
 ) {
     val context = LocalContext.current

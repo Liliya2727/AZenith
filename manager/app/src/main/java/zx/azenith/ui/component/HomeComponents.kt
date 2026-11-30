@@ -418,7 +418,7 @@ fun BannerCard(
     modifier: Modifier = Modifier,
     clickable: Boolean = true,
     tone: BannerTone = BannerTone.Neutral,
-    shape: RoundedCornerShape = currentPersonalization().bannerCorner(),
+    shape: androidx.compose.ui.graphics.Shape = currentPersonalization().bannerCorner(),
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
