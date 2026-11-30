@@ -13,8 +13,8 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
 // ---------------- transaction codes (cache + native VDEX/DEX resolver) ----------------
+use std::ffi::CString;
 use std::fs;
-use std::process::Command;
 use std::sync::OnceLock;
 
 use crate::log::{debug, error, info, warn};
@@ -76,9 +76,32 @@ const LABEL_Q: &str = "android.content.pm.IPackageManager.Stub::TRANSACTION_getA
 const FOCUSED_STACK_Q: &str =
     "android.app.IActivityTaskManager.Stub::TRANSACTION_getFocusedStackInfo";
 
+#[cfg(target_os = "android")]
+unsafe extern "C" {
+    fn __system_property_get(name: *const libc::c_char, value: *mut libc::c_char) -> libc::c_int;
+}
+
 fn prop(k: &str) -> String {
-    Command::new("getprop").arg(k).output().ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+    #[cfg(target_os = "android")]
+    {
+        let Ok(cname) = CString::new(k) else {
+            return String::new();
+        };
+        let mut buf = [0u8; 92]; // PROP_VALUE_MAX
+        let len = unsafe {
+            __system_property_get(cname.as_ptr(), buf.as_mut_ptr() as *mut libc::c_char)
+        };
+        if len > 0 {
+            let n = (len as usize).min(buf.len());
+            return String::from_utf8_lossy(&buf[..n]).trim().to_string();
+        }
+        String::new()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = CString::new(k);
+        String::new()
+    }
 }
 
 /// `ro.build.version.sdk`, cached. 0 when the property is missing, which makes
