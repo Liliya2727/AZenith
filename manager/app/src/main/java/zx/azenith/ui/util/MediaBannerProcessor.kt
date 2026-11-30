@@ -107,6 +107,102 @@ object MediaBannerProcessor {
     const val MAX_VIDEO_DURATION_MS: Long = 30_000L
     const val MIN_VIDEO_DURATION_MS: Long = 1_000L
     private const val MAX_OUTPUT_EDGE_PX = 1920
+    private const val PALETTE_FRAME_EDGE_PX = 128
+
+    fun paletteFrameFile(context: Context, uriString: String): File {
+        val bannerDir = File(context.filesDir, "banners").apply { if (!exists()) mkdirs() }
+        val safeName = Uri.parse(uriString).lastPathSegment
+            ?.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            ?.takeIf { it.isNotBlank() }
+            ?: uriString.hashCode().toUInt().toString(16)
+        return File(bannerDir, "palette_$safeName.jpg")
+    }
+
+    /**
+     * Extracts a downsampled 128px initial frame for [targetUriString] (frame 0 for Photo/GIF,
+     * or the frame at [trimStartMs] for Video), persists it to [paletteFrameFile] so palette
+     * extraction never has to re-open a video extractor, and returns the decoded [Bitmap].
+     */
+    fun extractAndSavePaletteFrame(
+        context: Context,
+        targetUriString: String,
+        sourceBitmap: Bitmap? = null,
+        trimStartMs: Long = 0L
+    ): Bitmap? {
+        val outFile = paletteFrameFile(context, targetUriString)
+        return try {
+            val rawFrame: Bitmap? = when {
+                sourceBitmap != null && !sourceBitmap.isRecycled -> {
+                    scaleDownBitmap(sourceBitmap, PALETTE_FRAME_EDGE_PX, recycleInput = false)
+                }
+                else -> {
+                    val uri = Uri.parse(targetUriString)
+                    when (detectMediaKind(context, uri)) {
+                        BannerMediaKind.VIDEO -> extractVideoFrameAt(context, uri, trimStartMs)
+                        BannerMediaKind.IMAGE, BannerMediaKind.GIF ->
+                            decodeOrientedBitmap(context, uri, PALETTE_FRAME_EDGE_PX)
+                    }
+                }
+            }
+            if (rawFrame != null) {
+                FileOutputStream(outFile).use { out ->
+                    rawFrame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                }
+            }
+            rawFrame
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractVideoFrameAt(context: Context, uri: Uri, timeMs: Long): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val timeUs = timeMs.coerceAtLeast(0L) * 1000L
+            val scaled = try {
+                retriever.getScaledFrameAtTime(
+                    timeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    PALETTE_FRAME_EDGE_PX,
+                    PALETTE_FRAME_EDGE_PX
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            if (scaled != null) {
+                scaled
+            } else {
+                val full = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(0L)
+                full?.let { scaleDownBitmap(it, PALETTE_FRAME_EDGE_PX, recycleInput = true) }
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun scaleDownBitmap(src: Bitmap, maxEdge: Int, recycleInput: Boolean): Bitmap {
+        val w = src.width
+        val h = src.height
+        val longest = max(w, h)
+        if (longest <= maxEdge || w <= 0 || h <= 0) {
+            return if (recycleInput) src else src.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        val scale = maxEdge.toFloat() / longest.toFloat()
+        val dstW = (w * scale).roundToInt().coerceAtLeast(1)
+        val dstH = (h * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(src, dstW, dstH, true)
+        if (recycleInput && scaled !== src) {
+            src.recycle()
+        }
+        return scaled
+    }
 
     fun detectMediaKind(context: Context, uri: Uri): BannerMediaKind {
         val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
@@ -323,7 +419,9 @@ object MediaBannerProcessor {
             FileOutputStream(destFile).use { out ->
                 outputBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
             }
-            Uri.fromFile(destFile).toString()
+            val savedUri = Uri.fromFile(destFile).toString()
+            extractAndSavePaletteFrame(context, savedUri, sourceBitmap = outputBitmap)?.recycle()
+            savedUri
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -346,6 +444,7 @@ object MediaBannerProcessor {
         if (!cleanTransform.isIdentity) {
             context.saveMediaTransform(savedUri, cleanTransform)
         }
+        extractAndSavePaletteFrame(context, savedUri)?.recycle()
         savedUri
     }
 
@@ -396,6 +495,11 @@ object MediaBannerProcessor {
         if (!finalTransform.isIdentity) {
             context.saveMediaTransform(savedUriString, finalTransform)
         }
+        extractAndSavePaletteFrame(
+            context = context,
+            targetUriString = savedUriString,
+            trimStartMs = finalTransform.trimStartMs
+        )?.recycle()
         savedUriString
     }
 

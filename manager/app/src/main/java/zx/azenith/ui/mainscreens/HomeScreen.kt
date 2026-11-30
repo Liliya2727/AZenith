@@ -34,6 +34,7 @@ import zx.azenith.ui.util.RootUtils
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -52,7 +53,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -63,12 +66,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.materialkolor.rememberDynamicColorScheme
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.*
 import zx.azenith.ui.gamespace.ZXGameSpaceEntry
 import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.theme.currentPersonalization
+import zx.azenith.ui.util.getCachedBannerSeedColor
+import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.resolveBannerSeedColor
 import zx.azenith.ui.viewmodel.HomeViewModel
 import zx.azenith.ui.viewmodel.RootStatusState
 import zx.azenith.ui.viewmodel.StartupStage
@@ -82,6 +89,29 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var isBlurEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false)) }
+    var bannerUri by remember { mutableStateOf(context.getHeaderImage()) }
+
+    DisposableEffect(settingsPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "header_image_uri" || key == "enable_banner_image") {
+                bannerUri = context.getHeaderImage()
+            }
+        }
+        settingsPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            settingsPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+
+    var bannerSeedColor by remember(bannerUri) {
+        mutableStateOf(context.getCachedBannerSeedColor(bannerUri))
+    }
+    LaunchedEffect(bannerUri) {
+        val resolved = context.resolveBannerSeedColor(bannerUri)
+        if (resolved != null) {
+            bannerSeedColor = resolved
+        }
+    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -254,6 +284,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         },
                                         {
                                             LaunchAZenithSpaceRow(
+                                                seedColor = if (uiState.isBannerEnabled) bannerSeedColor else null,
                                                 onClick = { enteringGameSpace = true }
                                             )
                                         }
@@ -363,6 +394,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 },
                                 {
                                     LaunchAZenithSpaceRow(
+                                        seedColor = if (uiState.isBannerEnabled) bannerSeedColor else null,
                                         onClick = { enteringGameSpace = true }
                                     )
                                 }
@@ -523,18 +555,52 @@ private fun rootTone(state: RootStatusState) = when (state) {
 
 @Composable
 private fun LaunchAZenithSpaceRow(
+    seedColor: Color?,
     onClick: () -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    ExpressiveListItem(
+    val baseScheme = MaterialTheme.colorScheme
+    val isDark = baseScheme.surface.luminance() < 0.5f
+    val tonalScheme = if (seedColor != null) {
+        rememberDynamicColorScheme(
+            seedColor = seedColor,
+            isDark = isDark,
+            isAmoled = false
+        )
+    } else {
+        baseScheme
+    }
+
+    val containerColor by animateColorAsState(
+        targetValue = if (seedColor != null) tonalScheme.secondaryContainer else baseScheme.surfaceContainerLow,
+        animationSpec = tween(300),
+        label = "launchRowContainer"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (seedColor != null) tonalScheme.onSecondaryContainer else baseScheme.onSurface,
+        animationSpec = tween(300),
+        label = "launchRowContent"
+    )
+    val iconBoxColor by animateColorAsState(
+        targetValue = tonalScheme.primary.copy(alpha = if (seedColor != null) (if (isDark) 0.22f else 0.14f) else 0.12f),
+        animationSpec = tween(300),
+        label = "launchRowIconBox"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = tonalScheme.primary,
+        animationSpec = tween(300),
+        label = "launchRowIconTint"
+    )
+
+    ExpressiveListItemHighlight(
         onClick = onClick,
+        containerColor = containerColor,
         focusKey = "home.launch_azenith_space",
         headlineContent = {
             Text(
                 text = stringResource(R.string.launch_azenith_space),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = colorScheme.onSurface
+                color = contentColor
             )
         },
         leadingContent = {
@@ -542,7 +608,7 @@ private fun LaunchAZenithSpaceRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(azShape(12.dp))
-                    .background(colorScheme.primary.copy(alpha = 0.12f)),
+                    .background(iconBoxColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -554,11 +620,17 @@ private fun LaunchAZenithSpaceRow(
                             scaleX = 1.65f
                             scaleY = 1.65f
                         },
-                    tint = colorScheme.primary
+                    tint = iconTint
                 )
             }
         },
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = contentColor
+            )
+        }
     )
 }
 
