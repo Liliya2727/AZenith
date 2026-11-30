@@ -287,14 +287,17 @@ impl Recorder {
 
     /// Handle a record_cmd write ("start" | "stop").
     pub fn handle_cmd(&mut self, ctx: &mut DaemonContext, cmd_raw: &str) {
+        let cmd = cmd_raw.trim();
+        if cmd.is_empty() {
+            return;
+        }
         let now = now_ms();
         if now - self.last_cmd_millis < CMD_DEBOUNCE_MS as i64 {
-            crate::log_debug!("recorder", "cmd debounce ignored cmd={}", cmd_raw.trim());
+            crate::log_debug!("recorder", "cmd debounce ignored cmd={}", cmd);
             return;
         }
         self.last_cmd_millis = now;
 
-        let cmd = cmd_raw.trim();
         if cmd == "start" {
             self.start(ctx);
         } else if cmd == "stop" {

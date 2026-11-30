@@ -127,6 +127,11 @@ pub fn setup_inotify_watchers() -> i32 {
     WD_API_PROFILE.store(wd_profile, Ordering::Relaxed);
     let wd_modes = add_file_watch(fd, API_MODES_PATH);
     WD_API_MODES.store(wd_modes, Ordering::Relaxed);
+    // Ensure record_cmd exists (empty if absent) so its file watch arms cleanly
+    // at startup instead of retrying ENOENT every poll tick.
+    if !std::path::Path::new(RECORD_CMD_PATH).exists() {
+        let _ = std::fs::OpenOptions::new().create(true).write(true).open(RECORD_CMD_PATH);
+    }
     let wd_rec_cmd = add_file_watch(fd, RECORD_CMD_PATH);
     WD_REC_CMD.store(wd_rec_cmd, Ordering::Relaxed);
 
