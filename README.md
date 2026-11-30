@@ -6,6 +6,7 @@
   <img src="https://img.shields.io/badge/Status-Stable-green?style=for-the-badge" alt="Status">
   <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/badge/Android-11+-blue?style=for-the-badge&logo=android" alt="Android Version">
+  <img src="https://img.shields.io/github/downloads/Liliya2727/AZenith/total?style=for-the-badge" alt="Downloads">
 </p>
 
 ---
