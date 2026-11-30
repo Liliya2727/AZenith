@@ -65,9 +65,9 @@
 use std::collections::BTreeMap;
 #[cfg(any(target_pointer_width = "64", test))]
 use std::collections::HashMap;
+use std::ffi::CString;
 use std::fs;
-use std::io::{self, BufReader};
-use std::process::{Command, Stdio};
+use std::io;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -76,7 +76,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::inotify;
 use crate::log::{debug, error, info, warn};
-use crate::ndk::{call, class, n, service, P, UNKNOWN};
+use crate::ndk::{call, class, dump_service, n, service, P, UNKNOWN};
 
 /// "<fps> <epoch_ms>", read by the manager's live monitor. Holds `NO_GAME_MARKER` while the
 /// gate is closed.
@@ -1630,11 +1630,9 @@ mod uprobe {
 // ---------------- helpers ----------------
 
 fn sf_timestats(flag: &str) {
-    let _ = Command::new("dumpsys")
-        .args(["SurfaceFlinger", "--timestats", flag])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    if let Ok(cflag) = CString::new(flag) {
+        let _ = dump_service(c"SurfaceFlinger", &[c"--timestats", &cflag]);
+    }
 }
 
 /// Focused game package from gameinfo (first token of the first line, NULL ->
@@ -1650,18 +1648,12 @@ fn read_game_package() -> Option<String> {
     }
 }
 
-/// Find the focused app's SurfaceFlinger layer by `dumpsys SurfaceFlinger
-/// --list`, returning the first layer line containing the package name.
+/// Find the focused app's SurfaceFlinger layer via `AIBinder_dump("SurfaceFlinger", ["--list"])`,
+/// returning the first layer line containing the package name.
 /// The layer list is otherwise volatile (surface numbering per open), so it
 /// must not be assumed; `None` falls back to a global `--latency` dump.
 fn resolve_sf_layer(package: &str) -> Option<String> {
-    let output = Command::new("dumpsys")
-        .args(["SurfaceFlinger", "--list"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = dump_service(c"SurfaceFlinger", &[c"--list"])?;
     text.lines()
         .map(str::trim)
         .find(|line| line.contains(package) && !line.is_empty())
@@ -1670,40 +1662,24 @@ fn resolve_sf_layer(package: &str) -> Option<String> {
 
 /// `--latency` for one layer, or global `--latency` when unresolved.
 fn read_sf_latency(layer: Option<&str>) -> Option<String> {
-    let mut cmd = Command::new("dumpsys");
-    cmd.args(["SurfaceFlinger", "--latency"]);
-    if let Some(layer) = layer {
-        cmd.arg(layer);
+    match layer {
+        Some(l) => {
+            let clayer = CString::new(l).ok()?;
+            dump_service(c"SurfaceFlinger", &[c"--latency", &clayer])
+        }
+        None => dump_service(c"SurfaceFlinger", &[c"--latency"]),
     }
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 /// Cumulative frame counter + `presentToPresent` histogram from one
-/// `dumpsys SurfaceFlinger --timestats -dump` call.
+/// `AIBinder_dump("SurfaceFlinger", ["--timestats", "-dump"])` call.
 struct SfTimestats {
     total: u64,
     present: Vec<(u32, u64)>,
 }
 
 fn read_sf_timestats() -> Option<SfTimestats> {
-    let mut child = Command::new("dumpsys")
-        .args(["SurfaceFlinger", "--timestats", "-dump"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-
-    let mut text = String::new();
-    if let Some(out) = child.stdout.take() {
-        use std::io::Read;
-        let mut reader = BufReader::new(out);
-        let _ = reader.read_to_string(&mut text);
-    }
-    let _ = child.wait();
+    let text = dump_service(c"SurfaceFlinger", &[c"--timestats", c"-dump"])?;
     if text.is_empty() {
         return None;
     }
