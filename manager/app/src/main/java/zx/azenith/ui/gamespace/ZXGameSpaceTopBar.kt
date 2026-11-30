@@ -73,6 +73,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatteryAlert
@@ -518,10 +523,22 @@ internal fun ZXGameSpaceTopBar(
                             tint = scheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
+                        val searchFieldState = rememberTextFieldState(initialText = searchQuery)
+                        val latestSearchQuery by rememberUpdatedState(searchQuery)
+                        val latestOnSearchQueryChange by rememberUpdatedState(onSearchQueryChange)
+                        LaunchedEffect(searchQuery) {
+                            if (searchFieldState.text.toString() != searchQuery) {
+                                searchFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+                            }
+                        }
+                        LaunchedEffect(searchFieldState) {
+                            snapshotFlow { searchFieldState.text.toString() }.collect { text ->
+                                if (text != latestSearchQuery) latestOnSearchQueryChange(text)
+                            }
+                        }
                         BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
+                            state = searchFieldState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 color = scheme.onSurface,
                                 fontWeight = FontWeight.Medium
@@ -541,7 +558,7 @@ internal fun ZXGameSpaceTopBar(
                                         keyboardController?.show()
                                     }
                                 },
-                            decorationBox = { innerTextField ->
+                            decorator = { innerTextField ->
                                 Box(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentAlignment = Alignment.CenterStart

@@ -96,7 +96,7 @@ internal fun <T> ConnectedToggleRow(
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-                colors = ToggleButtonDefaults.toggleButtonColors(containerColor = containerColor)
+                colors = ToggleButtonDefaults.colors(containerColor = containerColor)
             ) {
                 Text(text = label(option), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

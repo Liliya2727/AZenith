@@ -137,6 +137,7 @@ import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
+import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaleConfirmationDialog
@@ -153,12 +154,12 @@ import zx.azenith.ui.theme.ColorMode
 import zx.azenith.ui.util.batchResetGameWallpapers
 import zx.azenith.ui.util.batchSetGameWallpaper
 import zx.azenith.ui.util.batchSetGameWallpaperMode
-import zx.azenith.ui.util.clearHeaderImage
-import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.clearGameSpaceHomeWallpaper
+import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 import zx.azenith.ui.util.getHomeWallpaperBlur
 import zx.azenith.ui.util.isHomeWallpaperEnabled
 import zx.azenith.ui.util.resolveGlobalGameWallpaperMode
-import zx.azenith.ui.util.saveHeaderImage
+import zx.azenith.ui.util.saveGameSpaceHomeWallpaper
 import zx.azenith.ui.util.saveMediaDirectly
 import zx.azenith.ui.util.setGlobalGameWallpaperMode
 import zx.azenith.ui.util.setHomeWallpaperBlur
@@ -185,32 +186,28 @@ internal fun SettingsAppearancePane(
     val systemDark = isSystemInDarkTheme()
 
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    var customWallpaperUri by remember { mutableStateOf(context.getHeaderImage()) }
+    var customWallpaperUri by remember { mutableStateOf(context.getGameSpaceHomeWallpaper()) }
+    var pendingHomeEditorUri by remember { mutableStateOf<Uri?>(null) }
     val coroutineScope = rememberCoroutineScope()
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let { sourceUri ->
-            coroutineScope.launch(Dispatchers.IO) {
-                val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-                val isVideo = mimeType.startsWith("video/")
-                val extension = when {
-                    isVideo -> "mp4"
-                    mimeType == "image/gif" -> "gif"
-                    mimeType == "image/png" -> "png"
-                    mimeType == "image/webp" -> "webp"
-                    else -> "jpg"
-                }
-                val savedUri = context.saveMediaDirectly(sourceUri, extension)
-                if (savedUri != null) {
-                    context.saveHeaderImage(savedUri)
-                    withContext(Dispatchers.Main) {
-                        customWallpaperUri = savedUri
-                    }
-                }
-            }
+            pendingHomeEditorUri = sourceUri
         }
+    }
+
+    pendingHomeEditorUri?.let { editUri ->
+        MediaBannerEditorDialog(
+            sourceUri = editUri,
+            onDismiss = { pendingHomeEditorUri = null },
+            onSaved = { savedUri ->
+                context.saveGameSpaceHomeWallpaper(savedUri)
+                customWallpaperUri = savedUri
+                pendingHomeEditorUri = null
+            }
+        )
     }
 
     var sidePanelSide by remember {
@@ -271,8 +268,8 @@ internal fun SettingsAppearancePane(
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                "header_image_uri" -> {
-                    customWallpaperUri = context.getHeaderImage()
+                "gamespace_home_wallpaper_uri" -> {
+                    customWallpaperUri = context.getGameSpaceHomeWallpaper()
                 }
                 "gamespace_sidepanel_side" -> {
                     sidePanelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
@@ -286,7 +283,7 @@ internal fun SettingsAppearancePane(
                 "gamespace_wallpaper_dimming_intensity" -> {
                     wallpaperDimmingIntensity = prefs.getInt("gamespace_wallpaper_dimming_intensity", 75).coerceIn(15, 100)
                 }
-                "gamespace_wallpaper_enabled", "enable_banner_image" -> {
+                "gamespace_wallpaper_enabled" -> {
                     isWallpaperEnabled = context.isHomeWallpaperEnabled()
                 }
                 "gamespace_wallpaper_blur" -> {
@@ -379,7 +376,7 @@ internal fun SettingsAppearancePane(
                 )
             },
             onResetWallpaper = {
-                context.clearHeaderImage()
+                context.clearGameSpaceHomeWallpaper()
                 customWallpaperUri = null
             },
             onDimmingCommitted = {
@@ -1364,29 +1361,26 @@ private fun GameWallpaperSection(
         }
     }
 
+    var pendingBatchEditorUri by remember { mutableStateOf<Uri?>(null) }
+
     val batchImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let { sourceUri ->
-            coroutineScope.launch(Dispatchers.IO) {
-                val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-                val isVideo = mimeType.startsWith("video/")
-                val extension = when {
-                    isVideo -> "mp4"
-                    mimeType == "image/gif" -> "gif"
-                    mimeType == "image/png" -> "png"
-                    mimeType == "image/webp" -> "webp"
-                    else -> "jpg"
-                }
-                val savedUri = context.saveMediaDirectly(sourceUri, extension)
-                if (savedUri != null) {
-                    withContext(Dispatchers.Main) {
-                        pendingBatchUri = savedUri
-                        showBatchDialog = true
-                    }
-                }
-            }
+            pendingBatchEditorUri = sourceUri
         }
+    }
+
+    pendingBatchEditorUri?.let { editUri ->
+        MediaBannerEditorDialog(
+            sourceUri = editUri,
+            onDismiss = { pendingBatchEditorUri = null },
+            onSaved = { savedUri ->
+                pendingBatchEditorUri = null
+                pendingBatchUri = savedUri
+                showBatchDialog = true
+            }
+        )
     }
 
     Surface(

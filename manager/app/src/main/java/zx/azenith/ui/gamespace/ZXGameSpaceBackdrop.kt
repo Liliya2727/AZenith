@@ -81,7 +81,7 @@ import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.util.getGameWallpaperMode
 import zx.azenith.ui.util.getGameWallpaperUri
 import zx.azenith.ui.theme.ColorMode
-import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 
 /**
  * Full-screen atmospheric background that crossfades between the ZXGameSpace contour/symbol wave
@@ -97,7 +97,7 @@ internal fun ZXGameSpaceStageBackdrop(
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val isAmoled = remember { prefs.getInt("color_mode", ColorMode.SYSTEM.value) == ColorMode.DARKAMOLED.value }
 
-    var customWallpaperUri by remember { mutableStateOf(context.getHeaderImage()) }
+    var customWallpaperUri by remember { mutableStateOf(context.getGameSpaceHomeWallpaper()) }
     var gameWallpaperTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var dimmingIntensity by remember {
         androidx.compose.runtime.mutableIntStateOf(prefs.getInt("gamespace_wallpaper_dimming_intensity", 75))
@@ -107,13 +107,13 @@ internal fun ZXGameSpaceStageBackdrop(
     }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "header_image_uri") {
-                customWallpaperUri = context.getHeaderImage()
+            if (key == "gamespace_home_wallpaper_uri") {
+                customWallpaperUri = context.getGameSpaceHomeWallpaper()
             } else if (key == "gamespace_wallpaper_dimming_intensity") {
                 dimmingIntensity = prefs.getInt("gamespace_wallpaper_dimming_intensity", 75)
             } else if (key == "gamespace_floating_shapes_enabled") {
                 floatingShapesEnabled = prefs.getBoolean("gamespace_floating_shapes_enabled", true)
-            } else if (key == "gamespace_wallpaper_blur" || key == "gamespace_wallpaper_enabled" || key == "enable_banner_image" || key == "gamespace_global_game_wallpaper_mode" || key?.startsWith("game_wallpaper_") == true) {
+            } else if (key == "gamespace_wallpaper_blur" || key == "gamespace_wallpaper_enabled" || key == "gamespace_global_game_wallpaper_mode" || key?.startsWith("game_wallpaper_") == true) {
                 gameWallpaperTrigger++
             }
         }
@@ -141,7 +141,7 @@ internal fun ZXGameSpaceStageBackdrop(
                     Triple(enabled, dim, blur)
                 }
                 else -> {
-                    val enabled = prefs.getBoolean("gamespace_wallpaper_enabled", prefs.getBoolean("enable_banner_image", true))
+                    val enabled = prefs.getBoolean("gamespace_wallpaper_enabled", true)
                     val dim = dimmingIntensity
                     val blur = prefs.getInt("gamespace_wallpaper_blur", 0)
                     Triple(enabled, dim, blur)
@@ -156,7 +156,7 @@ internal fun ZXGameSpaceStageBackdrop(
                         val customGameUri = context.getGameWallpaperUri(pkg)
                         val effectiveUri = when (mode) {
                             "follow_home" -> customWallpaperUri
-                            "custom" -> customGameUri ?: customWallpaperUri
+                            "custom" -> customGameUri
                             else -> null
                         }
 

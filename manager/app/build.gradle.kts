@@ -16,6 +16,7 @@ plugins {
 android {
     namespace = "zx.azenith"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "zx.azenith"
@@ -84,6 +85,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/*.version"
+            excludes += "META-INF/*.kotlin_module"
+            excludes += "META-INF/CHANGES"
+            excludes += "META-INF/README.md"
+            excludes += "kotlin/**/*.kotlin_builtins"
             excludes += "DebugProbesKt.bin"
             excludes += "kotlin-tooling-metadata.json"
         }
@@ -117,24 +122,18 @@ android {
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
-    
-    implementation(libs.androidx.compose.material)
+
     implementation(libs.androidx.compose.material3)
-    implementation(libs.confettikit)
     implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.animation.core)
 
     implementation(libs.androidx.navigation.compose)
-    
-    implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.material.kolor)
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.material3)
-    implementation(libs.me.zhanghai.android.appiconloader.coil)
     implementation(libs.io.coil.kt.coil.compose)
 
     implementation(libs.com.github.topjohnwu.libsu.core)
@@ -144,9 +143,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.tracing)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.yalantis.ucrop)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.transition)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.ansi.library)

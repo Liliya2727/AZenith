@@ -133,6 +133,10 @@ fun BypassChargeCheckScreen(navController: NavController) {
     var isRunning by remember { mutableStateOf(false) }
     var hasRunDiagnosis by remember { mutableStateOf(false) }
     var isConsoleClosed by remember { mutableStateOf(false) }
+    var isScreenActive by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        onDispose { isScreenActive = false }
+    }
     
 
     val logScrollState = rememberScrollState()
@@ -198,8 +202,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
 
 
     LaunchedEffect(logs.size) {
-        if (logs.isNotEmpty()) {
-            logScrollState.animateScrollTo(logScrollState.maxValue)
+        val maxScroll = logScrollState.maxValue
+        if (logs.isNotEmpty() && maxScroll > 0 && maxScroll < Int.MAX_VALUE) {
+            logScrollState.animateScrollTo(maxScroll)
         }
     }
 
@@ -255,14 +260,18 @@ fun BypassChargeCheckScreen(navController: NavController) {
         scope.launch(Dispatchers.IO) {
             val callbackList = object : CallbackList<String>() {
                 override fun onAddElement(line: String) {
+                    if (!isScreenActive) return
                     scope.launch(Dispatchers.Main.immediate) {
-                        logs.add(ShellOutput(line, true))
+                        if (isScreenActive) {
+                            logs.add(ShellOutput(line, true))
+                        }
                     }
                 }
             }
 
             val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
             Shell.cmd("$binaryPath -tb \"$nodeName\" 2>&1").to(callbackList).submit {
+                if (!isScreenActive) return@submit
                 isRunning = false
                 hasRunDiagnosis = true
 
@@ -310,14 +319,18 @@ fun BypassChargeCheckScreen(navController: NavController) {
         scope.launch(Dispatchers.IO) {
             val callbackList = object : CallbackList<String>() {
                 override fun onAddElement(line: String) {
+                    if (!isScreenActive) return
                     scope.launch(Dispatchers.Main.immediate) {
-                        logs.add(ShellOutput(line, true))
+                        if (isScreenActive) {
+                            logs.add(ShellOutput(line, true))
+                        }
                     }
                 }
             }
     
             val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
             Shell.cmd("$binaryPath -cbc 2>&1").to(callbackList).submit { result ->
+                if (!isScreenActive) return@submit
                 isRunning = false
                 hasRunDiagnosis = true
     
@@ -770,7 +783,7 @@ private fun BypassConsole(
     Card(
         modifier = modifier,
         shape = azShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = Color.Black)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // SelectionContainer is focusable for keyboard text selection, but it

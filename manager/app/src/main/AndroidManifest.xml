@@ -82,17 +82,13 @@
             android:name=".ui.gamespace.ZXFloatingAppRootService"
             android:exported="false"
             tools:ignore="Instantiatable" />
-        
-        <activity
-            android:name="com.yalantis.ucrop.UCropActivity"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
 
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask" 
             android:exported="true"
-            android:enabled="true">
+            android:enabled="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
             </intent-filter>

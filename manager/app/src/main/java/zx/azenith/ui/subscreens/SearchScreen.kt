@@ -144,7 +144,7 @@ fun SearchScreen(
         capabilities = withContext(Dispatchers.IO) {
             val bypassPath = ConfigUtils.load().standbyPath
             val maliCheck = Shell.cmd(
-                "/data/adb/modules/AZenith/system/bin/sys.azenith-utilityconf checkmalipath"
+                "/data/adb/modules/AZenith/system/bin/sys.azenith-profilesettings checkmalipath"
             ).exec().out.joinToString("").trim()
             SearchCapabilities(
                 vendor = getChipsetVendor(context),

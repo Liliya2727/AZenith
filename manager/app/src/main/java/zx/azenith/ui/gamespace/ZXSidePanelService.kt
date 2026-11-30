@@ -121,6 +121,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -598,7 +599,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         !isLauncherPackage(currentFg) &&
                         (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
 
-                    if (isConfigured && currentFg != null) {
+                    if (isConfigured) {
                         activeGamePackage = currentFg
                         panelState.activeGamePackage = currentFg
                         activeGameLabel = resolveAppLabel(currentFg)
@@ -1648,14 +1649,17 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             min((panelWidthDp * dm.density).roundToInt(), dm.widthPixels)
         }
 
+        @Suppress("DEPRECATION")
+        val panelFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR
+
         return WindowManager.LayoutParams(
             targetWidth,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR,
+            panelFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or (if (isLeft) Gravity.START else Gravity.END)
@@ -4846,10 +4850,20 @@ private fun PanelSettingSlider(
                 color = if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f)
             )
         }
-        Slider(
+        val sliderState = rememberSliderState(
             value = value.toFloat(),
-            onValueChange = { onValueChanged(it.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
+            trackRange = range.first.toFloat()..range.last.toFloat()
+        )
+        LaunchedEffect(value) {
+            val target = value.toFloat()
+            if (sliderState.value != target) sliderState.value = target
+        }
+        Slider(
+            state = sliderState,
+            onValueChange = {
+                sliderState.value = it
+                onValueChanged(it.roundToInt())
+            },
             enabled = enabled,
             modifier = Modifier.fillMaxWidth()
         )

@@ -25,8 +25,41 @@ import java.io.FileOutputStream
 
 private const val PREFS_NAME = "settings"
 private const val KEY_HEADER_IMAGE = "header_image_uri"
+private const val KEY_GAMESPACE_HOME_WALLPAPER = "gamespace_home_wallpaper_uri"
 private const val KEY_ENABLE_BANNER = "enable_banner_image"
 private const val KEY_BANNER_GRADIENT_ALPHA = "banner_gradient_alpha"
+private const val KEY_MEDIA_TRANSFORM_PREFIX = "media_transform_"
+
+private fun mediaTransformKey(uriString: String): String {
+    val fileName = Uri.parse(uriString).lastPathSegment?.takeIf { it.isNotBlank() }
+        ?: uriString.hashCode().toString()
+    return KEY_MEDIA_TRANSFORM_PREFIX + fileName
+}
+
+fun Context.saveMediaTransform(uriString: String, transform: MediaBannerTransform) {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val key = mediaTransformKey(uriString)
+    if (transform.isIdentity) {
+        prefs.edit().remove(key).apply()
+    } else {
+        prefs.edit().putString(key, transform.serialize()).apply()
+    }
+}
+
+fun Context.getMediaTransform(uriString: String?): MediaBannerTransform {
+    if (uriString.isNullOrBlank()) return MediaBannerTransform()
+    val raw = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(mediaTransformKey(uriString), null)
+    return MediaBannerTransform.deserialize(raw) ?: MediaBannerTransform()
+}
+
+fun Context.clearMediaTransform(uriString: String?) {
+    if (uriString.isNullOrBlank()) return
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(mediaTransformKey(uriString))
+        .apply()
+}
 
 fun Context.saveMediaDirectly(sourceUri: Uri, extension: String): String? {
     return try {
@@ -64,6 +97,7 @@ private fun Context.deleteOldBannerFile(uriString: String?, excludingKey: String
         if (file.exists() && file.absolutePath.startsWith(filesDir.absolutePath)) {
             file.delete()
         }
+        clearMediaTransform(uriString)
     } catch (e: Exception) {
         e.printStackTrace()
     }
@@ -96,6 +130,31 @@ fun Context.clearHeaderImage() {
     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .remove(KEY_HEADER_IMAGE)
+        .apply()
+}
+
+fun Context.getGameSpaceHomeWallpaper(): String? {
+    return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(KEY_GAMESPACE_HOME_WALLPAPER, null)
+}
+
+fun Context.saveGameSpaceHomeWallpaper(uri: String) {
+    val oldUri = getGameSpaceHomeWallpaper()
+    if (oldUri != null && oldUri != uri) {
+        deleteOldBannerFile(oldUri, excludingKey = KEY_GAMESPACE_HOME_WALLPAPER)
+    }
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_GAMESPACE_HOME_WALLPAPER, uri)
+        .apply()
+}
+
+fun Context.clearGameSpaceHomeWallpaper() {
+    val oldUri = getGameSpaceHomeWallpaper()
+    deleteOldBannerFile(oldUri, excludingKey = KEY_GAMESPACE_HOME_WALLPAPER)
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_GAMESPACE_HOME_WALLPAPER)
         .apply()
 }
 
@@ -162,9 +221,12 @@ fun Context.resolveGlobalGameWallpaperMode(packages: List<String>): String {
 
 fun Context.getGameWallpaperMode(packageName: String): String {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val explicit = prefs.getString("game_wallpaper_mode_$packageName", null)
+    if (explicit != null) return explicit
     val hasUri = !prefs.getString("game_wallpaper_uri_$packageName", null).isNullOrEmpty()
-    val fallback = if (hasUri) "custom" else (prefs.getString("gamespace_global_game_wallpaper_mode", "default") ?: "default")
-    return prefs.getString("game_wallpaper_mode_$packageName", fallback) ?: fallback
+    if (hasUri) return "custom"
+    val globalMode = prefs.getString("gamespace_global_game_wallpaper_mode", "default") ?: "default"
+    return if (globalMode == "follow_home") "follow_home" else "default"
 }
 
 fun Context.setGameWallpaperMode(packageName: String, mode: String) {
@@ -292,13 +354,12 @@ fun Context.setHomeWallpaperBlur(blur: Int) {
 
 fun Context.isHomeWallpaperEnabled(): Boolean {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getBoolean("gamespace_wallpaper_enabled", prefs.getBoolean(KEY_ENABLE_BANNER, true))
+    return prefs.getBoolean("gamespace_wallpaper_enabled", true)
 }
 
 fun Context.setHomeWallpaperEnabled(enabled: Boolean) {
     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putBoolean("gamespace_wallpaper_enabled", enabled)
-        .putBoolean(KEY_ENABLE_BANNER, enabled)
         .apply()
 }

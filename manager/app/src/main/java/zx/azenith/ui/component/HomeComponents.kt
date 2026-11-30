@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -78,14 +79,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
@@ -97,10 +101,13 @@ import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zx.azenith.R
+import zx.azenith.ui.util.MediaBannerProcessor
+import zx.azenith.ui.util.MediaBannerTransform
 import zx.azenith.ui.util.getAppVersion
 import zx.azenith.ui.util.getBannerGradientAlpha
 import zx.azenith.ui.util.getChipsetName
 import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.getMediaTransform
 import zx.azenith.ui.util.getRealDeviceName
 import zx.azenith.ui.util.getSELinuxStatus
 import zx.azenith.ui.theme.currentPersonalization
@@ -133,97 +140,139 @@ fun MediaBannerRenderer(
     }
 
     val isVideo = mimeType.startsWith("video/")
+    val transform = remember(uriString) { context.getMediaTransform(uriString) }
 
     if (isVideo) {
-        var isVideoReady by remember { mutableStateOf(false) }
+        key(uriString) {
+            var isVideoReady by remember { mutableStateOf(false) }
+            var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
-        val videoAlpha by animateFloatAsState(
-            targetValue = if (isVideoReady) 1f else 0f,
-            animationSpec = tween(500),
-            label = "videoFade"
-        )
+            val videoAlpha by animateFloatAsState(
+                targetValue = if (isVideoReady) 1f else 0f,
+                animationSpec = tween(500),
+                label = "videoFade"
+            )
 
-        Box(modifier = modifier) {
-            if (!isVideoReady) {
-                CircularWavyProgressIndicator(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.primary
-                )
+            // Fallback loop guard when a video was saved with playback trim bounds
+            // (e.g. if lossless muxer trim could not handle an uncommon container).
+            val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
+            val trimEndMs = transform.trimEndMs
+            LaunchedEffect(activePlayer, trimStartMs, trimEndMs) {
+                val player = activePlayer ?: return@LaunchedEffect
+                if (trimEndMs > trimStartMs) {
+                    while (isActive) {
+                        try {
+                            if (player.isPlaying) {
+                                val pos = player.currentPosition.toLong()
+                                if (pos >= trimEndMs || pos < trimStartMs - 250L) {
+                                    player.seekTo(trimStartMs.toInt())
+                                }
+                            }
+                        } catch (_: Exception) {
+                            break
+                        }
+                        delay(100L)
+                    }
+                }
             }
 
-            AndroidView(
-                factory = { ctx ->
-                    val textureView = TextureView(ctx)
-                    
-                    textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        var mediaPlayer: MediaPlayer? = null
+            Box(modifier = modifier.clipToBounds()) {
+                if (!isVideoReady) {
+                    CircularWavyProgressIndicator(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .align(Alignment.Center),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
-                        override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
-                            val surface = Surface(surfaceTexture)
-                            mediaPlayer = MediaPlayer().apply {
-                                setDataSource(ctx, uri)
-                                setSurface(surface)
-                                isLooping = true
-                                setVolume(0f, 0f)
+                AndroidView(
+                    factory = { ctx ->
+                        val textureView = TextureView(ctx)
+                        var knownVideoW = 0
+                        var knownVideoH = 0
 
-                                setOnInfoListener { _, what, _ ->
-                                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                                        isVideoReady = true 
-                                        true
-                                    } else {
-                                        false
+                        fun applyVideoMatrix(viewW: Int, viewH: Int) {
+                            if (viewW <= 0 || viewH <= 0 || knownVideoW <= 0 || knownVideoH <= 0) return
+                            val matrix = MediaBannerProcessor.buildTextureViewMatrix(
+                                viewWidth = viewW.toFloat(),
+                                viewHeight = viewH.toFloat(),
+                                videoWidth = knownVideoW.toFloat(),
+                                videoHeight = knownVideoH.toFloat(),
+                                transform = transform
+                            )
+                            textureView.setTransform(matrix)
+                        }
+
+                        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            var mediaPlayer: MediaPlayer? = null
+
+                            override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                                val surface = Surface(surfaceTexture)
+                                mediaPlayer = MediaPlayer().apply {
+                                    try {
+                                        setDataSource(ctx, uri)
+                                        setSurface(surface)
+                                        isLooping = true
+                                        setVolume(0f, 0f)
+
+                                        setOnInfoListener { _, what, _ ->
+                                            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                                                isVideoReady = true
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+
+                                        setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
+                                            knownVideoW = videoWidth
+                                            knownVideoH = videoHeight
+                                            applyVideoMatrix(textureView.width, textureView.height)
+                                        }
+
+                                        setOnPreparedListener { mp ->
+                                            if (trimStartMs > 0L) {
+                                                try {
+                                                    mp.seekTo(trimStartMs.toInt())
+                                                } catch (_: Exception) {
+                                                }
+                                            }
+                                            mp.start()
+                                            activePlayer = mp
+                                        }
+
+                                        prepareAsync()
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
                                     }
                                 }
-
-                                setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
-                                    val viewWidth = textureView.width.toFloat()
-                                    val viewHeight = textureView.height.toFloat()
-                                    
-                                    if (viewWidth == 0f || viewHeight == 0f || videoWidth == 0 || videoHeight == 0) return@setOnVideoSizeChangedListener
-
-                                    val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
-                                    val viewRatio = viewWidth / viewHeight
-
-                                    val scaleX: Float
-                                    val scaleY: Float
-
-                                    if (videoRatio > viewRatio) {
-                                        scaleX = (viewHeight * videoRatio) / viewWidth
-                                        scaleY = 1f
-                                    } else {
-                                        scaleX = 1f
-                                        scaleY = (viewWidth / videoRatio) / viewHeight
-                                    }
-
-                                    val matrix = Matrix()
-                                    matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
-                                    textureView.setTransform(matrix)
-                                }
-
-                                prepareAsync() 
-                                setOnPreparedListener { start() } 
                             }
+
+                            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                                applyVideoMatrix(width, height)
+                            }
+
+                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                activePlayer = null
+                                try {
+                                    mediaPlayer?.release()
+                                } catch (_: Exception) {
+                                }
+                                mediaPlayer = null
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
                         }
 
-                        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
-                        
-                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                            mediaPlayer?.release()
-                            mediaPlayer = null
-                            return true
-                        }
-                        
-                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
-                    }
-                    
-                    textureView
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(videoAlpha) 
-            )
+                        textureView
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(videoAlpha)
+                )
+            }
         }
     } else {
         val imageLoader = remember {
@@ -238,13 +287,74 @@ fun MediaBannerRenderer(
                 .build()
         }
 
-        AsyncImage(
-            model = uri,
-            imageLoader = imageLoader,
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
+        if (transform.isIdentity) {
+            AsyncImage(
+                model = uri,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                modifier = modifier,
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            val density = LocalDensity.current
+            var boxSize by remember { mutableStateOf(IntSize.Zero) }
+            var mediaDims by remember(uriString) { mutableStateOf(0f to 0f) }
+
+            val hasDims = boxSize.width > 0 && boxSize.height > 0 && mediaDims.first > 0f && mediaDims.second > 0f
+            val rot = ((transform.rotationDeg % 360) + 360) % 360
+            val s = transform.scale.coerceIn(1f, 5f)
+
+            val imageModifier = if (hasDims) {
+                val bw = boxSize.width.toFloat()
+                val bh = boxSize.height.toFloat()
+                val mw = mediaDims.first
+                val mh = mediaDims.second
+                val effW = if (rot % 180 == 0) mw else mh
+                val effH = if (rot % 180 == 0) mh else mw
+                val baseScale = maxOf(bw / effW, bh / effH)
+                val imgBaseW = with(density) { (mw * baseScale).toDp() }
+                val imgBaseH = with(density) { (mh * baseScale).toDp() }
+                val maxOffX = maxOf(0f, (effW * baseScale * s - bw) / 2f)
+                val maxOffY = maxOf(0f, (effH * baseScale * s - bh) / 2f)
+                val tx = (transform.offsetXNorm * bw).coerceIn(-maxOffX, maxOffX)
+                val ty = (transform.offsetYNorm * bh).coerceIn(-maxOffY, maxOffY)
+
+                Modifier
+                    .requiredSize(imgBaseW, imgBaseH)
+                    .graphicsLayer {
+                        scaleX = s * if (transform.flipX) -1f else 1f
+                        scaleY = s * if (transform.flipY) -1f else 1f
+                        rotationZ = rot.toFloat()
+                        translationX = tx
+                        translationY = ty
+                    }
+            } else {
+                Modifier.fillMaxSize()
+            }
+
+            Box(
+                modifier = modifier
+                    .clipToBounds()
+                    .onSizeChanged { boxSize = it },
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = uri,
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = if (hasDims) ContentScale.FillBounds else ContentScale.Crop,
+                    onSuccess = { state ->
+                        val intrinsic = state.painter.intrinsicSize
+                        if (intrinsic.width.isFinite() && intrinsic.height.isFinite() &&
+                            intrinsic.width > 0f && intrinsic.height > 0f
+                        ) {
+                            mediaDims = intrinsic.width to intrinsic.height
+                        }
+                    },
+                    modifier = imageModifier
+                )
+            }
+        }
     }
 }
 
@@ -1044,7 +1154,7 @@ fun RunningGameCard(
                     }
                 } else Modifier
             ),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = cardShape
     ) {
         Row(
@@ -1060,7 +1170,7 @@ fun RunningGameCard(
 
                     CircularWavyProgressIndicator(
                         modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     
 
@@ -1074,7 +1184,7 @@ fun RunningGameCard(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.1f))
+                                    .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f))
                             )
                         } else {
                             Image(
@@ -1101,7 +1211,7 @@ fun RunningGameCard(
                     text = appName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1111,7 +1221,7 @@ fun RunningGameCard(
                         imageVector = Icons.Rounded.Timer,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                     )
                     Spacer(Modifier.width(6.dp))
                     ElapsedTimeText(startTimeStr = startTimeStr)
@@ -1122,14 +1232,14 @@ fun RunningGameCard(
             if (!isNoApp) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.1f),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f),
                     modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(R.string.cd_return),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -1176,6 +1286,6 @@ fun ElapsedTimeText(startTimeStr: String) {
         text = stringResource(R.string.str_elapsed_time_elapsedtime, elapsedTime),
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
     )
 }

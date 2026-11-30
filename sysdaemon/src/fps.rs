@@ -62,7 +62,9 @@
 // and current_fps is not deleted but holds the single line NO_ACTIVE_GAME, so the manager can
 // tell "no game" from "daemon dead / file missing". The first real reading replaces it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+#[cfg(any(target_pointer_width = "64", test))]
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufReader};
 use std::os::unix::fs::PermissionsExt;
@@ -654,6 +656,7 @@ impl SfHistDiffer {
 /// active stream: `on_event` counts every event per key, but intervals
 /// and the fps window count only active-stream events. The first event
 /// of any (re)selected stream yields no interval (reset, never bridge).
+#[cfg(any(target_pointer_width = "64", test))]
 struct StreamTracker {
     counts: HashMap<u64, u64>,
     active: Option<u64>,
@@ -664,6 +667,7 @@ struct StreamTracker {
     min_gap_ns: u64,
 }
 
+#[cfg(any(target_pointer_width = "64", test))]
 impl StreamTracker {
     fn new() -> Self {
         StreamTracker {

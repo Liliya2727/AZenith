@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package zx.azenith.ui.component
 
 import android.view.KeyEvent
@@ -21,10 +23,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -129,9 +134,18 @@ internal fun ZenithSlider(
             }
         }
     ) {
-        Slider(
+        val sliderState = rememberSliderState(
             value = value,
+            steps = steps,
+            trackRange = valueRange
+        )
+        LaunchedEffect(value) {
+            if (sliderState.value != value) sliderState.value = value
+        }
+        Slider(
+            state = sliderState,
             onValueChange = { raw ->
+                sliderState.value = raw
                 val tick = sliderTick(raw, valueRange, steps)
                 if (tick != lastTick) {
                     lastTick = tick
@@ -167,8 +181,6 @@ internal fun ZenithSlider(
                 }
                 .gamepadFocusOutline(register = true, slider = true),
             enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
             onValueChangeFinished = onValueChangeFinished,
             colors = SliderDefaults.colors(
                 thumbColor = accent,

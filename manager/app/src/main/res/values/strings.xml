@@ -169,7 +169,7 @@
     <string name="gamespace_exit_title">Leave Game Space?</string>
     <string name="gamespace_exit_desc">Close the Game Space shell and go back to AZenith, or close AZenith as well.</string>
 
-    <string name="zx_gamespace_name">AZGameSpace</string>
+    <string name="zx_gamespace_name">AZenith Space</string>
     <string name="gamespace_exit_shell">Exit Game Space</string>
     <string name="gamespace_exit_shell_subtitle">Return to standard app view</string>
     <string name="gamespace_exit_app">Exit AZenith</string>
@@ -529,7 +529,7 @@
     <string name="str_open_source">Open Source</string>
     <string name="str_package_name">Package Name</string>
     <string name="str_pause_battery_charging_when_pl">Keep your battery at its current level by smartly pausing and resuming charging during your game session, reducing device heat while preserving your battery charge.</string>
-    <string name="standby_charge_floor_desc">Standby Charge locks onto your battery percentage when a game starts (pausing at target and resuming if it drops by 2%). A built-in 20% safety floor ensures charging never pauses below 20% battery.</string>
+    <string name="standby_charge_floor_desc" formatted="false">Standby Charge locks onto your battery percentage when a game starts (pausing at target and resuming if it drops by 2%). A built-in 20% safety floor ensures charging never pauses below 20% battery.</string>
     <string name="str_per_app_applist_settings">Per-App &amp; App List Settings</string>
     <string name="str_performance_profile">Performance Profile</string>
     <string name="str_pick_media">Select Media File</string>
@@ -719,4 +719,14 @@
     <string name="scale_confirm_countdown">Reverting in %d s…</string>
     <string name="scale_confirm_revert">Revert</string>
     <string name="scale_confirm_keep">Keep</string>
+    <string name="media_editor_title">Editor</string>
+    <string name="media_editor_apply">Apply</string>
+    <string name="media_editor_rotate">Rotate</string>
+    <string name="media_editor_flip_h">Flip H</string>
+    <string name="media_editor_flip_v">Flip V</string>
+    <string name="media_editor_reset">Reset</string>
+    <string name="media_editor_zoom">Zoom</string>
+    <string name="media_editor_trim">Trim Video</string>
+    <string name="media_editor_max_duration">Max %1$ds</string>
+    <string name="media_editor_export_failed">Failed to save media</string>
 </resources>

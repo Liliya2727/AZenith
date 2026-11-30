@@ -142,6 +142,7 @@ import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSliderItem
 import zx.azenith.ui.component.LeadingIcon
+import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.ZXDropDownState
@@ -168,19 +169,19 @@ import zx.azenith.ui.subscreens.isGameCategory
 import zx.azenith.ui.util.AppConfig
 import zx.azenith.ui.util.DebugUtils
 import zx.azenith.ui.util.ConfigUtils
-import zx.azenith.ui.util.clearHeaderImage
+import zx.azenith.ui.util.clearGameSpaceHomeWallpaper
 import zx.azenith.ui.util.getGameWallpaperBlur
 import zx.azenith.ui.util.getGameWallpaperDim
 import zx.azenith.ui.util.getGameWallpaperMode
 import zx.azenith.ui.util.getGameWallpaperUri
-import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 import zx.azenith.ui.util.getHomeWallpaperBlur
 import zx.azenith.ui.util.getSupportedDownscaleFactors
 import zx.azenith.ui.util.getSupportedFpsTargets
 import zx.azenith.ui.util.getSupportedRefreshRates
 import zx.azenith.ui.util.isGameWallpaperEnabled
 import zx.azenith.ui.util.isHomeWallpaperEnabled
-import zx.azenith.ui.util.saveHeaderImage
+import zx.azenith.ui.util.saveGameSpaceHomeWallpaper
 import zx.azenith.ui.util.saveMediaDirectly
 import zx.azenith.ui.util.setGameWallpaperBlur
 import zx.azenith.ui.util.setGameWallpaperDim
@@ -1304,9 +1305,9 @@ internal fun ZXGameSpaceWallpaperOverlay(
             mutableStateOf(if (isHome) "custom" else context.getGameWallpaperMode(pkg))
         }
         var customUri by remember(pkg) {
-            mutableStateOf(if (isHome) context.getHeaderImage() else context.getGameWallpaperUri(pkg))
+            mutableStateOf(if (isHome) context.getGameSpaceHomeWallpaper() else context.getGameWallpaperUri(pkg))
         }
-        val homeWallpaperUri = remember(pkg) { context.getHeaderImage() }
+        val homeWallpaperUri = remember(pkg) { context.getGameSpaceHomeWallpaper() }
 
         var isWallpaperEnabled by remember(pkg) {
             mutableStateOf(if (isHome) context.isHomeWallpaperEnabled() else context.isGameWallpaperEnabled(pkg))
@@ -1330,38 +1331,35 @@ internal fun ZXGameSpaceWallpaperOverlay(
             prefs.getInt("gamespace_wallpaper_dimming_intensity", 75)
         }
 
+        var pendingEditorUri by remember(pkg) { mutableStateOf<Uri?>(null) }
+
         val imagePicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.PickVisualMedia()
         ) { uri: Uri? ->
             uri?.let { sourceUri ->
-                scope.launch(Dispatchers.IO) {
-                    val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-                    val isVideo = mimeType.startsWith("video/")
-                    val extension = when {
-                        isVideo -> "mp4"
-                        mimeType == "image/gif" -> "gif"
-                        mimeType == "image/png" -> "png"
-                        mimeType == "image/webp" -> "webp"
-                        else -> "jpg"
-                    }
-                    val savedUri = context.saveMediaDirectly(sourceUri, extension)
-                    if (savedUri != null) {
-                        if (isHome) {
-                            context.saveHeaderImage(savedUri)
-                            context.setHomeWallpaperEnabled(true)
-                        } else {
-                            context.setGameWallpaperUri(pkg, savedUri)
-                            context.setGameWallpaperMode(pkg, "custom")
-                            context.setGameWallpaperEnabled(pkg, true)
-                        }
-                        withContext(Dispatchers.Main) {
-                            customUri = savedUri
-                            selectedMode = "custom"
-                            isWallpaperEnabled = true
-                        }
-                    }
-                }
+                pendingEditorUri = sourceUri
             }
+        }
+
+        pendingEditorUri?.let { editUri ->
+            MediaBannerEditorDialog(
+                sourceUri = editUri,
+                onDismiss = { pendingEditorUri = null },
+                onSaved = { savedUri ->
+                    if (isHome) {
+                        context.saveGameSpaceHomeWallpaper(savedUri)
+                        context.setHomeWallpaperEnabled(true)
+                    } else {
+                        context.setGameWallpaperUri(pkg, savedUri)
+                        context.setGameWallpaperMode(pkg, "custom")
+                        context.setGameWallpaperEnabled(pkg, true)
+                    }
+                    customUri = savedUri
+                    selectedMode = "custom"
+                    isWallpaperEnabled = true
+                    pendingEditorUri = null
+                }
+            )
         }
 
         val insets = WindowInsets.displayCutout.asPaddingValues()
@@ -2193,7 +2191,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                         val resetShape = RoundedCornerShape(16.dp)
                                                         val resetWallpaper = {
                                                             if (isHome) {
-                                                                context.clearHeaderImage()
+                                                                context.clearGameSpaceHomeWallpaper()
                                                                 customUri = null
                                                             } else {
                                                                 context.setGameWallpaperUri(pkg, null)

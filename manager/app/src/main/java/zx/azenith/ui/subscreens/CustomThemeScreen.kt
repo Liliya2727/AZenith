@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Check
@@ -102,8 +103,6 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
-import com.yalantis.ucrop.UCrop
-import java.io.File
 import kotlinx.coroutines.launch
 import zx.azenith.AZENITH_NAV_ITEMS
 import zx.azenith.BottomNavBar
@@ -189,10 +188,9 @@ fun ColorPaletteScreen(navController: NavController) {
     var customBannerUri by remember { 
         mutableStateOf(context.getHeaderImage()) 
     }
-    
 
-    var pendingCropUriPath by rememberSaveable { 
-        mutableStateOf<String?>(null) 
+    var pendingEditorUri by remember {
+        mutableStateOf<Uri?>(null)
     }
     
 
@@ -271,43 +269,10 @@ fun ColorPaletteScreen(navController: NavController) {
     )
 
 
-    val cropLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val resultUri = UCrop.getOutput(result.data!!)
-            resultUri?.let {
-                val uriString = it.toString()
-                context.saveHeaderImage(uriString)
-                customBannerUri = uriString
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar(context.getString(R.string.str_banner_updated))
-                }
-            }
-        } else {
-            pendingCropUriPath?.let { path ->
-                val file = File(path)
-                if (file.exists()) {
-                    file.delete()
-                }
-            }
-        }
-        pendingCropUriPath = null
-    }
-    
-    val colorScheme = MaterialTheme.colorScheme 
-    
-    
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         uri?.let { sourceUri ->
-            val mimeType = context.contentResolver.getType(sourceUri) ?: ""
-            val isVideo = mimeType.startsWith("video/")
-            val isGif = mimeType == "image/gif"
-            val isVideoOrGif = isVideo || isGif
-    
-
             var sizeBytes = 0L
             context.contentResolver.query(sourceUri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -317,79 +282,30 @@ fun ColorPaletteScreen(navController: NavController) {
                     }
                 }
             }
-            val maxSize = 50 * 1024 * 1024L
+            val maxSize = 150 * 1024 * 1024L
             if (sizeBytes > maxSize) {
                 coroutineScope.launch {
                     snackbarHostState.showSnackbar(context.getString(R.string.str_max_video_size))
                 }
                 return@let
             }
-    
-
-            if (isVideo) {
-                var durationMs = 0L
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, sourceUri)
-                    val timeString = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    durationMs = timeString?.toLongOrNull() ?: 0L
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                } finally {
-                    retriever.release()
-                }
-    
-                if (durationMs > 30000L) {
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar(context.getString(R.string.str_video_too_long))
-                    }
-                    return@let
-                }
-            }
-    
-
-            if (isVideoOrGif) {
-
-                coroutineScope.launch {
-                    val extension = if (isVideo) "mp4" else "gif"
-                    val savedUriString = context.saveMediaDirectly(sourceUri, extension)
-                    
-                    if (savedUriString != null) {
-                        context.saveHeaderImage(savedUriString)
-                        customBannerUri = savedUriString
-                        snackbarHostState.showSnackbar(context.getString(R.string.str_pick_media_success))
-                    } else {
-                        snackbarHostState.showSnackbar(context.getString(R.string.str_pick_media_fail))
-                    }
-                }
-            } else {
-
-                val bannerDir = File(context.filesDir, "banners")
-                if (!bannerDir.exists()) bannerDir.mkdirs()
-                
-                val destinationFile = File(bannerDir, "banner_${System.currentTimeMillis()}.jpg")
-                pendingCropUriPath = destinationFile.absolutePath 
-                val destinationUri = Uri.fromFile(destinationFile)
-                
-                val options = UCrop.Options().apply {
-                    setHideBottomControls(false)
-                    setFreeStyleCropEnabled(false)
-                    setToolbarColor(colorScheme.surface.toArgb()) 
-                    setToolbarWidgetColor(colorScheme.onSurface.toArgb()) 
-                    setRootViewBackgroundColor(colorScheme.surfaceContainerLowest.toArgb()) 
-                    setActiveControlsWidgetColor(colorScheme.primary.toArgb()) 
-                    setCropFrameColor(colorScheme.primary.toArgb()) 
-                    setCropGridColor(colorScheme.primary.copy(alpha = 0.5f).toArgb()) 
-                    setDimmedLayerColor(colorScheme.scrim.copy(alpha = 0.6f).toArgb())
-                }
-                
-                val uCrop = UCrop.of(sourceUri, destinationUri)
-                    .withAspectRatio(20f, 9f)
-                    .withOptions(options)
-    
-                cropLauncher.launch(uCrop.getIntent(context))
-            }
+            pendingEditorUri = sourceUri
         }
+    }
+
+    pendingEditorUri?.let { editUri ->
+        MediaBannerEditorDialog(
+            sourceUri = editUri,
+            onDismiss = { pendingEditorUri = null },
+            onSaved = { savedUri ->
+                context.saveHeaderImage(savedUri)
+                customBannerUri = savedUri
+                pendingEditorUri = null
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(context.getString(R.string.str_banner_updated))
+                }
+            }
+        )
     }
     
     
@@ -819,7 +735,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                 },
-                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                colors = ToggleButtonDefaults.colors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             ) {
@@ -1009,7 +925,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                 // One child, stacked: JumpRow's content is a Box, so a second
                                 // child would sit on top of the first instead of under it.
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    LabeledControl(Icons.Filled.Label, stringResource(R.string.pers_nav_labels))
+                                    LabeledControl(Icons.AutoMirrored.Filled.Label, stringResource(R.string.pers_nav_labels))
                                     ConnectedToggleRow(
                                         options = NavLabelMode.entries,
                                         selected = personalization.navLabels,

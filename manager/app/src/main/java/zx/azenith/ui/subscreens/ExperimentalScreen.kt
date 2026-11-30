@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -158,7 +158,7 @@ fun ExperimentalScreen(navController: NavController) {
                                     focusKey = "experimental.gamespace_enter",
                                     headlineContent = { Text(stringResource(R.string.gamespace_enter)) },
                                     leadingContent = { LeadingIcon(icon = Icons.Rounded.RocketLaunch) },
-                                    trailingContent = { Icon(Icons.Rounded.OpenInNew, null) }
+                                    trailingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }
                                 )
                             }
                         )
