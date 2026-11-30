@@ -170,8 +170,12 @@ echo "              AZenith              "
 echo ""
 echo "- Installing AZenith..."
 
-# API Level Check (Require API 29+)
+# API Level Check (Require API 29+; API 29-30 deprecated)
 [ "$API_LEVEL" -lt 29 ] && abort_api
+if [ "$API_LEVEL" -lt 31 ]; then
+  echo "! Warning: Android 10-11 (API $API_LEVEL) support is deprecated."
+  echo "! Android 12+ (API 31+) is recommended for full features and future updates."
+fi
 
 # Extract Module Directiories
 mkdir -p "$MODULE_CONFIG"
