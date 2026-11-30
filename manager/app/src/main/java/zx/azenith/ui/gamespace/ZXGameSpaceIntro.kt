@@ -26,7 +26,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,7 +65,7 @@ import zx.azenith.R
 /** Total pre-morph intro duration (5000ms). */
 const val GAME_SPACE_INTRO_MS = 5000
 
-private const val WORDMARK_FADE_MS = 4000
+private const val WORDMARK_FADE_MS = 3000
 private const val GLOW_RAMP_MS = 5000
 private const val LEFT_GLOW_DELAY_MS = 900L
 private const val GLOW_FLY_OUT_MS = 380
@@ -127,7 +126,6 @@ fun ZXGameSpaceIntro(
     val scheme = MaterialTheme.colorScheme
     val reveal = LocalIntroRevealState.current
 
-    var skipRequested by remember { mutableStateOf(false) }
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
 
     val wordmarkAlpha = remember { Animatable(0f) }
@@ -140,50 +138,44 @@ fun ZXGameSpaceIntro(
     val darkBgAlpha = remember { Animatable(1f) }
     val morphProgress = remember { Animatable(0f) }
 
-    LaunchedEffect(skipRequested) {
-        if (!skipRequested) {
-            // Phase 1 (0s..5s): 4s slow wordmark fade-in + staggered upper-right then upper-left
-            // very slowly drifting ambient glows.
-            coroutineScope {
-                launch {
-                    wordmarkAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = WORDMARK_FADE_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    wordmarkBreathScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = WORDMARK_FADE_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    rightGlowBrightness.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    delay(LEFT_GLOW_DELAY_MS)
-                    leftGlowBrightness.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = (GLOW_RAMP_MS - LEFT_GLOW_DELAY_MS.toInt()).coerceAtLeast(500),
-                            easing = FastOutSlowInEasing
-                        )
-                    )
-                }
-                launch {
-                    glowPhase.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = LinearEasing)
-                    )
-                }
+    LaunchedEffect(Unit) {
+        // Phase 1 (0s..5s): 3s slow wordmark fade-in + staggered upper-right then upper-left
+        // very slowly drifting ambient glows.
+        coroutineScope {
+            launch {
+                wordmarkAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = WORDMARK_FADE_MS, easing = FastOutSlowInEasing)
+                )
             }
-        } else {
-            // Tap skip: bring wordmark to full opacity immediately before morphing.
-            wordmarkAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
-            wordmarkBreathScale.snapTo(1f)
+            launch {
+                wordmarkBreathScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = WORDMARK_FADE_MS, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                rightGlowBrightness.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                delay(LEFT_GLOW_DELAY_MS)
+                leftGlowBrightness.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = (GLOW_RAMP_MS - LEFT_GLOW_DELAY_MS.toInt()).coerceAtLeast(500),
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
+            launch {
+                glowPhase.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = LinearEasing)
+                )
+            }
         }
 
         // Phase 2 (t = 5s): morph wordmark to HomeWordmark + glows fly off screen +
@@ -249,9 +241,11 @@ fun ZXGameSpaceIntro(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTapGestures {
-                    if (!skipRequested) {
-                        skipRequested = true
+                // Consume all touches while the intro runs so tapping cannot skip or leak through.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
                     }
                 }
             },
