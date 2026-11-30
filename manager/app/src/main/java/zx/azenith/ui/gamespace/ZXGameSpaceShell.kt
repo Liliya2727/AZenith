@@ -55,7 +55,8 @@ import zx.azenith.ui.viewmodel.ApplistViewmodel
 @Composable
 fun ZXGameSpaceShell(
     onExit: () -> Unit,
-    onExitApp: () -> Unit = {}
+    onExitApp: () -> Unit = {},
+    onIntroFinished: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val motion = MaterialTheme.motionScheme
@@ -105,6 +106,7 @@ fun ZXGameSpaceShell(
         scope.launch {
             introReveal.snapCompleted()
         }
+        onIntroFinished()
     }
 
     CompositionLocalProvider(LocalIntroRevealState provides introReveal) {
@@ -135,6 +137,7 @@ fun ZXGameSpaceShell(
                 ZXGameSpaceIntro(
                     onFinished = {
                         introActive = false
+                        onIntroFinished()
                     }
                 )
             }

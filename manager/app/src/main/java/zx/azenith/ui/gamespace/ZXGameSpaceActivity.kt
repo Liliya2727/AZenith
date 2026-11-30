@@ -56,6 +56,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
     // controller that reports both can't toggle an overlay twice per press.
     private var l2Held = false
     private var r2Held = false
+    private var introCompleted = false
 
     /** Feed a synthesized L2/R2 key through this window so the hub's key handler sees it. */
     private fun emitTrigger(down: Boolean, keyCode: Int) {
@@ -232,7 +233,15 @@ class ZXGameSpaceActivity : ComponentActivity() {
                 ) {
                     ZXGameSpaceShell(
                         onExit = { finish() },
-                        onExitApp = { finishAffinity() }
+                        onExitApp = { finishAffinity() },
+                        onIntroFinished = {
+                            if (!introCompleted) {
+                                introCompleted = true
+                                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                                    BgmManager.onActivityResume(this@ZXGameSpaceActivity)
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -261,7 +270,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
         wireGamepadDirectionRepeat()
         ZXSidePanelService.hide(this)
         zx.azenith.ui.util.AudioUtil.onActivityResume(this)
-        BgmManager.onActivityResume(this)
+        if (introCompleted) {
+            BgmManager.onActivityResume(this)
+        }
     }
 
     override fun onPause() {
