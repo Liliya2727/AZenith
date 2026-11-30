@@ -20,10 +20,6 @@ package zx.azenith.ui.gamespace
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,8 +64,7 @@ fun ZXGameSpaceShell(
 
     var introActive by remember { mutableStateOf(true) }
     var leaving by remember { mutableStateOf(false) }
-    val hubFade = remember { Animatable(0f) }
-    val hubScale = remember { Animatable(0.95f) }
+    val introReveal = remember { IntroRevealState() }
     val exitFade = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) { applist.loadApps(context) }
@@ -107,77 +103,49 @@ fun ZXGameSpaceShell(
     BackHandler(enabled = introActive) {
         introActive = false
         scope.launch {
-            hubFade.snapTo(1f)
-            hubScale.snapTo(1f)
+            introReveal.snapCompleted()
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        // The Hub sits underneath, smoothly scaling and fading into view as the Intro blooms and dissolves.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = hubFade.value
-                    scaleX = hubScale.value
-                    scaleY = hubScale.value
-                }
-        ) {
-            ZXGameSpaceHub(
-                introActive = introActive,
-                profile = profile,
-                profileValue = profileValue,
-                games = games,
-                allApps = userApps,
-                onApplyProfile = { id ->
-                    com.topjohnwu.superuser.Shell.cmd(
-                        "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
-                    ).submit()
-                },
-                onLaunch = { app -> GameLauncher.launchAsync(scope, context, app.packageName, app.label) },
-                onExit = { leaving = true },
-                onExitApp = onExitApp,
-                loading = applist.isRefreshing
+    CompositionLocalProvider(LocalIntroRevealState provides introReveal) {
+        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            // The Hub sits at full layout scale underneath so HomeWordmark reports its
+            // exact final window bounds for the wordmark morph, while the ribbon and UI
+            // chrome animate in sequentially via LocalIntroRevealState.
+            Box(modifier = Modifier.fillMaxSize()) {
+                ZXGameSpaceHub(
+                    introActive = introActive,
+                    profile = profile,
+                    profileValue = profileValue,
+                    games = games,
+                    allApps = userApps,
+                    onApplyProfile = { id ->
+                        com.topjohnwu.superuser.Shell.cmd(
+                            "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
+                        ).submit()
+                    },
+                    onLaunch = { app -> GameLauncher.launchAsync(scope, context, app.packageName, app.label) },
+                    onExit = { leaving = true },
+                    onExitApp = onExitApp,
+                    loading = applist.isRefreshing
+                )
+            }
+
+            if (introActive) {
+                ZXGameSpaceIntro(
+                    onFinished = {
+                        introActive = false
+                    }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = exitFade.value }
+                    .background(MaterialTheme.colorScheme.surface)
             )
         }
-
-        if (introActive) {
-            ZXGameSpaceIntro(
-                onTransitionStart = {
-                    scope.launch {
-                        launch {
-                            hubFade.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-                            )
-                        }
-                        launch {
-                            hubScale.animateTo(
-                                targetValue = 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
-                    }
-                },
-                onFinished = {
-                    introActive = false
-                    scope.launch {
-                        hubFade.snapTo(1f)
-                        hubScale.snapTo(1f)
-                    }
-                }
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = exitFade.value }
-                .background(MaterialTheme.colorScheme.surface)
-        )
     }
 }
 
