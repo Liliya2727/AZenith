@@ -89,9 +89,11 @@ private const val CHROME_DELAY_MS = 340L
 private const val CHROME_REVEAL_MS = 380
 
 /**
- * AGSL fragment shader inspired by the PlayStation 3 XMB silky multi-layer wave ribbon.
- * Renders 3 undulating translucent silk ribbons with soft specular crest highlights tinted
- * by the active Material You palette. Outputs premultiplied alpha.
+ * AGSL fragment shader inspired by the PlayStation 3 XMB (`spline.elf`) 3D-folded silk wave.
+ * Projects 14 layered translucent silk strands edge-to-edge across the screen using
+ * screen-pixel-accurate distance (`iResolution.y`) for razor-sharp HD filaments, natural
+ * caustic folds where strands cross in perspective, and subtle 8-bit dithering to prevent
+ * banding. Outputs premultiplied alpha.
  */
 private const val PS3_XMB_WAVE_AGSL = """
     uniform float2 iResolution;
@@ -100,37 +102,62 @@ private const val PS3_XMB_WAVE_AGSL = """
     uniform float3 iPrimary;
     uniform float3 iTertiary;
 
-    float waveBand(float2 uv, float baseY, float freq1, float freq2, float amp1, float amp2, float speed, float phase) {
-        float x = uv.x;
-        float curve = baseY
-            + amp1 * sin(x * freq1 + iTime * speed + phase)
-            + amp2 * cos(x * freq2 - iTime * speed * 0.72 + phase * 1.4);
-        float d = uv.y - curve;
-        float crest = exp(-abs(d) * 70.0) * 0.65;
-        float drape = smoothstep(0.30, 0.0, d) * smoothstep(-0.018, 0.010, d) * 0.32;
-        float upperGlow = smoothstep(-0.09, 0.0, d) * smoothstep(0.012, -0.004, d) * 0.14;
-        return crest + drape + upperGlow;
-    }
-
     half4 main(float2 fragCoord) {
         float2 uv = fragCoord / iResolution;
-        float w1 = waveBand(uv, 0.66, 3.2, 5.8, 0.055, 0.022, 0.75, 0.0);
-        float w2 = waveBand(uv, 0.71, 2.7, 4.9, 0.062, 0.026, 0.62, 2.1);
-        float w3 = waveBand(uv, 0.62, 3.8, 6.4, 0.044, 0.018, 0.88, 4.3);
+        float x = uv.x;
+        float t = iTime * 0.62;
 
-        // Soft horizontal edge vignette so the silk ribbons breathe naturally into the sides
-        float edgeMask = smoothstep(0.0, 0.14, uv.x) * smoothstep(1.0, 0.86, uv.x);
+        // Primary spine undulating continuously edge-to-edge across the lower-mid screen
+        float spine = 0.64
+            + 0.055 * sin(x * 2.8 + t * 0.85)
+            + 0.028 * cos(x * 5.2 - t * 0.60);
 
-        float3 c1 = mix(iPrimary, iTertiary, clamp(uv.x * 0.85 + 0.10, 0.0, 1.0));
-        float3 c2 = mix(iTertiary, iPrimary, clamp(uv.x * 0.75 + 0.15, 0.0, 1.0));
-        float3 silkWhite = float3(0.95, 0.97, 1.0);
+        float silkAccum = 0.0;
+        float crestAccum = 0.0;
+        float tintMixAccum = 0.0;
 
-        float3 col = c1 * w1 + c2 * w2 + mix(c1, silkWhite, 0.35) * w3 * 0.85;
-        float highlight = pow(clamp(w1 + w2 + w3, 0.0, 1.5), 2.0) * 0.18;
-        col += silkWhite * highlight;
+        // 14 twisted ribbon cross-sections produce authentic PS3 XMB caustic silk folds
+        for (int i = 0; i < 14; i++) {
+            float fi = float(i) / 13.0;
+            float centered = (fi - 0.5) * 2.0; // -1.0 .. +1.0
 
-        float alpha = clamp((w1 + w2 + w3 * 0.85) * 0.52 * edgeMask * iOpacity, 0.0, iOpacity);
-        return half4(col * alpha, alpha);
+            // 3D ribbon twist along X + time so top/bottom edges fold across each other
+            float twistAngle = x * 2.6 + t * 0.55 + fi * 0.45;
+            float ribbonHalfWidth = 0.085 + 0.032 * sin(x * 1.9 - t * 0.40);
+            float yOffset = centered * ribbonHalfWidth * sin(twistAngle)
+                + 0.024 * cos(x * 4.1 + t * 0.72 + fi * 2.2) * (1.0 - abs(centered) * 0.4);
+
+            float strandY = spine + yOffset;
+            float dPx = abs(uv.y - strandY) * iResolution.y;
+
+            // Sub-pixel HD silk filament + soft translucent veil
+            float filament = exp(-dPx * 0.48) * (0.28 + 0.72 * abs(centered));
+            float veil = exp(-dPx * 0.038) * 0.11;
+
+            // Outer edges of the folded ribbon carry the signature crisp specular highlight
+            float isEdge = smoothstep(0.65, 1.0, abs(centered));
+            float edgeCrest = exp(-dPx * 0.68) * isEdge * 0.55;
+
+            silkAccum += (filament * 0.14 + veil);
+            crestAccum += edgeCrest;
+            tintMixAccum += (filament + veil) * fi;
+        }
+
+        float totalEnergy = silkAccum + crestAccum;
+        float localMix = clamp((tintMixAccum / max(silkAccum, 0.0001)) * 0.75 + x * 0.25, 0.0, 1.0);
+
+        float3 baseTint = mix(iPrimary, iTertiary, localMix);
+        float3 silkWhite = float3(0.96, 0.98, 1.0);
+
+        // Caustic fold brightening where translucent strands overlap
+        float foldBright = pow(clamp(totalEnergy * 0.72, 0.0, 1.4), 1.65);
+        float3 col = mix(baseTint, silkWhite, clamp(crestAccum * 0.65 + foldBright * 0.28, 0.0, 0.85));
+
+        // Subtle screen-space dithering to eliminate 8-bit gradient banding
+        float dither = (fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+
+        float alpha = clamp((totalEnergy * 0.46 + foldBright * 0.18) * iOpacity + dither, 0.0, iOpacity);
+        return half4(clamp(col, 0.0, 1.0) * alpha, alpha);
     }
 """
 
@@ -148,11 +175,11 @@ private data class IntroParticle(
     val useTertiary: Boolean
 )
 
-private fun buildIntroParticles(count: Int = 36): List<IntroParticle> {
+private fun buildIntroParticles(count: Int = 48): List<IntroParticle> {
     val rng = Random(20261130)
     return List(count) {
-        val bx = 0.06f + rng.nextFloat() * 0.88f
-        val by = 0.38f + rng.nextFloat() * 0.44f
+        val bx = 0.03f + rng.nextFloat() * 0.94f
+        val by = 0.42f + rng.nextFloat() * 0.40f
         val dx = bx - 0.5f
         val dy = by - 0.5f
         val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.06f)
@@ -167,14 +194,14 @@ private fun buildIntroParticles(count: Int = 36): List<IntroParticle> {
         IntroParticle(
             baseX = bx,
             baseY = by,
-            driftAmpX = 0.012f + rng.nextFloat() * 0.022f,
-            driftAmpY = 0.010f + rng.nextFloat() * 0.020f,
+            driftAmpX = 0.012f + rng.nextFloat() * 0.020f,
+            driftAmpY = 0.010f + rng.nextFloat() * 0.018f,
             phase = rng.nextFloat() * (2f * PI.toFloat()),
             scatterDirX = dirX,
             scatterDirY = dirY,
-            scatterDistance = 0.36f + rng.nextFloat() * 0.52f,
-            radiusDp = 1.6f + rng.nextFloat() * 2.6f,
-            baseAlpha = 0.22f + rng.nextFloat() * 0.42f,
+            scatterDistance = 0.38f + rng.nextFloat() * 0.55f,
+            radiusDp = 0.55f + rng.nextFloat() * 0.95f,
+            baseAlpha = 0.25f + rng.nextFloat() * 0.45f,
             useTertiary = rng.nextBoolean()
         )
     }
@@ -495,14 +522,14 @@ fun ZXGameSpaceIntro(
                     val alpha = (p.baseAlpha * twinkle * baseVis).coerceIn(0f, 0.85f)
                     if (alpha <= 0.005f) return@forEach
 
-                    val radiusPx = p.radiusDp.dp.toPx() * (1f - 0.35f * scatter)
+                    val radiusPx = p.radiusDp.dp.toPx() * (1f - 0.30f * scatter)
                     val pColor = if (p.useTertiary) tertiaryGlow else primaryGlow
-                    val glowRadius = radiusPx * 3.2f
+                    val glowRadius = radiusPx * 2.2f
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.0f to Color.White.copy(alpha = alpha * 0.9f),
-                                0.35f to pColor.copy(alpha = alpha * 0.55f),
+                                0.0f to Color.White.copy(alpha = alpha),
+                                0.40f to pColor.copy(alpha = alpha * 0.50f),
                                 1.0f to Color.Transparent
                             ),
                             center = Offset(px, py),
