@@ -259,8 +259,8 @@ fun ZXGameSpaceIntro(
                 .background(Color.Black)
         )
 
-        // Subtle upper-right & upper-left ambient glows: right appears first, left follows,
-        // both drift very slowly, and fly off screen as the UI reveals.
+        // Subtle corner glows (bottom-right first, top-left shortly after): kept tight to the
+        // corners so the center behind the "AZenith" wordmark stays clean pitch-black.
         Canvas(modifier = Modifier.fillMaxSize()) {
             val fly = glowFlyOut.value
             val flyFade = (1f - fly).coerceIn(0f, 1f)
@@ -271,20 +271,20 @@ fun ZXGameSpaceIntro(
             val h = size.height
             val minDim = minOf(w, h)
 
-            // Upper-right glow (appears first, drifts very slowly, flies out top-right)
+            // Bottom-right glow (appears first, drifts very slowly, flies out bottom-right)
             val rightInt = rightGlowBrightness.value
             if (rightInt > 0.002f) {
                 val cRight = Offset(
-                    x = w * (0.78f + 0.045f * sin(t * 0.35f) + 0.42f * fly),
-                    y = h * (0.14f + 0.035f * cos(t * 0.28f) - 0.45f * fly)
+                    x = w * (0.88f + 0.035f * sin(t * 0.35f) + 0.38f * fly),
+                    y = h * (0.90f + 0.030f * cos(t * 0.28f) + 0.40f * fly)
                 )
-                val rRight = minDim * (0.60f + 0.16f * rightInt)
+                val rRight = minDim * (0.38f + 0.08f * rightInt)
                 val aRight = (0.010f + 0.065f * rightInt) * flyFade
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.0f to primaryGlow.copy(alpha = aRight),
-                            0.48f to primaryGlow.copy(alpha = aRight * 0.35f),
+                            0.48f to primaryGlow.copy(alpha = aRight * 0.32f),
                             1.0f to Color.Transparent
                         ),
                         center = cRight,
@@ -295,20 +295,20 @@ fun ZXGameSpaceIntro(
                 )
             }
 
-            // Upper-left glow (appears shortly after right, drifts very slowly, flies out top-left)
+            // Top-left glow (appears shortly after right, drifts very slowly, flies out top-left)
             val leftInt = leftGlowBrightness.value
             if (leftInt > 0.002f) {
                 val cLeft = Offset(
-                    x = w * (0.22f - 0.045f * cos(t * 0.32f) - 0.42f * fly),
-                    y = h * (0.16f + 0.035f * sin(t * 0.30f) - 0.45f * fly)
+                    x = w * (0.12f - 0.035f * cos(t * 0.32f) - 0.38f * fly),
+                    y = h * (0.10f + 0.030f * sin(t * 0.30f) - 0.40f * fly)
                 )
-                val rLeft = minDim * (0.56f + 0.16f * leftInt)
+                val rLeft = minDim * (0.36f + 0.08f * leftInt)
                 val aLeft = (0.008f + 0.052f * leftInt) * flyFade
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.0f to tertiaryGlow.copy(alpha = aLeft),
-                            0.48f to tertiaryGlow.copy(alpha = aLeft * 0.34f),
+                            0.48f to tertiaryGlow.copy(alpha = aLeft * 0.32f),
                             1.0f to Color.Transparent
                         ),
                         center = cLeft,
