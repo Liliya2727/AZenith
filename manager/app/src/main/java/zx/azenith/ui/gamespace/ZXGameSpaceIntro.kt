@@ -18,6 +18,8 @@
 
 package zx.azenith.ui.gamespace
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -33,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -61,6 +65,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ui.util.SoundEffectsState
 
 /** Total pre-morph intro duration (5000ms). */
 const val GAME_SPACE_INTRO_MS = 5000
@@ -123,10 +128,45 @@ fun ZXGameSpaceIntro(
     onTransitionStart: () -> Unit = {},
     onFinished: () -> Unit
 ) {
+    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val reveal = LocalIntroRevealState.current
 
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
+
+    DisposableEffect(Unit) {
+        val player = if (SoundEffectsState.enabled.value) {
+            runCatching {
+                val vol = (SoundEffectsState.volume.intValue / 100f).coerceIn(0f, 1f)
+                if (vol <= 0f) return@runCatching null
+                val afd = context.resources.openRawResourceFd(R.raw.startup)
+                MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    afd.close()
+                    setVolume(vol, vol)
+                    setOnCompletionListener { mp ->
+                        runCatching { mp.release() }
+                    }
+                    prepare()
+                    start()
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+        onDispose {
+            runCatching {
+                if (player?.isPlaying == true) player.stop()
+                player?.release()
+            }
+        }
+    }
 
     val wordmarkAlpha = remember { Animatable(0f) }
     val wordmarkBreathScale = remember { Animatable(0.95f) }
