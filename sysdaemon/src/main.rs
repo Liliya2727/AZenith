@@ -25,10 +25,10 @@
 //
 // Module layout:
 //   ndk       libbinder_ndk via dlopen
-//   codes     transaction code resolver (binder_resolver.apk)
-//   fps       frame rate for the focused task -> current_fps: eBPF uprobe on libgui frames, a
-//             root app_process hosting WindowManager's TaskFpsCallback, or a SurfaceFlinger
-//             timestats fallback
+//   dex       native VDEX/DEX reader for framework static-int constants
+//   codes     transaction code cache + native VDEX/DEX resolver
+//   fps       frame rate for the focused task -> current_fps: eBPF uprobe on libgui frames,
+//             pure-Binder WindowManager TaskFpsCallback, or SurfaceFlinger timestats fallback
 //   pkg       uid -> package (IPackageManager) + package -> label
 //   label     package -> label from the APK resources (AXML + resources.arsc)
 //   procs     /proc scan (process table + initial foreground guess)
@@ -36,6 +36,7 @@
 //   status    screen/battery saver/zen mode/battery level & charging
 //   state     the monitor state + atomic publishing of app_status/background_apps
 mod codes;
+mod dex;
 mod focused;
 mod fps;
 mod label;
@@ -185,7 +186,7 @@ fn main() {
     ensure_current_modes();
 
     let Some(c) = load_codes() else {
-        error!("failed to resolve the transaction codes (binder_resolver.apk)");
+        error!("failed to resolve the transaction codes natively from VDEX/DEX");
         std::process::exit(1);
     };
     set_codes(c);
