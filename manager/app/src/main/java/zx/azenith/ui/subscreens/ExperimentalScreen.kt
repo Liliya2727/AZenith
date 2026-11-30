@@ -27,15 +27,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -51,23 +47,19 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import zx.azenith.R
 import zx.azenith.ui.component.ExpressiveList
-import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
-import zx.azenith.ui.component.LeadingIcon
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
-import zx.azenith.ui.gamespace.ZXGameSpaceEntry
 import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
 import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.navigation.safePopBackStack
 
 /**
- * Game Space is the one experiment, and it has no page of its own: the shortcut toggle and
- * the entry row both sit here. The switch toggles the launcher alias in the app list; the row
- * enters it directly on demand.
+ * Game Space experimental switches: toggles the launcher alias in the app list
+ * and the in-game sidepanel overlay.
  */
 @Composable
 fun ExperimentalScreen(navController: NavController) {
@@ -81,16 +73,11 @@ fun ExperimentalScreen(navController: NavController) {
                 .getBoolean("gamespace_sidepanel_enabled", false)
         )
     }
-    var enteringGameSpace by remember { mutableStateOf(false) }
 
     RegisterGamepadActions(
         enabled = true,
         onBack = {
-            if (enteringGameSpace) {
-                enteringGameSpace = false
-            } else {
-                navController.safePopBackStack()
-            }
+            navController.safePopBackStack()
             true
         },
         scrollState = listState,
@@ -151,23 +138,11 @@ fun ExperimentalScreen(navController: NavController) {
                                             .edit().putBoolean("gamespace_sidepanel_enabled", checked).apply()
                                     }
                                 )
-                            },
-                            {
-                                ExpressiveListItem(
-                                    onClick = { enteringGameSpace = true },
-                                    focusKey = "experimental.gamespace_enter",
-                                    headlineContent = { Text(stringResource(R.string.gamespace_enter)) },
-                                    leadingContent = { LeadingIcon(icon = Icons.Rounded.RocketLaunch) },
-                                    trailingContent = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }
-                                )
                             }
                         )
                     )
                 }
             }
         }
-
-        // Last in the Box, so the cover lands over the screen the row was tapped on.
-        ZXGameSpaceEntry(armed = enteringGameSpace, onLifted = { enteringGameSpace = false })
     }
 }

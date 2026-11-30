@@ -418,6 +418,7 @@ fun BannerCard(
     modifier: Modifier = Modifier,
     clickable: Boolean = true,
     tone: BannerTone = BannerTone.Neutral,
+    shape: RoundedCornerShape = currentPersonalization().bannerCorner(),
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -429,7 +430,7 @@ fun BannerCard(
     // The banner's own dial, not a fraction of its height: the 20:9 image
     // layout is taller than the 100dp status row, and a height fraction made
     // the default corner grow with it while the cards stayed at 26dp.
-    val bannerShape = currentPersonalization().bannerCorner()
+    val bannerShape = shape
 
     val statusBgColor = when (tone) {
         BannerTone.Good -> colorScheme.primaryContainer
@@ -548,7 +549,6 @@ fun BannerCard(
         // The banner carries its own corner control, so the widget ramp does not
         // touch it. Using the same dial in both layouts keeps the corner steady
         // when the banner image is toggled on or off.
-        val bannerShape = currentPersonalization().bannerCorner()
         Surface(
             modifier = modifier
                 .clip(bannerShape)

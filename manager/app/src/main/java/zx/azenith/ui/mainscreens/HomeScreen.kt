@@ -40,19 +40,24 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +65,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.*
+import zx.azenith.ui.gamespace.ZXGameSpaceEntry
+import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.viewmodel.HomeViewModel
 import zx.azenith.ui.viewmodel.RootStatusState
@@ -83,6 +90,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     var showRebootSheet by remember { mutableStateOf(false) }
     var requestHideRebootSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var enteringGameSpace by remember { mutableStateOf(false) }
     val profileDialogOrigin = rememberDialogOrigin()
     val profileTileModifier = profileDialogOrigin.trackedModifier()
     val sharedScope = LocalSharedTransitionScope.current
@@ -113,6 +121,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         onTopAction = { showRebootSheet = !showRebootSheet },
         onCloseOverlay = {
             when {
+                enteringGameSpace -> { enteringGameSpace = false; true }
                 showRebootSheet && !requestHideRebootSheet -> { requestHideRebootSheet = true; true }
                 showProfileDialog -> { showProfileDialog = false; true }
                 else -> false
@@ -132,8 +141,9 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         if (uiState.autoMode != "0") showProfileDialog = false
     }
 
-    Scaffold(
-        modifier = if (!isLandscapeNav()) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = if (!isLandscapeNav()) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         topBar = {
             // Landscape drops the bar: the dock names the page and carries the reboot
             // action at its bottom, and the height goes to the page.
@@ -213,6 +223,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                     }
                 }
 
+                val bannerTopShape = topShape(currentPersonalization().cornerMultiplier)
+
                 if (isLandscape) {
 
 
@@ -225,14 +237,27 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                BannerWithEasterEgg(
-                                    status = bannerStatus, pid = bannerPid,
-                                    isBannerEnabled = uiState.isBannerEnabled,
-                                    isBlurEnabled = isBlurEnabled,
-                                    modifier = Modifier.fillMaxSize(),
-                                    tone = bannerTone,
-                                    horizontalNav = HorizontalNav.PASS_BOTH
-                                ) { }
+                                ExpressiveList(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    content = listOf(
+                                        {
+                                            BannerWithEasterEgg(
+                                                status = bannerStatus, pid = bannerPid,
+                                                isBannerEnabled = uiState.isBannerEnabled,
+                                                isBlurEnabled = isBlurEnabled,
+                                                modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
+                                                tone = bannerTone,
+                                                horizontalNav = HorizontalNav.PASS_BOTH,
+                                                shape = bannerTopShape
+                                            ) { }
+                                        },
+                                        {
+                                            LaunchAZenithSpaceRow(
+                                                onClick = { enteringGameSpace = true }
+                                            )
+                                        }
+                                    )
+                                )
                             }
 
                             Row(
@@ -323,13 +348,25 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
 
                     Column() {
-                        BannerWithEasterEgg(
-                            status = bannerStatus, pid = bannerPid,
-                            isBannerEnabled = uiState.isBannerEnabled,
-                            isBlurEnabled = isBlurEnabled,
-                            modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
-                            tone = bannerTone
-                        ) { }
+                        ExpressiveList(
+                            content = listOf(
+                                {
+                                    BannerWithEasterEgg(
+                                        status = bannerStatus, pid = bannerPid,
+                                        isBannerEnabled = uiState.isBannerEnabled,
+                                        isBlurEnabled = isBlurEnabled,
+                                        modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
+                                        tone = bannerTone,
+                                        shape = bannerTopShape
+                                    ) { }
+                                },
+                                {
+                                    LaunchAZenithSpaceRow(
+                                        onClick = { enteringGameSpace = true }
+                                    )
+                                }
+                            )
+                        )
 
                         AnimatedVisibility(
                             visible = showGameCard,
@@ -427,6 +464,10 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             item { LinkCard(Icons.Rounded.Favorite, R.string.support_us, R.string.support_us_desc) { uriHandler.openUri("https://t.me/ZeshArch") } }
             item { LinkCard(Icons.Rounded.Info, R.string.learn_more, R.string.learn_more_desc) { uriHandler.openUri("https://github.com/Liliya2727/AZenith") } }
         }
+        }
+
+        // Last in the Box, so the cover lands over Home when launching AZenith Space.
+        ZXGameSpaceEntry(armed = enteringGameSpace, onLifted = { enteringGameSpace = false })
     }
 
     RootAppDialog {
@@ -477,5 +518,39 @@ private fun rootTone(state: RootStatusState) = when (state) {
     RootStatusState.Checking -> InfoTileTone.Neutral
     RootStatusState.Granted -> InfoTileTone.Good
     RootStatusState.NotGranted -> InfoTileTone.Bad
+}
+
+@Composable
+private fun LaunchAZenithSpaceRow(
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    ExpressiveListItem(
+        onClick = onClick,
+        focusKey = "home.launch_azenith_space",
+        headlineContent = { Text(stringResource(R.string.launch_azenith_space)) },
+        leadingContent = {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(azShape(12.dp))
+                    .background(colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            scaleX = 1.65f
+                            scaleY = 1.65f
+                        },
+                    tint = colorScheme.primary
+                )
+            }
+        },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
+    )
 }
 

@@ -68,6 +68,7 @@ fun BannerWithEasterEgg(
     modifier: Modifier = Modifier,
     tone: BannerTone = BannerTone.Neutral,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
+    shape: RoundedCornerShape = currentPersonalization().bannerCorner(),
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -92,7 +93,7 @@ fun BannerWithEasterEgg(
         buzz(context)
         showGame = true
     }
-    val bannerShape = currentPersonalization().bannerCorner()
+    val bannerShape = shape
 
     Box(modifier = modifier) {
         AnimatedVisibility(
@@ -148,6 +149,7 @@ fun BannerWithEasterEgg(
                     modifier = Modifier.fillMaxSize(),
                     clickable = false,
                     tone = tone,
+                    shape = bannerShape,
                     onClick = {}
                 )
             }
