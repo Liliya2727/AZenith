@@ -68,8 +68,11 @@ const val GAME_SPACE_INTRO_MS = 5000
 
 private const val WORDMARK_FADE_MS = 4000
 private const val GLOW_RAMP_MS = 5000
+private const val LEFT_GLOW_DELAY_MS = 900L
+private const val GLOW_FLY_OUT_MS = 380
 private const val DARK_BG_FADE_OUT_MS = 320
 private const val WORDMARK_MORPH_MS = 520
+private const val BACKDROP_REVEAL_MS = 680
 private const val RIBBON_DELAY_MS = 120L
 private const val CHROME_DELAY_MS = 340L
 private const val CHROME_REVEAL_MS = 380
@@ -88,6 +91,9 @@ internal class IntroRevealState {
     /** Hides `HomeWordmark`'s text while the intro overlay owns the morphing wordmark. */
     var hideHomeWordmarkText: Boolean by mutableStateOf(true)
 
+    /** 0f = zoomed 1.03x + subtly blurred, 1f = crisp 1.00x resting wallpaper. */
+    val backdropProgress = Animatable(0f)
+
     /** 0f = hidden at screen center (scaled down), 1f = settled at normal resting ribbon position. */
     val ribbonProgress = Animatable(0f)
 
@@ -96,6 +102,7 @@ internal class IntroRevealState {
 
     suspend fun snapCompleted() {
         hideHomeWordmarkText = false
+        backdropProgress.snapTo(1f)
         ribbonProgress.snapTo(1f)
         chromeProgress.snapTo(1f)
     }
@@ -125,15 +132,18 @@ fun ZXGameSpaceIntro(
 
     val wordmarkAlpha = remember { Animatable(0f) }
     val wordmarkBreathScale = remember { Animatable(0.95f) }
-    val glowBrightness = remember { Animatable(0f) }
+    val rightGlowBrightness = remember { Animatable(0f) }
+    val leftGlowBrightness = remember { Animatable(0f) }
     val glowPhase = remember { Animatable(0f) }
+    val glowFlyOut = remember { Animatable(0f) }
 
     val darkBgAlpha = remember { Animatable(1f) }
     val morphProgress = remember { Animatable(0f) }
 
     LaunchedEffect(skipRequested) {
         if (!skipRequested) {
-            // Phase 1 (0s..5s): 4s slow wordmark fade-in + 5s drifting/brightening ambient glow.
+            // Phase 1 (0s..5s): 4s slow wordmark fade-in + staggered upper-right then upper-left
+            // very slowly drifting ambient glows.
             coroutineScope {
                 launch {
                     wordmarkAlpha.animateTo(
@@ -148,9 +158,19 @@ fun ZXGameSpaceIntro(
                     )
                 }
                 launch {
-                    glowBrightness.animateTo(
+                    rightGlowBrightness.animateTo(
                         targetValue = 1f,
                         animationSpec = tween(durationMillis = GLOW_RAMP_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    delay(LEFT_GLOW_DELAY_MS)
+                    leftGlowBrightness.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = (GLOW_RAMP_MS - LEFT_GLOW_DELAY_MS.toInt()).coerceAtLeast(500),
+                            easing = FastOutSlowInEasing
+                        )
                     )
                 }
                 launch {
@@ -166,14 +186,20 @@ fun ZXGameSpaceIntro(
             wordmarkBreathScale.snapTo(1f)
         }
 
-        // Phase 2 (t = 5s): morph wordmark to HomeWordmark + fast dark backdrop fade-out
-        // + staggered Hub reveal (Ribbon from center, then other UI elements from scale 0.9).
+        // Phase 2 (t = 5s): morph wordmark to HomeWordmark + glows fly off screen +
+        // fast dark backdrop fade-out + wallpaper zoom-from-blur + staggered Hub reveal.
         onTransitionStart()
         coroutineScope {
             launch {
                 darkBgAlpha.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(durationMillis = DARK_BG_FADE_OUT_MS, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                glowFlyOut.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = GLOW_FLY_OUT_MS, easing = FastOutSlowInEasing)
                 )
             }
             launch {
@@ -185,6 +211,12 @@ fun ZXGameSpaceIntro(
                 wordmarkAlpha.snapTo(0f)
             }
             if (reveal != null) {
+                launch {
+                    reveal.backdropProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
+                    )
+                }
                 launch {
                     delay(RIBBON_DELAY_MS)
                     reveal.ribbonProgress.animateTo(
@@ -225,63 +257,71 @@ fun ZXGameSpaceIntro(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Pitch-black backdrop + slowly drifting ambient glows that brighten over 5s,
-        // then fade out quickly at second 5.
+        // Pitch-black backdrop that fades out quickly at second 5.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = darkBgAlpha.value }
                 .background(Color.Black)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val intensity = glowBrightness.value
-                if (intensity <= 0.002f) return@Canvas
+        )
 
-                val t = glowPhase.value * (2f * PI.toFloat())
-                val w = size.width
-                val h = size.height
-                val minDim = minOf(w, h)
+        // Subtle upper-right & upper-left ambient glows: right appears first, left follows,
+        // both drift very slowly, and fly off screen as the UI reveals.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val fly = glowFlyOut.value
+            val flyFade = (1f - fly).coerceIn(0f, 1f)
+            if (flyFade <= 0.002f) return@Canvas
 
-                // Primary glow drifting smoothly across the upper-left / center-top arc
-                val c1 = Offset(
-                    x = w * (0.36f + 0.16f * sin(t * 0.65f)),
-                    y = h * (0.38f + 0.14f * cos(t * 0.50f))
+            val t = glowPhase.value * (2f * PI.toFloat())
+            val w = size.width
+            val h = size.height
+            val minDim = minOf(w, h)
+
+            // Upper-right glow (appears first, drifts very slowly, flies out top-right)
+            val rightInt = rightGlowBrightness.value
+            if (rightInt > 0.002f) {
+                val cRight = Offset(
+                    x = w * (0.78f + 0.045f * sin(t * 0.35f) + 0.42f * fly),
+                    y = h * (0.14f + 0.035f * cos(t * 0.28f) - 0.45f * fly)
                 )
-                val r1 = minDim * (0.62f + 0.22f * intensity)
-                val a1 = 0.04f + 0.28f * intensity
+                val rRight = minDim * (0.60f + 0.16f * rightInt)
+                val aRight = (0.015f + 0.105f * rightInt) * flyFade
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
-                            0.0f to primaryGlow.copy(alpha = a1),
-                            0.45f to primaryGlow.copy(alpha = a1 * 0.36f),
+                            0.0f to primaryGlow.copy(alpha = aRight),
+                            0.48f to primaryGlow.copy(alpha = aRight * 0.35f),
                             1.0f to Color.Transparent
                         ),
-                        center = c1,
-                        radius = r1
+                        center = cRight,
+                        radius = rRight
                     ),
-                    radius = r1,
-                    center = c1
+                    radius = rRight,
+                    center = cRight
                 )
+            }
 
-                // Secondary/tertiary glow drifting counter-phase in the lower-right
-                val c2 = Offset(
-                    x = w * (0.66f - 0.15f * cos(t * 0.55f)),
-                    y = h * (0.64f - 0.14f * sin(t * 0.70f))
+            // Upper-left glow (appears shortly after right, drifts very slowly, flies out top-left)
+            val leftInt = leftGlowBrightness.value
+            if (leftInt > 0.002f) {
+                val cLeft = Offset(
+                    x = w * (0.22f - 0.045f * cos(t * 0.32f) - 0.42f * fly),
+                    y = h * (0.16f + 0.035f * sin(t * 0.30f) - 0.45f * fly)
                 )
-                val r2 = minDim * (0.58f + 0.20f * intensity)
-                val a2 = 0.03f + 0.22f * intensity
+                val rLeft = minDim * (0.56f + 0.16f * leftInt)
+                val aLeft = (0.010f + 0.085f * leftInt) * flyFade
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
-                            0.0f to tertiaryGlow.copy(alpha = a2),
-                            0.45f to tertiaryGlow.copy(alpha = a2 * 0.34f),
+                            0.0f to tertiaryGlow.copy(alpha = aLeft),
+                            0.48f to tertiaryGlow.copy(alpha = aLeft * 0.34f),
                             1.0f to Color.Transparent
                         ),
-                        center = c2,
-                        radius = r2
+                        center = cLeft,
+                        radius = rLeft
                     ),
-                    radius = r2,
-                    center = c2
+                    radius = rLeft,
+                    center = cLeft
                 )
             }
         }
@@ -293,8 +333,8 @@ fun ZXGameSpaceIntro(
         Text(
             text = wordmark,
             style = MaterialTheme.typography.displayLarge.copy(
-                fontSize = 64.sp,
-                lineHeight = 66.sp,
+                fontSize = 46.sp,
+                lineHeight = 48.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.0).sp
             ),

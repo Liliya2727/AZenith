@@ -663,14 +663,21 @@ fun ZXGameSpaceHub(
                 }
             }
     ) {
+        val introReveal = LocalIntroRevealState.current
+
         // Dynamic full-bleed atmospheric backdrop driven by the selected ribbon entry.
-        // The launch blur is a graphicsLayer renderEffect on this wrapper; its radius is read
-        // inside the lambda so the ramp never recomposes.
+        // Both the intro zoom-from-blur (1.03x -> 1.00x) and the game-launch blur are
+        // applied inside this single graphicsLayer so the ramp never recomposes.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val radiusDp = launchController.blurDpAnim.value
+                    val introBackdrop = introReveal?.backdropProgress?.value ?: 1f
+                    val introScale = 1.03f - 0.03f * introBackdrop
+                    scaleX = introScale
+                    scaleY = introScale
+                    val introBlurDp = (1f - introBackdrop) * 14f
+                    val radiusDp = maxOf(launchController.blurDpAnim.value, introBlurDp)
                     renderEffect = if (radiusDp > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         // Chain up to 4 passes of 25dp each: Skia/HWUI single-pass blur caps out
                         // around ~25-30dp, so chaining multiple passes makes high-dp blur truly
@@ -800,7 +807,6 @@ fun ZXGameSpaceHub(
         val endSafePad = maxOf(32.dp, cutoutInsets.calculateEndPadding(layoutDirection))
         val topSafePad = maxOf(14.dp, cutoutInsets.calculateTopPadding())
 
-        val introReveal = LocalIntroRevealState.current
         val screenHeightPx = with(LocalDensity.current) {
             LocalConfiguration.current.screenHeightDp.dp.toPx()
         }
