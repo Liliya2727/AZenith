@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -528,7 +529,14 @@ private fun LaunchAZenithSpaceRow(
     ExpressiveListItem(
         onClick = onClick,
         focusKey = "home.launch_azenith_space",
-        headlineContent = { Text(stringResource(R.string.launch_azenith_space)) },
+        headlineContent = {
+            Text(
+                text = stringResource(R.string.launch_azenith_space),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurface
+            )
+        },
         leadingContent = {
             Box(
                 modifier = Modifier
