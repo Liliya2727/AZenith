@@ -155,6 +155,15 @@ object SearchIndex {
     val entries: List<SearchEntry> = listOf(
         // --- Tweaks -------------------------------------------------------
         SearchEntry(
+            id = "tweaks.disable_tweak",
+            titleRes = R.string.disable_tweak,
+            summaryRes = R.string.disable_tweak_desc,
+            icon = Icons.Rounded.DeveloperBoardOff,
+            group = SearchGroup.Tweaks,
+            target = SearchTarget.Pager("tweaks"),
+            keywordsRes = listOf(R.string.master_switch)
+        ),
+        SearchEntry(
             id = "tweaks.section_performance",
             titleRes = R.string.section_performance,
             icon = Icons.Rounded.Speed,
@@ -318,15 +327,6 @@ object SearchIndex {
             icon = Icons.Rounded.Assistant,
             group = SearchGroup.Settings,
             target = SearchTarget.Pager("settings")
-        ),
-        SearchEntry(
-            id = "settings.disable_tweak",
-            titleRes = R.string.disable_tweak,
-            summaryRes = R.string.disable_tweak_desc,
-            icon = Icons.Rounded.DeveloperBoardOff,
-            group = SearchGroup.Settings,
-            target = SearchTarget.Pager("settings"),
-            keywordsRes = listOf(R.string.master_switch)
         ),
         SearchEntry(
             id = "settings.tap_haptic",

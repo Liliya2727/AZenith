@@ -56,6 +56,7 @@ class TweakViewModel : ViewModel() {
         private set
 
 
+    var disableTweakState by mutableStateOf<Boolean?>(null)
     var liteState by mutableStateOf<Boolean?>(null)
     var availableGovernors by mutableStateOf<List<String>?>(null)
     var defaultGovIndex by mutableStateOf<Int?>(null)
@@ -288,6 +289,7 @@ class TweakViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             val cfg = ConfigUtils.load()
             launch {
+                disableTweakState = cfg.disableTweak
                 liteState = cfg.cpuLimit
                 
                 val savedOffset = cfg.freqOffset.ifEmpty { "Disabled" }
@@ -412,6 +414,13 @@ class TweakViewModel : ViewModel() {
     }
 
     
+
+    fun updateDisableTweak(checked: Boolean) {
+        disableTweakState = checked
+        viewModelScope.launch(Dispatchers.IO) {
+            ConfigUtils.setBool("disable_tweak", checked)
+        }
+    }
 
     fun updateLiteMode(checked: Boolean) {
         liteState = checked

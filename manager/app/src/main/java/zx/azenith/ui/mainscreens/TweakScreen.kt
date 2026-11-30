@@ -111,24 +111,25 @@ import zx.azenith.ui.component.ZenithSlider
  * own. Sections are in here too -- a heading is a legitimate landing spot.
  */
 private val TWEAK_ROW_ITEMS: Map<String, Int> = mapOf(
-    "tweaks.app_priority" to 4,
-    "tweaks.bypass_charge" to 7,
-    "tweaks.colors" to 9,
-    "tweaks.dnd" to 4,
-    "tweaks.fpsgo" to 2,
-    "tweaks.fstrim" to 4,
-    "tweaks.game_preload" to 4,
-    "tweaks.governors" to 4,
-    "tweaks.memory_killer" to 4,
-    "tweaks.perf_lite" to 2,
-    "tweaks.prefs" to 9,
-    "tweaks.refresh_rate" to 5,
-    "tweaks.renderer" to 5,
-    "tweaks.section_additional" to 3,
-    "tweaks.section_addons" to 8,
-    "tweaks.section_performance" to 1,
-    "tweaks.section_power_thermal" to 6,
-    "tweaks.thermalcore" to 7,
+    "tweaks.app_priority" to 5,
+    "tweaks.bypass_charge" to 8,
+    "tweaks.colors" to 10,
+    "tweaks.disable_tweak" to 1,
+    "tweaks.dnd" to 5,
+    "tweaks.fpsgo" to 3,
+    "tweaks.fstrim" to 5,
+    "tweaks.game_preload" to 5,
+    "tweaks.governors" to 5,
+    "tweaks.memory_killer" to 5,
+    "tweaks.perf_lite" to 3,
+    "tweaks.prefs" to 10,
+    "tweaks.refresh_rate" to 6,
+    "tweaks.renderer" to 6,
+    "tweaks.section_additional" to 4,
+    "tweaks.section_addons" to 9,
+    "tweaks.section_performance" to 2,
+    "tweaks.section_power_thermal" to 7,
+    "tweaks.thermalcore" to 8,
 )
 
 @Composable
@@ -178,9 +179,39 @@ fun TweakScreen(
     
     val loadingDialog = rememberLoadingDialog()
     val confirmDialog = rememberConfirmDialog(onConfirm = {}, onDismiss = {})
-    
+
+    var pendingToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val rebootDialog = rememberConfirmDialog(
+        onConfirm = {
+            pendingToggle?.invoke()
+            pendingToggle = null
+        },
+        onDismiss = { pendingToggle = null }
+    )
+
+    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
+        if (RebootManager.wouldRequireReboot(key, isChecked)) {
+            pendingToggle = apply
+            rebootDialog.showConfirm(
+                title = context.getString(R.string.dialog_reboot_required_title),
+                content = context.getString(R.string.reboot_required_content),
+                confirm = context.getString(R.string.yes),
+                dismiss = context.getString(R.string.no)
+            )
+        } else {
+            apply()
+        }
+    }
+
+    LaunchedEffect(viewModel.disableTweakState) {
+        viewModel.disableTweakState?.let {
+            RebootManager.captureBaselineOnce("disable_tweak", it)
+        }
+    }
+
     LoadingDialogHost(handle = loadingDialog)
     ConfirmDialogHost(handle = confirmDialog)
+    ConfirmDialogHost(handle = rebootDialog)
 
     // Gamepad shortcuts: Square opens Tweaks search, Triangle toggles the cloud
     // (backup/restore) sheet beside it.
@@ -202,6 +233,7 @@ fun TweakScreen(
             if (showRefreshRateDialog) { showRefreshRateDialog = false; closed = true }
             if (showBackupOptionsDialog) { showBackupOptionsDialog = false; closed = true }
             if (showRestoreDialog) { showRestoreDialog = false; closed = true }
+            if (rebootDialog.isShown) { rebootDialog.cancel(); closed = true }
             closed
         },
         scrollState = listState,
@@ -359,6 +391,36 @@ fun TweakScreen(
                 )
             }
 
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                if (viewModel.disableTweakState != null) {
+                    ExpressiveList(
+                        content = listOf(
+                            {
+                                JumpRow(activeId = jumpPulse, entryId = "tweaks.disable_tweak") {
+                                    ExpressiveSwitchItem(
+                                        icon = Icons.Filled.DeveloperBoardOff,
+                                        title = stringResource(R.string.disable_tweak),
+                                        summary = stringResource(R.string.disable_tweak_desc),
+                                        checked = viewModel.disableTweakState!!,
+                                        onCheckedChange = { isChecked ->
+                                            toggleWithRebootCheck("disable_tweak", isChecked) {
+                                                viewModel.updateDisableTweak(isChecked)
+                                                RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
+                                            }
+                                        },
+                                        focusKey = "tweaks.disable_tweak",
+                                        focusIndex = 1
+                                    )
+                                }
+                            }
+                        )
+                    )
+                } else {
+                    SectionLoadingIndicator()
+                }
+            }
+
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_performance", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.section_performance)) } }
             item {
                 var socType by remember { mutableStateOf<String?>(null) }
@@ -379,7 +441,7 @@ fun TweakScreen(
                                         checked = viewModel.liteState!!,
                                         onCheckedChange = { viewModel.updateLiteMode(it) },
                                         focusKey = "tweaks.perf_lite",
-                                        focusIndex = 2
+                                        focusIndex = 3
                                     )
                                 }
                             },
@@ -404,7 +466,7 @@ fun TweakScreen(
                                             },
                                             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                             focusKey = "tweaks.fpsgo",
-                                            focusIndex = 2
+                                            focusIndex = 3
                                         )
                                     }
                                 }
@@ -434,7 +496,7 @@ fun TweakScreen(
                                         checked = viewModel.preloadState!!,
                                         onCheckedChange = { viewModel.updatePreloadMode(it) },
                                         focusKey = "tweaks.game_preload",
-                                        focusIndex = 4
+                                        focusIndex = 5
                                     )
                                 }
                             }
@@ -448,7 +510,7 @@ fun TweakScreen(
                                             checked = viewModel.memKillerState!!,
                                             onCheckedChange = { viewModel.updateMemoryKiller(it) },
                                             focusKey = "tweaks.memory_killer",
-                                            focusIndex = 4
+                                            focusIndex = 5
                                         )
                                     }
                                 }
@@ -463,7 +525,7 @@ fun TweakScreen(
                                             checked = viewModel.appPriorState!!,
                                             onCheckedChange = { viewModel.updateAppPriority(it) },
                                             focusKey = "tweaks.app_priority",
-                                            focusIndex = 4
+                                            focusIndex = 5
                                         )
                                     }
                                 }
@@ -477,7 +539,7 @@ fun TweakScreen(
                                         checked = viewModel.dndState!!,
                                         onCheckedChange = { viewModel.updateDndMode(it) },
                                         focusKey = "tweaks.dnd",
-                                        focusIndex = 4
+                                        focusIndex = 5
                                     )
                                 }
                             }
@@ -491,7 +553,7 @@ fun TweakScreen(
                                             checked = viewModel.fstrimState!!,
                                             onCheckedChange = { viewModel.updateFstrim(it) },
                                             focusKey = "tweaks.fstrim",
-                                            focusIndex = 4
+                                            focusIndex = 5
                                         )
                                     }
                                 }
@@ -505,7 +567,7 @@ fun TweakScreen(
                                         supportingContent = { Text(stringResource(R.string.gov_settingsdesc)) },
                                         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                         focusKey = "tweaks.governors",
-                                        focusIndex = 4
+                                        focusIndex = 5
                                     )
                                 }
                             }
@@ -563,7 +625,7 @@ fun TweakScreen(
                                     highlight = true,
                                     isLoading = viewModel.isRefreshRateLoading,
                                     focusKey = "tweaks.refresh_rate",
-                                    focusIndex = 5,
+                                    focusIndex = 6,
                                     horizontalNav = HorizontalNav.BLOCK_LEFT
                                 ) {
                                     showRefreshRateDialog = true
@@ -611,7 +673,7 @@ fun TweakScreen(
                                     highlight = true,
                                     isLoading = viewModel.isRendererLoading,
                                     focusKey = "tweaks.renderer",
-                                    focusIndex = 5,
+                                    focusIndex = 6,
                                     horizontalNav = HorizontalNav.BLOCK_RIGHT
                                 ) {
                                     showRendererDialog = true
@@ -638,7 +700,7 @@ fun TweakScreen(
                                         supportingContent = { Text(stringResource(R.string.bcharging_desc)) },
                                         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                         focusKey = "tweaks.bypass_charge",
-                                        focusIndex = 7
+                                        focusIndex = 8
                                     )
                                 }
                             },
@@ -651,7 +713,7 @@ fun TweakScreen(
                                         checked = viewModel.thermalState!!,
                                         onCheckedChange = { viewModel.updateThermalCore(it) },
                                         focusKey = "tweaks.thermalcore",
-                                        focusIndex = 7
+                                        focusIndex = 8
                                     )
                                 }
                             }
@@ -675,7 +737,7 @@ fun TweakScreen(
                                     supportingContent = { Text(stringResource(R.string.schemecolordesc)) },
                                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                     focusKey = "tweaks.colors",
-                                    focusIndex = 9
+                                    focusIndex = 10
                                 )
                             }
                         },
@@ -688,7 +750,7 @@ fun TweakScreen(
                                     supportingContent = { Text(stringResource(R.string.prefsdesc)) },
                                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                     focusKey = "tweaks.prefs",
-                                    focusIndex = 9
+                                    focusIndex = 10
                                 )
                             }
                         }
