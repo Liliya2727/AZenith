@@ -195,7 +195,12 @@ jobs:
           if [ "$V_TYPE" == "experimental" ]; then
             cargo ndk -t arm64-v8a -t armeabi-v7a build
           else
-            cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            RUSTFLAGS="-C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--as-needed" \
+              cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            LLVM_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            "$LLVM_STRIP" --strip-all --remove-section=.comment \
+              "target/aarch64-linux-android/release/${{ matrix.bin }}" \
+              "target/armv7-linux-androideabi/release/${{ matrix.bin }}"
           fi
 
       - name: Upload ${{ matrix.name }} Artifact
@@ -278,7 +283,12 @@ jobs:
           if [ "$V_TYPE" == "experimental" ]; then
             cargo ndk -t arm64-v8a -t armeabi-v7a build
           else
-            cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            RUSTFLAGS="-C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--as-needed" \
+              cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            LLVM_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            "$LLVM_STRIP" --strip-all --remove-section=.comment \
+              "target/aarch64-linux-android/release/azenith-appmonitoring" \
+              "target/armv7-linux-androideabi/release/azenith-appmonitoring"
           fi
 
       - name: Upload AZenith Binder Monitor Artifact
