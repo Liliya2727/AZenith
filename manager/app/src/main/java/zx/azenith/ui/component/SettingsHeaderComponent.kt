@@ -38,11 +38,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import zx.azenith.BuildConfig
 import zx.azenith.R
 import zx.azenith.ui.util.*
@@ -74,12 +78,13 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
     }
 
     val wallpaperBitmap by WallpaperCache.bitmapState
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
 
     // The cache is shared and survives get-started granting the permissions the
     // read needs, so a load that failed before setup completed stays empty until
-    // something retries it. Retry once when the page appears and again on the
-    // next frame, which covers both a cold start and a late permission grant
-    // without polling.
+    // something retries it. Retry once when the page appears and again shortly
+    // after, which covers both a cold start and a late permission grant.
     LaunchedEffect(Unit) {
         if (wallpaperBitmap == null) {
             WallpaperCache.init(context)
@@ -87,7 +92,23 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
                 delay(600)
                 WallpaperCache.init(context)
             }
+        } else {
+            WallpaperCache.refreshIfChanged(context)
         }
+    }
+
+    // Re-check whenever the user returns to Settings so a newly applied system
+    // wallpaper shows up without needing to restart the app.
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                coroutineScope.launch {
+                    WallpaperCache.refreshIfChanged(context)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     
 
