@@ -17,10 +17,8 @@
 #
 
 readonly MODDIR="${0%/*}"
-readonly MODULE_CONFIG="/data/adb/.config/AZenith"
 readonly BIN_MON="$MODDIR/system/bin/sys.azenith-appmonitoring"
 readonly BIN_SVC="$MODDIR/system/bin/sys.azenith-service"
-readonly APK_COMP="$MODDIR/AZenith.apk"
 
 # Wait boot to complete
 until [ "$(getprop sys.boot_completed)" = "1" ]; do 

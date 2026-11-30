@@ -14,15 +14,16 @@
 # limitations under the License.
 #
 
+# Used by Magisk/KSU module installer
+# shellcheck disable=SC2034
 SKIPUNZIP=1
 
 # Paths
 MODULE_CONFIG="/data/adb/.config/AZenith"
-device_codename=$(getprop ro.product.board)
-chip=$(getprop ro.hardware)
 HM_DIR="/data/adb/hybrid-mount"
 HM_CONFIG="$HM_DIR/config.toml"
 API_LEVEL=$(getprop ro.build.version.sdk)
+# shellcheck disable=SC2154
 readonly APK_COMP="$MODPATH/AZenith.apk"
 readonly TMP_DIR="/data/local/tmp"
 readonly TMP_APK="$TMP_DIR/AZenith_install.apk"
@@ -80,26 +81,27 @@ install_manager() {
     local pid=$!
 
     local i=0
-    while kill -0 $pid 2>/dev/null; do
+    while kill -0 "$pid" 2>/dev/null; do
         clear
         case $((i % 4)) in
             0) echo "[-] Installing $app_name..." ;;
             1) echo "[/] Installing $app_name..." ;;
             2) echo "[|] Installing $app_name..." ;;
             3) echo "[\] Installing $app_name..." ;;
+            *) echo "[-] Installing $app_name..." ;;
         esac
         sleep 0.1
         i=$((i + 1))
 
-        if [ $i -ge $MAX_TIMEOUT ]; then
+        if [ "$i" -ge "$MAX_TIMEOUT" ]; then
             echo "[!] Installation took too long. Stopping..."
-            kill -9 $pid 2>/dev/null
+            kill -9 "$pid" 2>/dev/null
             echo "Timeout: Installation exceeded 10 seconds" > "$tmp_log"
             break
         fi
     done
 
-    wait $pid 2>/dev/null
+    wait "$pid" 2>/dev/null
     clear
 
     local result
@@ -190,11 +192,14 @@ echo "- Create module config"
 
 # Flashable integrity checkup
 echo "- Extracting verify.sh"
+# shellcheck disable=SC2154
 unzip -o "$ZIPFILE" 'verify.sh' -d "$TMPDIR" >&2
 [ ! -f "$TMPDIR/verify.sh" ] && abort_corrupted
-source "$TMPDIR/verify.sh"
+# shellcheck source=verify.sh
+. "$TMPDIR/verify.sh"
 
 # Target architecture detection
+# shellcheck disable=SC2154
 case $ARCH in
 "arm64") ARCH_TMP="arm64-v8a" ;;
 "arm") ARCH_TMP="armeabi-v7a" ;;
@@ -254,9 +259,11 @@ if [ -f "$HM_CONFIG" ]; then
     fi
 
     if ! grep -q "\[rules\.AZenith\]" "$HM_CONFIG"; then
-        echo "" >> "$HM_CONFIG"
-        echo "[rules.AZenith]" >> "$HM_CONFIG"
-        echo 'default_mode = "ignore"' >> "$HM_CONFIG"
+        {
+            echo ""
+            echo "[rules.AZenith]"
+            echo 'default_mode = "ignore"'
+        } >> "$HM_CONFIG"
         echo "- Permanent rule added to config.toml."
     fi
 else
@@ -264,6 +271,7 @@ else
 fi
 
 # Use Symlink for APatch / KernelSU
+# shellcheck disable=SC2154
 if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
 	# skip mount on APatch / KernelSU
 	touch "$MODPATH/skip_mount"

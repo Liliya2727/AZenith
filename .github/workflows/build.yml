@@ -58,6 +58,18 @@ jobs:
             echo "compile_apk=false -> running full build workflow"
           fi
 
+  lint-shellcheck:
+    name: Lint mainfiles (ShellCheck)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.2
+
+      - name: Run ShellCheck on mainfiles/*.sh
+        run: |
+          shellcheck --version
+          shellcheck mainfiles/*.sh
+
   build-binder-resolver:
     name: Build Binder Resolver APK
     needs: [check-flag]
