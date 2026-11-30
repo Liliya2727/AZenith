@@ -24,7 +24,7 @@ limitations under the License.
 The following third-party components are used or serve as the basis for this project:
 
 ## Encore Tweaks (Apache License 2.0)
-**Component:** Base project and core logic
+**Component:** Per-profile tweak reference
 
 Copyright (C) 2024-2025 Rem01Gaming
 
