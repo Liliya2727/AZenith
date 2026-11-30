@@ -84,6 +84,7 @@ ndk! {
     AParcel_writeInt32(P, i32) -> i32;
     AParcel_writeString(P, *const c_char) -> i32;
     AParcel_readInt32(P, *mut i32) -> i32;
+    AParcel_readFloat(P, *mut f32) -> i32;
     AParcel_readBool(P, *mut bool) -> i32;
     AParcel_readString(P, P, unsafe extern "C" fn(P, i32, *mut *mut c_char) -> bool) -> i32;
     AParcel_readStatusHeader(P, *mut P) -> i32;

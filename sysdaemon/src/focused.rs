@@ -71,6 +71,29 @@ fn init_service() -> bool {
     true
 }
 
+/// Returns the `taskId` of the focused root task (`TaskInfo` writes `userId`, then `taskId`
+/// immediately after the nullable-parcelable presence flag).
+pub(crate) fn focused_task_id() -> Option<i32> {
+    if !init_service() { return None; }
+    let code = codes_opt()?.focused_task;
+    if code == 0 { return None; }
+    let b = *SVC_TASK.get()? as P;
+    let o = call(b, code, |_| {})?;
+    let task_id = unsafe {
+        let ndk = n();
+        let (mut non_null, mut user_id, mut tid) = (0i32, -1i32, 0i32);
+        let ok = (ndk.AParcel_readInt32)(o, &mut non_null) == 0
+            && non_null != 0
+            && (ndk.AParcel_readInt32)(o, &mut user_id) == 0
+            && (ndk.AParcel_readInt32)(o, &mut tid) == 0
+            && user_id >= 0
+            && tid > 0;
+        (ndk.AParcel_delete)(o);
+        if ok { Some(tid) } else { None }
+    };
+    task_id
+}
+
 /// Self test (`--focused`): print the focused task package and its live pid.
 pub(crate) fn probe() -> Option<(String, i32, i32)> {
     if !init_service() { return None; }
