@@ -20,6 +20,11 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.os.Process
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +53,7 @@ object WallpaperCache {
 
     /** Tracks the last loaded system wallpaper so changes trigger a reload on resume. */
     private var lastWallpaperId: Int = Int.MIN_VALUE
-    private var lastRootSignature: String? = null
+    private var lastFileSignature: String? = null
     private var lastLiveComponent: String? = null
 
     suspend fun init(context: Context, forceRefresh: Boolean = false) {
@@ -71,9 +76,10 @@ object WallpaperCache {
             bitmapState.value = decoded
             isLoaded = true
             withContext(Dispatchers.IO) {
+                val liveInfo = readLiveWallpaperInfo(appContext)
                 lastWallpaperId = readSystemWallpaperId(appContext)
-                lastRootSignature = readRootWallpaperSignature()
-                lastLiveComponent = readLiveWallpaperComponent(appContext)
+                lastLiveComponent = liveInfo?.component?.flattenToShortString()
+                lastFileSignature = readActiveFileSignature(liveInfo?.packageName)
             }
         }
         inFlight = null
@@ -81,7 +87,7 @@ object WallpaperCache {
 
     /**
      * Reloads the cached wallpaper if the system wallpaper ID, active live wallpaper
-     * component, or underlying root wallpaper file changed since the last decode.
+     * component, or underlying wallpaper file (root or live provider) changed.
      */
     suspend fun refreshIfChanged(context: Context) {
         if (!isLoaded) {
@@ -90,13 +96,14 @@ object WallpaperCache {
         }
         val appContext = context.applicationContext
         val changed = withContext(Dispatchers.IO) {
+            val liveInfo = readLiveWallpaperInfo(appContext)
             val curId = readSystemWallpaperId(appContext)
             val idChanged = curId != Int.MIN_VALUE && curId != lastWallpaperId
-            val curSig = readRootWallpaperSignature()
-            val sigChanged = curSig != null && curSig != lastRootSignature
-            val curLive = readLiveWallpaperComponent(appContext)
+            val curLive = liveInfo?.component?.flattenToShortString()
             val liveChanged = curLive != lastLiveComponent
-            idChanged || sigChanged || liveChanged
+            val curSig = readActiveFileSignature(liveInfo?.packageName)
+            val sigChanged = curSig != null && curSig != lastFileSignature
+            idChanged || liveChanged || sigChanged
         }
         if (changed) {
             init(appContext, forceRefresh = true)
@@ -105,13 +112,13 @@ object WallpaperCache {
 
     private fun currentUserId(): Int = Process.myUid() / 100_000
 
+    private fun readLiveWallpaperInfo(context: Context) = runCatching {
+        WallpaperManager.getInstance(context).wallpaperInfo
+    }.getOrNull()
+
     private fun readSystemWallpaperId(context: Context): Int = runCatching {
         WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
     }.getOrDefault(Int.MIN_VALUE)
-
-    private fun readLiveWallpaperComponent(context: Context): String? = runCatching {
-        WallpaperManager.getInstance(context).wallpaperInfo?.component?.flattenToShortString()
-    }.getOrNull()
 
     private fun rootWallpaperPaths(): List<String> {
         val uid = currentUserId()
@@ -124,8 +131,45 @@ object WallpaperCache {
         )
     }
 
-    private fun readRootWallpaperSignature(): String? = runCatching {
-        for (path in rootWallpaperPaths()) {
+    /**
+     * Candidate image paths inside the active live wallpaper engine's data directory
+     * (e.g. AxionOS MagicPortrait, Pixel effects, Transsion custompictorial, etc.).
+     */
+    private fun providerCandidatePaths(livePkg: String?): List<String> {
+        val uid = currentUserId()
+        val pkgs = buildList {
+            if (!livePkg.isNullOrBlank()) add(livePkg)
+            if (livePkg != "com.transsion.livewallpaper.custompictorial") {
+                add("com.transsion.livewallpaper.custompictorial")
+            }
+        }
+        val names = listOf(
+            "wallpaper.jpg",
+            "wallpaper.png",
+            "wallpaper.webp",
+            "original_wallpaper.jpg",
+            "original_wallpaper.png",
+            "wallpaper_launcher.jpg",
+            "wallpaper_keyguard.jpg",
+        )
+        return buildList {
+            for (pkg in pkgs) {
+                for (root in listOf("/data/user_de/$uid/$pkg/files", "/data/user/$uid/$pkg/files")) {
+                    for (name in names) {
+                        add("$root/$name")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readActiveFileSignature(livePkg: String?): String? = runCatching {
+        val candidates = if (livePkg != null) {
+            providerCandidatePaths(livePkg) + rootWallpaperPaths()
+        } else {
+            rootWallpaperPaths()
+        }
+        for (path in candidates) {
             val file = SuFile(path)
             if (file.exists()) {
                 return@runCatching "$path:${file.length()}:${file.lastModified()}"
@@ -134,7 +178,7 @@ object WallpaperCache {
         null
     }.getOrNull()
 
-    private fun decodeDrawableToTarget(drawable: android.graphics.drawable.Drawable?): ImageBitmap? {
+    private fun decodeDrawableToTarget(drawable: Drawable?): ImageBitmap? {
         if (drawable == null) return null
         val w = drawable.intrinsicWidth
         val h = drawable.intrinsicHeight
@@ -152,13 +196,13 @@ object WallpaperCache {
         if (liveInfo != null) {
             // When a live wallpaper is active, WallpaperManager.drawable returns the stale
             // static wallpaper left over from before switching (or the ROM default). Prefer
-            // the live engine's current bitmap or its own thumbnail first.
-            readProviderFiles()?.let { return it }
+            // the active live engine's stored image or its own thumbnail first.
+            readProviderFiles(liveInfo.packageName)?.let { return it }
             val liveThumb = runCatching {
                 decodeDrawableToTarget(liveInfo.loadThumbnail(context.packageManager))
             }.getOrNull()
             if (liveThumb != null) return liveThumb
-            return decodeRootWallpaper()
+            return decodeRootWallpaper() ?: renderWallpaperColorsFallback(wallpaperManager)
         }
 
         // Static wallpaper: Android 13+ throws SecurityException from WallpaperManager.drawable
@@ -169,7 +213,9 @@ object WallpaperCache {
         }.getOrNull()
         if (platformBitmap != null) return platformBitmap
 
-        return decodeRootWallpaper() ?: readProviderFiles()
+        return decodeRootWallpaper()
+            ?: readProviderFiles(null)
+            ?: renderWallpaperColorsFallback(wallpaperManager)
     }
 
     private fun decodeRootWallpaper(): ImageBitmap? {
@@ -181,20 +227,39 @@ object WallpaperCache {
         return null
     }
 
-    private fun readProviderFiles(): ImageBitmap? {
-        val uid = currentUserId()
-        val dir = "/data/user_de/$uid/com.transsion.livewallpaper.custompictorial/files"
-        val providerFiles = listOf(
-            "$dir/wallpaper_launcher.jpg",
-            "$dir/wallpaper_keyguard.jpg",
-        )
-        for (path in providerFiles) {
+    private fun readProviderFiles(livePkg: String?): ImageBitmap? {
+        for (path in providerCandidatePaths(livePkg)) {
             val rootBitmap = readRootBitmap(path) ?: continue
             val decoded = decodeToTarget(rootBitmap) ?: continue
             return decoded
         }
         return null
     }
+
+    /**
+     * Last-resort fallback for pure-shader live wallpapers that have neither a static
+     * image file on disk nor a static thumbnail: render a smooth vertical gradient
+     * from the system's extracted WallpaperColors so the header is never blank.
+     */
+    private fun renderWallpaperColorsFallback(wallpaperManager: WallpaperManager): ImageBitmap? = runCatching {
+        val colors = wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            ?: return@runCatching null
+        val c1 = colors.primaryColor.toArgb()
+        val c2 = (colors.secondaryColor ?: colors.primaryColor).toArgb()
+        val c3 = (colors.tertiaryColor ?: colors.secondaryColor ?: colors.primaryColor).toArgb()
+        val bmp = Bitmap.createBitmap(384, 800, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, 800f,
+                intArrayOf(c1, c2, c3),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, 384f, 800f, paint)
+        bmp.asImageBitmap()
+    }.getOrNull()
 
     /** Reads one file through the root shell and decodes it, bounded in size. */
     private fun readRootBitmap(path: String): Bitmap? {
