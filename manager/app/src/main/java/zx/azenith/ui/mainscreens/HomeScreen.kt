@@ -58,8 +58,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -636,10 +638,24 @@ private fun LaunchAZenithSpaceRow(
         label = "launchRowIconTint"
     )
 
+    val density = LocalDensity.current
+    var measuredHeightPx by remember { mutableIntStateOf(0) }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 68.dp)
+            .then(
+                if (isEntering && measuredHeightPx > 0) {
+                    Modifier.height(with(density) { measuredHeightPx.toDp() })
+                } else {
+                    Modifier
+                }
+            )
+            .onSizeChanged { size ->
+                if (!isEntering && size.height > 0) {
+                    measuredHeightPx = size.height
+                }
+            }
             .background(containerColor)
     ) {
         AnimatedVisibility(
