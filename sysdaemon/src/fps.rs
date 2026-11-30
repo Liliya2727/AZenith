@@ -978,6 +978,7 @@ fn run_windmanager(forced: Option<Method>, frametime: &FrameTime) -> bool {
 
     let mut current_task_id: Option<i32> = None;
     let mut current_cb: P = null_mut();
+    let mut logged_no_task = false;
     let mut healthy = false;
     let mut last_flag_check = Instant::now();
     let mut last_ft_publish = Instant::now();
@@ -997,6 +998,10 @@ fn run_windmanager(forced: Option<Method>, frametime: &FrameTime) -> bool {
         }
 
         let task_id = crate::focused::focused_task_id();
+        if task_id.is_none() && !logged_no_task {
+            warn!("windowmanager fps: focused_task_id returned None");
+            logged_no_task = true;
+        }
         if task_id != current_task_id {
             if !current_cb.is_null() {
                 wm_unregister_cb(wm, c.wm_unreg_fps, current_cb);
@@ -1004,9 +1009,10 @@ fn run_windmanager(forced: Option<Method>, frametime: &FrameTime) -> bool {
             }
             current_task_id = task_id;
             if let Some(tid) = task_id {
+                logged_no_task = false;
                 let cb = unsafe { (n().AIBinder_new)(cb_cls, null_mut()) };
                 if !cb.is_null() && wm_register_cb(wm, c.wm_reg_fps, tid, cb) {
-                    debug!("windowmanager fps registered task={tid}");
+                    info!("windowmanager fps registered task={tid}");
                     current_cb = cb;
                 } else {
                     warn!("windowmanager fps register failed for task={tid}");

@@ -71,27 +71,53 @@ fn init_service() -> bool {
     true
 }
 
-/// Returns the `taskId` of the focused root task (`TaskInfo` writes `userId`, then `taskId`
-/// immediately after the nullable-parcelable presence flag).
+/// Extracts the topmost `taskId` from a `RootTaskInfo` reply parcel.
+///
+/// AOSP `ActivityTaskManager.RootTaskInfo.writeToParcel` serializes:
+///   - `non_null` (1)
+///   - `bounds` (`left, top, right, bottom` — 4 ints, or typed `1` + 4 ints)
+///   - `childTaskIds` (`len: i32`, followed by `len` task IDs; last is topmost)
+fn parse_root_task_id(bytes: &[u8]) -> Option<i32> {
+    let words: Vec<i32> = bytes
+        .chunks_exact(4)
+        .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    if words.first().copied() != Some(1) {
+        return None;
+    }
+    let child_len_off = if words.len() >= 6 && words[3] > words[1] && words[4] > words[2] {
+        5
+    } else if words.len() >= 7
+        && words[1] == 1
+        && words[4] > words[2]
+        && words[5] > words[3]
+    {
+        6
+    } else {
+        return None;
+    };
+    let child_len = *words.get(child_len_off)?;
+    if child_len <= 0 || child_len > 128 {
+        return None;
+    }
+    let tid = *words.get(child_len_off + child_len as usize)?;
+    (tid > 0).then_some(tid)
+}
+
+/// Returns the `taskId` of the focused root task.
 pub(crate) fn focused_task_id() -> Option<i32> {
     if !init_service() { return None; }
-    let code = codes_opt()?.focused_task;
-    if code == 0 { return None; }
-    let b = *SVC_TASK.get()? as P;
-    let o = call(b, code, |_| {})?;
-    let task_id = unsafe {
-        let ndk = n();
-        let (mut non_null, mut user_id, mut tid) = (0i32, -1i32, 0i32);
-        let ok = (ndk.AParcel_readInt32)(o, &mut non_null) == 0
-            && non_null != 0
-            && (ndk.AParcel_readInt32)(o, &mut user_id) == 0
-            && (ndk.AParcel_readInt32)(o, &mut tid) == 0
-            && user_id >= 0
-            && tid > 0;
-        (ndk.AParcel_delete)(o);
-        if ok { Some(tid) } else { None }
-    };
-    task_id
+    let bytes = focused_task_bytes()?;
+    let tid = parse_root_task_id(&bytes);
+    if tid.is_none() {
+        let head: Vec<i32> = bytes
+            .chunks_exact(4)
+            .take(10)
+            .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        debug!("focused_task_id: unparsed RootTaskInfo ({} bytes, head={head:?})", bytes.len());
+    }
+    tid
 }
 
 /// Self test (`--focused`): print the focused task package and its live pid.
@@ -149,4 +175,32 @@ pub(crate) fn start() {
             state::set_focused(&pkg, pid, uid, "focused task poll");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_bytes(words: &[i32]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn parses_standard_root_task_info_child_task_id() {
+        // non_null=1, bounds=(0,0,1080,2400), childTaskIds=[12, 42]
+        let b = to_bytes(&[1, 0, 0, 1080, 2400, 2, 12, 42]);
+        assert_eq!(parse_root_task_id(&b), Some(42));
+    }
+
+    #[test]
+    fn parses_typed_rect_root_task_info_child_task_id() {
+        // non_null=1, rect_present=1, bounds=(0,0,1080,2400), childTaskIds=[77]
+        let b = to_bytes(&[1, 1, 0, 0, 1080, 2400, 1, 77]);
+        assert_eq!(parse_root_task_id(&b), Some(77));
+    }
+
+    #[test]
+    fn rejects_null_root_task_info() {
+        assert_eq!(parse_root_task_id(&to_bytes(&[0])), None);
+    }
 }
