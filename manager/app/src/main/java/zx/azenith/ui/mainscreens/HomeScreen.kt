@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
@@ -613,14 +614,18 @@ private fun LaunchAZenithSpaceRow(
             seedColor = seedColor,
             isDark = isDark,
             isAmoled = false,
-            style = PaletteStyle.Vibrant
+            style = PaletteStyle.TonalSpot
         )
     } else {
         baseScheme
     }
 
     val containerColor by animateColorAsState(
-        targetValue = if (seedColor != null) tonalScheme.primaryContainer else baseScheme.surfaceContainerLow,
+        targetValue = if (seedColor != null) {
+            lerp(baseScheme.surfaceContainerLow, tonalScheme.primaryContainer, 0.65f)
+        } else {
+            baseScheme.surfaceContainerLow
+        },
         animationSpec = tween(300),
         label = "launchRowContainer"
     )
