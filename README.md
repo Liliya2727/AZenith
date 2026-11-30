@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/a3ac7f35-ff7e-4d73-8952-0fcd985a6f26" alt="AZenith Banner" width="100%">
+  <img src="mainfiles/module.banner.jpg" alt="AZenith Banner" width="100%">
 </p>
 
 <p align="center">
