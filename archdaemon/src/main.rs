@@ -47,7 +47,7 @@ use crate::bypass::{
     check_bypass_compatibility, print_bypass_path_list, restore_pending, test_bypass_node_by_name,
 };
 use crate::cli::{
-    clearlogs, dump_refresh_rate_modes, expose_telemetry_access,
+    clearlogs, expose_telemetry_access,
     grant_app_permissions, handle_config_get, handle_config_set, handle_log,
     handle_prelaunch, handle_verboselog, handle_profile, hidenotifications, print_help,
     printversion, require_daemon_running, restart_service, shownotifications,
@@ -145,9 +145,6 @@ fn real_main() -> c_int {
         expose_telemetry_access();
         grant_app_permissions();
         return 0;
-    }
-    if is_cmd!(cmd, "--get_rr_modes", "-getrr") {
-        return dump_refresh_rate_modes();
     }
     if cmd == "--config-get" {
         return handle_config_get(
