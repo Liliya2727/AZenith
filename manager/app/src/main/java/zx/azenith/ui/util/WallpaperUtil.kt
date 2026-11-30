@@ -49,6 +49,7 @@ object WallpaperCache {
     /** Tracks the last loaded system wallpaper so changes trigger a reload on resume. */
     private var lastWallpaperId: Int = Int.MIN_VALUE
     private var lastRootSignature: String? = null
+    private var lastLiveComponent: String? = null
 
     suspend fun init(context: Context, forceRefresh: Boolean = false) {
         if (!forceRefresh && isLoaded) return
@@ -72,14 +73,15 @@ object WallpaperCache {
             withContext(Dispatchers.IO) {
                 lastWallpaperId = readSystemWallpaperId(appContext)
                 lastRootSignature = readRootWallpaperSignature()
+                lastLiveComponent = readLiveWallpaperComponent(appContext)
             }
         }
         inFlight = null
     }
 
     /**
-     * Reloads the cached wallpaper if the system wallpaper ID or the underlying
-     * root wallpaper file changed since the last successful decode.
+     * Reloads the cached wallpaper if the system wallpaper ID, active live wallpaper
+     * component, or underlying root wallpaper file changed since the last decode.
      */
     suspend fun refreshIfChanged(context: Context) {
         if (!isLoaded) {
@@ -92,7 +94,9 @@ object WallpaperCache {
             val idChanged = curId != Int.MIN_VALUE && curId != lastWallpaperId
             val curSig = readRootWallpaperSignature()
             val sigChanged = curSig != null && curSig != lastRootSignature
-            idChanged || sigChanged
+            val curLive = readLiveWallpaperComponent(appContext)
+            val liveChanged = curLive != lastLiveComponent
+            idChanged || sigChanged || liveChanged
         }
         if (changed) {
             init(appContext, forceRefresh = true)
@@ -104,6 +108,10 @@ object WallpaperCache {
     private fun readSystemWallpaperId(context: Context): Int = runCatching {
         WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
     }.getOrDefault(Int.MIN_VALUE)
+
+    private fun readLiveWallpaperComponent(context: Context): String? = runCatching {
+        WallpaperManager.getInstance(context).wallpaperInfo?.component?.flattenToShortString()
+    }.getOrNull()
 
     private fun rootWallpaperPaths(): List<String> {
         val uid = currentUserId()
@@ -126,25 +134,41 @@ object WallpaperCache {
         null
     }.getOrNull()
 
+    private fun decodeDrawableToTarget(drawable: android.graphics.drawable.Drawable?): ImageBitmap? {
+        if (drawable == null) return null
+        val w = drawable.intrinsicWidth
+        val h = drawable.intrinsicHeight
+        if (w <= 0 || h <= 0) return null
+        val ratio = w.toFloat() / h.toFloat()
+        val targetHeight = 800
+        val targetWidth = (targetHeight * ratio).toInt().coerceAtLeast(1)
+        return drawable.toBitmap(width = targetWidth, height = targetHeight).asImageBitmap()
+    }
+
     private fun decodeWallpaper(context: Context): ImageBitmap? {
-        // Android 13+ throws SecurityException from WallpaperManager.drawable when
-        // storage permission is unavailable, and some OEM/live wallpapers return a
-        // drawable with non-positive intrinsic bounds. Catch all errors here so we
-        // always fall through cleanly to the root wallpaper fallback.
+        val wallpaperManager = WallpaperManager.getInstance(context)
+        val liveInfo = runCatching { wallpaperManager.wallpaperInfo }.getOrNull()
+
+        if (liveInfo != null) {
+            // When a live wallpaper is active, WallpaperManager.drawable returns the stale
+            // static wallpaper left over from before switching (or the ROM default). Prefer
+            // the live engine's current bitmap or its own thumbnail first.
+            readProviderFiles()?.let { return it }
+            val liveThumb = runCatching {
+                decodeDrawableToTarget(liveInfo.loadThumbnail(context.packageManager))
+            }.getOrNull()
+            if (liveThumb != null) return liveThumb
+            return decodeRootWallpaper()
+        }
+
+        // Static wallpaper: Android 13+ throws SecurityException from WallpaperManager.drawable
+        // when storage permission is unavailable, and some OEMs return invalid intrinsic bounds.
+        // Catch all errors here so we always fall through cleanly to the root fallback.
         val platformBitmap = runCatching {
-            val drawable = WallpaperManager.getInstance(context).drawable ?: return@runCatching null
-            val w = drawable.intrinsicWidth
-            val h = drawable.intrinsicHeight
-            if (w <= 0 || h <= 0) return@runCatching null
-            val ratio = w.toFloat() / h.toFloat()
-            val targetHeight = 800
-            val targetWidth = (targetHeight * ratio).toInt().coerceAtLeast(1)
-            drawable.toBitmap(width = targetWidth, height = targetHeight).asImageBitmap()
+            decodeDrawableToTarget(wallpaperManager.drawable)
         }.getOrNull()
         if (platformBitmap != null) return platformBitmap
 
-        // On Android 13+ without storage permission or on live wallpapers where the
-        // platform returns null/throws, read the active wallpaper bitmap via root.
         return decodeRootWallpaper() ?: readProviderFiles()
     }
 
