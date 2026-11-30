@@ -52,7 +52,6 @@ pub const BYPASSCHG_CONFIG: &str = "/data/adb/.config/AZenith/bypasschgconfig";
 pub const APP_MONITOR_FILE: &str = "/data/adb/.config/AZenith/app_status";
 pub const DAEMON_STATE_FILE: &str = "/data/adb/.config/AZenith/daemon_state";
 pub const JAVA_LOCK_PATH: &str = "/data/adb/.config/AZenith/java.lock";
-pub const RR_MODES_PATH: &str = "/data/adb/.config/AZenith/rr_modes.json";
 pub const PRELAUNCH_FILE: &str = "/data/adb/.config/AZenith/prelaunch";
 
 pub const AZENITH_PROPERTIES: &str = "persist.sys.azenith";

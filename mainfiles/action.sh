@@ -64,27 +64,28 @@ install_manager() {
 	local pid=$!
 
 	local i=0
-	while kill -0 $pid 2>/dev/null; do
+	while kill -0 "$pid" 2>/dev/null; do
 		clear
 		case $((i % 4)) in
 		0) echo "[-] Installing AZenith Manager..." ;;
 		1) echo "[/] Installing AZenith Manager..." ;;
 		2) echo "[|] Installing AZenith Manager..." ;;
 		3) echo "[\] Installing AZenith Manager..." ;;
+		*) echo "[-] Installing AZenith Manager..." ;;
 		esac
 		sleep 0.1
 		i=$((i + 1))
 		
 		# Pengecekan batas waktu
-		if [ $i -ge $MAX_TIMEOUT ]; then
+		if [ "$i" -ge "$MAX_TIMEOUT" ]; then
 			echo "[!] Installation took too long. Stopping..."
-			kill -9 $pid 2>/dev/null
+			kill -9 "$pid" 2>/dev/null
 			echo "Timeout: Installation exceeded 10 seconds" > "$tmp_log"
 			break
 		fi
 	done
 
-	wait $pid 2>/dev/null
+	wait "$pid" 2>/dev/null
 	clear
 
 	local result

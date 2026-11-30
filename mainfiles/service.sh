@@ -17,10 +17,8 @@
 #
 
 readonly MODDIR="${0%/*}"
-readonly MODULE_CONFIG="/data/adb/.config/AZenith"
 readonly BIN_MON="$MODDIR/system/bin/sys.azenith-appmonitoring"
 readonly BIN_SVC="$MODDIR/system/bin/sys.azenith-service"
-readonly APK_COMP="$MODDIR/AZenith.apk"
 
 # Wait boot to complete
 until [ "$(getprop sys.boot_completed)" = "1" ]; do 
@@ -54,9 +52,6 @@ STATE=$(getprop sys.azenith.state)
 
 # Expose public read access on CPU/GPU telemetry sysfs nodes and API mirror so the app reads via File IO without shell polling
 "$BIN_SVC" --setup-access
-
-# Dump and save refresh rates id
-"$BIN_SVC" --get_rr_modes
 
 # Exec Binder Companion Daemon
 "$BIN_MON"

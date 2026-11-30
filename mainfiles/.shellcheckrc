@@ -1,2 +1,16 @@
+# Android /system/bin/sh (mksh) baseline using dash mode with mksh-supported exceptions
 shell=dash
-disable=SC3010,SC3014,SC3028,SC3037,SC3043,SC3054,SC3057,SC3060,SC3046
+external-sources=true
+source-path=SCRIPTDIR
+
+# mksh extensions supported on Android /system/bin/sh
+disable=SC3010,SC3014,SC3028,SC3037,SC3043,SC3046,SC3054,SC3057,SC3060
+
+# Enforce stricter correctness and consistency rules
+enable=add-default-case
+enable=avoid-negated-conditions
+enable=avoid-nullary-conditions
+enable=check-unassigned-uppercase
+enable=deprecate-which
+enable=quote-safe-variables
+enable=useless-use-of-cat

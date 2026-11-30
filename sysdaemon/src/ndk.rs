@@ -77,6 +77,7 @@ ndk! {
     AIBinder_associateClass(P, P) -> bool;
     AIBinder_prepareTransaction(P, *mut P) -> i32;
     AIBinder_transact(P, u32, *mut P, *mut P, u32) -> i32;
+    AIBinder_dump(P, i32, *const *const c_char, u32) -> i32;
     AIBinder_DeathRecipient_new(unsafe extern "C" fn(P)) -> P;
     AIBinder_linkToDeath(P, P, P) -> i32;
     AParcel_delete(P);
@@ -84,6 +85,7 @@ ndk! {
     AParcel_writeInt32(P, i32) -> i32;
     AParcel_writeString(P, *const c_char) -> i32;
     AParcel_readInt32(P, *mut i32) -> i32;
+    AParcel_readFloat(P, *mut f32) -> i32;
     AParcel_readBool(P, *mut bool) -> i32;
     AParcel_readString(P, P, unsafe extern "C" fn(P, i32, *mut *mut c_char) -> bool) -> i32;
     AParcel_readStatusHeader(P, *mut P) -> i32;
@@ -199,6 +201,46 @@ pub(crate) fn service_try(name: &CStr, desc: &CStr, tries: u32) -> P {
 }
 
 pub(crate) fn service(name: &CStr, desc: &CStr) -> P { service_try(name, desc, 100) }
+
+/// Invokes `AIBinder_dump` on a ServiceManager service and captures its text
+/// output via an OS pipe + reader thread (zero shell fork, no pipe deadlock).
+pub(crate) fn dump_service(name: &CStr, args: &[&CStr]) -> Option<String> {
+    let n = n();
+    let binder = unsafe { (n.AServiceManager_getService)(name.as_ptr()) };
+    if binder.is_null() {
+        warn!("dump_service: service {} not found", name.to_string_lossy());
+        return None;
+    }
+
+    let mut fds = [-1i32; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        error!("dump_service: pipe() failed");
+        return None;
+    }
+    let (rfd, wfd) = (fds[0], fds[1]);
+
+    // Drain read end concurrently so large dumps (>64 KB pipe buffer) never block.
+    let reader = thread::spawn(move || {
+        use std::io::Read;
+        use std::os::fd::FromRawFd;
+        let mut f = unsafe { std::fs::File::from_raw_fd(rfd) };
+        let mut buf = Vec::with_capacity(64 * 1024);
+        let _ = f.read_to_end(&mut buf);
+        buf
+    });
+
+    let ptrs: Vec<*const c_char> = args.iter().map(|s| s.as_ptr()).collect();
+    let argv = if ptrs.is_empty() { null() } else { ptrs.as_ptr() };
+    let status = unsafe { (n.AIBinder_dump)(binder, wfd, argv, ptrs.len() as u32) };
+    unsafe { libc::close(wfd); }
+
+    let bytes = reader.join().ok()?;
+    if status != 0 && bytes.is_empty() {
+        warn!("dump_service: AIBinder_dump({}) status={status}", name.to_string_lossy());
+        return None;
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 // size already includes the NUL terminator; size <= 0 means a null string.
 // For a null string libbinder_ndk passes buffer == null, so `out` is only

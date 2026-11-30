@@ -12,26 +12,19 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
-// ---------------- transaction codes (cache + resolver embedded) ----------------
+// ---------------- transaction codes (cache + native VDEX/DEX resolver) ----------------
+use std::ffi::CString;
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use crate::log::{debug, error, info, warn};
-
-// The resolver APK is only needed to look up the transaction codes of the
-// running ROM. It is written to a temporary path and removed afterwards.
-const APK_PATH: &str = "/data/local/tmp/zenith_resolver.apk";
-pub(crate) const RESOLVER_APK: &[u8] = include_bytes!("../binder_resolver.apk");
 
 pub(crate) struct Codes {
     pub(crate) reg: u32, pub(crate) fg_act: u32, pub(crate) fg_svc: u32,
     pub(crate) died: u32, pub(crate) pm_name: u32,
     pub(crate) is_interactive: u32, pub(crate) is_saver: u32, pub(crate) get_zen: u32,
     pub(crate) disp_reg: u32, pub(crate) bat_prop: u32,
-    /// IHardwareDisplay.IDisplayManager.getDisplayInfo -> actual refresh rate
+    /// IDisplayManager.getDisplayInfo -> actual refresh rate
     pub(crate) get_display_info: u32,
     /// optional
     pub(crate) proc_started: u32, pub(crate) app_label: u32,
@@ -42,6 +35,11 @@ pub(crate) struct Codes {
     /// IActivityTaskManager.getFocusedRootTaskInfo (the task on screen);
     /// Android 10-11's getFocusedStackInfo is used as the fallback.
     pub(crate) focused_task: u32,
+    /// IWindowManager.registerTaskFpsCallback / unregisterTaskFpsCallback (Android 13+)
+    pub(crate) wm_reg_fps: u32,
+    pub(crate) wm_unreg_fps: u32,
+    /// ITaskFpsCallback.onFpsReported (defaults to FIRST_CALL_TRANSACTION = 1)
+    pub(crate) fps_cb_reported: u32,
 }
 static CODES: OnceLock<Codes> = OnceLock::new();
 pub(crate) fn codes() -> &'static Codes { CODES.get().unwrap() }
@@ -49,7 +47,7 @@ pub(crate) fn codes() -> &'static Codes { CODES.get().unwrap() }
 pub(crate) fn codes_opt() -> Option<&'static Codes> { CODES.get() }
 pub(crate) fn set_codes(c: Codes) { let _ = CODES.set(c); }
 
-const Q: [&str; 15] = [
+const Q: [&str; 18] = [
     "android.app.IActivityManager.Stub::TRANSACTION_registerProcessObserver",
     "android.app.IProcessObserver.Stub::TRANSACTION_onForegroundActivitiesChanged",
     "android.app.IProcessObserver.Stub::TRANSACTION_onForegroundServicesChanged",
@@ -65,10 +63,12 @@ const Q: [&str; 15] = [
     "android.app.IActivityManager.Stub::TRANSACTION_getRecentTasks",
     "android.app.IActivityTaskManager.Stub::TRANSACTION_getTasks",
     "android.app.IActivityTaskManager.Stub::TRANSACTION_getFocusedRootTaskInfo",
+    "android.view.IWindowManager.Stub::TRANSACTION_registerTaskFpsCallback",
+    "android.view.IWindowManager.Stub::TRANSACTION_unregisterTaskFpsCallback",
+    "android.window.ITaskFpsCallback.Stub::TRANSACTION_onFpsReported",
 ];
 
-// Removed from the AIDL in Android 16, so it is only queried on older ROMs
-// (asking for a field that does not exist makes the resolver abort).
+// Removed from the AIDL in Android 16, so it is only queried on older ROMs.
 const LABEL_Q: &str = "android.content.pm.IPackageManager.Stub::TRANSACTION_getApplicationLabel";
 
 // Android 10-11 have getFocusedStackInfo; Android 12 renamed it to
@@ -76,9 +76,32 @@ const LABEL_Q: &str = "android.content.pm.IPackageManager.Stub::TRANSACTION_getA
 const FOCUSED_STACK_Q: &str =
     "android.app.IActivityTaskManager.Stub::TRANSACTION_getFocusedStackInfo";
 
+#[cfg(target_os = "android")]
+unsafe extern "C" {
+    fn __system_property_get(name: *const libc::c_char, value: *mut libc::c_char) -> libc::c_int;
+}
+
 fn prop(k: &str) -> String {
-    Command::new("getprop").arg(k).output().ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+    #[cfg(target_os = "android")]
+    {
+        let Ok(cname) = CString::new(k) else {
+            return String::new();
+        };
+        let mut buf = [0u8; 92]; // PROP_VALUE_MAX
+        let len = unsafe {
+            __system_property_get(cname.as_ptr(), buf.as_mut_ptr() as *mut libc::c_char)
+        };
+        if len > 0 {
+            let n = (len as usize).min(buf.len());
+            return String::from_utf8_lossy(&buf[..n]).trim().to_string();
+        }
+        String::new()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = CString::new(k);
+        String::new()
+    }
 }
 
 /// `ro.build.version.sdk`, cached. 0 when the property is missing, which makes
@@ -88,92 +111,12 @@ pub(crate) fn android_sdk() -> u32 {
     *SDK.get_or_init(|| prop("ro.build.version.sdk").parse().unwrap_or(0))
 }
 
-// Entry point of the binder_resolver APK. The apk built from ./binder_resolver uses
-// zx.binder.MainKt, the older prebuilt (encore) uses com.rem01gaming.binderresolver.MainKt.
-const ENTRY_CLASSES: [&str; 2] = ["zx.binder.MainKt", "com.rem01gaming.binderresolver.MainKt"];
-
-// app_process/ART aborts during JNI_CreateJavaVM ("BOOTCLASSPATH and
-// DEX2OATBOOTCLASSPATH must not be empty", tombstone-verified) when a
-// daemon started at boot does not inherit those variables. Prefer the
-// inherited daemon environment; otherwise build a classpath from the files
-// that actually exist on this release.
-//
-// The core jars moved between APEXes: Android 10 ships them in
-// com.android.runtime, Android 11+ in com.android.art, and core-icu4j in
-// com.android.i18n (or /system/framework on some ROMs). Picking the first
-// existing location avoids duplicate boot classes.
-const BOOT_CP_DIRS: [&str; 4] = [
-    "/apex/com.android.art/javalib",
-    "/apex/com.android.runtime/javalib",
-    "/apex/com.android.i18n/javalib",
-    "/system/framework",
-];
-const BOOT_CP_JARS: [&str; 6] = [
-    "core-oj.jar", "core-libart.jar", "okhttp.jar",
-    "bouncycastle.jar", "apache-xml.jar", "core-icu4j.jar",
-];
-
-// Everything after the core jars. Missing files are ignored by ART, so the
-// same list works on every release.
-const BOOT_CP_REST: &str = "/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/framework-location.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/system/framework/framework-ondeviceintelligence-platform.jar:/system/framework/mediatek-common.jar:/apex/com.android.adservices/javalib/framework-adservices.jar:/apex/com.android.adservices/javalib/framework-sdksandbox.jar:/apex/com.android.appsearch/javalib/framework-appsearch.jar:/apex/com.android.bt/javalib/framework-bluetooth.jar:/apex/com.android.configinfrastructure/javalib/framework-configinfrastructure.jar:/apex/com.android.conscrypt/javalib/conscrypt.jar:/apex/com.android.crashrecovery/javalib/framework-crashrecovery.jar:/apex/com.android.devicelock/javalib/framework-devicelock.jar:/apex/com.android.healthfitness/javalib/framework-healthfitness.jar:/apex/com.android.ipsec/javalib/android.net.ipsec.ike.jar:/apex/com.android.media/javalib/updatable-media.jar:/apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar:/apex/com.android.mediaprovider/javalib/framework-pdf.jar:/apex/com.android.mediaprovider/javalib/framework-pdf-v.jar:/apex/com.android.mediaprovider/javalib/framework-photopicker.jar:/apex/com.android.nfcservices/javalib/framework-nfc.jar:/apex/com.android.ondevicepersonalization/javalib/framework-ondevicepersonalization.jar:/apex/com.android.os.statsd/javalib/framework-statsd.jar:/apex/com.android.permission/javalib/framework-permission.jar:/apex/com.android.permission/javalib/framework-permission-s.jar:/apex/com.android.profiling/javalib/framework-profiling.jar:/apex/com.android.scheduling/javalib/framework-scheduling.jar:/apex/com.android.sdkext/javalib/framework-sdkextensions.jar:/apex/com.android.telephonycore/javalib/framework-telephony.jar:/apex/com.android.tethering/javalib/framework-connectivity.jar:/apex/com.android.tethering/javalib/framework-connectivity-b.jar:/apex/com.android.tethering/javalib/framework-connectivity-t.jar:/apex/com.android.tethering/javalib/framework-tethering.jar:/apex/com.android.uwb/javalib/framework-ranging.jar:/apex/com.android.uwb/javalib/framework-uwb.jar:/apex/com.android.virt/javalib/framework-virtualization.jar:/apex/com.android.wifi/javalib/framework-wifi.jar";
-const DEX2OAT_CP_REST: &str = "/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/framework-location.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/system/framework/framework-ondeviceintelligence-platform.jar:/system/framework/mediatek-common.jar";
-
-fn default_boot_classpath(rest: &str) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    for jar in BOOT_CP_JARS {
-        for dir in BOOT_CP_DIRS {
-            let path = format!("{dir}/{jar}");
-            if std::path::Path::new(&path).is_file() {
-                parts.push(path);
-                break;
-            }
-        }
-    }
-    parts.push(rest.to_string());
-    parts.join(":")
-}
-
-/// Set BOOTCLASSPATH/DEX2OATBOOTCLASSPATH for an app_process child,
-/// keeping the inherited value when the daemon already has one.
-pub(crate) fn apply_boot_cp_env(cmd: &mut Command) {
-    if std::env::var("BOOTCLASSPATH").map(|v| v.is_empty()).unwrap_or(true) {
-        cmd.env("BOOTCLASSPATH", default_boot_classpath(BOOT_CP_REST));
-    }
-    if std::env::var("DEX2OATBOOTCLASSPATH").map(|v| v.is_empty()).unwrap_or(true) {
-        cmd.env("DEX2OATBOOTCLASSPATH", default_boot_classpath(DEX2OAT_CP_REST));
-    }
-}
-
-fn run_resolver(apk: &str, entry: &str, queries: &[&str]) -> String {
-    let mut cmd = Command::new("/system/bin/app_process");
-    apply_boot_cp_env(&mut cmd);
-    let Ok(mut ch) = cmd
-        .env_remove("LD_LIBRARY_PATH")
-        .env_remove("LD_PRELOAD")
-        .env("ANDROID_ROOT", "/system").env("ANDROID_DATA", "/data")
-        .env("ANDROID_RUNTIME_ROOT", "/apex/com.android.runtime")
-        .env("ANDROID_ART_ROOT", "/apex/com.android.art")
-        .env("ANDROID_I18N_ROOT", "/apex/com.android.i18n")
-        .env("ANDROID_TZDATA_ROOT", "/apex/com.android.tzdata")
-        .arg(format!("-Djava.class.path={apk}")).arg("/")
-        .arg(entry)
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
-        .spawn() else {
-            error!("failed to spawn app_process");
-            return String::new();
-        };
-    if let Some(mut si) = ch.stdin.take() {
-        let _ = si.write_all(queries.join("\n").as_bytes());
-        let _ = si.write_all(b"\n");
-    }
-    ch.wait_with_output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
-}
-
 fn parse_codes(text: &str, with_label: bool) -> Option<Codes> {
     let get = |q: &str| text.lines().find_map(|l| {
         let (k, v) = l.rsplit_once(' ')?;
         if k == q { v.parse::<u32>().ok() } else { None }
-    }).unwrap_or(0);    let c = Codes {
+    }).unwrap_or(0);
+    let c = Codes {
         reg: get(Q[0]), fg_act: get(Q[1]), fg_svc: get(Q[2]),
         died: get(Q[3]), pm_name: get(Q[4]),
         is_interactive: get(Q[5]), is_saver: get(Q[6]), get_zen: get(Q[7]),
@@ -189,8 +132,14 @@ fn parse_codes(text: &str, with_label: bool) -> Option<Codes> {
             let root = get(Q[14]);
             if root != 0 { root } else { get(FOCUSED_STACK_Q) }
         },
+        wm_reg_fps: get(Q[15]),
+        wm_unreg_fps: get(Q[16]),
+        fps_cb_reported: {
+            let cb = get(Q[17]);
+            if cb != 0 { cb } else { 1 }
+        },
     };
-    // bat_prop is optional (the battery field becomes "unknown" if it is missing)
+    // bat_prop, wm_*_fps, proc_started, app_label, focused_task are optional
     let req = [c.reg, c.fg_act, c.died, c.pm_name,
                c.is_interactive, c.is_saver, c.get_zen, c.disp_reg];
     req.iter().all(|&v| v != 0).then_some(c)
@@ -203,6 +152,8 @@ fn log_codes(c: &Codes) {
           c.is_interactive, c.is_saver, c.get_zen, c.disp_reg, c.bat_prop, c.get_display_info);
     info!("transaction codes: processStarted={} getApplicationLabel={} getRecentTasks={} getTasks={} focusedTask={}",
           c.proc_started, c.app_label, c.recent_tasks, c.tasks, c.focused_task);
+    info!("transaction codes: wmRegFps={} wmUnregFps={} fpsCbReported={}",
+          c.wm_reg_fps, c.wm_unreg_fps, c.fps_cb_reported);
 }
 
 /// Marker of the cache file: the hash of the query list. A new query (a new
@@ -249,7 +200,7 @@ pub(crate) fn load_codes() -> Option<Codes> {
     // Android 10-11 call the focused task getFocusedStackInfo; Android 12
     // renamed it to getFocusedRootTaskInfo. Only ask for the one that exists.
     let legacy_focus = sdk.parse::<u32>().map(|v| v < 31).unwrap_or(false);
-    let mut queries: Vec<&str> = Q.to_vec();
+    let mut queries: Vec<&'static str> = Q.to_vec();
     if legacy_focus { queries.push(FOCUSED_STACK_Q); }
     if want_label { queries.push(LABEL_Q); }
 
@@ -262,31 +213,13 @@ pub(crate) fn load_codes() -> Option<Codes> {
         return Some(c);
     }
 
-    info!("cache missing/invalid, running resolver ({} byte APK)", RESOLVER_APK.len());
-    let _ = fs::remove_file(APK_PATH);
-    if let Err(e) = fs::write(APK_PATH, RESOLVER_APK) {
-        error!("failed to write {APK_PATH}: {e}");
-        return None;
-    }
-    if let Err(e) = fs::set_permissions(APK_PATH, fs::Permissions::from_mode(0o444)) {
-        error!("chmod failed for {APK_PATH}: {e}");
-        return None;
-    }
+    info!("cache missing/invalid, resolving transaction codes natively from VDEX/DEX");
     let t0 = std::time::Instant::now();
-    let mut out = String::new();
-    for entry in ENTRY_CLASSES {
-        out = run_resolver(APK_PATH, entry, &queries);
-        if parse_codes(&out, want_label).is_some() {
-            debug!("resolver entry point: {entry}");
-            break;
-        }
-        warn!("resolver produced no usable output with {entry}, trying the next entry point");
-    }
-    let _ = fs::remove_file(APK_PATH);
-    debug!("resolver finished in {} ms, output:\n{}", t0.elapsed().as_millis(), out.trim_end());
+    let out = crate::dex::resolve_queries(&queries);
+    debug!("native resolver finished in {} ms, output:\n{}", t0.elapsed().as_millis(), out.trim_end());
 
     let Some(c) = parse_codes(&out, want_label) else {
-        error!("resolver output incomplete, required codes not found");
+        error!("native VDEX/DEX resolver output incomplete, required codes not found");
         return None;
     };
     match fs::write(&cache, with_marker(&out, want_label, legacy_focus)) {

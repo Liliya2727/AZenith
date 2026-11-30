@@ -15,7 +15,6 @@ on:
       - "archconfig/**"
       - "archdaemon/**"
       - "binprofiles/**"
-      - "binder_resolver/**"
       - "sysdaemon/**"
       - "mainfiles/**"
       - "thermalcore/**"
@@ -58,56 +57,17 @@ jobs:
             echo "compile_apk=false -> running full build workflow"
           fi
 
-  build-binder-resolver:
-    name: Build Binder Resolver APK
-    needs: [check-flag]
-    if: needs.check-flag.outputs.compile_apk != 'true'
+  lint-shellcheck:
+    name: Lint mainfiles (ShellCheck)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
-        with:
-          fetch-depth: 0
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v5
-        with:
-          java-version: "21"
-          distribution: temurin
-
-      - name: Cache Gradle (binder_resolver)
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-binder-resolver-${{ hashFiles('binder_resolver/**/*.gradle*', 'binder_resolver/gradle/libs.versions.toml', 'binder_resolver/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-binder-resolver-
-
-      - name: Build Binder Resolver APK
-        working-directory: ./binder_resolver
+      - name: Run ShellCheck on mainfiles/*.sh
         run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon clean assembleRelease
-
-      - name: Stage Binder Resolver APK
-        run: |
-          APK=$(find binder_resolver/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "binder_resolver APK not found" >&2
-            exit 1
-          fi
-          cp "$APK" sysdaemon/binder_resolver.apk
-          ls -l sysdaemon/binder_resolver.apk
-
-      - name: Upload Binder Resolver APK
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: binder-resolver-apk
-          path: sysdaemon/binder_resolver.apk
-          retention-days: 1
-          if-no-files-found: error
+          shellcheck --version
+          shellcheck mainfiles/*.sh
 
   build-rust:
     name: Build ${{ matrix.name }}
@@ -183,7 +143,12 @@ jobs:
           if [ "$V_TYPE" == "experimental" ]; then
             cargo ndk -t arm64-v8a -t armeabi-v7a build
           else
-            cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            RUSTFLAGS="-C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--as-needed" \
+              cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            LLVM_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            "$LLVM_STRIP" --strip-all --remove-section=.comment \
+              "target/aarch64-linux-android/release/${{ matrix.bin }}" \
+              "target/armv7-linux-androideabi/release/${{ matrix.bin }}"
           fi
 
       - name: Upload ${{ matrix.name }} Artifact
@@ -198,7 +163,7 @@ jobs:
 
   build-sysdaemon:
     name: Build AZenith Binder Monitor
-    needs: [check-flag, build-binder-resolver]
+    needs: [check-flag]
     if: needs.check-flag.outputs.compile_apk != 'true'
     runs-on: ubuntu-latest
     steps:
@@ -221,15 +186,6 @@ jobs:
             echo "RUST_PROFILE=release" >> $GITHUB_ENV
           fi
           echo "Build mode set to: $V_TYPE"
-
-      - name: Download Binder Resolver APK
-        uses: actions/download-artifact@v4
-        with:
-          name: binder-resolver-apk
-          path: sysdaemon
-
-      - name: Verify Staged Binder Resolver APK
-        run: ls -l sysdaemon/binder_resolver.apk
 
       - name: NDK Setup
         uses: nttld/setup-ndk@v1.6.0
@@ -266,7 +222,12 @@ jobs:
           if [ "$V_TYPE" == "experimental" ]; then
             cargo ndk -t arm64-v8a -t armeabi-v7a build
           else
-            cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            RUSTFLAGS="-C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--as-needed" \
+              cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+            LLVM_STRIP="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+            "$LLVM_STRIP" --strip-all --remove-section=.comment \
+              "target/aarch64-linux-android/release/azenith-appmonitoring" \
+              "target/armv7-linux-androideabi/release/azenith-appmonitoring"
           fi
 
       - name: Upload AZenith Binder Monitor Artifact

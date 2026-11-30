@@ -14,6 +14,8 @@
 # limitations under the License.
 #
 
+# Magisk/KSU installer environment variables
+# shellcheck disable=SC2154
 TMPDIR_FOR_VERIFY="$TMPDIR/.vunzip"
 mkdir "$TMPDIR_FOR_VERIFY"
 
@@ -46,6 +48,7 @@ extract() {
 file="META-INF/com/google/android/update-binary"
 file_path="$TMPDIR_FOR_VERIFY/$file"
 hash_path="$file_path.sha256"
+# shellcheck disable=SC2154
 unzip -o "$ZIPFILE" "META-INF/com/google/android/*" -d "$TMPDIR_FOR_VERIFY" >&2
 [ -f "$file_path" ] || abort_verify "$file does not exists"
 if [ -f "$hash_path" ]; then

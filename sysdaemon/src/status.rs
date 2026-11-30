@@ -21,8 +21,11 @@ use std::{thread, time::Duration};
 
 use crate::codes::codes;
 use crate::log::{error, info, warn};
-use crate::ndk::{call, call_i32, class, n, parcel_words, service, service_try, P};
-use crate::state::sys_update;
+use crate::ndk::{call, call_i32, class, dump_service, n, parcel_words, service, service_try, P};
+use crate::state::{sys_update, write_atomic};
+
+const RR_MODES_PATH: &str = "/data/adb/.config/AZenith/rr_modes.json";
+const RR_MODES_MAX: usize = 32;
 
 // Binder query cycle interval for zen/saver/battery (pure transact, no fork).
 // 500ms: the values change rarely (zen mode, battery saver) and the battery
@@ -196,6 +199,7 @@ pub(crate) fn init_status() {
     refresh_zen("startup");
     refresh_battery("startup");
     refresh_rates("startup");
+    dump_refresh_rate_modes();
     watch_status();
 }
 
@@ -249,5 +253,123 @@ fn refresh_rates(why: &str) {
             s.refresh_rate = cur;
         });
         info!("refresh rate: current {cur}Hz");
+    }
+}
+
+/// Parses `(mode_id, hz)` pairs from a `SurfaceFlinger` `AIBinder_dump` text blob.
+fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
+    let mut modes: Vec<(i32, i32)> = Vec::new();
+
+    // Pattern 1: "id=X, ... vsyncRate=Y" within the same "{...}" block
+    for line in sf_out.lines() {
+        let mut search_from = line;
+        while let Some(pos) = search_from.find("id=") {
+            if pos > 0 && search_from.as_bytes()[pos - 1].is_ascii_alphanumeric() {
+                search_from = &search_from[pos + 3..];
+                continue;
+            }
+            let after_id = &search_from[pos + 3..];
+            let Some(id_end) = after_id.find(',') else {
+                search_from = &search_from[pos + 3..];
+                continue;
+            };
+            let Ok(id) = after_id[..id_end].parse::<i32>() else {
+                search_from = &after_id[id_end..];
+                continue;
+            };
+            let span_end = after_id[id_end..]
+                .find('}')
+                .map(|e| id_end + e)
+                .unwrap_or(after_id.len());
+            let span = &after_id[id_end..span_end];
+
+            let mut hz: Option<i32> = None;
+            for pat in ["vsyncRate=", "refreshRate=", "Hz="] {
+                if let Some(vp) = span.find(pat) {
+                    if let Some(first) = span[vp + pat.len()..].split_whitespace().next() {
+                        if let Ok(h) = first.parse::<f32>() {
+                            if h > 0.0 {
+                                hz = Some(h as i32);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(hz) = hz {
+                if !modes.iter().any(|&(_, existing)| existing == hz) && modes.len() < RR_MODES_MAX {
+                    modes.push((id, hz));
+                }
+            }
+            search_from = &after_id[span_end..];
+        }
+    }
+
+    // Pattern 2: standalone vsyncRate=/refreshRate= fallback
+    if modes.is_empty() {
+        for line in sf_out.lines() {
+            for pat in ["vsyncRate=", "refreshRate="] {
+                if let Some(pos) = line.find(pat) {
+                    if let Some(first) = line[pos + pat.len()..].split_whitespace().next() {
+                        if let Ok(hz_f) = first.parse::<f32>() {
+                            let hz = hz_f as i32;
+                            if hz > 0
+                                && !modes.iter().any(|&(_, existing)| existing == hz)
+                                && modes.len() < RR_MODES_MAX
+                            {
+                                modes.push((modes.len() as i32, hz));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    modes.sort_by_key(|&(_, hz)| hz);
+    modes
+}
+
+/// Dumps supported display refresh-rate modes to `rr_modes.json` via direct
+/// `AIBinder_dump("SurfaceFlinger")` (zero shell fork).
+fn dump_refresh_rate_modes() {
+    let Some(sf_out) = dump_service(c"SurfaceFlinger", &[]) else {
+        warn!("rr_modes: SurfaceFlinger AIBinder_dump failed");
+        return;
+    };
+    let modes = parse_sf_rr_modes(&sf_out);
+    if modes.is_empty() {
+        warn!("rr_modes: no display modes found in SurfaceFlinger dump");
+        return;
+    }
+
+    let mut json = String::from("[");
+    for (i, &(id, hz)) in modes.iter().enumerate() {
+        if i > 0 {
+            json.push(',');
+        }
+        json.push_str(&format!("{{\"id\":{id},\"hz\":{hz}}}"));
+    }
+    json.push_str("]\n");
+
+    if write_atomic(RR_MODES_PATH, &json) {
+        crate::state::mirror_to_app_api("rr_modes.json", &json);
+        info!("rr_modes written via binder count={}", modes.len());
+    } else {
+        warn!("rr_modes: failed to write {RR_MODES_PATH}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_sf_display_modes_and_sorts_by_hz() {
+        let sample = "\
+            {id=0, hwcId=0, resolution=1080x2400, vsyncRate=120.00 Hz, dpi=400}\n\
+            {id=1, hwcId=1, resolution=1080x2400, vsyncRate=60.00 Hz, dpi=400}\n\
+            {id=2, hwcId=2, resolution=1080x2400, vsyncRate=90.00 Hz, dpi=400}\n";
+        assert_eq!(parse_sf_rr_modes(sample), vec![(1, 60), (2, 90), (0, 120)]);
     }
 }

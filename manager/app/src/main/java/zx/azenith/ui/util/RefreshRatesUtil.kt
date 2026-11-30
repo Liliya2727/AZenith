@@ -19,14 +19,44 @@ package zx.azenith.ui.util
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
+import org.json.JSONArray
+import java.io.File
 import kotlin.math.roundToInt
 
+private const val APP_API_RR_MODES = "/data/data/zx.azenith/API/rr_modes.json"
+
 /**
- * Mengambil list refresh rate langsung dari DisplayManager Android native.
- * Secara otomatis membulatkan angka desimal (misal 119.9f jadi 120) 
- * dan menghapus nilai yang duplikat.
+ * Reads distinct sorted refresh rates from `rr_modes.json` mirrored by sysdaemon
+ * (`AIBinder_dump("SurfaceFlinger")`), keeping Manager & AZenith Space aligned
+ * with the daemon's hardware mode ID table.
+ */
+private fun getRrModesFromJson(context: Context): List<Int> {
+    return try {
+        val candidates = listOf(
+            File(context.dataDir, "API/rr_modes.json"),
+            File(APP_API_RR_MODES)
+        )
+        val file = candidates.firstOrNull { it.isFile && it.canRead() } ?: return emptyList()
+        val arr = JSONArray(file.readText().trim())
+        val rates = mutableListOf<Int>()
+        for (i in 0 until arr.length()) {
+            val hz = arr.optJSONObject(i)?.optInt("hz", -1) ?: -1
+            if (hz > 0) rates.add(hz)
+        }
+        rates.distinct().sorted()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+/**
+ * Primary source: `rr_modes.json` (mirrored from sysdaemon).
+ * Fallback: Android DisplayManager `supportedModes` when the file is not yet present.
  */
 private fun getSystemRefreshRates(context: Context): List<Int> {
+    val fromJson = getRrModesFromJson(context)
+    if (fromJson.isNotEmpty()) return fromJson
+
     return try {
         val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return emptyList()
@@ -34,8 +64,8 @@ private fun getSystemRefreshRates(context: Context): List<Int> {
         display.supportedModes
             .map { it.refreshRate.roundToInt() }
             .distinct()
-            .sorted() 
-    } catch (e: Exception) {
+            .sorted()
+    } catch (_: Exception) {
         emptyList()
     }
 }

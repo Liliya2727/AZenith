@@ -1,11 +1,12 @@
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/a3ac7f35-ff7e-4d73-8952-0fcd985a6f26" alt="AZenith Banner" width="100%">
+  <img src="mainfiles/module.banner.jpg" alt="AZenith Banner" width="100%">
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Status-Stable-green?style=for-the-badge" alt="Status">
   <img src="https://img.shields.io/badge/License-Apache%202.0-blue?style=for-the-badge" alt="License">
-  <img src="https://img.shields.io/badge/Android-11+-blue?style=for-the-badge&logo=android" alt="Android Version">
+  <img src="https://img.shields.io/badge/Android-10+-blue?style=for-the-badge&logo=android" alt="Android Version">
+  <img src="https://img.shields.io/github/downloads/Liliya2727/AZenith/total?style=for-the-badge" alt="Downloads">
 </p>
 
 ---
@@ -147,6 +148,9 @@ immediately:
 ---
 
 ## Installation
+
+> **Requirements:** Android 10 (API 29) or newer, with Magisk / KernelSU / APatch.
+> **Deprecation notice:** Support for Android 10–11 (API 29–30) is **deprecated** and may be dropped in a future release. Android 12+ (API 31+) is recommended for full Material You, blur effects, and long-term support.
 
 Magisk module — install through your root manager (KernelSU /
 Magisk):

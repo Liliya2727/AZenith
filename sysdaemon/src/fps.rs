@@ -16,7 +16,7 @@
 //
 // Three sources are available:
 //
-//   windowmanager   root app_process hosting WindowManager.registerTaskFpsCallback. The call is
+//   windowmanager   pure-Binder IWindowManager.registerTaskFpsCallback + ITaskFpsCallback stub.
 //                   gated on ACCESS_FPS_COUNTER (signature|privileged), which AMS hands to uid 0
 //                   for free, so the client has to run as root - hence an app_process this daemon
 //                   spawns rather than code in the manager APK. Cheap: the framework pushes the
@@ -65,21 +65,19 @@
 use std::collections::BTreeMap;
 #[cfg(any(target_pointer_width = "64", test))]
 use std::collections::HashMap;
+use std::ffi::CString;
 use std::fs;
-use std::io::{self, BufReader};
-use std::os::unix::fs::PermissionsExt;
-use std::process::{Command, Stdio};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::io;
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::codes::RESOLVER_APK;
 use crate::inotify;
 use crate::log::{debug, error, info, warn};
+use crate::ndk::{call, class, dump_service, n, service, P, UNKNOWN};
 
-/// Staged copy of the dex the client runs from. The resolver's own copy under /data/local/tmp is
-/// deleted after every transaction-code refresh, so this one has to be separate.
-const FPS_CLIENT_APK: &str = "/data/adb/.config/AZenith/fpsclient.apk";
 /// "<fps> <epoch_ms>", read by the manager's live monitor. Holds `NO_GAME_MARKER` while the
 /// gate is closed.
 pub(crate) const FPS_FILE: &str = "/data/adb/.config/AZenith/API/current_fps";
@@ -109,8 +107,6 @@ const FT_OVERFLOW_US: u64 = 500_000;
 /// shell); the parser logs the first raw row parsed so one on-device run
 /// confirms or corrects this value.
 const SF_LATENCY_ACTUAL_COL: usize = 5;
-/// stdout/stderr of the client, so its diagnostics do not vanish with the daemon's stdio.
-const FPS_LOG: &str = "/data/adb/.config/AZenith/fpsclient.log";
 /// Source pin, see the module docs. Missing or empty means automatic.
 const METHOD_FLAG: &str = "/data/adb/.config/AZenith/debug/explicit_fps_mthd";
 
@@ -887,81 +883,159 @@ fn explicit_method() -> Option<Method> {
 
 // ---------------- sources ----------------
 
-/// Run the root app_process client. Returns `false` when it never publishes anything.
+static WM_ACTIVE: AtomicBool = AtomicBool::new(false);
+static WM_LAST_FPS_MS: AtomicU64 = AtomicU64::new(0);
+static WM_CB_CLASS: OnceLock<usize> = OnceLock::new();
+
+const WM_STALE_MS: u64 = 5000;
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+unsafe extern "C" fn on_task_fps_reported(_b: P, code: u32, data: P, _reply: P) -> i32 {
+    let expected = crate::codes::codes_opt()
+        .map(|c| c.fps_cb_reported)
+        .unwrap_or(1);
+    if code != expected {
+        return UNKNOWN;
+    }
+    let mut fps: f32 = 0.0;
+    if unsafe { (n().AParcel_readFloat)(data, &mut fps) } != 0 {
+        return 0;
+    }
+    if WM_ACTIVE.load(Ordering::Relaxed) && fps.is_finite() && fps >= 0.0 {
+        WM_LAST_FPS_MS.store(now_epoch_ms(), Ordering::Relaxed);
+        publish(fps.round() as i64);
+    }
+    0
+}
+
+fn wm_cb_class() -> P {
+    *WM_CB_CLASS.get_or_init(|| {
+        class(c"android.window.ITaskFpsCallback", on_task_fps_reported) as usize
+    }) as P
+}
+
+fn wm_register_cb(wm: P, reg_code: u32, task_id: i32, cb: P) -> bool {
+    let Some(o) = call(wm, reg_code, |i| unsafe {
+        let ndk = n();
+        (ndk.AParcel_writeInt32)(i, task_id);
+        (ndk.AParcel_writeStrongBinder)(i, cb);
+    }) else {
+        return false;
+    };
+    unsafe { (n().AParcel_delete)(o) };
+    true
+}
+
+fn wm_unregister_cb(wm: P, unreg_code: u32, cb: P) {
+    if unreg_code == 0 || cb.is_null() {
+        return;
+    }
+    if let Some(o) = call(wm, unreg_code, |i| unsafe {
+        (n().AParcel_writeStrongBinder)(i, cb);
+    }) {
+        unsafe { (n().AParcel_delete)(o) };
+    }
+}
+
+/// Run the pure-Binder `IWindowManager.registerTaskFpsCallback` client.
+/// Returns `false` when unavailable or when it never publishes anything.
 fn run_windmanager(forced: Option<Method>, frametime: &FrameTime) -> bool {
-    if !stage_apk() {
+    let Some(c) = crate::codes::codes_opt() else {
+        return false;
+    };
+    if c.wm_reg_fps == 0 {
+        info!("windowmanager fps unavailable (registerTaskFpsCallback code not found)");
+        return false;
+    }
+    let wm = service(c"window", c"android.view.IWindowManager");
+    if wm.is_null() {
+        warn!("windowmanager fps unavailable (window service missing)");
+        return false;
+    }
+    let cb_cls = wm_cb_class();
+    if cb_cls.is_null() {
+        error!("windowmanager fps: failed to define ITaskFpsCallback binder class");
         return false;
     }
 
-    let started_at = SystemTime::now();
+    let started_ms = now_epoch_ms();
     let started = Instant::now();
-    info!("fps client starting method=windowmanager out={FPS_FILE}");
-
-    let mut child = match client().spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            error!("cannot spawn the fps client: {e}");
-            return false;
-        }
-    };
+    info!("fps client starting method=windowmanager (pure-binder) out={FPS_FILE}");
 
     // windowmanager pushes a rate only (registerTaskFpsCallback), never per-frame
     // timestamps: publish the "none" line, never fabricate intervals from fps.
     frametime.begin_source("none", "windowmanager_start");
     info!("frametime: windowmanager publishes no intervals (source=none)");
 
+    WM_LAST_FPS_MS.store(0, Ordering::Relaxed);
+    WM_ACTIVE.store(true, Ordering::Relaxed);
+
+    let mut current_task_id: Option<i32> = None;
+    let mut current_cb: P = null_mut();
+    let mut logged_no_task = false;
     let mut healthy = false;
     let mut last_flag_check = Instant::now();
     let mut last_ft_publish = Instant::now();
 
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if healthy {
-                    warn!("fps client exited ({status}), restarting");
-                } else {
-                    warn!("fps client exited before publishing ({status})");
-                }
-                return healthy;
-            }
-            Ok(None) => {}
-            Err(e) => {
-                error!("fps client wait failed: {e}");
-                return healthy;
-            }
-        }
-
-        // Killed and reaped before returning, so it cannot recreate current_fps afterwards.
+    let result = loop {
         if !active() {
-            info!("gate closed, stopping the fps client");
-            let _ = child.kill();
-            let _ = child.wait();
-            return true;
+            info!("gate closed, stopping windowmanager fps client");
+            break true;
         }
 
         if last_flag_check.elapsed() >= FLAG_CHECK_INTERVAL {
             last_flag_check = Instant::now();
             if explicit_method() != forced {
-                info!("fps method flag changed, restarting the client");
-                let _ = child.kill();
-                let _ = child.wait();
-                return true;
+                info!("fps method flag changed, restarting windowmanager fps client");
+                break true;
             }
         }
 
+        let task_id = crate::focused::focused_task_id();
+        if task_id.is_none() && !logged_no_task {
+            warn!("windowmanager fps: focused_task_id returned None");
+            logged_no_task = true;
+        }
+        if task_id != current_task_id {
+            if !current_cb.is_null() {
+                wm_unregister_cb(wm, c.wm_unreg_fps, current_cb);
+                current_cb = null_mut();
+            }
+            current_task_id = task_id;
+            if let Some(tid) = task_id {
+                logged_no_task = false;
+                let cb = unsafe { (n().AIBinder_new)(cb_cls, null_mut()) };
+                if !cb.is_null() && wm_register_cb(wm, c.wm_reg_fps, tid, cb) {
+                    info!("windowmanager fps registered task={tid}");
+                    current_cb = cb;
+                } else {
+                    warn!("windowmanager fps register failed for task={tid}");
+                    current_task_id = None;
+                }
+            }
+        }
+
+        let last_ms = WM_LAST_FPS_MS.load(Ordering::Relaxed);
         if !healthy {
-            if fps_file_updated_since(started_at) {
+            if last_ms >= started_ms && last_ms != 0 {
                 healthy = true;
-                info!("fps client is publishing to {FPS_FILE}");
+                info!("windowmanager fps client is publishing to {FPS_FILE}");
             } else if started.elapsed() >= CLIENT_STARTUP_TIMEOUT {
                 warn!(
-                    "fps client published nothing in {}s, giving up",
+                    "windowmanager fps client published nothing in {}s, giving up",
                     CLIENT_STARTUP_TIMEOUT.as_secs()
                 );
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
+                break false;
             }
+        } else if last_ms != 0 && now_epoch_ms().saturating_sub(last_ms) > WM_STALE_MS {
+            WM_LAST_FPS_MS.store(0, Ordering::Relaxed);
+            publish(0);
         }
 
         // Keep the "none" line fresh for archdaemon's 3 s staleness window.
@@ -969,16 +1043,17 @@ fn run_windmanager(forced: Option<Method>, frametime: &FrameTime) -> bool {
             last_ft_publish = Instant::now();
             if active() {
                 frametime.publish_source("none");
-                if let Ok(raw) = fs::read_to_string(FPS_FILE) {
-                    if !raw.is_empty() {
-                        crate::state::mirror_to_app_api("current_fps", &raw);
-                    }
-                }
             }
         }
 
         nap(POLL_INTERVAL);
+    };
+
+    WM_ACTIVE.store(false, Ordering::Relaxed);
+    if !current_cb.is_null() {
+        wm_unregister_cb(wm, c.wm_unreg_fps, current_cb);
     }
+    result
 }
 
 /// Sample SurfaceFlinger's cumulative frame counter. Returns `false` when `dumpsys` never yields
@@ -1555,11 +1630,9 @@ mod uprobe {
 // ---------------- helpers ----------------
 
 fn sf_timestats(flag: &str) {
-    let _ = Command::new("dumpsys")
-        .args(["SurfaceFlinger", "--timestats", flag])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    if let Ok(cflag) = CString::new(flag) {
+        let _ = dump_service(c"SurfaceFlinger", &[c"--timestats", &cflag]);
+    }
 }
 
 /// Focused game package from gameinfo (first token of the first line, NULL ->
@@ -1575,18 +1648,12 @@ fn read_game_package() -> Option<String> {
     }
 }
 
-/// Find the focused app's SurfaceFlinger layer by `dumpsys SurfaceFlinger
-/// --list`, returning the first layer line containing the package name.
+/// Find the focused app's SurfaceFlinger layer via `AIBinder_dump("SurfaceFlinger", ["--list"])`,
+/// returning the first layer line containing the package name.
 /// The layer list is otherwise volatile (surface numbering per open), so it
 /// must not be assumed; `None` falls back to a global `--latency` dump.
 fn resolve_sf_layer(package: &str) -> Option<String> {
-    let output = Command::new("dumpsys")
-        .args(["SurfaceFlinger", "--list"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = dump_service(c"SurfaceFlinger", &[c"--list"])?;
     text.lines()
         .map(str::trim)
         .find(|line| line.contains(package) && !line.is_empty())
@@ -1595,40 +1662,24 @@ fn resolve_sf_layer(package: &str) -> Option<String> {
 
 /// `--latency` for one layer, or global `--latency` when unresolved.
 fn read_sf_latency(layer: Option<&str>) -> Option<String> {
-    let mut cmd = Command::new("dumpsys");
-    cmd.args(["SurfaceFlinger", "--latency"]);
-    if let Some(layer) = layer {
-        cmd.arg(layer);
+    match layer {
+        Some(l) => {
+            let clayer = CString::new(l).ok()?;
+            dump_service(c"SurfaceFlinger", &[c"--latency", &clayer])
+        }
+        None => dump_service(c"SurfaceFlinger", &[c"--latency"]),
     }
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 /// Cumulative frame counter + `presentToPresent` histogram from one
-/// `dumpsys SurfaceFlinger --timestats -dump` call.
+/// `AIBinder_dump("SurfaceFlinger", ["--timestats", "-dump"])` call.
 struct SfTimestats {
     total: u64,
     present: Vec<(u32, u64)>,
 }
 
 fn read_sf_timestats() -> Option<SfTimestats> {
-    let mut child = Command::new("dumpsys")
-        .args(["SurfaceFlinger", "--timestats", "-dump"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-
-    let mut text = String::new();
-    if let Some(out) = child.stdout.take() {
-        use std::io::Read;
-        let mut reader = BufReader::new(out);
-        let _ = reader.read_to_string(&mut text);
-    }
-    let _ = child.wait();
+    let text = dump_service(c"SurfaceFlinger", &[c"--timestats", c"-dump"])?;
     if text.is_empty() {
         return None;
     }
@@ -1652,61 +1703,6 @@ fn publish(fps: i64) -> bool {
 
 fn now_ms() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
-}
-
-fn fps_file_updated_since(since: SystemTime) -> bool {
-    fs::metadata(FPS_FILE)
-        .and_then(|meta| meta.modified())
-        .is_ok_and(|mtime| mtime >= since)
-}
-
-fn client() -> Command {
-    let mut c = Command::new("/system/bin/app_process");
-    crate::codes::apply_boot_cp_env(&mut c);
-    c.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
-    c.env("ANDROID_ROOT", "/system").env("ANDROID_DATA", "/data");
-    c.env("ANDROID_RUNTIME_ROOT", "/apex/com.android.runtime").env("ANDROID_ART_ROOT", "/apex/com.android.art");
-    c.env("ANDROID_I18N_ROOT", "/apex/com.android.i18n").env("ANDROID_TZDATA_ROOT", "/apex/com.android.tzdata");
-    c.arg(format!("-Djava.class.path={FPS_CLIENT_APK}"))
-        .arg("/")
-        .arg("--nice-name=sys.azenith-fpsclient")
-        // MainKt is the entry the transaction resolver already proves loads
-        // under app_process; it forwards --fps to FpsClient.main. Launching
-        // the Kotlin `object` (FpsClient) directly makes app_process abort
-        // before main runs, so the client never publishes.
-        .arg("zx.binder.MainKt")
-        .arg("--fps")
-        .arg(format!("--out={FPS_FILE}"));
-    // Append so crash output survives retries (truncating hid the cause of
-    // the spawn -> SIGABRT loops).
-    if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(FPS_LOG) {
-        if let Ok(g) = f.try_clone() {
-            c.stdout(g);
-        }
-        c.stderr(f);
-    }
-    c
-}
-
-fn stage_apk() -> bool {
-    // Cheap sanity: the staged file must be a ZIP/APK (PK magic). If it is
-    // empty or garbage, app_process dies during dex load with SIGABRT —
-    // always rewrite it from the embedded copy in that case.
-    if let Ok(v) = fs::read(FPS_CLIENT_APK) {
-        if v == RESOLVER_APK && v.starts_with(b"PK") {
-            return true;
-        }
-    }
-    match fs::write(FPS_CLIENT_APK, RESOLVER_APK) {
-        Ok(()) => {
-            let _ = fs::set_permissions(FPS_CLIENT_APK, fs::Permissions::from_mode(0o644));
-            true
-        }
-        Err(e) => {
-            error!("failed to stage {FPS_CLIENT_APK}: {e}");
-            false
-        }
-    }
 }
 
 // ---------------- tests ----------------

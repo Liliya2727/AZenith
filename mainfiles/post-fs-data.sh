@@ -17,6 +17,7 @@
 #
 
 readonly MODDIR="${0%/*}"
+readonly MODULE_CONFIG="/data/adb/.config/AZenith"
 LOCK_FILE="/dev/.azenithSingleInstance"
 
 # Single Instance Lock
@@ -28,11 +29,12 @@ touch "$LOCK_FILE"
 
 # Anti bootloop
 BOOTCOUNT=0
+# shellcheck source=count.sh
 [ -f "$MODDIR/count.sh" ] && . "$MODDIR/count.sh"
 
 BOOTCOUNT=$(( BOOTCOUNT + 1))
 
-if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ $BOOTCOUNT -gt 1 ]; then
+if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 1 ]; then
     touch "$MODDIR/disable"
     rm "$MODDIR/count.sh"
     rm /data/adb/service.d/.azenith_cleanup.sh
