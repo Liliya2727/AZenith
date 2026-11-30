@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -611,29 +612,30 @@ private fun LaunchAZenithSpaceRow(
         rememberDynamicColorScheme(
             seedColor = seedColor,
             isDark = isDark,
-            isAmoled = false
+            isAmoled = false,
+            style = PaletteStyle.Vibrant
         )
     } else {
         baseScheme
     }
 
     val containerColor by animateColorAsState(
-        targetValue = if (seedColor != null) tonalScheme.secondaryContainer else baseScheme.surfaceContainerLow,
+        targetValue = if (seedColor != null) tonalScheme.primaryContainer else baseScheme.surfaceContainerLow,
         animationSpec = tween(300),
         label = "launchRowContainer"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (seedColor != null) tonalScheme.onSecondaryContainer else baseScheme.onSurface,
+        targetValue = if (seedColor != null) tonalScheme.onPrimaryContainer else baseScheme.onSurface,
         animationSpec = tween(300),
         label = "launchRowContent"
     )
     val iconBoxColor by animateColorAsState(
-        targetValue = tonalScheme.primary.copy(alpha = if (seedColor != null) (if (isDark) 0.22f else 0.14f) else 0.12f),
+        targetValue = if (seedColor != null) tonalScheme.onPrimaryContainer.copy(alpha = 0.14f) else baseScheme.primary.copy(alpha = 0.12f),
         animationSpec = tween(300),
         label = "launchRowIconBox"
     )
     val iconTint by animateColorAsState(
-        targetValue = tonalScheme.primary,
+        targetValue = if (seedColor != null) tonalScheme.onPrimaryContainer else baseScheme.primary,
         animationSpec = tween(300),
         label = "launchRowIconTint"
     )
