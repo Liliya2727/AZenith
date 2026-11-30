@@ -842,7 +842,7 @@ fun DeviceInfoCard() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SmallLeadingIcon(Icons.Outlined.Info)
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(16.dp))
                 Text(
                     text = stringResource(R.string.device_info), 
                     modifier = Modifier.weight(1f), 
