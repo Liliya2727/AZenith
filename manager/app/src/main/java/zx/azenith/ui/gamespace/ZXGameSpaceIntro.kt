@@ -279,7 +279,7 @@ fun ZXGameSpaceIntro(
                     y = h * (0.14f + 0.035f * cos(t * 0.28f) - 0.45f * fly)
                 )
                 val rRight = minDim * (0.60f + 0.16f * rightInt)
-                val aRight = (0.015f + 0.105f * rightInt) * flyFade
+                val aRight = (0.010f + 0.065f * rightInt) * flyFade
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
@@ -303,7 +303,7 @@ fun ZXGameSpaceIntro(
                     y = h * (0.16f + 0.035f * sin(t * 0.30f) - 0.45f * fly)
                 )
                 val rLeft = minDim * (0.56f + 0.16f * leftInt)
-                val aLeft = (0.010f + 0.085f * leftInt) * flyFade
+                val aLeft = (0.008f + 0.052f * leftInt) * flyFade
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
