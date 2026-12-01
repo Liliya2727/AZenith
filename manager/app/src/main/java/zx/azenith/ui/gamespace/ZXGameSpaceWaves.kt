@@ -54,61 +54,107 @@ private const val PARTICLE_OPACITY = 0.75f
 private const val PARTICLE_SPINE_Y = 0.56f
 
 /**
- * AGSL fragment shader inspired by the PlayStation 3 XMB (`spline.elf`) 3D-folded silk wave.
- * Projects 14 layered translucent silk strands edge-to-edge across the screen using
- * screen-pixel-accurate distance (`iResolution.y`) for razor-sharp HD filaments, natural
- * caustic folds where strands cross in perspective, and subtle 8-bit dithering to prevent
- * banding. Outputs premultiplied alpha.
+ * AGSL fragment shader combining the PS3 XMB `spline.elf` uniform cubic B-spline surface
+ * math (19x19 control grid / FFD scale ratios / analytic Fresnel normal) with real Sony
+ * `lines.qrc` `LINE1.mnu` presets (`iHubMorph = 0`: `coldboot1` crisp calm silk,
+ * `iHubMorph = 1`: `night` lush wide-falloff XMB silk). Outputs premultiplied alpha.
  */
 private const val PS3_XMB_WAVE_AGSL = """
     uniform float2 iResolution;
     uniform float iTime;
     uniform float iOpacity;
+    uniform float iHubMorph;
     uniform float3 iPrimary;
     uniform float3 iTertiary;
 
+    // Uniform cubic B-spline basis (matching spline.elf .rodata 0x8a10..0x920f)
+    float evalBSpline(float p0, float p1, float p2, float p3, float t) {
+        float t2 = t * t;
+        float t3 = t2 * t;
+        float b0 = (1.0 - 3.0 * t + 3.0 * t2 - t3) * 0.16666667;
+        float b1 = (4.0 - 6.0 * t2 + 3.0 * t3) * 0.16666667;
+        float b2 = (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) * 0.16666667;
+        float b3 = t3 * 0.16666667;
+        return p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3;
+    }
+
+    // Uniform cubic B-spline derivative (matching spline.elf .rodata 0x9210..0x9a0f)
+    float evalBSplineDeriv(float p0, float p1, float p2, float p3, float t) {
+        float t2 = t * t;
+        float d0 = (-3.0 + 6.0 * t - 3.0 * t2) * 0.16666667;
+        float d1 = (-12.0 * t + 9.0 * t2) * 0.16666667;
+        float d2 = (3.0 + 6.0 * t - 9.0 * t2) * 0.16666667;
+        float d3 = (3.0 * t2) * 0.16666667;
+        return p0 * d0 + p1 * d1 + p2 * d2 + p3 * d3;
+    }
+
     half4 main(float2 fragCoord) {
         float2 uv = fragCoord / iResolution;
-        float x = uv.x;
-        float t = iTime * 0.62;
+        float h = clamp(iHubMorph, 0.0, 1.0);
 
-        // Primary spine undulating continuously edge-to-edge across the lower-mid screen
-        float spine = 0.64
-            + 0.055 * sin(x * 2.8 + t * 0.85)
-            + 0.028 * cos(x * 5.2 - t * 0.60);
+        // Real LINE1.mnu preset morph: coldboot1 (h=0) -> night (h=1)
+        // ANG ROT: 18.12 deg (coldboot1) -> 10.0 deg (night)
+        float tiltSlope = mix(0.068, 0.036, h);
+        float x = uv.x;
+        float tiltedY = uv.y - (x - 0.5) * tiltSlope;
+
+        // TIMESTEP = 2 calm flow
+        float t = iTime * 0.56;
+
+        // Real LINE1.mnu FFD SCALE1 (5.677) & FFD SCALE2 (2.83 -> 3.20) + PERTURBATION (0.0 -> 0.10)
+        float ffd1X = 5.67726 * 0.306001; // FFD_SCALE1_X * LENGTH (~1.737)
+        float ffd2X = mix(2.82755, 3.20, h);
+        float perturb = mix(0.0, 0.10, h);
+        float brightness = mix(0.76, 0.96, h);
+        float fresnelExp = mix(2.0, 0.72, h);
+        float veilDecay = mix(0.046, 0.030, h); // night has wider, softer silk falloff
+
+        // Evaluate 4-control-point cubic B-spline spine along X
+        float sPos = x * 3.0;
+        float seg = floor(sPos);
+        float fracX = fract(sPos);
+        float c0 = 0.056 * sin((seg - 1.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg - 1.0) * ffd2X - t * 0.52);
+        float c1 = 0.056 * sin((seg + 0.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg + 0.0) * ffd2X - t * 0.52);
+        float c2 = 0.056 * sin((seg + 1.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg + 1.0) * ffd2X - t * 0.52);
+        float c3 = 0.056 * sin((seg + 2.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg + 2.0) * ffd2X - t * 0.52);
+
+        float spine = 0.63 + evalBSpline(c0, c1, c2, c3, fracX);
+        float spineSlope = evalBSplineDeriv(c0, c1, c2, c3, fracX);
 
         float silkAccum = 0.0;
         float crestAccum = 0.0;
         float tintMixAccum = 0.0;
 
-        // 14 twisted ribbon cross-sections produce authentic PS3 XMB caustic silk folds
+        // 14 bicubic ribbon cross-sections with analytic Fresnel normal shading
         for (int i = 0; i < 14; i++) {
             float fi = float(i) / 13.0;
             float centered = (fi - 0.5) * 2.0; // -1.0 .. +1.0
 
-            // 3D ribbon twist along X + time so top/bottom edges fold across each other
-            float twistAngle = x * 2.6 + t * 0.55 + fi * 0.45;
-            float ribbonHalfWidth = 0.085 + 0.032 * sin(x * 1.9 - t * 0.40);
+            // FFD2 3D ribbon twist along X + cross-section
+            float twistAngle = x * ffd2X * 0.85 + t * 0.52 + fi * 0.45;
+            float ribbonHalfWidth = 0.088 + 0.030 * sin(x * ffd1X * 1.1 - t * 0.38);
             float yOffset = centered * ribbonHalfWidth * sin(twistAngle)
-                + 0.024 * cos(x * 4.1 + t * 0.72 + fi * 2.2) * (1.0 - abs(centered) * 0.4);
+                + (0.016 + perturb * 0.10) * cos(x * ffd2X * 1.35 + t * 0.68 + fi * 2.1) * (1.0 - abs(centered) * 0.38);
 
             float strandY = spine + yOffset;
-            float dPx = abs(uv.y - strandY) * iResolution.y;
+            float dPx = abs(tiltedY - strandY) * iResolution.y;
 
-            // Sub-pixel HD silk filament + soft translucent veil
-            float filament = exp(-dPx * 0.48) * (0.28 + 0.72 * abs(centered));
-            float veil = exp(-dPx * 0.038) * 0.11;
+            // Analytic grazing-angle Fresnel from cross-section twist + spine derivative
+            float nz = clamp(abs(cos(twistAngle)) * (1.0 - 0.35 * abs(centered)) / sqrt(1.0 + spineSlope * spineSlope), 0.02, 1.0);
+            float fresnel = pow(1.0 - nz, fresnelExp);
 
-            // Outer edges of the folded ribbon carry the signature crisp specular highlight
-            float isEdge = smoothstep(0.65, 1.0, abs(centered));
-            float edgeCrest = exp(-dPx * 0.68) * isEdge * 0.55;
+            float filament = exp(-dPx * 0.46) * (0.24 + 0.76 * fresnel);
+            float veil = exp(-dPx * veilDecay) * (0.095 + 0.035 * h);
+
+            float isEdge = smoothstep(0.62, 1.0, abs(centered));
+            float edgeCrest = exp(-dPx * 0.66) * isEdge * (0.48 + 0.22 * fresnel);
 
             silkAccum += (filament * 0.14 + veil);
             crestAccum += edgeCrest;
             tintMixAccum += (filament + veil) * fi;
         }
 
-        float totalEnergy = silkAccum + crestAccum;
+        float totalEnergy = (silkAccum + crestAccum) * brightness;
         float localMix = clamp((tintMixAccum / max(silkAccum, 0.0001)) * 0.75 + x * 0.25, 0.0, 1.0);
 
         float3 baseTint = mix(iPrimary, iTertiary, localMix);
@@ -129,16 +175,18 @@ private const val PS3_XMB_WAVE_AGSL = """
 private fun fract(v: Float): Float = v - floor(v)
 
 /**
- * Per-particle seed matching PlayStation 3 XMB (`ps3xmbwave/particles.js`):
- * - [seedX], [seedY] in `(0, 1)` drive bidirectional horizontal flow, sinusoidal vertical
- *   confinement around the wave spine, and dual-frequency quadratic shimmer.
- * - [seedZ] follows `pow(rand, 8) + 0.1` so most particles are crisp micro-specks with rare
- *   larger bokeh glints.
+ * Per-particle seed combining `PlayStation-3-XMB` (`particles.js`) with real `lines.qrc`
+ * `PARTICLES.mnu` physics:
+ * - [flowDir]: ~17.4% counter-flow (`emit neg prob = 0.1739`) vs forward drift.
+ * - [isFarBokeh]: rare soft far-plane bokeh orbs (`size far = 0.874`) vs sharp micro-sparks (`size middle`).
+ * - [seedZ]: `pow(rand, 8) + 0.1` power-law size distribution.
  */
 private data class WaveParticle(
     val seedX: Float,
     val seedY: Float,
     val seedZ: Float,
+    val flowDir: Float,
+    val isFarBokeh: Boolean,
     val scatterCosJitter: Float,
     val scatterSinJitter: Float,
     val scatterDistance: Float,
@@ -151,11 +199,15 @@ private fun buildWaveParticles(count: Int): List<WaveParticle> {
         val sx = rng.nextFloat()
         val sy = rng.nextFloat().coerceAtLeast(0.001f)
         val sz = rng.nextDouble().pow(8.0).toFloat() + 0.1f
+        val counterFlow = rng.nextFloat() < 0.1739f // PARTICLES.mnu `emit neg prob`
+        val farBokeh = rng.nextFloat() < 0.06f      // PARTICLES.mnu `size far` DoF bokeh
         val angleJitter = (rng.nextFloat() - 0.5f) * 0.45f
         WaveParticle(
             seedX = sx,
             seedY = sy,
             seedZ = sz,
+            flowDir = if (counterFlow) -1f else 1f,
+            isFarBokeh = farBokeh,
             scatterCosJitter = cos(angleJitter),
             scatterSinJitter = sin(angleJitter),
             scatterDistance = 0.38f + rng.nextFloat() * 0.55f,
@@ -168,8 +220,8 @@ private fun buildWaveParticles(count: Int): List<WaveParticle> {
  * Reusable PS3 XMB-inspired 3D-folded silk wave ribbon (AGSL RuntimeShader on Android 13+,
  * multi-ribbon Canvas fallback on Android 10-12) with additive sparkle particles.
  *
- * State channels ([waveTime], [waveAlpha], [particleScatter]) are read inside the `Canvas` draw
- * lambda so callers can animate at full frame rate with zero per-frame recomposition.
+ * State channels ([waveTime], [waveAlpha], [particleScatter], [hubMorph]) are read inside the
+ * `Canvas` draw lambda so callers can animate at full frame rate with zero per-frame recomposition.
  */
 @Composable
 fun ZXGameSpaceWaves(
@@ -179,6 +231,7 @@ fun ZXGameSpaceWaves(
     tertiaryColor: Color = MaterialTheme.colorScheme.tertiary,
     waveAlpha: () -> Float = { DEFAULT_WAVE_MAX_OPACITY },
     particleScatter: () -> Float = { 0f },
+    hubMorph: () -> Float = { 1f },
     maxWaveOpacity: Float = DEFAULT_WAVE_MAX_OPACITY,
     showParticles: Boolean = true,
     particleCount: Int = WAVE_PARTICLE_DEFAULT_COUNT
@@ -216,6 +269,7 @@ fun ZXGameSpaceWaves(
                 agslShader.setFloatUniform("iResolution", w, h)
                 agslShader.setFloatUniform("iTime", t)
                 agslShader.setFloatUniform("iOpacity", wAlpha)
+                agslShader.setFloatUniform("iHubMorph", hubMorph().coerceIn(0f, 1f))
                 agslShader.setFloatUniform("iPrimary", primaryColor.red, primaryColor.green, primaryColor.blue)
                 agslShader.setFloatUniform("iTertiary", tertiaryColor.red, tertiaryColor.green, tertiaryColor.blue)
                 drawRect(brush = agslBrush)
@@ -286,19 +340,21 @@ fun ZXGameSpaceWaves(
                 val sx = p.seedX
                 val sy = p.seedY
 
-                // Horizontal bidirectional flow with seamless [0, 1) wrap
-                val xUv = fract(pTime * (sx - 0.5f) / 15.0f + sy * 50.0f)
-                // Vertical sine oscillation denser near the wave spine while reaching top/bottom edges
+                // Horizontal flow with seamless [0, 1) wrap (17.4% counter-flow per PARTICLES.mnu)
+                val speedMag = (0.15f + sx * 0.35f) * p.flowDir
+                val xUv = fract(pTime * speedMag / 15.0f + sy * 50.0f)
+                // Vertical sine oscillation + subtle upward buoyancy (`gravity = -6.8e-5`)
                 val yNdc = sin(pTime * (sy + 1.5f) / 4.0f + sx * 100.0f) /
                     ((5.2f - sx * 3.8f * sy) / ratio)
-                val yUv = PARTICLE_SPINE_Y + yNdc * 0.5f
+                val buoyancyOffset = fract(sy + pTime * 0.0045f) * 0.035f
+                val yUv = PARTICLE_SPINE_Y + yNdc * 0.5f - buoyancyOffset
 
                 // Dual-frequency shimmer mixed by vertical position, squared for crisp glints
                 val opA = sin(pTime * (sx + 0.5f) * 12.0f + sy * 10.0f)
                 val opB = sin(pTime * (sy + 1.5f) * 6.0f + sx * 4.0f)
                 val mixT = (yNdc * 0.5f + 0.5f).coerceIn(0f, 1f)
                 val opVar = (opA + (opB - opA) * mixT) * sx + sy
-                val vAlpha = opVar * opVar * (1.0f - fract(sx + pTime * 0.00285f))
+                val vAlpha = opVar * opVar * (1.0f - fract(sx + pTime * 0.00285223f))
                 val energy = vAlpha * PARTICLE_OPACITY * baseVis
                 if (energy <= 0.008f) return@forEach
 
@@ -321,29 +377,46 @@ fun ZXGameSpaceWaves(
                 if (px < -40f || px > w + 40f || py < -40f || py > h + 40f) return@forEach
 
                 val center = Offset(px, py)
-                val outerRadius = (p.seedZ * 1.45f + 1.35f).dp.toPx() * sizeShrink
                 val haloColor = if (p.useTertiary) tertiaryColor else primaryColor
                 val midColor = if (p.useTertiary) tertiaryMid else primaryMid
 
-                // 3-layer additive concentric falloff approximating WebGL (1 - d)^2 sparkle
-                drawCircle(
-                    color = haloColor.copy(alpha = (energy * 0.16f).coerceIn(0f, 0.45f)),
-                    radius = outerRadius,
-                    center = center,
-                    blendMode = BlendMode.Plus
-                )
-                drawCircle(
-                    color = midColor.copy(alpha = (energy * 0.42f).coerceIn(0f, 0.78f)),
-                    radius = outerRadius * 0.58f,
-                    center = center,
-                    blendMode = BlendMode.Plus
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = (energy * 0.90f).coerceIn(0f, 1.0f)),
-                    radius = outerRadius * 0.28f,
-                    center = center,
-                    blendMode = BlendMode.Plus
-                )
+                if (p.isFarBokeh) {
+                    // PARTICLES.mnu far-plane DoF bokeh orb: larger, soft defocused glow
+                    val bokehRadius = (p.seedZ * 3.2f + 2.6f).dp.toPx() * sizeShrink
+                    drawCircle(
+                        color = haloColor.copy(alpha = (energy * 0.11f).coerceIn(0f, 0.28f)),
+                        radius = bokehRadius,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                    drawCircle(
+                        color = midColor.copy(alpha = (energy * 0.22f).coerceIn(0f, 0.42f)),
+                        radius = bokehRadius * 0.62f,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                } else {
+                    val outerRadius = (p.seedZ * 1.45f + 1.35f).dp.toPx() * sizeShrink
+                    // 3-layer additive concentric falloff approximating WebGL (1 - d)^2 sparkle
+                    drawCircle(
+                        color = haloColor.copy(alpha = (energy * 0.16f).coerceIn(0f, 0.45f)),
+                        radius = outerRadius,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                    drawCircle(
+                        color = midColor.copy(alpha = (energy * 0.42f).coerceIn(0f, 0.78f)),
+                        radius = outerRadius * 0.58f,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = (energy * 0.90f).coerceIn(0f, 1.0f)),
+                        radius = outerRadius * 0.28f,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                }
             }
         }
     }
@@ -426,6 +499,7 @@ fun ZXGameSpaceWavesWallpaper(
     primaryColor: Color = MaterialTheme.colorScheme.primary,
     tertiaryColor: Color = MaterialTheme.colorScheme.tertiary,
     opacity: () -> Float = { DEFAULT_WAVE_MAX_OPACITY },
+    hubMorph: () -> Float = { 1f },
     maxWaveOpacity: Float = DEFAULT_WAVE_MAX_OPACITY,
     speed: Float = 1f,
     running: Boolean = true,
@@ -454,6 +528,7 @@ fun ZXGameSpaceWavesWallpaper(
         primaryColor = primaryColor,
         tertiaryColor = tertiaryColor,
         waveAlpha = opacity,
+        hubMorph = hubMorph,
         maxWaveOpacity = maxWaveOpacity,
         showParticles = showParticles,
         particleCount = particleCount

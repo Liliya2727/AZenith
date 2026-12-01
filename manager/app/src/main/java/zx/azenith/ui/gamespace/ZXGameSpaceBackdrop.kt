@@ -158,6 +158,7 @@ internal fun ZXGameSpaceStageBackdrop(
                 primaryColor = scheme.primary,
                 tertiaryColor = scheme.tertiary,
                 opacity = { introReveal?.sharedWaveAlpha?.value ?: WAVE_RESTING_OPACITY },
+                hubMorph = { introReveal?.backdropProgress?.value ?: 1f },
                 maxWaveOpacity = 0.85f,
                 running = wavesRunning
             )

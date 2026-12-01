@@ -408,7 +408,7 @@ fun ZXGameSpaceIntro(
                     .background(Color.Black)
             )
 
-            // PS3 XMB silky wave ribbon + additive sparkle particles that scatter outward at 5s.
+            // PS3 XMB silky wave ribbon (`coldboot1` preset) + additive sparkle particles that scatter at 7s.
             ZXGameSpaceWaves(
                 waveTime = { waveTime.value },
                 modifier = Modifier.fillMaxSize(),
@@ -416,6 +416,7 @@ fun ZXGameSpaceIntro(
                 tertiaryColor = tertiaryGlow,
                 waveAlpha = { waveAlpha.value },
                 particleScatter = { particleScatter.value },
+                hubMorph = { 0f },
                 maxWaveOpacity = WAVE_MAX_OPACITY
             )
         }
