@@ -138,8 +138,8 @@ private class SilkSheetLayer(
         val gz = 2.88782f
         val fx = 1.60f
         val fz = 1.50f
-        val af = 0.185f * widthScale
-        val azAmp = 0.21f * widthScale
+        val af = 0.145f * widthScale
+        val azAmp = 0.18f * widthScale
         val perturb = 0.022f + 0.050f * hm
         val fresnelPower = 2.55f + (1.95f - 2.55f) * hm
         val baseVeil = (0.028f + 0.026f * hm) * opacityScale
@@ -152,11 +152,11 @@ private class SilkSheetLayer(
         val psi2 = -t * 0.36f + phaseOffset * 0.5f
         val psiZ = t * 0.42f - phaseOffset
 
-        val camZ = 2.35f
+        val camZ = 2.85f
         val halfW = w * 0.5f
         val centerY = h * (0.58f + verticalShift)
-        val scaleX = w * 0.58f
-        val scaleY = h * 0.54f
+        val scaleX = w * 0.62f
+        val scaleY = h * 0.38f
 
         val pR = primary.red
         val pG = primary.green
