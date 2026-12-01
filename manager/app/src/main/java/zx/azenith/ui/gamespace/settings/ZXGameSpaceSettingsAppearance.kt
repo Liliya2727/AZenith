@@ -137,8 +137,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.gamespace.DYNAMIC_WAVES_ONLY_PREF
+import zx.azenith.ui.gamespace.ZXGameSpaceWaves
 import zx.azenith.ui.gamespace.ZXGameSpaceWavesGradientBackground
-import zx.azenith.ui.gamespace.ZXGameSpaceWavesWallpaper
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.MediaBannerEditorDialog
@@ -973,12 +973,13 @@ private fun WallpaperSection(
                             modifier = Modifier.fillMaxSize(),
                             isAmoled = isAmoled
                         )
-                        ZXGameSpaceWavesWallpaper(
+                        ZXGameSpaceWaves(
+                            waveTime = { 2.4f },
                             modifier = Modifier.fillMaxSize(),
                             primaryColor = scheme.primary,
                             tertiaryColor = scheme.tertiary,
-                            opacity = { 0.85f },
-                            particleCount = 60
+                            waveAlpha = { 0.85f },
+                            particleCount = 48
                         )
                     }
                 }
