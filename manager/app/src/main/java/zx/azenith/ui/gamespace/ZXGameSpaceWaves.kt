@@ -16,8 +16,8 @@
 
 package zx.azenith.ui.gamespace
 
-import android.graphics.RuntimeShader
-import android.os.Build
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,17 +32,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 internal const val DYNAMIC_WAVES_ONLY_PREF = "gamespace_dynamic_waves_only"
@@ -53,124 +54,195 @@ private const val PARTICLE_FLOW_SPEED = 0.22f
 private const val PARTICLE_OPACITY = 0.75f
 private const val PARTICLE_SPINE_Y = 0.56f
 
+private const val MESH_COLS = 56
+private const val MESH_ROWS = 22
+private const val MESH_VERTS = MESH_COLS * MESH_ROWS
+private const val MESH_INDICES = (MESH_COLS - 1) * (MESH_ROWS - 1) * 6
+
 /**
- * AGSL fragment shader combining the PS3 XMB `spline.elf` uniform cubic B-spline surface
- * math (19x19 control grid / FFD scale ratios / analytic Fresnel normal) with real Sony
- * `lines.qrc` `LINE1.mnu` presets (`iHubMorph = 0`: `coldboot1` crisp calm silk,
- * `iHubMorph = 1`: `night` lush wide-falloff XMB silk). Outputs premultiplied alpha.
+ * Zero-allocation 3D translucent Fresnel silk mesh matching the PlayStation 3 XMB
+ * (`spline.elf` + `lines1.fpo` / `PlayStation-3-XMB/ps3xmbwave/spline.js`):
+ *
+ * Evaluates a continuous `56 x 22` 3D deformed silk sheet with perspective projection and
+ * analytic per-vertex surface normals `N = normalize(dP/du x dP/dv)`. Flat camera-facing
+ * regions remain nearly transparent while grazing 3D folds accumulate silky caustic white
+ * highlights via `F = pow(1 - |N.z|, fresnelPower)`, submitted in a single GPU `drawVertices`
+ * call across all Android API levels (10-16).
  */
-private const val PS3_XMB_WAVE_AGSL = """
-    uniform float2 iResolution;
-    uniform float iTime;
-    uniform float iOpacity;
-    uniform float iHubMorph;
-    uniform float3 iPrimary;
-    uniform float3 iTertiary;
-
-    // Uniform cubic B-spline basis (matching spline.elf .rodata 0x8a10..0x920f)
-    float evalBSpline(float p0, float p1, float p2, float p3, float t) {
-        float t2 = t * t;
-        float t3 = t2 * t;
-        float b0 = (1.0 - 3.0 * t + 3.0 * t2 - t3) * 0.16666667;
-        float b1 = (4.0 - 6.0 * t2 + 3.0 * t3) * 0.16666667;
-        float b2 = (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) * 0.16666667;
-        float b3 = t3 * 0.16666667;
-        return p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3;
+private class Ps3SilkWaveMesh {
+    val worldX = FloatArray(MESH_VERTS)
+    val worldY = FloatArray(MESH_VERTS)
+    val worldZ = FloatArray(MESH_VERTS)
+    val edgeFade = FloatArray(MESH_VERTS)
+    val screenVerts = FloatArray(MESH_VERTS * 2)
+    val vertColors = IntArray(MESH_VERTS)
+    val indices = ShortArray(MESH_INDICES)
+    val paint = AndroidPaint().apply {
+        isAntiAlias = false
+        isDither = true
     }
 
-    // Uniform cubic B-spline derivative (matching spline.elf .rodata 0x9210..0x9a0f)
-    float evalBSplineDeriv(float p0, float p1, float p2, float p3, float t) {
-        float t2 = t * t;
-        float d0 = (-3.0 + 6.0 * t - 3.0 * t2) * 0.16666667;
-        float d1 = (-12.0 * t + 9.0 * t2) * 0.16666667;
-        float d2 = (3.0 + 6.0 * t - 9.0 * t2) * 0.16666667;
-        float d3 = (3.0 * t2) * 0.16666667;
-        return p0 * d0 + p1 * d1 + p2 * d2 + p3 * d3;
+    init {
+        for (r in 0 until MESH_ROWS) {
+            val v = r / (MESH_ROWS - 1f)
+            val fade = sin(v * PI.toFloat()).coerceAtLeast(0f).pow(0.70f)
+            val rowOff = r * MESH_COLS
+            for (c in 0 until MESH_COLS) {
+                edgeFade[rowOff + c] = fade
+            }
+        }
+        var idx = 0
+        for (r in 0 until MESH_ROWS - 1) {
+            val row0 = r * MESH_COLS
+            val row1 = (r + 1) * MESH_COLS
+            for (c in 0 until MESH_COLS - 1) {
+                val i00 = (row0 + c).toShort()
+                val i10 = (row0 + c + 1).toShort()
+                val i01 = (row1 + c).toShort()
+                val i11 = (row1 + c + 1).toShort()
+                indices[idx++] = i00
+                indices[idx++] = i10
+                indices[idx++] = i01
+                indices[idx++] = i10
+                indices[idx++] = i11
+                indices[idx++] = i01
+            }
+        }
     }
 
-    half4 main(float2 fragCoord) {
-        float2 uv = fragCoord / iResolution;
-        float h = clamp(iHubMorph, 0.0, 1.0);
+    fun updateAndDraw(
+        canvas: AndroidCanvas,
+        w: Float,
+        h: Float,
+        timeSec: Float,
+        opacity: Float,
+        hubMorph: Float,
+        primary: Color,
+        tertiary: Color
+    ) {
+        val hm = hubMorph.coerceIn(0f, 1f)
+        // Real LINE1.mnu preset morph: coldboot1 (hm=0) -> night (hm=1)
+        val flowT = timeSec * 0.52f
+        val tiltSlope = 0.062f + (0.032f - 0.062f) * hm
+        val ffd1Freq = 5.67726f * 0.306001f // FFD_SCALE1_X * LENGTH (~1.737)
+        val ffd2Freq = 2.82755f + (3.20f - 2.82755f) * hm
+        val perturb = 0.025f + 0.055f * hm
+        val fresnelPower = 3.6f + (2.7f - 3.6f) * hm
+        val baseVeil = 0.032f + 0.028f * hm
+        val brightness = 0.78f + 0.20f * hm
 
-        // Real LINE1.mnu preset morph: coldboot1 (h=0) -> night (h=1)
-        // ANG ROT: 18.12 deg (coldboot1) -> 10.0 deg (night)
-        float tiltSlope = mix(0.068, 0.036, h);
-        float x = uv.x;
-        float tiltedY = uv.y - (x - 0.5) * tiltSlope;
+        val camZ = 2.35f
+        val halfW = w * 0.5f
+        val centerY = h * 0.58f
+        val scaleX = w * 0.57f // slight horizontal overscan keeps ribbon edge-to-edge
+        val scaleY = h * 0.54f
 
-        // TIMESTEP = 2 calm flow
-        float t = iTime * 0.56;
+        // Pass 1: 3D deformed silk sheet vertices + perspective projection
+        for (r in 0 until MESH_ROWS) {
+            val v = r / (MESH_ROWS - 1f)
+            val az = v * 2f - 1f
+            val azEnv = 0.42f + 0.58f * cos(az * 1.15f)
+            val rowOff = r * MESH_COLS
+            for (c in 0 until MESH_COLS) {
+                val u = c / (MESH_COLS - 1f)
+                val ax = u * 2f - 1f
 
-        // Real LINE1.mnu FFD SCALE1 (5.677) & FFD SCALE2 (2.83 -> 3.20) + PERTURBATION (0.0 -> 0.10)
-        float ffd1X = 5.67726 * 0.306001; // FFD_SCALE1_X * LENGTH (~1.737)
-        float ffd2X = mix(2.82755, 3.20, h);
-        float perturb = mix(0.0, 0.10, h);
-        float brightness = mix(0.76, 0.96, h);
-        float fresnelExp = mix(2.0, 0.72, h);
-        float veilDecay = mix(0.046, 0.030, h); // night has wider, softer silk falloff
+                // Primary B-spline-like undulating spine + FFD1/FFD2 3D fold twist
+                val spine = 0.19f * sin(ax * ffd1Freq + flowT * 0.44f) +
+                    0.052f * cos(ax * ffd2Freq * 1.05f - flowT * 0.30f)
 
-        // Evaluate 4-control-point cubic B-spline spine along X
-        float sPos = x * 3.0;
-        float seg = floor(sPos);
-        float fracX = fract(sPos);
-        float c0 = 0.056 * sin((seg - 1.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg - 1.0) * ffd2X - t * 0.52);
-        float c1 = 0.056 * sin((seg + 0.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg + 0.0) * ffd2X - t * 0.52);
-        float c2 = 0.056 * sin((seg + 1.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg + 1.0) * ffd2X - t * 0.52);
-        float c3 = 0.056 * sin((seg + 2.0) * ffd1X + t * 0.78) + perturb * 0.18 * cos((seg + 2.0) * ffd2X - t * 0.52);
+                val foldPhase = ax * 1.65f + az * 1.55f + flowT * 0.40f
+                val ffdY = 0.048f * sin(ax * ffd1Freq * 1.4f + flowT * 0.52f) +
+                    perturb * cos(ax * ffd2Freq + az * 2.88782f - flowT * 0.36f)
+                val ffdZ = 0.060f * cos(az * 2.88782f + flowT * 0.42f)
 
-        float spine = 0.63 + evalBSpline(c0, c1, c2, c3, fracX);
-        float spineSlope = evalBSplineDeriv(c0, c1, c2, c3, fracX);
+                val py = spine + 0.19f * sin(foldPhase) * azEnv + ffdY
+                val pz = az * 0.58f + 0.22f * cos(foldPhase) + ffdZ
 
-        float silkAccum = 0.0;
-        float crestAccum = 0.0;
-        float tintMixAccum = 0.0;
+                val i = rowOff + c
+                worldX[i] = ax
+                worldY[i] = py
+                worldZ[i] = pz
 
-        // 14 bicubic ribbon cross-sections with analytic Fresnel normal shading
-        for (int i = 0; i < 14; i++) {
-            float fi = float(i) / 13.0;
-            float centered = (fi - 0.5) * 2.0; // -1.0 .. +1.0
-
-            // FFD2 3D ribbon twist along X + cross-section
-            float twistAngle = x * ffd2X * 0.85 + t * 0.52 + fi * 0.45;
-            float ribbonHalfWidth = 0.088 + 0.030 * sin(x * ffd1X * 1.1 - t * 0.38);
-            float yOffset = centered * ribbonHalfWidth * sin(twistAngle)
-                + (0.016 + perturb * 0.10) * cos(x * ffd2X * 1.35 + t * 0.68 + fi * 2.1) * (1.0 - abs(centered) * 0.38);
-
-            float strandY = spine + yOffset;
-            float dPx = abs(tiltedY - strandY) * iResolution.y;
-
-            // Analytic grazing-angle Fresnel from cross-section twist + spine derivative
-            float nz = clamp(abs(cos(twistAngle)) * (1.0 - 0.35 * abs(centered)) / sqrt(1.0 + spineSlope * spineSlope), 0.02, 1.0);
-            float fresnel = pow(1.0 - nz, fresnelExp);
-
-            float filament = exp(-dPx * 0.46) * (0.24 + 0.76 * fresnel);
-            float veil = exp(-dPx * veilDecay) * (0.095 + 0.035 * h);
-
-            float isEdge = smoothstep(0.62, 1.0, abs(centered));
-            float edgeCrest = exp(-dPx * 0.66) * isEdge * (0.48 + 0.22 * fresnel);
-
-            silkAccum += (filament * 0.14 + veil);
-            crestAccum += edgeCrest;
-            tintMixAccum += (filament + veil) * fi;
+                val persp = camZ / (camZ + pz)
+                val tilt = ax * tiltSlope
+                screenVerts[i * 2] = halfW + ax * scaleX * persp
+                screenVerts[i * 2 + 1] = centerY + (py * persp + tilt) * scaleY
+            }
         }
 
-        float totalEnergy = (silkAccum + crestAccum) * brightness;
-        float localMix = clamp((tintMixAccum / max(silkAccum, 0.0001)) * 0.75 + x * 0.25, 0.0, 1.0);
+        val pR = primary.red
+        val pG = primary.green
+        val pB = primary.blue
+        val tR = tertiary.red
+        val tG = tertiary.green
+        val tB = tertiary.blue
 
-        float3 baseTint = mix(iPrimary, iTertiary, localMix);
-        float3 silkWhite = float3(0.96, 0.98, 1.0);
+        // Pass 2: Analytic 3D surface normals (dP/du x dP/dv) -> PS3 XMB Fresnel silk color
+        for (r in 0 until MESH_ROWS) {
+            val rPrev = (r - 1).coerceAtLeast(0) * MESH_COLS
+            val rNext = (r + 1).coerceAtMost(MESH_ROWS - 1) * MESH_COLS
+            val rowOff = r * MESH_COLS
+            for (c in 0 until MESH_COLS) {
+                val cPrev = (c - 1).coerceAtLeast(0)
+                val cNext = (c + 1).coerceAtMost(MESH_COLS - 1)
+                val i = rowOff + c
+                val iL = rowOff + cPrev
+                val iR = rowOff + cNext
+                val iU = rPrev + c
+                val iD = rNext + c
 
-        // Caustic fold brightening where translucent strands overlap
-        float foldBright = pow(clamp(totalEnergy * 0.72, 0.0, 1.4), 1.65);
-        float3 col = mix(baseTint, silkWhite, clamp(crestAccum * 0.65 + foldBright * 0.28, 0.0, 0.85));
+                val dux = worldX[iR] - worldX[iL]
+                val duy = worldY[iR] - worldY[iL]
+                val duz = worldZ[iR] - worldZ[iL]
 
-        // Subtle screen-space dithering to eliminate 8-bit gradient banding
-        float dither = (fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+                val dvx = worldX[iD] - worldX[iU]
+                val dvy = worldY[iD] - worldY[iU]
+                val dvz = worldZ[iD] - worldZ[iU]
 
-        float alpha = clamp((totalEnergy * 0.46 + foldBright * 0.18) * iOpacity + dither, 0.0, iOpacity);
-        return half4(clamp(col, 0.0, 1.0) * alpha, alpha);
+                val nx = duy * dvz - duz * dvy
+                val ny = duz * dvx - dux * dvz
+                val nz = dux * dvy - duy * dvx
+                val invLen = 1f / sqrt((nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-12f))
+
+                val ndotv = abs(nz * invLen).coerceIn(0f, 1f)
+                val fresnel = (1f - ndotv).pow(fresnelPower)
+
+                val alphaF = ((fresnel * 0.64f + baseVeil) * edgeFade[i] * opacity * brightness)
+                    .coerceIn(0f, 0.90f)
+
+                // Grazing folds gleam crisp silk-white; mid-sheet carries soft Material theme tint
+                val u = c / (MESH_COLS - 1f)
+                val tintR = pR + (tR - pR) * u
+                val tintG = pG + (tG - pG) * u
+                val tintB = pB + (tB - pB) * u
+                val whiteMix = (0.42f + 0.56f * fresnel).coerceIn(0f, 1f)
+
+                val aByte = (alphaF * 255f + 0.5f).toInt().coerceIn(0, 255)
+                val rByte = ((tintR + (1f - tintR) * whiteMix) * 255f + 0.5f).toInt().coerceIn(0, 255)
+                val gByte = ((tintG + (1f - tintG) * whiteMix) * 255f + 0.5f).toInt().coerceIn(0, 255)
+                val bByte = ((tintB + (1f - tintB) * whiteMix) * 255f + 0.5f).toInt().coerceIn(0, 255)
+                vertColors[i] = (aByte shl 24) or (rByte shl 16) or (gByte shl 8) or bByte
+            }
+        }
+
+        // Pass 3: Single GPU draw call for the entire 3D translucent silk sheet
+        canvas.drawVertices(
+            AndroidCanvas.VertexMode.TRIANGLES,
+            MESH_VERTS * 2,
+            screenVerts,
+            0,
+            null,
+            0,
+            vertColors,
+            0,
+            indices,
+            0,
+            MESH_INDICES,
+            paint
+        )
     }
-"""
+}
 
 private fun fract(v: Float): Float = v - floor(v)
 
@@ -217,8 +289,8 @@ private fun buildWaveParticles(count: Int): List<WaveParticle> {
 }
 
 /**
- * Reusable PS3 XMB-inspired 3D-folded silk wave ribbon (AGSL RuntimeShader on Android 13+,
- * multi-ribbon Canvas fallback on Android 10-12) with additive sparkle particles.
+ * Reusable PS3 XMB-inspired true 3D Fresnel silk mesh ribbon (`drawVertices`) with additive
+ * sparkle particles.
  *
  * State channels ([waveTime], [waveAlpha], [particleScatter], [hubMorph]) are read inside the
  * `Canvas` draw lambda so callers can animate at full frame rate with zero per-frame recomposition.
@@ -236,23 +308,9 @@ fun ZXGameSpaceWaves(
     showParticles: Boolean = true,
     particleCount: Int = WAVE_PARTICLE_DEFAULT_COUNT
 ) {
+    val mesh = remember { Ps3SilkWaveMesh() }
     val particles = remember(showParticles, particleCount) {
         if (showParticles) buildWaveParticles(particleCount) else emptyList()
-    }
-
-    val agslShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(PS3_XMB_WAVE_AGSL) }.getOrNull()
-        } else {
-            null
-        }
-    }
-    val agslBrush = remember(agslShader) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null) {
-            ShaderBrush(agslShader)
-        } else {
-            null
-        }
     }
 
     Canvas(modifier = modifier) {
@@ -265,61 +323,23 @@ fun ZXGameSpaceWaves(
         val t = waveTime()
 
         if (wAlpha > 0.002f) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null && agslBrush != null) {
-                agslShader.setFloatUniform("iResolution", w, h)
-                agslShader.setFloatUniform("iTime", t)
-                agslShader.setFloatUniform("iOpacity", wAlpha)
-                agslShader.setFloatUniform("iHubMorph", hubMorph().coerceIn(0f, 1f))
-                agslShader.setFloatUniform("iPrimary", primaryColor.red, primaryColor.green, primaryColor.blue)
-                agslShader.setFloatUniform("iTertiary", tertiaryColor.red, tertiaryColor.green, tertiaryColor.blue)
-                drawRect(brush = agslBrush)
-            } else {
-                // Android 10-12 smooth multi-ribbon Canvas fallback
-                val steps = 40
-                val specs = arrayOf(
-                    floatArrayOf(0.66f, 3.2f, 5.8f, 0.055f, 0.022f, 0.75f, 0.0f),
-                    floatArrayOf(0.71f, 2.7f, 4.9f, 0.062f, 0.026f, 0.62f, 2.1f),
-                    floatArrayOf(0.62f, 3.8f, 6.4f, 0.044f, 0.018f, 0.88f, 4.3f)
-                )
-                specs.forEachIndexed { idx, s ->
-                    val path = Path()
-                    val startY = h * (s[0] + s[3] * sin(t * s[5] + s[6]) + s[4] * cos(-t * s[5] * 0.72f + s[6] * 1.4f))
-                    path.moveTo(0f, startY)
-                    for (i in 1..steps) {
-                        val fx = i.toFloat() / steps
-                        val y = h * (
-                            s[0] +
-                                s[3] * sin(fx * s[1] + t * s[5] + s[6]) +
-                                s[4] * cos(fx * s[2] - t * s[5] * 0.72f + s[6] * 1.4f)
-                            )
-                        path.lineTo(w * fx, y)
-                    }
-                    path.lineTo(w, h)
-                    path.lineTo(0f, h)
-                    path.close()
-                    val tint = if (idx == 1) tertiaryColor else primaryColor
-                    drawPath(
-                        path = path,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                tint.copy(alpha = 0.24f * wAlpha),
-                                tint.copy(alpha = 0.06f * wAlpha),
-                                Color.Transparent
-                            ),
-                            startY = h * (s[0] - 0.08f),
-                            endY = h * (s[0] + 0.30f)
-                        )
-                    )
-                }
-            }
+            mesh.updateAndDraw(
+                canvas = drawContext.canvas.nativeCanvas,
+                w = w,
+                h = h,
+                timeSec = t,
+                opacity = wAlpha,
+                hubMorph = hubMorph(),
+                primary = primaryColor,
+                tertiary = tertiaryColor
+            )
         }
 
         if (!showParticles || particles.isEmpty()) return@Canvas
 
-        // PS3 XMB sparkle particles (ported from PlayStation-3-XMB `particles.js`):
-        // bidirectional horizontal flow with wrap, vertical sine spread around the wave spine,
-        // dual-frequency quadratic shimmer, power-law sizes, and additive glow; optionally
-        // scatters radially outward when particleScatter > 0.
+        // PS3 XMB sparkle particles (`particles.js` + `PARTICLES.mnu`):
+        // bidirectional wrap flow (17.4% counter-flow), vertical sine spread + subtle buoyancy,
+        // dual-frequency quadratic shimmer, DoF bokeh mix, and additive glow.
         val scatter = particleScatter().coerceIn(0f, 1f)
         val scatterFade = (1f - scatter).coerceIn(0f, 1f)
         val baseVis = if (scatter > 0.001f) {
@@ -340,16 +360,13 @@ fun ZXGameSpaceWaves(
                 val sx = p.seedX
                 val sy = p.seedY
 
-                // Horizontal flow with seamless [0, 1) wrap (17.4% counter-flow per PARTICLES.mnu)
                 val speedMag = (0.15f + sx * 0.35f) * p.flowDir
                 val xUv = fract(pTime * speedMag / 15.0f + sy * 50.0f)
-                // Vertical sine oscillation + subtle upward buoyancy (`gravity = -6.8e-5`)
                 val yNdc = sin(pTime * (sy + 1.5f) / 4.0f + sx * 100.0f) /
                     ((5.2f - sx * 3.8f * sy) / ratio)
                 val buoyancyOffset = fract(sy + pTime * 0.0045f) * 0.035f
                 val yUv = PARTICLE_SPINE_Y + yNdc * 0.5f - buoyancyOffset
 
-                // Dual-frequency shimmer mixed by vertical position, squared for crisp glints
                 val opA = sin(pTime * (sx + 0.5f) * 12.0f + sy * 10.0f)
                 val opB = sin(pTime * (sy + 1.5f) * 6.0f + sx * 4.0f)
                 val mixT = (yNdc * 0.5f + 0.5f).coerceIn(0f, 1f)
@@ -381,7 +398,6 @@ fun ZXGameSpaceWaves(
                 val midColor = if (p.useTertiary) tertiaryMid else primaryMid
 
                 if (p.isFarBokeh) {
-                    // PARTICLES.mnu far-plane DoF bokeh orb: larger, soft defocused glow
                     val bokehRadius = (p.seedZ * 3.2f + 2.6f).dp.toPx() * sizeShrink
                     drawCircle(
                         color = haloColor.copy(alpha = (energy * 0.11f).coerceIn(0f, 0.28f)),
@@ -397,7 +413,6 @@ fun ZXGameSpaceWaves(
                     )
                 } else {
                     val outerRadius = (p.seedZ * 1.45f + 1.35f).dp.toPx() * sizeShrink
-                    // 3-layer additive concentric falloff approximating WebGL (1 - d)^2 sparkle
                     drawCircle(
                         color = haloColor.copy(alpha = (energy * 0.16f).coerceIn(0f, 0.45f)),
                         radius = outerRadius,
@@ -449,7 +464,6 @@ fun ZXGameSpaceWavesGradientBackground(
     }
     val endColor = if (isDark && isAmoled) Color.Black else scheme.surfaceContainerLowest
 
-    // Precompute 9 smoothstep-eased stops matching `mix(start, end, u*u*(3 - 2*u))`
     val stops = remember(startColor, midColor, endColor) {
         Array(9) { i ->
             val u = i / 8f
@@ -472,10 +486,9 @@ fun ZXGameSpaceWavesGradientBackground(
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
-        // Project viewport center along the gradient angle so the gradient covers all 4 corners
         val cx = w * 0.5f
         val cy = h * 0.5f
-        val halfSpan = (kotlin.math.abs(dirX) * w + kotlin.math.abs(dirY) * h) * 0.5f
+        val halfSpan = (abs(dirX) * w + abs(dirY) * h) * 0.5f
         val start = Offset(cx - dirX * halfSpan, cy - dirY * halfSpan)
         val end = Offset(cx + dirX * halfSpan, cy + dirY * halfSpan)
 
