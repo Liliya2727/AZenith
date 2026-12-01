@@ -18,8 +18,11 @@
 
 package zx.azenith.ui.gamespace
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -43,8 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,9 +78,17 @@ internal val WordmarkRobotoBold = FontFamily(
     Font(R.font.roboto_bold, FontWeight.Bold)
 )
 
-private const val WORDMARK_FADE_MS = 3000
-private const val WAVE_FADE_IN_MS = 4200
-private const val DARK_VEIL_FADE_MS = GAME_SPACE_INTRO_MS - 200
+private const val INITIAL_BLACK_HOLD_MS = 200L
+private const val DARK_VEIL_START_DELAY_MS = INITIAL_BLACK_HOLD_MS + 100L
+private const val DARK_VEIL_FADE_END_MS = 4500L
+private const val DARK_VEIL_FADE_MS = (DARK_VEIL_FADE_END_MS - DARK_VEIL_START_DELAY_MS).toInt()
+private const val DARK_VEIL_HOLD_OPACITY = 0.10f
+private const val SCRIM_REVEAL_START_MS = 4800L
+private const val SCRIM_REVEAL_MS = 880
+private const val DARK_VEIL_HANDOFF_MS = 400
+private const val WORDMARK_WIPE_MS = 1600
+private const val WORDMARK_WIPE_BLUR_DP = 6f
+private const val WAVE_FADE_IN_MS = 4000
 private const val WAVE_MAX_OPACITY = 0.85f
 private const val WAVE_FADE_OUT_MS = 420
 private const val WORDMARK_MORPH_MS = 520
@@ -96,6 +112,9 @@ internal class IntroRevealState {
     /** Hides `HomeWordmark`'s text while the intro overlay owns the morphing wordmark. */
     var hideHomeWordmarkText: Boolean by mutableStateOf(true)
 
+    /** 0f = full-bright intro wallpaper (UI scrim hidden), 1f = Hub UI dimming scrim active. */
+    val scrimProgress = Animatable(0f)
+
     /** 0f = zoomed 1.03x + subtly blurred, 1f = crisp 1.00x resting wallpaper. */
     val backdropProgress = Animatable(0f)
 
@@ -107,6 +126,7 @@ internal class IntroRevealState {
 
     suspend fun snapCompleted() {
         hideHomeWordmarkText = false
+        scrimProgress.snapTo(1f)
         backdropProgress.snapTo(1f)
         ribbonProgress.snapTo(1f)
         chromeProgress.snapTo(1f)
@@ -170,8 +190,9 @@ fun ZXGameSpaceIntro(
         }
     }
 
-    val wordmarkAlpha = remember { Animatable(0f) }
-    val wordmarkBreathScale = remember { Animatable(0.95f) }
+    val wordmarkAlpha = remember { Animatable(1f) }
+    val wordmarkWipe = remember { Animatable(0f) }
+    val wordmarkBreathScale = remember { Animatable(0.97f) }
     val waveAlpha = remember { Animatable(0f) }
     val waveTime = remember { Animatable(0f) }
     val particleScatter = remember { Animatable(0f) }
@@ -180,31 +201,57 @@ fun ZXGameSpaceIntro(
     val morphProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // Phase 1 (0s..5s): 3s slow wordmark fade-in, PS3 XMB wave fades in slowly to 85%
-        // opacity, and dark veil eases all the way from 100% down to 0% revealing the full-bright
-        // wallpaper underneath (UI scrim stays hidden until Phase 2).
-        coroutineScope {
-            launch {
-                wordmarkAlpha.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = WORDMARK_FADE_MS, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                wordmarkBreathScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = WORDMARK_FADE_MS, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                waveAlpha.animateTo(
-                    targetValue = WAVE_MAX_OPACITY,
-                    animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
-                )
-            }
+        // Schedule the UI scrim fade-in + final veil handoff at t = 4800ms so it begins
+        // smoothly 200ms before Phase 2 without delaying Phase 2's 5000ms start.
+        launch {
+            delay(SCRIM_REVEAL_START_MS)
             launch {
                 darkBgAlpha.animateTo(
                     targetValue = 0f,
+                    animationSpec = tween(durationMillis = DARK_VEIL_HANDOFF_MS, easing = FastOutSlowInEasing)
+                )
+            }
+            if (reveal != null) {
+                launch {
+                    reveal.scrimProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = SCRIM_REVEAL_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        }
+
+        // Phase 1 (0ms..5000ms):
+        // - 0..200ms: pitch-black hold
+        // - 200ms: wave fades in + wordmark wipes in full-opacity with a slight transition blur
+        // - 300..4500ms (100ms after wave starts): dark veil slowly lowers 100% -> 10%
+        // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
+        coroutineScope {
+            launch {
+                delay(INITIAL_BLACK_HOLD_MS)
+                launch {
+                    waveAlpha.animateTo(
+                        targetValue = WAVE_MAX_OPACITY,
+                        animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    wordmarkWipe.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = WORDMARK_WIPE_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    wordmarkBreathScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = WORDMARK_WIPE_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+            launch {
+                delay(DARK_VEIL_START_DELAY_MS)
+                darkBgAlpha.animateTo(
+                    targetValue = DARK_VEIL_HOLD_OPACITY,
                     animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
                 )
             }
@@ -336,6 +383,7 @@ fun ZXGameSpaceIntro(
                     }
                 }
                 .graphicsLayer {
+                    val wipe = wordmarkWipe.value
                     val progress = morphProgress.value
                     val start = introWordmarkBounds
                     val target = reveal?.homeWordmarkBounds
@@ -361,6 +409,46 @@ fun ZXGameSpaceIntro(
                     translationY = ty
                     if (start != null && target != null) {
                         alpha = wordmarkAlpha.value
+                    }
+                    // Offscreen compositing only during the soft-edge wipe mask reveal
+                    compositingStrategy = if (wipe < 0.999f) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
+                    // Subtle transition blur that clears smoothly as the wipe completes
+                    val blurDp = (1f - wipe) * WORDMARK_WIPE_BLUR_DP
+                    renderEffect = if (blurDp > 0.1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val blurPx = blurDp * density
+                        AndroidRenderEffect.createBlurEffect(
+                            blurPx,
+                            blurPx,
+                            Shader.TileMode.DECAL
+                        ).asComposeRenderEffect()
+                    } else {
+                        null
+                    }
+                }
+                .drawWithContent {
+                    val wipe = wordmarkWipe.value
+                    if (wipe <= 0.001f) return@drawWithContent
+                    drawContent()
+                    if (wipe < 0.999f) {
+                        val feather = 0.22f
+                        val edge = wipe * (1f + feather)
+                        val solidEnd = (edge - feather).coerceIn(0f, 0.999f)
+                        val fadeEnd = edge.coerceIn(solidEnd + 0.0001f, 1f)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0f to Color.Black,
+                                    solidEnd to Color.Black,
+                                    fadeEnd to Color.Transparent,
+                                    1f to Color.Transparent
+                                )
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
                     }
                 }
         )
