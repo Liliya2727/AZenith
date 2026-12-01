@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -62,9 +63,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.coroutineScope
@@ -161,47 +163,44 @@ private const val PS3_XMB_WAVE_AGSL = """
     }
 """
 
+private const val PARTICLE_COUNT = 220
+private const val PARTICLE_FLOW_SPEED = 0.22f
+private const val PARTICLE_OPACITY = 0.75f
+private const val PARTICLE_SPINE_Y = 0.64f
+
+private fun fract(v: Float): Float = v - floor(v)
+
+/**
+ * Per-particle seed matching PlayStation 3 XMB (`ps3xmbwave/particles.js`):
+ * - [seedX], [seedY] in `(0, 1)` drive bidirectional horizontal flow, sinusoidal vertical
+ *   confinement around the wave spine, and dual-frequency quadratic shimmer.
+ * - [seedZ] follows `pow(rand, 8) + 0.1` so most particles are crisp micro-specks with rare
+ *   larger bokeh glints.
+ */
 private data class IntroParticle(
-    val baseX: Float,
-    val baseY: Float,
-    val driftAmpX: Float,
-    val driftAmpY: Float,
-    val phase: Float,
-    val scatterDirX: Float,
-    val scatterDirY: Float,
+    val seedX: Float,
+    val seedY: Float,
+    val seedZ: Float,
+    val scatterCosJitter: Float,
+    val scatterSinJitter: Float,
     val scatterDistance: Float,
-    val radiusDp: Float,
-    val baseAlpha: Float,
     val useTertiary: Boolean
 )
 
-private fun buildIntroParticles(count: Int = 48): List<IntroParticle> {
+private fun buildIntroParticles(count: Int = PARTICLE_COUNT): List<IntroParticle> {
     val rng = Random(20261130)
     return List(count) {
-        val bx = 0.03f + rng.nextFloat() * 0.94f
-        val by = 0.42f + rng.nextFloat() * 0.40f
-        val dx = bx - 0.5f
-        val dy = by - 0.5f
-        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.06f)
-        // Slight angular jitter so particles disperse organically outward
+        val sx = rng.nextFloat()
+        val sy = rng.nextFloat().coerceAtLeast(0.001f)
+        val sz = rng.nextDouble().pow(8.0).toFloat() + 0.1f
         val angleJitter = (rng.nextFloat() - 0.5f) * 0.45f
-        val nx = dx / len
-        val ny = dy / len
-        val cosJ = cos(angleJitter)
-        val sinJ = sin(angleJitter)
-        val dirX = nx * cosJ - ny * sinJ
-        val dirY = nx * sinJ + ny * cosJ
         IntroParticle(
-            baseX = bx,
-            baseY = by,
-            driftAmpX = 0.012f + rng.nextFloat() * 0.020f,
-            driftAmpY = 0.010f + rng.nextFloat() * 0.018f,
-            phase = rng.nextFloat() * (2f * PI.toFloat()),
-            scatterDirX = dirX,
-            scatterDirY = dirY,
+            seedX = sx,
+            seedY = sy,
+            seedZ = sz,
+            scatterCosJitter = cos(angleJitter),
+            scatterSinJitter = sin(angleJitter),
             scatterDistance = 0.38f + rng.nextFloat() * 0.55f,
-            radiusDp = 0.55f + rng.nextFloat() * 0.95f,
-            baseAlpha = 0.25f + rng.nextFloat() * 0.45f,
             useTertiary = rng.nextBoolean()
         )
     }
@@ -501,7 +500,10 @@ fun ZXGameSpaceIntro(
                 }
             }
 
-            // PS3 XMB bokeh sparkle particles: drift gently during 0..5s, scatter outward at 5s.
+            // PS3 XMB sparkle particles (ported from PlayStation-3-XMB `particles.js`):
+            // bidirectional horizontal flow with wrap, vertical sine confinement along the
+            // wave spine, dual-frequency quadratic shimmer, power-law sizes, and additive glow;
+            // scatters outward radially at t = 5s when the Hub reveals.
             val scatter = particleScatter.value
             val scatterFade = (1f - scatter).coerceIn(0f, 1f)
             val baseVis = if (scatter > 0.001f) {
@@ -510,33 +512,75 @@ fun ZXGameSpaceIntro(
                 (wAlpha / WAVE_MAX_OPACITY).coerceIn(0f, 1f)
             }
             if (baseVis > 0.005f) {
+                val pTime = t * PARTICLE_FLOW_SPEED
+                val aspect = w / h
+                val ratio = aspect.coerceIn(1.0f, 2.0f) * 0.375f
                 val spreadScale = scatter * scatter * 0.35f + scatter * 0.65f
+                val sizeShrink = 1f - 0.30f * scatter
+                val primaryMid = lerp(primaryGlow, Color.White, 0.65f)
+                val tertiaryMid = lerp(tertiaryGlow, Color.White, 0.65f)
+
                 particles.forEach { p ->
-                    val driftX = p.driftAmpX * sin(t * 0.55f + p.phase)
-                    val driftY = p.driftAmpY * cos(t * 0.45f + p.phase * 1.3f)
-                    val px = w * (p.baseX + driftX + p.scatterDirX * p.scatterDistance * spreadScale)
-                    val py = h * (p.baseY + driftY + p.scatterDirY * p.scatterDistance * spreadScale)
+                    val sx = p.seedX
+                    val sy = p.seedY
+
+                    // Horizontal bidirectional flow with seamless [0, 1) wrap
+                    val xUv = fract(pTime * (sx - 0.5f) / 15.0f + sy * 50.0f)
+                    // Vertical sine oscillation concentrated around the silk wave spine
+                    val yNdc = sin(pTime * (sy + 1.5f) / 4.0f + sx * 100.0f) /
+                        ((6.0f - sx * 4.0f * sy) / ratio)
+                    val yUv = PARTICLE_SPINE_Y + yNdc * 0.5f
+
+                    // Dual-frequency shimmer mixed by vertical position, squared for crisp glints
+                    val opA = sin(pTime * (sx + 0.5f) * 12.0f + sy * 10.0f)
+                    val opB = sin(pTime * (sy + 1.5f) * 6.0f + sx * 4.0f)
+                    val mixT = (yNdc * 0.5f + 0.5f).coerceIn(0f, 1f)
+                    val opVar = (opA + (opB - opA) * mixT) * sx + sy
+                    val vAlpha = opVar * opVar * (1.0f - fract(sx + pTime * 0.00285f))
+                    val energy = vAlpha * PARTICLE_OPACITY * baseVis
+                    if (energy <= 0.008f) return@forEach
+
+                    var fx = xUv
+                    var fy = yUv
+                    if (spreadScale > 0.0001f) {
+                        val dx = xUv - 0.5f
+                        val dy = yUv - 0.5f
+                        val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.06f)
+                        val nx = dx / len
+                        val ny = dy / len
+                        val dirX = nx * p.scatterCosJitter - ny * p.scatterSinJitter
+                        val dirY = nx * p.scatterSinJitter + ny * p.scatterCosJitter
+                        fx += dirX * p.scatterDistance * spreadScale
+                        fy += dirY * p.scatterDistance * spreadScale
+                    }
+
+                    val px = w * fx
+                    val py = h * fy
                     if (px < -40f || px > w + 40f || py < -40f || py > h + 40f) return@forEach
 
-                    val twinkle = 0.72f + 0.28f * sin(t * 1.4f + p.phase)
-                    val alpha = (p.baseAlpha * twinkle * baseVis).coerceIn(0f, 0.85f)
-                    if (alpha <= 0.005f) return@forEach
+                    val center = Offset(px, py)
+                    val outerRadius = (p.seedZ * 1.45f + 1.35f).dp.toPx() * sizeShrink
+                    val haloColor = if (p.useTertiary) tertiaryGlow else primaryGlow
+                    val midColor = if (p.useTertiary) tertiaryMid else primaryMid
 
-                    val radiusPx = p.radiusDp.dp.toPx() * (1f - 0.30f * scatter)
-                    val pColor = if (p.useTertiary) tertiaryGlow else primaryGlow
-                    val glowRadius = radiusPx * 2.2f
+                    // 3-layer additive concentric falloff approximating WebGL (1 - d)^2 sparkle
                     drawCircle(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.White.copy(alpha = alpha),
-                                0.40f to pColor.copy(alpha = alpha * 0.50f),
-                                1.0f to Color.Transparent
-                            ),
-                            center = Offset(px, py),
-                            radius = glowRadius
-                        ),
-                        radius = glowRadius,
-                        center = Offset(px, py)
+                        color = haloColor.copy(alpha = (energy * 0.16f).coerceIn(0f, 0.45f)),
+                        radius = outerRadius,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                    drawCircle(
+                        color = midColor.copy(alpha = (energy * 0.42f).coerceIn(0f, 0.78f)),
+                        radius = outerRadius * 0.58f,
+                        center = center,
+                        blendMode = BlendMode.Plus
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = (energy * 0.90f).coerceIn(0f, 1.0f)),
+                        radius = outerRadius * 0.28f,
+                        center = center,
+                        blendMode = BlendMode.Plus
                     )
                 }
             }
