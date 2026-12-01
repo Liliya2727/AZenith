@@ -68,8 +68,8 @@ import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.util.SoundEffectsState
 
-/** Total pre-morph intro duration (5000ms). */
-const val GAME_SPACE_INTRO_MS = 5000
+/** Total pre-morph intro duration (7000ms). */
+const val GAME_SPACE_INTRO_MS = 7000
 
 /** Bundled Roboto Bold font so the AZenith wordmark looks identical across all ROMs and devices. */
 internal val WordmarkRobotoBold = FontFamily(
@@ -82,10 +82,10 @@ private const val WAVE_FADE_IN_MS = 500
 private const val WAVE_MAX_OPACITY = 0.85f
 private const val WAVE_FADE_OUT_MS = 420
 private const val DARK_VEIL_START_DELAY_MS = 1100L
-private const val DARK_VEIL_FADE_END_MS = 4500L
+private const val DARK_VEIL_FADE_END_MS = 6500L
 private const val DARK_VEIL_FADE_MS = (DARK_VEIL_FADE_END_MS - DARK_VEIL_START_DELAY_MS).toInt()
 private const val DARK_VEIL_HOLD_OPACITY = 0.30f
-private const val SCRIM_REVEAL_START_MS = 4800L
+private const val SCRIM_REVEAL_START_MS = 6800L
 private const val SCRIM_REVEAL_MS = 880
 private const val DARK_VEIL_HANDOFF_MS = 400
 private const val WORDMARK_START_DELAY_MS = 1100L
