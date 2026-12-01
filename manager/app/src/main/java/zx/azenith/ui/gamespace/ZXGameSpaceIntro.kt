@@ -72,6 +72,7 @@ internal val WordmarkRobotoBold = FontFamily(
 
 private const val WORDMARK_FADE_MS = 3000
 private const val WAVE_FADE_IN_MS = 4200
+private const val DARK_VEIL_FADE_MS = GAME_SPACE_INTRO_MS - 200
 private const val WAVE_MAX_OPACITY = 0.85f
 private const val WAVE_FADE_OUT_MS = 420
 private const val WORDMARK_MORPH_MS = 520
@@ -204,7 +205,7 @@ fun ZXGameSpaceIntro(
             launch {
                 darkBgAlpha.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
                 )
             }
             launch {
