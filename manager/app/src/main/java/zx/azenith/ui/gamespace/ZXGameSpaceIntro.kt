@@ -155,8 +155,9 @@ fun ZXGameSpaceIntro(
 
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
 
-    DisposableEffect(Unit) {
-        val player = if (SoundEffectsState.enabled.value) {
+    // Pre-prepare startup.ogg upfront so playback starts with zero decode lag at INITIAL_BLACK_HOLD_MS.
+    val startupPlayer = remember {
+        if (SoundEffectsState.enabled.value) {
             runCatching {
                 val vol = (SoundEffectsState.volume.intValue / 100f).coerceIn(0f, 1f)
                 if (vol <= 0f) return@runCatching null
@@ -175,16 +176,18 @@ fun ZXGameSpaceIntro(
                         runCatching { mp.release() }
                     }
                     prepare()
-                    start()
                 }
             }.getOrNull()
         } else {
             null
         }
+    }
+
+    DisposableEffect(startupPlayer) {
         onDispose {
             runCatching {
-                if (player?.isPlaying == true) player.stop()
-                player?.release()
+                if (startupPlayer?.isPlaying == true) startupPlayer.stop()
+                startupPlayer?.release()
             }
         }
     }
@@ -235,6 +238,7 @@ fun ZXGameSpaceIntro(
         coroutineScope {
             launch {
                 delay(INITIAL_BLACK_HOLD_MS)
+                runCatching { startupPlayer?.start() }
                 launch {
                     waveAlpha.animateTo(
                         targetValue = WAVE_MAX_OPACITY,
