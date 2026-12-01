@@ -78,7 +78,7 @@ internal val WordmarkRobotoBold = FontFamily(
     Font(R.font.roboto_bold, FontWeight.Bold)
 )
 
-private const val INITIAL_BLACK_HOLD_MS = 200L
+private const val INITIAL_BLACK_HOLD_MS = 400L
 private const val DARK_VEIL_START_DELAY_MS = INITIAL_BLACK_HOLD_MS + 100L
 private const val DARK_VEIL_FADE_END_MS = 4500L
 private const val DARK_VEIL_FADE_MS = (DARK_VEIL_FADE_END_MS - DARK_VEIL_START_DELAY_MS).toInt()
@@ -88,7 +88,7 @@ private const val SCRIM_REVEAL_MS = 880
 private const val DARK_VEIL_HANDOFF_MS = 400
 private const val WORDMARK_WIPE_MS = 1600
 private const val WORDMARK_WIPE_BLUR_DP = 6f
-private const val WAVE_FADE_IN_MS = 4000
+private const val WAVE_FADE_IN_MS = 3800
 private const val WAVE_MAX_OPACITY = 0.85f
 private const val WAVE_FADE_OUT_MS = 420
 private const val WORDMARK_MORPH_MS = 520
@@ -222,9 +222,9 @@ fun ZXGameSpaceIntro(
         }
 
         // Phase 1 (0ms..5000ms):
-        // - 0..200ms: pitch-black hold
-        // - 200ms: wave fades in + wordmark wipes in full-opacity with a slight transition blur
-        // - 300..4500ms (100ms after wave starts): dark veil slowly lowers 100% -> 10%
+        // - 0..400ms: full pitch-black hold before any animation starts
+        // - 400ms: wave time/fade-in + wordmark full-opacity blurred wipe start
+        // - 500..4500ms (100ms after wave starts): dark veil slowly lowers 100% -> 10%
         // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
         coroutineScope {
             launch {
@@ -247,18 +247,19 @@ fun ZXGameSpaceIntro(
                         animationSpec = tween(durationMillis = WORDMARK_WIPE_MS, easing = FastOutSlowInEasing)
                     )
                 }
+                launch {
+                    val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
+                    waveTime.animateTo(
+                        targetValue = activeMs / 1000f,
+                        animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
+                    )
+                }
             }
             launch {
                 delay(DARK_VEIL_START_DELAY_MS)
                 darkBgAlpha.animateTo(
                     targetValue = DARK_VEIL_HOLD_OPACITY,
                     animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
-                )
-            }
-            launch {
-                waveTime.animateTo(
-                    targetValue = 5.0f,
-                    animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = LinearEasing)
                 )
             }
         }
@@ -269,7 +270,7 @@ fun ZXGameSpaceIntro(
         coroutineScope {
             launch {
                 waveTime.animateTo(
-                    targetValue = 5.8f,
+                    targetValue = waveTime.value + 0.8f,
                     animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
                 )
             }
