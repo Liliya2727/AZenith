@@ -428,12 +428,14 @@ fun ZXGameSpaceWavesWallpaper(
     opacity: () -> Float = { DEFAULT_WAVE_MAX_OPACITY },
     maxWaveOpacity: Float = DEFAULT_WAVE_MAX_OPACITY,
     speed: Float = 1f,
+    running: Boolean = true,
     showParticles: Boolean = true,
     particleCount: Int = WAVE_PARTICLE_DEFAULT_COUNT
 ) {
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(speed) {
+    LaunchedEffect(running, speed) {
+        if (!running) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

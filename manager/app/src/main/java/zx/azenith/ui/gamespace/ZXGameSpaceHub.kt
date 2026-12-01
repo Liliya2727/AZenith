@@ -727,9 +727,14 @@ fun ZXGameSpaceHub(
                     .hazeSource(backdropHazeState)
                     .hazeSource(overlayHazeState, zIndex = 0f)
             ) {
+                val backdropCoveredByBlur = category == TopCategory.Settings ||
+                    (category == TopCategory.Games && activeEntry == RibbonEntry.Library) ||
+                    searchOpen ||
+                    homeExpanded
                 ZXGameSpaceStageBackdrop(
                     entry = activeEntry,
-                    launchShapesElapsedMs = { launchController.shapesElapsedMsAnim.value }
+                    launchShapesElapsedMs = { launchController.shapesElapsedMsAnim.value },
+                    wavesRunning = !backdropCoveredByBlur
                 )
             }
         }

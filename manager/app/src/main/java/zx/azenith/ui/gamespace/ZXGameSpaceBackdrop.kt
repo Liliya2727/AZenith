@@ -90,7 +90,8 @@ import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 @Composable
 internal fun ZXGameSpaceStageBackdrop(
     entry: RibbonEntry,
-    launchShapesElapsedMs: () -> Float = { 0f }
+    launchShapesElapsedMs: () -> Float = { 0f },
+    wavesRunning: Boolean = true
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -157,7 +158,8 @@ internal fun ZXGameSpaceStageBackdrop(
                 primaryColor = scheme.primary,
                 tertiaryColor = scheme.tertiary,
                 opacity = { introReveal?.sharedWaveAlpha?.value ?: WAVE_RESTING_OPACITY },
-                maxWaveOpacity = 0.85f
+                maxWaveOpacity = 0.85f,
+                running = wavesRunning
             )
             val baseDimColor = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
             val dimScale = ((dimmingIntensity / 75f) * 0.55f).coerceIn(0.10f, 0.80f)
