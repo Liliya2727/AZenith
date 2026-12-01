@@ -54,48 +54,51 @@ private const val PARTICLE_FLOW_SPEED = 0.22f
 private const val PARTICLE_OPACITY = 0.75f
 private const val PARTICLE_SPINE_Y = 0.56f
 
-private const val MESH_COLS = 56
-private const val MESH_ROWS = 22
-private const val MESH_VERTS = MESH_COLS * MESH_ROWS
-private const val MESH_INDICES = (MESH_COLS - 1) * (MESH_ROWS - 1) * 6
+private const val PRIMARY_COLS = 96
+private const val PRIMARY_ROWS = 40
+private const val VEIL_COLS = 72
+private const val VEIL_ROWS = 28
 
 /**
- * Zero-allocation 3D translucent Fresnel silk mesh matching the PlayStation 3 XMB
- * (`spline.elf` + `lines1.fpo` / `PlayStation-3-XMB/ps3xmbwave/spline.js`):
- *
- * Evaluates a continuous `56 x 22` 3D deformed silk sheet with perspective projection and
- * analytic per-vertex surface normals `N = normalize(dP/du x dP/dv)`. Flat camera-facing
- * regions remain nearly transparent while grazing 3D folds accumulate silky caustic white
- * highlights via `F = pow(1 - |N.z|, fresnelPower)`, submitted in a single GPU `drawVertices`
- * call across all Android API levels (10-16).
+ * Single high-resolution zero-allocation 3D translucent Fresnel silk sheet evaluated in one
+ * cache-friendly pass using exact analytic surface derivatives `dP/dx x dP/dz0` (no discrete
+ * neighbor faceting). Submitted in one GPU `drawVertices(TRIANGLES)` call.
  */
-private class Ps3SilkWaveMesh {
-    val worldX = FloatArray(MESH_VERTS)
-    val worldY = FloatArray(MESH_VERTS)
-    val worldZ = FloatArray(MESH_VERTS)
-    val edgeFade = FloatArray(MESH_VERTS)
-    val screenVerts = FloatArray(MESH_VERTS * 2)
-    val vertColors = IntArray(MESH_VERTS)
-    val indices = ShortArray(MESH_INDICES)
-    val paint = AndroidPaint().apply {
-        isAntiAlias = false
-        isDither = true
-    }
+private class SilkSheetLayer(
+    private val cols: Int,
+    private val rows: Int
+) {
+    private val vertCount = cols * rows
+    private val indexCount = (cols - 1) * (rows - 1) * 6
+    private val uTable = FloatArray(cols)
+    private val axTable = FloatArray(cols)
+    private val azTable = FloatArray(rows)
+    private val envTable = FloatArray(rows)
+    private val envDerivTable = FloatArray(rows)
+    private val edgeFadeTable = FloatArray(rows)
+    private val screenVerts = FloatArray(vertCount * 2)
+    private val vertColors = IntArray(vertCount)
+    private val indices = ShortArray(indexCount)
 
     init {
-        for (r in 0 until MESH_ROWS) {
-            val v = r / (MESH_ROWS - 1f)
-            val fade = sin(v * PI.toFloat()).coerceAtLeast(0f).pow(0.70f)
-            val rowOff = r * MESH_COLS
-            for (c in 0 until MESH_COLS) {
-                edgeFade[rowOff + c] = fade
-            }
+        for (c in 0 until cols) {
+            val u = c / (cols - 1f)
+            uTable[c] = u
+            axTable[c] = u * 2f - 1f
+        }
+        for (r in 0 until rows) {
+            val v = r / (rows - 1f)
+            val az = v * 2f - 1f
+            azTable[r] = az
+            envTable[r] = 0.38f + 0.62f * cos(az * 1.15f)
+            envDerivTable[r] = -0.62f * 1.15f * sin(az * 1.15f)
+            edgeFadeTable[r] = sin(v * PI.toFloat()).coerceAtLeast(0f).pow(1.35f)
         }
         var idx = 0
-        for (r in 0 until MESH_ROWS - 1) {
-            val row0 = r * MESH_COLS
-            val row1 = (r + 1) * MESH_COLS
-            for (c in 0 until MESH_COLS - 1) {
+        for (r in 0 until rows - 1) {
+            val row0 = r * cols
+            val row1 = (r + 1) * cols
+            for (c in 0 until cols - 1) {
                 val i00 = (row0 + c).toShort()
                 val i10 = (row0 + c + 1).toShort()
                 val i01 = (row1 + c).toShort()
@@ -112,64 +115,48 @@ private class Ps3SilkWaveMesh {
 
     fun updateAndDraw(
         canvas: AndroidCanvas,
+        paint: AndroidPaint,
         w: Float,
         h: Float,
-        timeSec: Float,
+        flowT: Float,
         opacity: Float,
-        hubMorph: Float,
+        hm: Float,
         primary: Color,
-        tertiary: Color
+        tertiary: Color,
+        phaseOffset: Float,
+        speedMul: Float,
+        verticalShift: Float,
+        widthScale: Float,
+        opacityScale: Float
     ) {
-        val hm = hubMorph.coerceIn(0f, 1f)
-        // Real LINE1.mnu preset morph: coldboot1 (hm=0) -> night (hm=1)
-        val flowT = timeSec * 0.52f
-        val tiltSlope = 0.062f + (0.032f - 0.062f) * hm
-        val ffd1Freq = 5.67726f * 0.306001f // FFD_SCALE1_X * LENGTH (~1.737)
-        val ffd2Freq = 2.82755f + (3.20f - 2.82755f) * hm
-        val perturb = 0.025f + 0.055f * hm
-        val fresnelPower = 3.6f + (2.7f - 3.6f) * hm
-        val baseVeil = 0.032f + 0.028f * hm
-        val brightness = 0.78f + 0.20f * hm
+        val t = flowT * speedMul
+        val tiltSlope = 0.058f + (0.030f - 0.058f) * hm
+        val k1 = 5.67726f * 0.306001f // LINE1.mnu FFD_SCALE1_X * LENGTH (~1.737)
+        val k2 = (2.82755f + (3.20f - 2.82755f) * hm) * 1.05f
+        val g1 = k1 * 1.4f
+        val g2 = 2.82755f + (3.20f - 2.82755f) * hm
+        val gz = 2.88782f
+        val fx = 1.60f
+        val fz = 1.50f
+        val af = 0.185f * widthScale
+        val azAmp = 0.21f * widthScale
+        val perturb = 0.022f + 0.050f * hm
+        val fresnelPower = 2.55f + (1.95f - 2.55f) * hm
+        val baseVeil = (0.028f + 0.026f * hm) * opacityScale
+        val brightness = (0.80f + 0.18f * hm) * opacityScale
+
+        val phi1 = t * 0.44f + phaseOffset
+        val phi2 = -t * 0.30f - phaseOffset * 0.7f
+        val phiF = t * 0.40f + phaseOffset * 1.3f
+        val psi1 = t * 0.52f + phaseOffset
+        val psi2 = -t * 0.36f + phaseOffset * 0.5f
+        val psiZ = t * 0.42f - phaseOffset
 
         val camZ = 2.35f
         val halfW = w * 0.5f
-        val centerY = h * 0.58f
-        val scaleX = w * 0.57f // slight horizontal overscan keeps ribbon edge-to-edge
+        val centerY = h * (0.58f + verticalShift)
+        val scaleX = w * 0.58f
         val scaleY = h * 0.54f
-
-        // Pass 1: 3D deformed silk sheet vertices + perspective projection
-        for (r in 0 until MESH_ROWS) {
-            val v = r / (MESH_ROWS - 1f)
-            val az = v * 2f - 1f
-            val azEnv = 0.42f + 0.58f * cos(az * 1.15f)
-            val rowOff = r * MESH_COLS
-            for (c in 0 until MESH_COLS) {
-                val u = c / (MESH_COLS - 1f)
-                val ax = u * 2f - 1f
-
-                // Primary B-spline-like undulating spine + FFD1/FFD2 3D fold twist
-                val spine = 0.19f * sin(ax * ffd1Freq + flowT * 0.44f) +
-                    0.052f * cos(ax * ffd2Freq * 1.05f - flowT * 0.30f)
-
-                val foldPhase = ax * 1.65f + az * 1.55f + flowT * 0.40f
-                val ffdY = 0.048f * sin(ax * ffd1Freq * 1.4f + flowT * 0.52f) +
-                    perturb * cos(ax * ffd2Freq + az * 2.88782f - flowT * 0.36f)
-                val ffdZ = 0.060f * cos(az * 2.88782f + flowT * 0.42f)
-
-                val py = spine + 0.19f * sin(foldPhase) * azEnv + ffdY
-                val pz = az * 0.58f + 0.22f * cos(foldPhase) + ffdZ
-
-                val i = rowOff + c
-                worldX[i] = ax
-                worldY[i] = py
-                worldZ[i] = pz
-
-                val persp = camZ / (camZ + pz)
-                val tilt = ax * tiltSlope
-                screenVerts[i * 2] = halfW + ax * scaleX * persp
-                screenVerts[i * 2 + 1] = centerY + (py * persp + tilt) * scaleY
-            }
-        }
 
         val pR = primary.red
         val pG = primary.green
@@ -178,45 +165,69 @@ private class Ps3SilkWaveMesh {
         val tG = tertiary.green
         val tB = tertiary.blue
 
-        // Pass 2: Analytic 3D surface normals (dP/du x dP/dv) -> PS3 XMB Fresnel silk color
-        for (r in 0 until MESH_ROWS) {
-            val rPrev = (r - 1).coerceAtLeast(0) * MESH_COLS
-            val rNext = (r + 1).coerceAtMost(MESH_ROWS - 1) * MESH_COLS
-            val rowOff = r * MESH_COLS
-            for (c in 0 until MESH_COLS) {
-                val cPrev = (c - 1).coerceAtLeast(0)
-                val cNext = (c + 1).coerceAtMost(MESH_COLS - 1)
-                val i = rowOff + c
-                val iL = rowOff + cPrev
-                val iR = rowOff + cNext
-                val iU = rPrev + c
-                val iD = rNext + c
+        for (r in 0 until rows) {
+            val az = azTable[r]
+            val env = envTable[r]
+            val envD = envDerivTable[r]
+            val edgeFade = edgeFadeTable[r]
+            val zCos = cos(az * gz + psiZ)
+            val zSin = sin(az * gz + psiZ)
+            val ffdZ = 0.055f * zCos
+            val ffdZDerivZ = -0.055f * gz * zSin
+            val rowOff = r * cols
 
-                val dux = worldX[iR] - worldX[iL]
-                val duy = worldY[iR] - worldY[iL]
-                val duz = worldZ[iR] - worldZ[iL]
+            for (c in 0 until cols) {
+                val u = uTable[c]
+                val ax = axTable[c]
 
-                val dvx = worldX[iD] - worldX[iU]
-                val dvy = worldY[iD] - worldY[iU]
-                val dvz = worldZ[iD] - worldZ[iU]
+                val s1 = sin(ax * k1 + phi1)
+                val c1 = cos(ax * k1 + phi1)
+                val s2 = sin(ax * k2 + phi2)
+                val c2 = cos(ax * k2 + phi2)
 
-                val nx = duy * dvz - duz * dvy
-                val ny = duz * dvx - dux * dvz
-                val nz = dux * dvy - duy * dvx
+                val spine = 0.185f * s1 + 0.048f * c2
+                val spineX = 0.185f * k1 * c1 - 0.048f * k2 * s2
+
+                val fold = ax * fx + az * fz + phiF
+                val sinF = sin(fold)
+                val cosF = cos(fold)
+
+                val ffd1Arg = ax * g1 + psi1
+                val ffd2Arg = ax * g2 + az * gz + psi2
+                val sinFfd2 = sin(ffd2Arg)
+
+                val ffdY = 0.044f * sin(ffd1Arg) + perturb * cos(ffd2Arg)
+                val ffdYX = 0.044f * g1 * cos(ffd1Arg) - perturb * g2 * sinFfd2
+                val ffdYZ = -perturb * gz * sinFfd2
+
+                val py = spine + af * sinF * env + ffdY
+                val pz = az * 0.56f + azAmp * cosF + ffdZ
+
+                // Exact analytic derivatives dP/dx = (1, pyX, pzX) and dP/dz0 = (0, pyZ, pzZ)
+                val pyX = spineX + af * fx * cosF * env + ffdYX
+                val pyZ = af * fz * cosF * env + af * sinF * envD + ffdYZ
+                val pzX = -azAmp * fx * sinF
+                val pzZ = 0.56f - azAmp * fz * sinF + ffdZDerivZ
+
+                // Exact analytic normal N = dP/dx x dP/dz0
+                val nx = pyX * pzZ - pzX * pyZ
+                val ny = -pzZ
+                val nz = pyZ
                 val invLen = 1f / sqrt((nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-12f))
-
                 val ndotv = abs(nz * invLen).coerceIn(0f, 1f)
                 val fresnel = (1f - ndotv).pow(fresnelPower)
 
-                val alphaF = ((fresnel * 0.64f + baseVeil) * edgeFade[i] * opacity * brightness)
-                    .coerceIn(0f, 0.90f)
+                val persp = camZ / (camZ + pz)
+                val i = rowOff + c
+                screenVerts[i * 2] = halfW + ax * scaleX * persp
+                screenVerts[i * 2 + 1] = centerY + (py * persp + ax * tiltSlope) * scaleY
 
-                // Grazing folds gleam crisp silk-white; mid-sheet carries soft Material theme tint
-                val u = c / (MESH_COLS - 1f)
+                val alphaF = ((fresnel * 0.56f + baseVeil) * edgeFade * opacity * brightness)
+                    .coerceIn(0f, 0.88f)
                 val tintR = pR + (tR - pR) * u
                 val tintG = pG + (tG - pG) * u
                 val tintB = pB + (tB - pB) * u
-                val whiteMix = (0.42f + 0.56f * fresnel).coerceIn(0f, 1f)
+                val whiteMix = (0.48f + 0.50f * fresnel).coerceIn(0f, 1f)
 
                 val aByte = (alphaF * 255f + 0.5f).toInt().coerceIn(0, 255)
                 val rByte = ((tintR + (1f - tintR) * whiteMix) * 255f + 0.5f).toInt().coerceIn(0, 255)
@@ -226,10 +237,9 @@ private class Ps3SilkWaveMesh {
             }
         }
 
-        // Pass 3: Single GPU draw call for the entire 3D translucent silk sheet
         canvas.drawVertices(
             AndroidCanvas.VertexMode.TRIANGLES,
-            MESH_VERTS * 2,
+            vertCount * 2,
             screenVerts,
             0,
             null,
@@ -238,8 +248,71 @@ private class Ps3SilkWaveMesh {
             0,
             indices,
             0,
-            MESH_INDICES,
+            indexCount,
             paint
+        )
+    }
+}
+
+/**
+ * Dual-layer HD 3D Fresnel silk renderer (96x40 primary sheet + 72x28 counter-phase gossamer veil)
+ * with anti-aliased dithering and exact analytic normals.
+ */
+private class Ps3SilkWaveMesh {
+    private val primaryLayer = SilkSheetLayer(PRIMARY_COLS, PRIMARY_ROWS)
+    private val veilLayer = SilkSheetLayer(VEIL_COLS, VEIL_ROWS)
+    private val paint = AndroidPaint().apply {
+        isAntiAlias = true
+        isDither = true
+    }
+
+    fun updateAndDraw(
+        canvas: AndroidCanvas,
+        w: Float,
+        h: Float,
+        timeSec: Float,
+        opacity: Float,
+        hubMorph: Float,
+        primary: Color,
+        tertiary: Color
+    ) {
+        val hm = hubMorph.coerceIn(0f, 1f)
+        val flowT = timeSec * 0.52f
+
+        // Secondary gossamer veil slightly offset in phase & depth for lush liquid-silk layering
+        veilLayer.updateAndDraw(
+            canvas = canvas,
+            paint = paint,
+            w = w,
+            h = h,
+            flowT = flowT,
+            opacity = opacity,
+            hm = hm,
+            primary = tertiary,
+            tertiary = primary,
+            phaseOffset = 1.85f,
+            speedMul = 0.82f,
+            verticalShift = 0.03f,
+            widthScale = 1.18f,
+            opacityScale = 0.52f
+        )
+
+        // Primary HD 96x40 silk sheet
+        primaryLayer.updateAndDraw(
+            canvas = canvas,
+            paint = paint,
+            w = w,
+            h = h,
+            flowT = flowT,
+            opacity = opacity,
+            hm = hm,
+            primary = primary,
+            tertiary = tertiary,
+            phaseOffset = 0f,
+            speedMul = 1.0f,
+            verticalShift = 0f,
+            widthScale = 1.0f,
+            opacityScale = 1.0f
         )
     }
 }
