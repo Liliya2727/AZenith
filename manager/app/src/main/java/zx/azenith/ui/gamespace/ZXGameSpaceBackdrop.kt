@@ -131,7 +131,7 @@ internal fun ZXGameSpaceStageBackdrop(
         if (dynamicWavesOnly) {
             // Dynamic Waves Only mode: PS3 XMB smoothstep Material color gradient + continuous
             // silk waves & particles. On intro -> UI transition, the wave gently pulls back
-            // (1.08x -> 0.96x, +14dp Y) instead of fading out or scattering.
+            // (1.12x -> 1.00x, +14dp Y) so it always stays edge-to-edge with zero side gaps.
             ZXGameSpaceWavesGradientBackground(
                 modifier = Modifier.fillMaxSize(),
                 isAmoled = isAmoled
@@ -149,7 +149,7 @@ internal fun ZXGameSpaceStageBackdrop(
                     .fillMaxSize()
                     .graphicsLayer {
                         val revealProgress = introReveal?.backdropProgress?.value ?: 1f
-                        val pullScale = 1.08f - 0.12f * revealProgress
+                        val pullScale = 1.12f - 0.12f * revealProgress
                         scaleX = pullScale
                         scaleY = pullScale
                         translationY = 14.dp.toPx() * revealProgress
