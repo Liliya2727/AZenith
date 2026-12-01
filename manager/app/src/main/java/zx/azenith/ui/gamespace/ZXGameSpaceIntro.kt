@@ -75,6 +75,7 @@ internal val WordmarkRobotoBold = FontFamily(
     Font(R.font.roboto_bold, FontWeight.Bold)
 )
 
+private const val INITIAL_BLACK_HOLD_MS = 700L
 private const val WAVE_FADE_IN_MS = 200
 private const val WAVE_MAX_OPACITY = 0.85f
 private const val WAVE_FADE_OUT_MS = 420
@@ -226,22 +227,27 @@ fun ZXGameSpaceIntro(
         }
 
         // Phase 1 (0ms..5000ms):
-        // - 0..200ms: wave fades in rapidly while black screen holds at 100%
+        // - 0..700ms: full pitch-black hold before any animation starts
+        // - 700..900ms: wave fades in rapidly while black screen holds at 100%
         // - 1100ms: dark veil begins fading 100% -> 30% (until 4500ms) and wordmark starts
         //   overlapping staggered typewriter reveal (next char begins at 50% of previous fade)
         // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
         coroutineScope {
             launch {
-                waveAlpha.animateTo(
-                    targetValue = WAVE_MAX_OPACITY,
-                    animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                waveTime.animateTo(
-                    targetValue = GAME_SPACE_INTRO_MS / 1000f,
-                    animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = LinearEasing)
-                )
+                delay(INITIAL_BLACK_HOLD_MS)
+                launch {
+                    waveAlpha.animateTo(
+                        targetValue = WAVE_MAX_OPACITY,
+                        animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
+                    waveTime.animateTo(
+                        targetValue = activeMs / 1000f,
+                        animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
+                    )
+                }
             }
             launch {
                 delay(DARK_VEIL_START_DELAY_MS)
