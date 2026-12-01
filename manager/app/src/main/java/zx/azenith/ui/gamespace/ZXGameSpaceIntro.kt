@@ -163,10 +163,10 @@ private const val PS3_XMB_WAVE_AGSL = """
     }
 """
 
-private const val PARTICLE_COUNT = 220
+private const val PARTICLE_COUNT = 360
 private const val PARTICLE_FLOW_SPEED = 0.22f
 private const val PARTICLE_OPACITY = 0.75f
-private const val PARTICLE_SPINE_Y = 0.64f
+private const val PARTICLE_SPINE_Y = 0.56f
 
 private fun fract(v: Float): Float = v - floor(v)
 
@@ -514,7 +514,7 @@ fun ZXGameSpaceIntro(
             if (baseVis > 0.005f) {
                 val pTime = t * PARTICLE_FLOW_SPEED
                 val aspect = w / h
-                val ratio = aspect.coerceIn(1.0f, 2.0f) * 0.375f
+                val ratio = aspect.coerceIn(1.25f, 2.0f) * 0.68f
                 val spreadScale = scatter * scatter * 0.35f + scatter * 0.65f
                 val sizeShrink = 1f - 0.30f * scatter
                 val primaryMid = lerp(primaryGlow, Color.White, 0.65f)
@@ -526,9 +526,9 @@ fun ZXGameSpaceIntro(
 
                     // Horizontal bidirectional flow with seamless [0, 1) wrap
                     val xUv = fract(pTime * (sx - 0.5f) / 15.0f + sy * 50.0f)
-                    // Vertical sine oscillation concentrated around the silk wave spine
+                    // Vertical sine oscillation denser near the wave spine while reaching top/bottom edges
                     val yNdc = sin(pTime * (sy + 1.5f) / 4.0f + sx * 100.0f) /
-                        ((6.0f - sx * 4.0f * sy) / ratio)
+                        ((5.2f - sx * 3.8f * sy) / ratio)
                     val yUv = PARTICLE_SPINE_Y + yNdc * 0.5f
 
                     // Dual-frequency shimmer mixed by vertical position, squared for crisp glints
