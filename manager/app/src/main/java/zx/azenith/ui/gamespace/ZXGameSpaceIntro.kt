@@ -168,8 +168,10 @@ fun ZXGameSpaceIntro(
     }
 
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
+    val introCompletedNormally = remember { BooleanArray(1) }
 
-    // Pre-prepare startup.ogg upfront so playback starts with zero decode lag at INITIAL_BLACK_HOLD_MS.
+    // Start startup.ogg immediately at 0ms and let it play through its full 9s duration
+    // even after ZXGameSpaceIntro unmounts at ~5.76s; onDispose only stops it on early exit.
     val startupPlayer = remember {
         if (SoundEffectsState.enabled.value) {
             runCatching {
@@ -189,7 +191,12 @@ fun ZXGameSpaceIntro(
                     setOnCompletionListener { mp ->
                         runCatching { mp.release() }
                     }
+                    setOnErrorListener { mp, _, _ ->
+                        runCatching { mp.release() }
+                        true
+                    }
                     prepare()
+                    start()
                 }
             }.getOrNull()
         } else {
@@ -199,9 +206,12 @@ fun ZXGameSpaceIntro(
 
     DisposableEffect(startupPlayer) {
         onDispose {
-            runCatching {
-                if (startupPlayer?.isPlaying == true) startupPlayer.stop()
-                startupPlayer?.release()
+            val player = startupPlayer ?: return@onDispose
+            if (!introCompletedNormally[0] || !runCatching { player.isPlaying }.getOrDefault(false)) {
+                runCatching {
+                    if (player.isPlaying) player.stop()
+                    player.release()
+                }
             }
         }
     }
@@ -255,7 +265,6 @@ fun ZXGameSpaceIntro(
         coroutineScope {
             launch {
                 delay(INITIAL_BLACK_HOLD_MS)
-                runCatching { startupPlayer?.start() }
                 launch {
                     activeWaveAlpha.animateTo(
                         targetValue = WAVE_MAX_OPACITY,
@@ -369,6 +378,7 @@ fun ZXGameSpaceIntro(
         }
 
         reveal?.snapCompleted()
+        introCompletedNormally[0] = true
         onFinished()
     }
 
