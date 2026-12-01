@@ -84,6 +84,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -135,6 +136,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
+import zx.azenith.ui.gamespace.DYNAMIC_WAVES_ONLY_PREF
+import zx.azenith.ui.gamespace.ZXGameSpaceWavesGradientBackground
+import zx.azenith.ui.gamespace.ZXGameSpaceWavesWallpaper
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.MediaBannerEditorDialog
@@ -260,6 +264,9 @@ internal fun SettingsAppearancePane(
     var floatingShapesEnabled by remember {
         mutableStateOf(prefs.getBoolean("gamespace_floating_shapes_enabled", true))
     }
+    var dynamicWavesOnly by remember {
+        mutableStateOf(prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false))
+    }
 
     var colorSpec by remember {
         mutableStateOf(ColorEngine.fromPersisted(prefs.getString("color_spec", null)))
@@ -291,6 +298,9 @@ internal fun SettingsAppearancePane(
                 }
                 "gamespace_floating_shapes_enabled" -> {
                     floatingShapesEnabled = prefs.getBoolean("gamespace_floating_shapes_enabled", true)
+                }
+                DYNAMIC_WAVES_ONLY_PREF -> {
+                    dynamicWavesOnly = prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
                 }
                 "color_mode" -> {
                     colorModeValue = prefs.getInt("color_mode", ColorMode.SYSTEM.value)
@@ -369,6 +379,7 @@ internal fun SettingsAppearancePane(
             initialBlur = wallpaperBlur,
             isWallpaperEnabled = isWallpaperEnabled,
             floatingShapesEnabled = floatingShapesEnabled,
+            dynamicWavesOnly = dynamicWavesOnly,
             colorModeValue = colorModeValue,
             onChooseWallpaper = {
                 imagePicker.launch(
@@ -394,6 +405,10 @@ internal fun SettingsAppearancePane(
             onFloatingShapesToggled = {
                 floatingShapesEnabled = it
                 prefs.edit().putBoolean("gamespace_floating_shapes_enabled", it).apply()
+            },
+            onDynamicWavesOnlyToggled = {
+                dynamicWavesOnly = it
+                prefs.edit().putBoolean(DYNAMIC_WAVES_ONLY_PREF, it).apply()
             }
         )
 
@@ -886,13 +901,15 @@ private fun HomeWallpaperSection(
     initialBlur: Int,
     isWallpaperEnabled: Boolean,
     floatingShapesEnabled: Boolean,
+    dynamicWavesOnly: Boolean,
     colorModeValue: Int,
     onChooseWallpaper: () -> Unit,
     onResetWallpaper: () -> Unit,
     onDimmingCommitted: (Int) -> Unit,
     onBlurCommitted: (Int) -> Unit,
     onWallpaperEnabledChanged: (Boolean) -> Unit,
-    onFloatingShapesToggled: (Boolean) -> Unit
+    onFloatingShapesToggled: (Boolean) -> Unit,
+    onDynamicWavesOnlyToggled: (Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -986,7 +1003,20 @@ private fun HomeWallpaperSection(
                         .clip(RoundedCornerShape(16.dp))
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (!isWallpaperEnabled) {
+                        if (dynamicWavesOnly) {
+                            val isAmoled = colorModeValue == ColorMode.DARKAMOLED.value
+                            ZXGameSpaceWavesGradientBackground(
+                                modifier = Modifier.fillMaxSize(),
+                                isAmoled = isAmoled
+                            )
+                            ZXGameSpaceWavesWallpaper(
+                                modifier = Modifier.fillMaxSize(),
+                                primaryColor = scheme.primary,
+                                tertiaryColor = scheme.tertiary,
+                                opacity = { 0.85f },
+                                particleCount = 60
+                            )
+                        } else if (!isWallpaperEnabled) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1241,6 +1271,63 @@ private fun HomeWallpaperSection(
                         .fillMaxWidth()
                         .height(28.dp)
                 )
+            }
+
+            // Dynamic Waves Only Toggle Card
+            val wavesToggleShape = RoundedCornerShape(18.dp)
+            Surface(
+                shape = wavesToggleShape,
+                color = if (dynamicWavesOnly) scheme.surfaceContainerHighest.copy(alpha = 0.65f) else scheme.surfaceContainerHighest.copy(alpha = 0.35f),
+                contentColor = scheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .gamepadFocusOutline(
+                        shape = wavesToggleShape,
+                        register = true,
+                        onActivate = { onDynamicWavesOnlyToggled(!dynamicWavesOnly) }
+                    )
+                    .clip(wavesToggleShape)
+                    .focusProperties { canFocus = false }
+                    .clickable { onDynamicWavesOnlyToggled(!dynamicWavesOnly) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (dynamicWavesOnly) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Waves,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = if (dynamicWavesOnly) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Dynamic Waves Only",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "PS3 XMB silk waves over Material color gradient",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+                    GameSpaceSwitch(
+                        checked = dynamicWavesOnly,
+                        onCheckedChange = null
+                    )
+                }
             }
 
             // Floating Shapes Toggle Card

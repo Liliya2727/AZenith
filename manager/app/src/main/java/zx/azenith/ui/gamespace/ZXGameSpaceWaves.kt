@@ -35,13 +35,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
+
+internal const val DYNAMIC_WAVES_ONLY_PREF = "gamespace_dynamic_waves_only"
 
 private const val DEFAULT_WAVE_MAX_OPACITY = 0.85f
 internal const val WAVE_PARTICLE_DEFAULT_COUNT = 360
@@ -346,6 +350,73 @@ fun ZXGameSpaceWaves(
 }
 
 /**
+ * PlayStation 3 XMB-inspired smoothstep angled Material color gradient background.
+ * Mirrors `ps3xmbwave/spline.js` (`g = u * u * (3 - 2 * u)` along an angled axis) using
+ * the active Material 3 color scheme so it adapts automatically to Dynamic Color, Light,
+ * Dark, and AMOLED themes.
+ */
+@Composable
+fun ZXGameSpaceWavesGradientBackground(
+    modifier: Modifier = Modifier,
+    isAmoled: Boolean = false,
+    angleDeg: Float = 102f
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+
+    val startColor = when {
+        isDark && isAmoled -> lerp(scheme.primaryContainer, scheme.primary, 0.25f)
+        isDark -> lerp(scheme.primaryContainer, scheme.primary, 0.35f)
+        else -> lerp(scheme.primaryContainer, scheme.primary, 0.22f)
+    }
+    val midColor = when {
+        isDark && isAmoled -> lerp(Color.Black, scheme.tertiaryContainer, 0.28f)
+        isDark -> lerp(scheme.surfaceContainerLow, scheme.tertiaryContainer, 0.35f)
+        else -> lerp(scheme.surfaceContainerLow, scheme.tertiaryContainer, 0.30f)
+    }
+    val endColor = if (isDark && isAmoled) Color.Black else scheme.surfaceContainerLowest
+
+    // Precompute 9 smoothstep-eased stops matching `mix(start, end, u*u*(3 - 2*u))`
+    val stops = remember(startColor, midColor, endColor) {
+        Array(9) { i ->
+            val u = i / 8f
+            val g = u * u * (3f - 2f * u)
+            val color = if (g < 0.5f) {
+                lerp(startColor, midColor, g * 2f)
+            } else {
+                lerp(midColor, endColor, (g - 0.5f) * 2f)
+            }
+            u to color
+        }
+    }
+
+    val rad = angleDeg * (PI.toFloat() / 180f)
+    val dirX = cos(rad)
+    val dirY = sin(rad)
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+
+        // Project viewport center along the gradient angle so the gradient covers all 4 corners
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val halfSpan = (kotlin.math.abs(dirX) * w + kotlin.math.abs(dirY) * h) * 0.5f
+        val start = Offset(cx - dirX * halfSpan, cy - dirY * halfSpan)
+        val end = Offset(cx + dirX * halfSpan, cy + dirY * halfSpan)
+
+        drawRect(
+            brush = Brush.linearGradient(
+                colorStops = stops,
+                start = start,
+                end = end
+            )
+        )
+    }
+}
+
+/**
  * Self-animated continuous PS3 XMB Waves stage suitable for use as a live wallpaper option
  * in `ZXGameSpaceBackdrop`.
  */
@@ -354,7 +425,8 @@ fun ZXGameSpaceWavesWallpaper(
     modifier: Modifier = Modifier,
     primaryColor: Color = MaterialTheme.colorScheme.primary,
     tertiaryColor: Color = MaterialTheme.colorScheme.tertiary,
-    opacity: Float = DEFAULT_WAVE_MAX_OPACITY,
+    opacity: () -> Float = { DEFAULT_WAVE_MAX_OPACITY },
+    maxWaveOpacity: Float = DEFAULT_WAVE_MAX_OPACITY,
     speed: Float = 1f,
     showParticles: Boolean = true,
     particleCount: Int = WAVE_PARTICLE_DEFAULT_COUNT
@@ -379,8 +451,8 @@ fun ZXGameSpaceWavesWallpaper(
         modifier = modifier,
         primaryColor = primaryColor,
         tertiaryColor = tertiaryColor,
-        waveAlpha = { opacity },
-        maxWaveOpacity = opacity,
+        waveAlpha = opacity,
+        maxWaveOpacity = maxWaveOpacity,
         showParticles = showParticles,
         particleCount = particleCount
     )

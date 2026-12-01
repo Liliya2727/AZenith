@@ -664,19 +664,33 @@ fun ZXGameSpaceHub(
             }
     ) {
         val introReveal = LocalIntroRevealState.current
+        val hubPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+        var dynamicWavesOnly by remember {
+            mutableStateOf(hubPrefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false))
+        }
+        DisposableEffect(hubPrefs) {
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == DYNAMIC_WAVES_ONLY_PREF) {
+                    dynamicWavesOnly = hubPrefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
+                }
+            }
+            hubPrefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { hubPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
 
         // Dynamic full-bleed atmospheric backdrop driven by the selected ribbon entry.
         // Both the intro zoom-from-blur (1.03x -> 1.00x) and the game-launch blur are
         // applied inside this single graphicsLayer so the ramp never recomposes.
+        // In Dynamic Waves Only mode, the wave performs its own subtle pull-back without intro blur.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val introBackdrop = introReveal?.backdropProgress?.value ?: 1f
-                    val introScale = 1.03f - 0.03f * introBackdrop
+                    val introScale = if (dynamicWavesOnly) 1f else 1.03f - 0.03f * introBackdrop
                     scaleX = introScale
                     scaleY = introScale
-                    val introBlurDp = (1f - introBackdrop) * 14f
+                    val introBlurDp = if (dynamicWavesOnly) 0f else (1f - introBackdrop) * 14f
                     val radiusDp = maxOf(launchController.blurDpAnim.value, introBlurDp)
                     renderEffect = if (radiusDp > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         // Chain up to 4 passes of 25dp each: Skia/HWUI single-pass blur caps out

@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.gamespace
 
+import android.content.Context
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 import android.media.AudioAttributes
@@ -75,6 +76,7 @@ internal val WordmarkRobotoBold = FontFamily(
     Font(R.font.roboto_bold, FontWeight.Bold)
 )
 
+internal const val WAVE_RESTING_OPACITY = 0.72f
 private const val INITIAL_BLACK_HOLD_MS = 700L
 private const val WAVE_FADE_IN_MS = 500
 private const val WAVE_MAX_OPACITY = 0.85f
@@ -114,7 +116,13 @@ internal class IntroRevealState {
     /** 0f = full-bright intro wallpaper (UI scrim hidden), 1f = Hub UI dimming scrim active. */
     val scrimProgress = Animatable(0f)
 
-    /** 0f = zoomed 1.03x + subtly blurred, 1f = crisp 1.00x resting wallpaper. */
+    /** 1f = full-black intro veil over Dynamic Waves Only gradient, 0f = clear. */
+    val darkVeilAlpha = Animatable(1f)
+
+    /** Opacity of the continuous backdrop wave in Dynamic Waves Only mode (0f -> 0.85f -> 0.72f). */
+    val sharedWaveAlpha = Animatable(0f)
+
+    /** 0f = zoomed 1.03x + subtly blurred (or wave close in Dynamic Waves Only), 1f = resting. */
     val backdropProgress = Animatable(0f)
 
     /** 0f = hidden at screen center (scaled down), 1f = settled at normal resting ribbon position. */
@@ -126,6 +134,8 @@ internal class IntroRevealState {
     suspend fun snapCompleted() {
         hideHomeWordmarkText = false
         scrimProgress.snapTo(1f)
+        darkVeilAlpha.snapTo(0f)
+        sharedWaveAlpha.snapTo(WAVE_RESTING_OPACITY)
         backdropProgress.snapTo(1f)
         ribbonProgress.snapTo(1f)
         chromeProgress.snapTo(1f)
@@ -152,6 +162,10 @@ fun ZXGameSpaceIntro(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val reveal = LocalIntroRevealState.current
+    val dynamicWavesOnly = remember {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
+    }
 
     var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
 
@@ -209,12 +223,15 @@ fun ZXGameSpaceIntro(
     val morphProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
+        val activeDarkVeil = if (dynamicWavesOnly && reveal != null) reveal.darkVeilAlpha else darkBgAlpha
+        val activeWaveAlpha = if (dynamicWavesOnly && reveal != null) reveal.sharedWaveAlpha else waveAlpha
+
         // Schedule the UI scrim fade-in + final veil handoff at t = 4800ms so it begins
         // smoothly 200ms before Phase 2 without delaying Phase 2's 5000ms start.
         launch {
             delay(SCRIM_REVEAL_START_MS)
             launch {
-                darkBgAlpha.animateTo(
+                activeDarkVeil.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(durationMillis = DARK_VEIL_HANDOFF_MS, easing = FastOutSlowInEasing)
                 )
@@ -240,22 +257,24 @@ fun ZXGameSpaceIntro(
                 delay(INITIAL_BLACK_HOLD_MS)
                 runCatching { startupPlayer?.start() }
                 launch {
-                    waveAlpha.animateTo(
+                    activeWaveAlpha.animateTo(
                         targetValue = WAVE_MAX_OPACITY,
                         animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
                     )
                 }
-                launch {
-                    val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
-                    waveTime.animateTo(
-                        targetValue = activeMs / 1000f,
-                        animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
-                    )
+                if (!dynamicWavesOnly) {
+                    launch {
+                        val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
+                        waveTime.animateTo(
+                            targetValue = activeMs / 1000f,
+                            animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
+                        )
+                    }
                 }
             }
             launch {
                 delay(DARK_VEIL_START_DELAY_MS)
-                darkBgAlpha.animateTo(
+                activeDarkVeil.animateTo(
                     targetValue = DARK_VEIL_HOLD_OPACITY,
                     animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
                 )
@@ -275,29 +294,44 @@ fun ZXGameSpaceIntro(
                     )
                 }
             }
+            if (dynamicWavesOnly) {
+                // Keep Phase 1 anchored to exactly GAME_SPACE_INTRO_MS when backdrop drives waveTime
+                launch { delay(GAME_SPACE_INTRO_MS.toLong()) }
+            }
         }
 
-        // Phase 2 (t = 5s): morph wordmark to HomeWordmark + scatter particles outward +
-        // fast wave fade-out + wallpaper zoom-from-blur & UI scrim fade-in + staggered Hub reveal.
+        // Phase 2 (t = 5s):
+        // - Normal mode: morph wordmark + scatter particles + fade wave out + un-zoom/un-blur wallpaper
+        // - Dynamic Waves Only mode: keep the single continuous wave alive and gently pull it back
+        //   via backdropProgress while settling its opacity from 0.85 -> 0.72.
         onTransitionStart()
         coroutineScope {
-            launch {
-                waveTime.animateTo(
-                    targetValue = waveTime.value + 0.8f,
-                    animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
-                )
-            }
-            launch {
-                waveAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = WAVE_FADE_OUT_MS, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                particleScatter.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = FastOutSlowInEasing)
-                )
+            if (dynamicWavesOnly) {
+                launch {
+                    activeWaveAlpha.animateTo(
+                        targetValue = WAVE_RESTING_OPACITY,
+                        animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            } else {
+                launch {
+                    waveTime.animateTo(
+                        targetValue = waveTime.value + 0.8f,
+                        animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
+                    )
+                }
+                launch {
+                    activeWaveAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = WAVE_FADE_OUT_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    particleScatter.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = FastOutSlowInEasing)
+                    )
+                }
             }
             launch {
                 morphProgress.animateTo(
@@ -355,24 +389,26 @@ fun ZXGameSpaceIntro(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Dark veil: eases from 100% down to 85% opacity during the intro, then fades out quickly at 5s.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = darkBgAlpha.value }
-                .background(Color.Black)
-        )
+        if (!dynamicWavesOnly) {
+            // Dark veil: eases from 100% down to 30% during intro, then hands off to UI scrim at 4800ms.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = darkBgAlpha.value }
+                    .background(Color.Black)
+            )
 
-        // PS3 XMB silky wave ribbon + additive sparkle particles that scatter outward at 5s.
-        ZXGameSpaceWaves(
-            waveTime = { waveTime.value },
-            modifier = Modifier.fillMaxSize(),
-            primaryColor = primaryGlow,
-            tertiaryColor = tertiaryGlow,
-            waveAlpha = { waveAlpha.value },
-            particleScatter = { particleScatter.value },
-            maxWaveOpacity = WAVE_MAX_OPACITY
-        )
+            // PS3 XMB silky wave ribbon + additive sparkle particles that scatter outward at 5s.
+            ZXGameSpaceWaves(
+                waveTime = { waveTime.value },
+                modifier = Modifier.fillMaxSize(),
+                primaryColor = primaryGlow,
+                tertiaryColor = tertiaryGlow,
+                waveAlpha = { waveAlpha.value },
+                particleScatter = { particleScatter.value },
+                maxWaveOpacity = WAVE_MAX_OPACITY
+            )
+        }
 
         // Centered "AZenith" wordmark: overlapping per-character staggered typewriter fade
         // with subtle per-letter transition blur starting at 1100ms, then morphs at 5s directly

@@ -106,6 +106,9 @@ internal fun ZXGameSpaceStageBackdrop(
     var floatingShapesEnabled by remember {
         mutableStateOf(prefs.getBoolean("gamespace_floating_shapes_enabled", true))
     }
+    var dynamicWavesOnly by remember {
+        mutableStateOf(prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false))
+    }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "gamespace_home_wallpaper_uri") {
@@ -114,6 +117,8 @@ internal fun ZXGameSpaceStageBackdrop(
                 dimmingIntensity = prefs.getInt("gamespace_wallpaper_dimming_intensity", 75)
             } else if (key == "gamespace_floating_shapes_enabled") {
                 floatingShapesEnabled = prefs.getBoolean("gamespace_floating_shapes_enabled", true)
+            } else if (key == DYNAMIC_WAVES_ONLY_PREF) {
+                dynamicWavesOnly = prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
             } else if (key == "gamespace_wallpaper_blur" || key == "gamespace_wallpaper_enabled" || key == "gamespace_global_game_wallpaper_mode" || key?.startsWith("game_wallpaper_") == true) {
                 gameWallpaperTrigger++
             }
@@ -123,6 +128,72 @@ internal fun ZXGameSpaceStageBackdrop(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        if (dynamicWavesOnly) {
+            // Dynamic Waves Only mode: PS3 XMB smoothstep Material color gradient + continuous
+            // silk waves & particles. On intro -> UI transition, the wave gently pulls back
+            // (1.08x -> 0.96x, +14dp Y) instead of fading out or scattering.
+            ZXGameSpaceWavesGradientBackground(
+                modifier = Modifier.fillMaxSize(),
+                isAmoled = isAmoled
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = introReveal?.darkVeilAlpha?.value ?: 0f
+                    }
+                    .background(Color.Black)
+            )
+            ZXGameSpaceWavesWallpaper(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val revealProgress = introReveal?.backdropProgress?.value ?: 1f
+                        val pullScale = 1.08f - 0.12f * revealProgress
+                        scaleX = pullScale
+                        scaleY = pullScale
+                        translationY = 14.dp.toPx() * revealProgress
+                    },
+                primaryColor = scheme.primary,
+                tertiaryColor = scheme.tertiary,
+                opacity = { introReveal?.sharedWaveAlpha?.value ?: WAVE_RESTING_OPACITY },
+                maxWaveOpacity = 0.85f
+            )
+            val baseDimColor = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
+            val dimScale = ((dimmingIntensity / 75f) * 0.55f).coerceIn(0.10f, 0.80f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = introReveal?.scrimProgress?.value ?: 1f
+                    }
+                    .background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to baseDimColor.copy(alpha = (0.72f * dimScale).coerceIn(0f, 0.85f)),
+                                0.42f to baseDimColor.copy(alpha = (0.36f * dimScale).coerceIn(0f, 0.85f)),
+                                1.00f to Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = introReveal?.scrimProgress?.value ?: 1f
+                    }
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to baseDimColor.copy(alpha = (0.24f * dimScale).coerceIn(0f, 0.75f)),
+                                0.48f to Color.Transparent,
+                                1.00f to baseDimColor.copy(alpha = (0.36f * dimScale).coerceIn(0f, 0.75f))
+                            )
+                        )
+                    )
+            )
+        } else {
         Crossfade(
             targetState = entry,
             animationSpec = tween(300),
@@ -332,10 +403,11 @@ internal fun ZXGameSpaceStageBackdrop(
             }
         }
         }
+        }
 
         // Keep floating shapes outside Crossfade so scrolling across ribbon entries never
         // duplicates or interrupts their idle drift.
-        val showFloatingShapes = floatingShapesEnabled &&
+        val showFloatingShapes = !dynamicWavesOnly && floatingShapesEnabled &&
             (entry == RibbonEntry.Welcome || entry is RibbonEntry.Game)
         val shapesLayerAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (showFloatingShapes) 1f else 0f,
