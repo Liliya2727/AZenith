@@ -76,7 +76,7 @@ internal val WordmarkRobotoBold = FontFamily(
 )
 
 private const val INITIAL_BLACK_HOLD_MS = 700L
-private const val WAVE_FADE_IN_MS = 200
+private const val WAVE_FADE_IN_MS = 500
 private const val WAVE_MAX_OPACITY = 0.85f
 private const val WAVE_FADE_OUT_MS = 420
 private const val DARK_VEIL_START_DELAY_MS = 1100L
@@ -228,7 +228,7 @@ fun ZXGameSpaceIntro(
 
         // Phase 1 (0ms..5000ms):
         // - 0..700ms: full pitch-black hold before any animation starts
-        // - 700..900ms: wave fades in rapidly while black screen holds at 100%
+        // - 700..1200ms: wave fades in smoothly (500ms) while black screen holds at 100% until 1100ms
         // - 1100ms: dark veil begins fading 100% -> 30% (until 4500ms) and wordmark starts
         //   overlapping staggered typewriter reveal (next char begins at 50% of previous fade)
         // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
