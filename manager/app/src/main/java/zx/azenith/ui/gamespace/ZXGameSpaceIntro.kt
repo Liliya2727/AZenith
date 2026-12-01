@@ -60,6 +60,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,6 +79,11 @@ import zx.azenith.ui.util.SoundEffectsState
 
 /** Total pre-morph intro duration (5000ms). */
 const val GAME_SPACE_INTRO_MS = 5000
+
+/** Bundled Roboto Bold font so the AZenith wordmark looks identical across all ROMs and devices. */
+internal val WordmarkRobotoBold = FontFamily(
+    Font(R.font.roboto_bold, FontWeight.Bold)
+)
 
 private const val WORDMARK_FADE_MS = 3000
 private const val WAVE_FADE_IN_MS = 4200
@@ -593,9 +600,10 @@ fun ZXGameSpaceIntro(
         Text(
             text = wordmark,
             style = MaterialTheme.typography.displayLarge.copy(
+                fontFamily = WordmarkRobotoBold,
                 fontSize = 46.sp,
                 lineHeight = 48.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = (-1.0).sp
             ),
             color = textColor,

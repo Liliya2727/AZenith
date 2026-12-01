@@ -1161,9 +1161,10 @@ internal fun HomeWordmark(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = WordmarkRobotoBold,
                         fontSize = wordmarkFontSize,
                         lineHeight = wordmarkLineHeight,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = (-1.0).sp
                     ),
                     color = scheme.onSurface,
