@@ -73,8 +73,7 @@ internal val WordmarkRobotoBold = FontFamily(
 private const val WORDMARK_FADE_MS = 3000
 private const val WAVE_FADE_IN_MS = 4200
 private const val WAVE_MAX_OPACITY = 0.85f
-private const val DARK_VEIL_MIN_OPACITY = 0.85f
-private const val DARK_BG_FADE_OUT_MS = 320
+private const val WAVE_FADE_OUT_MS = 420
 private const val WORDMARK_MORPH_MS = 520
 private const val BACKDROP_REVEAL_MS = 680
 private const val PARTICLE_SCATTER_MS = 760
@@ -181,7 +180,8 @@ fun ZXGameSpaceIntro(
 
     LaunchedEffect(Unit) {
         // Phase 1 (0s..5s): 3s slow wordmark fade-in, PS3 XMB wave fades in slowly to 85%
-        // opacity, and dark veil slowly eases from 100% down to 85% opacity.
+        // opacity, and dark veil eases all the way from 100% down to 0% revealing the full-bright
+        // wallpaper underneath (UI scrim stays hidden until Phase 2).
         coroutineScope {
             launch {
                 wordmarkAlpha.animateTo(
@@ -203,7 +203,7 @@ fun ZXGameSpaceIntro(
             }
             launch {
                 darkBgAlpha.animateTo(
-                    targetValue = DARK_VEIL_MIN_OPACITY,
+                    targetValue = 0f,
                     animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = FastOutSlowInEasing)
                 )
             }
@@ -216,7 +216,7 @@ fun ZXGameSpaceIntro(
         }
 
         // Phase 2 (t = 5s): morph wordmark to HomeWordmark + scatter particles outward +
-        // fast dark backdrop & wave fade-out + wallpaper zoom-from-blur + staggered Hub reveal.
+        // fast wave fade-out + wallpaper zoom-from-blur & UI scrim fade-in + staggered Hub reveal.
         onTransitionStart()
         coroutineScope {
             launch {
@@ -226,15 +226,9 @@ fun ZXGameSpaceIntro(
                 )
             }
             launch {
-                darkBgAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = DARK_BG_FADE_OUT_MS, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
                 waveAlpha.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = DARK_BG_FADE_OUT_MS + 100, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = WAVE_FADE_OUT_MS, easing = FastOutSlowInEasing)
                 )
             }
             launch {

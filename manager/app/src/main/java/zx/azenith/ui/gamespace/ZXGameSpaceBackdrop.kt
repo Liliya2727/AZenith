@@ -94,6 +94,7 @@ internal fun ZXGameSpaceStageBackdrop(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val introReveal = LocalIntroRevealState.current
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val isAmoled = remember { prefs.getInt("color_mode", ColorMode.SYSTEM.value) == ColorMode.DARKAMOLED.value }
 
@@ -236,11 +237,15 @@ internal fun ZXGameSpaceStageBackdrop(
 
                     else -> {
                         if (customWallpaperUri != null) {
+                            val restingAlpha = if (isAmoled) 0.65f else 0.80f
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                    .alpha(if (isAmoled) 0.65f else 0.80f)
+                                    .graphicsLayer {
+                                        val revealProgress = introReveal?.backdropProgress?.value ?: 1f
+                                        alpha = 1f + (restingAlpha - 1f) * revealProgress
+                                    }
                             ) {
                                 MediaBannerRenderer(
                                     uriString = customWallpaperUri,
@@ -248,6 +253,7 @@ internal fun ZXGameSpaceStageBackdrop(
                                 )
                             }
                         } else {
+                            val restingAlpha = if (isAmoled) 0.48f else 0.62f
                             Image(
                                 painter = painterResource(R.drawable.banner_bg),
                                 contentDescription = null,
@@ -255,11 +261,22 @@ internal fun ZXGameSpaceStageBackdrop(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                    .alpha(if (isAmoled) 0.48f else 0.62f)
+                                    .graphicsLayer {
+                                        val revealProgress = introReveal?.backdropProgress?.value ?: 1f
+                                        alpha = 1f + (restingAlpha - 1f) * revealProgress
+                                    }
                             )
-                            ZXGameSpaceContourCanvas(
-                                outlineColor = scheme.outlineVariant
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = introReveal?.backdropProgress?.value ?: 1f
+                                    }
+                            ) {
+                                ZXGameSpaceContourCanvas(
+                                    outlineColor = scheme.outlineVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -267,10 +284,14 @@ internal fun ZXGameSpaceStageBackdrop(
                 val baseDimColor = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
                 val dimScale = (effectiveDim / 75f).coerceIn(0.15f, 1.45f)
 
-                // Left-to-right dimming gradient
+                // Left-to-right dimming gradient: hidden during intro so the wallpaper stays
+                // full-bright, then fades in smoothly as the Hub UI enters (backdropProgress 0 -> 1).
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = introReveal?.backdropProgress?.value ?: 1f
+                        }
                         .background(
                             if (isHomescreen) {
                                 Brush.horizontalGradient(
@@ -295,6 +316,9 @@ internal fun ZXGameSpaceStageBackdrop(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = introReveal?.backdropProgress?.value ?: 1f
+                        }
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
@@ -322,7 +346,9 @@ internal fun ZXGameSpaceStageBackdrop(
             ZXGameSpaceFloatingShapes(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = shapesLayerAlpha },
+                    .graphicsLayer {
+                        alpha = shapesLayerAlpha * (introReveal?.backdropProgress?.value ?: 1f)
+                    },
                 launchShapesElapsedMs = launchShapesElapsedMs
             )
         }
