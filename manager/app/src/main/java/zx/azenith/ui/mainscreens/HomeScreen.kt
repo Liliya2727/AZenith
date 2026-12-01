@@ -55,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -710,12 +709,7 @@ private fun LaunchAZenithSpaceRow(
                         Icon(
                             painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
                             contentDescription = null,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    scaleX = 1.65f
-                                    scaleY = 1.65f
-                                },
+                            modifier = Modifier.requiredSize(42.dp),
                             tint = iconTint
                         )
                     }
