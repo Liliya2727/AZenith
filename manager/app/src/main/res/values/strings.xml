@@ -98,6 +98,7 @@
     <string name="disable_trace">Disable Tracing</string>
     <string name="disable_trace_desc">Disable kernel and Android framework tracing</string>
     <string name="disabled">Disabled</string>
+    <string name="enabled">Enabled</string>
     <string name="dnd_mode">Do Not Disturb Mode</string>
     <string name="dnd_mode_desc">Block notifications while gaming</string>
     <string name="dnd_mode_gaming">Do Not Disturb While Gaming</string>
@@ -112,6 +113,8 @@
     <string name="experimental_menu_desc">Try preview features that are still in development</string>
     <string name="fingerprint">Fingerprint</string>
     <string name="fpsgo_ged">FPSGO &amp; GED Parameters</string>
+    <string name="fps_telemetry_title">FPS Telemetry</string>
+    <string name="fps_telemetry_coming_soon">Coming soon</string>
     <string name="fpsgo_ged_desc">Apply optimized FPSGO and GED parameters</string>
     <string name="freq_offset">Frequency Offset</string>
     <string name="game_preload">Game Preloading</string>
@@ -435,6 +438,10 @@
     <string name="section_experimental">Experimental</string>
     <string name="section_features">Features</string>
     <string name="section_gamespace">Game Space</string>
+    <string name="section_general">General</string>
+    <string name="sidepanels_title">Sidepanels</string>
+    <string name="sidepanel_enable_title">Enable Sidepanel</string>
+    <string name="sidepanel_enable_desc">Show the in-game sidepanel overlay</string>
     <string name="section_mali_gpu">Mali GPU Settings</string>
     <string name="section_others">Other</string>
     <string name="section_performance">Performance</string>

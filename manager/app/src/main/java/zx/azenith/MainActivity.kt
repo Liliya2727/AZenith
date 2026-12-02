@@ -836,6 +836,16 @@ fun MainScreen(fromTileType: String? = null) {
                             ExperimentalScreen(navController)
                         }
                     }
+                    composable("sidepanelscreen") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelScreen(navController)
+                        }
+                    }
+                    composable("fpstelemetryscreen") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            FpsTelemetryScreen(navController)
+                        }
+                    }
                     // One screen for every tab; the scope argument is what keeps a
                     // Tweaks search out of Settings and the other way round.
                     composable(

@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -35,19 +33,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import zx.azenith.R
-import zx.azenith.ui.component.ExpressiveList
-import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
@@ -56,19 +47,12 @@ import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.navigation.safePopBackStack
 
 /**
- * Game Space experimental switches: toggles the in-game sidepanel overlay.
+ * Experimental switches placeholder.
  */
 @Composable
 fun ExperimentalScreen(navController: NavController) {
-    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
-    var sidepanelOn by remember {
-        mutableStateOf(
-            context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-                .getBoolean("gamespace_sidepanel_enabled", false)
-        )
-    }
 
     RegisterGamepadActions(
         enabled = true,
@@ -105,26 +89,7 @@ fun ExperimentalScreen(navController: NavController) {
                     bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 )
             ) {
-                item {
-                    ExpressiveList(
-                        content = listOf(
-                            {
-                                ExpressiveSwitchItem(
-                                    icon = Icons.Rounded.SportsEsports,
-                                    title = "Sidepanel",
-                                    summary = "Show the in-game sidepanel overlay.",
-                                    checked = sidepanelOn,
-                                    focusKey = "experimental.gamespace_sidepanel",
-                                    onCheckedChange = { checked ->
-                                        sidepanelOn = checked
-                                        context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-                                            .edit().putBoolean("gamespace_sidepanel_enabled", checked).apply()
-                                    }
-                                )
-                            }
-                        )
-                    )
-                }
+                // Experimental switches moved to dedicated subscreens.
             }
         }
     }
