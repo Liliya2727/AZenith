@@ -53,20 +53,16 @@ import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
-import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
-import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.navigation.safePopBackStack
 
 /**
- * Game Space experimental switches: toggles the launcher alias in the app list
- * and the in-game sidepanel overlay.
+ * Game Space experimental switches: toggles the in-game sidepanel overlay.
  */
 @Composable
 fun ExperimentalScreen(navController: NavController) {
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
-    var launcherOn by remember { mutableStateOf(isGameSpaceLauncherEnabled(context)) }
     var sidepanelOn by remember {
         mutableStateOf(
             context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
@@ -112,19 +108,6 @@ fun ExperimentalScreen(navController: NavController) {
                 item {
                     ExpressiveList(
                         content = listOf(
-                            {
-                                ExpressiveSwitchItem(
-                                    icon = Icons.Rounded.SportsEsports,
-                                    title = stringResource(R.string.gamespace_enable),
-                                    summary = stringResource(R.string.gamespace_enable_desc),
-                                    checked = launcherOn,
-                                    focusKey = "experimental.gamespace_enable",
-                                    onCheckedChange = { checked ->
-                                        launcherOn = checked
-                                        setGameSpaceLauncherEnabled(context, checked)
-                                    }
-                                )
-                            },
                             {
                                 ExpressiveSwitchItem(
                                     icon = Icons.Rounded.SportsEsports,

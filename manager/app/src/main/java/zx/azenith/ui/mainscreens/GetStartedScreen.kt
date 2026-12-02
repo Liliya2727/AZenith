@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assistant
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.rounded.AddHome
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -80,6 +81,8 @@ import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.SkeletonSettingsList
+import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
+import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.ConfigUtils
 
@@ -238,6 +241,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
     val haptic = LocalHapticFeedback.current
     
     var isLauncherVisible by remember { mutableStateOf(isLauncherIconEnabled(context)) }
+    var isGameSpaceLauncherVisible by remember { mutableStateOf(isGameSpaceLauncherEnabled(context)) }
     var stateToast by remember { mutableStateOf(true) }
     var autoMode by remember { mutableStateOf(false) }
     var prefsLoaded by remember { mutableStateOf(false) }
@@ -651,6 +655,19 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                                     val componentName = ComponentName(context.packageName, "${context.packageName}.Launcher")
                                                     val newState = if (isChecked) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
                                                     pkg.setComponentEnabledSetting(componentName, newState, PackageManager.DONT_KILL_APP)
+                                                }
+                                            )
+                                        },
+                                        {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.SportsEsports,
+                                                title = stringResource(R.string.gamespace_enable),
+                                                checked = isGameSpaceLauncherVisible,
+                                                focusKey = "get_started.gamespace_shortcut",
+                                                onCheckedChange = { isChecked ->
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    isGameSpaceLauncherVisible = isChecked
+                                                    setGameSpaceLauncherEnabled(context, isChecked)
                                                 }
                                             )
                                         },

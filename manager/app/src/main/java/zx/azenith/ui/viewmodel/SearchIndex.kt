@@ -433,7 +433,7 @@ object SearchIndex {
             summaryRes = R.string.gamespace_enable_desc,
             icon = Icons.Rounded.SportsEsports,
             group = SearchGroup.Settings,
-            target = SearchTarget.Route("experimentalscreen"),
+            target = SearchTarget.Pager("settings"),
             keywordsRes = listOf(R.string.section_gamespace, R.string.gamespace_inside)
         ),
 

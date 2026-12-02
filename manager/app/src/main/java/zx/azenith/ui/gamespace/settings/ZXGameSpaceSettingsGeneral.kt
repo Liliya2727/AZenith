@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -89,6 +90,8 @@ import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.SettingsSwitchCard
+import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
+import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.util.RebootManager
 import zx.azenith.ui.util.dumpDiagnosticLogs
 import zx.azenith.ui.viewmodel.SettingsViewModel
@@ -120,6 +123,7 @@ internal fun SettingsGeneralPane(
     val scrollState = rememberScrollState()
     zx.azenith.ui.component.RegisterGamepadActions(columnScrollState = scrollState)
     var isLauncherVisible by remember { mutableStateOf(isLauncherIconEnabled(context)) }
+    var isGameSpaceLauncherVisible by remember { mutableStateOf(isGameSpaceLauncherEnabled(context)) }
     val scheme = MaterialTheme.colorScheme
 
     LaunchedEffect(uiState.isLoaded) {
@@ -254,6 +258,18 @@ internal fun SettingsGeneralPane(
                             PackageManager.COMPONENT_ENABLED_STATE_DISABLED
                         }
                         pkg.setComponentEnabledSetting(componentName, newState, PackageManager.DONT_KILL_APP)
+                    }
+                )
+            },
+            {
+                SettingsSwitchCard(
+                    icon = Icons.Rounded.SportsEsports,
+                    title = stringResource(R.string.gamespace_enable),
+                    summary = stringResource(R.string.gamespace_enable_desc),
+                    checked = isGameSpaceLauncherVisible,
+                    onCheckedChange = { isChecked ->
+                        isGameSpaceLauncherVisible = isChecked
+                        setGameSpaceLauncherEnabled(context, isChecked)
                     }
                 )
             }

@@ -72,6 +72,8 @@ import kotlinx.coroutines.withContext
 import zx.azenith.BuildConfig
 import zx.azenith.R
 import zx.azenith.ui.component.*
+import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
+import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.util.*
 import zx.azenith.ui.viewmodel.*
 
@@ -92,6 +94,7 @@ private val SETTINGS_ROW_ITEMS: Map<String, Int> = mapOf(
     "settings.about" to 6,
     "settings.disable_auto_mode" to 2,
     "settings.experimental" to 3,
+    "settings.gamespace_mode" to 4,
     "settings.profile_notifications" to 2,
     "settings.profile_timeout" to 2,
     "settings.restart_service" to 4,
@@ -130,6 +133,9 @@ fun SettingsScreen(
     
     var isLauncherVisible by rememberSaveable { 
         mutableStateOf(isLauncherIconEnabled(context)) 
+    }
+    var isGameSpaceLauncherVisible by rememberSaveable {
+        mutableStateOf(isGameSpaceLauncherEnabled(context))
     }
     var showChangelogSheet by remember { mutableStateOf(false) }
     var requestHideChangelogSheet by remember { mutableStateOf(false) }
@@ -404,6 +410,22 @@ fun SettingsScreen(
                                                                                 focusKey = "settings.show_icon",
                                                                                 focusIndex = 4
                                                                             )
+                                    }
+                                },
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "settings.gamespace_mode") {
+                                        ExpressiveSwitchItem(
+                                            icon = Icons.Rounded.SportsEsports,
+                                            title = stringResource(R.string.gamespace_enable),
+                                            summary = stringResource(R.string.gamespace_enable_desc),
+                                            checked = isGameSpaceLauncherVisible,
+                                            onCheckedChange = { isChecked ->
+                                                isGameSpaceLauncherVisible = isChecked
+                                                setGameSpaceLauncherEnabled(context, isChecked)
+                                            },
+                                            focusKey = "settings.gamespace_mode",
+                                            focusIndex = 4
+                                        )
                                     }
                                 },
                                 {
