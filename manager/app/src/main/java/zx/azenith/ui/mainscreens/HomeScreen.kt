@@ -348,7 +348,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                             highlight = (uiState.currentProfileRes != R.string.status_initializing),
                                             showArrow = uiState.autoMode == "0",
                                             isLoading = uiState.isProfileApplying,
-                                            horizontalNav = HorizontalNav.PASS_BOTH
+                                            horizontalNav = HorizontalNav.PASS_BOTH,
+                                            expandIconBox = true
                                         ) { if (uiState.autoMode == "0") showProfileDialog = true }
                                     }
                                 }
@@ -361,7 +362,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     value = stringResource(rootValueRes(uiState.rootStatusState)),
                                     tone = rootTone(uiState.rootStatusState),
                                     highlight = false,
-                                    horizontalNav = HorizontalNav.BLOCK_RIGHT
+                                    horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                                    expandIconBox = true
                                 ) {
                                     viewModel.refreshRootStatus { changed ->
                                         if (changed) {

@@ -652,6 +652,7 @@ fun InfoTile(
     tone: InfoTileTone = InfoTileTone.Neutral,
     iconOverride: ImageVector? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
+    expandIconBox: Boolean = false,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -705,12 +706,17 @@ fun InfoTile(
         shape = cardShape
     ) {
         Column(
-            modifier = Modifier.padding(14.dp) 
+            modifier = Modifier
+                .then(if (expandIconBox) Modifier.fillMaxHeight() else Modifier)
+                .padding(14.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
+                    .then(
+                        if (expandIconBox) Modifier.weight(1f).heightIn(min = 82.dp)
+                        else Modifier.height(82.dp)
+                    )
                     .clip(pers.widgetCorner(18.dp, 82.dp))
                     .background(iconBoxBgColor),
                 contentAlignment = Alignment.Center
