@@ -18,6 +18,7 @@ package zx.azenith.ui.viewmodel
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
@@ -162,6 +163,23 @@ object SearchIndex {
             group = SearchGroup.Tweaks,
             target = SearchTarget.Pager("tweaks"),
             keywordsRes = listOf(R.string.master_switch)
+        ),
+        SearchEntry(
+            id = "tweaks.sidepanels",
+            titleRes = R.string.sidepanels_title,
+            summaryRes = R.string.sidepanel_enable_desc,
+            icon = Icons.AutoMirrored.Rounded.ViewSidebar,
+            group = SearchGroup.Tweaks,
+            target = SearchTarget.Route("sidepanelscreen"),
+            keywordsRes = listOf(R.string.sidepanel_enable_title)
+        ),
+        SearchEntry(
+            id = "tweaks.fps_telemetry",
+            titleRes = R.string.fps_telemetry_title,
+            summaryRes = R.string.fps_telemetry_coming_soon,
+            icon = Icons.Rounded.QueryStats,
+            group = SearchGroup.Tweaks,
+            target = SearchTarget.Route("fpstelemetryscreen")
         ),
         SearchEntry(
             id = "tweaks.section_performance",
