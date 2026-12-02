@@ -66,7 +66,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,13 +97,10 @@ private const val SCRIM_REVEAL_START_MS = 6800L
 private const val SCRIM_REVEAL_MS = 880
 private const val DARK_VEIL_HANDOFF_MS = 400
 private const val WORDMARK_START_DELAY_MS = 2000L
-// Exact Sony PS3 `coldboot.raf` (`coldboot.jsx`) wordmark animation constants:
-private const val COLDBOOT_APPEAR_MS = 1300
-private const val COLDBOOT_BLUR_START_DELAY_MS = WORDMARK_START_DELAY_MS + COLDBOOT_APPEAR_MS - 250L
-private const val COLDBOOT_BLUR_DURATION_MS = 500
-private const val COLDBOOT_BLUR_HOLD_MS = 250L
-private const val COLDBOOT_BLUR_HALO_DP = 10f
-private val ColdbootBlurEasing = CubicBezierEasing(0.1f, 0.0f, 0.1f, 1.0f)
+private const val WORDMARK_REVEAL_MS = 2200
+private const val WORDMARK_FOCUS_BLUR_DP = 7f
+private const val WORDMARK_BLOOM_BLUR_DP = 12f
+private val WordmarkFluidEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 private const val WORDMARK_MORPH_MS = 520
 private const val BACKDROP_REVEAL_MS = 680
 private const val PARTICLE_SCATTER_MS = 760
@@ -228,9 +228,7 @@ fun ZXGameSpaceIntro(
     val wordmark = stringResource(R.string.app_name)
 
     val wordmarkAlpha = remember { Animatable(1f) }
-    val wordmarkLightSweep = remember { Animatable(0f) }
-    val wordmarkBlurHaloAlpha = remember { Animatable(0f) }
-    val wordmarkBreathScale = remember { Animatable(0.985f) }
+    val wordmarkReveal = remember { Animatable(0f) }
     val waveAlpha = remember { Animatable(0f) }
     val waveTime = remember { Animatable(0f) }
     val particleScatter = remember { Animatable(0f) }
@@ -294,34 +292,13 @@ fun ZXGameSpaceIntro(
                     animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
                 )
             }
-            // PS3 `coldboot.raf` Timer 0: 1300ms directional point-light sweep (left -> center)
+            // Single fluid wordmark reveal (2000..4200ms): unified light-glide, focus-pull,
+            // and sine-bell bloom halo moving together as one continuous breath.
             launch {
                 delay(WORDMARK_START_DELAY_MS)
-                launch {
-                    wordmarkLightSweep.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = COLDBOOT_APPEAR_MS, easing = FastOutSlowInEasing)
-                    )
-                }
-                launch {
-                    wordmarkBreathScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = COLDBOOT_APPEAR_MS + 350, easing = FastOutSlowInEasing)
-                    )
-                }
-            }
-            // PS3 `coldboot.raf` Timers 1 & 2: blur-bloom halo (500ms in, 250ms hold, 500ms out)
-            // using Sony's exact CubicBezier(0.1, 0.0, 0.1, 1.0) curve.
-            launch {
-                delay(COLDBOOT_BLUR_START_DELAY_MS)
-                wordmarkBlurHaloAlpha.animateTo(
+                wordmarkReveal.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = COLDBOOT_BLUR_DURATION_MS, easing = ColdbootBlurEasing)
-                )
-                delay(COLDBOOT_BLUR_HOLD_MS)
-                wordmarkBlurHaloAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = COLDBOOT_BLUR_DURATION_MS, easing = ColdbootBlurEasing)
+                    animationSpec = tween(durationMillis = WORDMARK_REVEAL_MS, easing = WordmarkFluidEasing)
                 )
             }
             if (dynamicWavesOnly) {
@@ -442,11 +419,9 @@ fun ZXGameSpaceIntro(
             )
         }
 
-        // Centered "AZenith" wordmark recreating Sony PS3 `coldboot.raf`:
-        // 1. Timer 0 (2000..3300ms): directional point-light sweep illuminates letters left -> center.
-        // 2. Timers 1-2 (3050..4300ms): separate blurred halo blooms in & dissolves out via
-        //    CubicBezier(0.1, 0.0, 0.1, 1.0) locking focus onto the razor-sharp wordmark.
-        // 3. Phase 2 (7000ms): morphs pixel-accurately into HomeWordmark's exact window bounds.
+        // Centered "AZenith" wordmark: single continuous fluid reveal (2000..4200ms) combining
+        // soft focus-pull (1.06x -> 1.00x, 7dp -> 0dp blur, +6dp -> 0dp drift), wide left-to-right
+        // light glide, and gentle sine-bell bloom halo; then morphs at 7s into HomeWordmark.
         val m = morphProgress.value
         val textColor = lerp(Color.White, scheme.onSurface, m)
         val wordmarkStyle = MaterialTheme.typography.displayLarge.copy(
@@ -465,6 +440,7 @@ fun ZXGameSpaceIntro(
                     }
                 }
                 .graphicsLayer {
+                    val rev = wordmarkReveal.value
                     val progress = morphProgress.value
                     val start = introWordmarkBounds
                     val target = reveal?.homeWordmarkBounds
@@ -483,17 +459,20 @@ fun ZXGameSpaceIntro(
                         morphScale = 1f - 0.22f * progress
                         alpha = wordmarkAlpha.value * (1f - progress)
                     }
-                    val totalScale = morphScale * wordmarkBreathScale.value
+                    // Organic focus-pull settle (1.06x -> 1.00x) + gentle 6dp upward float
+                    val focusScale = 1f + 0.06f * (1f - rev)
+                    val driftY = 6.dp.toPx() * (1f - rev) * (1f - progress)
+                    val totalScale = morphScale * focusScale
                     scaleX = totalScale
                     scaleY = totalScale
                     translationX = tx
-                    translationY = ty
+                    translationY = ty + driftY
                     if (start != null && target != null) {
                         alpha = wordmarkAlpha.value
                     }
                 }
         ) {
-            // Crisp primary wordmark illuminated by a sweeping volumetric spotlight mask
+            // Primary wordmark: focus-pull blur (7dp -> 0dp) + wide smooth left-to-right light glide
             Text(
                 text = wordmark,
                 style = wordmarkStyle,
@@ -501,31 +480,41 @@ fun ZXGameSpaceIntro(
                 maxLines = 1,
                 modifier = Modifier
                     .graphicsLayer {
-                        val sweep = wordmarkLightSweep.value
-                        compositingStrategy = if (sweep < 0.999f) {
+                        val rev = wordmarkReveal.value
+                        compositingStrategy = if (rev < 0.999f) {
                             CompositingStrategy.Offscreen
                         } else {
                             CompositingStrategy.Auto
                         }
+                        val focusBlurDp = (1f - rev) * (1f - rev) * WORDMARK_FOCUS_BLUR_DP
+                        renderEffect = if (focusBlurDp > 0.1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = focusBlurDp * density
+                            AndroidRenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                Shader.TileMode.DECAL
+                            ).asComposeRenderEffect()
+                        } else {
+                            null
+                        }
                     }
                     .drawWithContent {
-                        val sweep = wordmarkLightSweep.value
-                        if (sweep <= 0.001f) return@drawWithContent
+                        val rev = wordmarkReveal.value
+                        if (rev <= 0.001f) return@drawWithContent
                         drawContent()
-                        if (sweep < 0.999f) {
-                            // Point light sweeps from left (-0.35w) to center (0.50w) while
-                            // attenuation widens and intensity rises 0 -> 1.
-                            val cx = size.width * (-0.35f + 0.85f * sweep)
-                            val cy = size.height * 0.38f
-                            val radius = (size.width * (0.35f + 1.25f * sweep)).coerceAtLeast(1f)
-                            val intensity = (sweep * 1.15f).coerceIn(0f, 1f)
-                            val outerAlpha = ((sweep - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                        if (rev < 0.999f) {
+                            val cx = size.width * (-0.20f + 0.75f * rev)
+                            val cy = size.height * 0.45f
+                            val radius = (size.width * (0.45f + 1.45f * rev)).coerceAtLeast(1f)
+                            val peakAlpha = (rev * 1.35f).coerceIn(0f, 1f)
+                            val midAlpha = (rev * rev * 1.15f).coerceIn(0f, 1f)
+                            val edgeAlpha = (rev * rev * rev).coerceIn(0f, 1f)
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colorStops = arrayOf(
-                                        0.00f to Color.Black.copy(alpha = intensity),
-                                        0.55f to Color.Black.copy(alpha = (intensity * 0.88f).coerceIn(0f, 1f)),
-                                        1.00f to Color.Black.copy(alpha = outerAlpha)
+                                        0.00f to Color.Black.copy(alpha = peakAlpha),
+                                        0.52f to Color.Black.copy(alpha = midAlpha),
+                                        1.00f to Color.Black.copy(alpha = edgeAlpha)
                                     ),
                                     center = Offset(cx, cy),
                                     radius = radius
@@ -536,17 +525,18 @@ fun ZXGameSpaceIntro(
                     }
             )
 
-            // PS3 `new_logo_blur` duplicate soft-bloom halo layer (Timers 1 & 2)
+            // Gentle sine-bell bloom halo rising & dissolving smoothly with the focus-pull
             Text(
                 text = wordmark,
                 style = wordmarkStyle,
                 color = Color.White,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
-                    val halo = wordmarkBlurHaloAlpha.value
-                    alpha = halo * 0.72f
-                    if (halo > 0.005f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val blurPx = COLDBOOT_BLUR_HALO_DP * density
+                    val rev = wordmarkReveal.value
+                    val bell = if (rev in 0.001f..0.999f) sin(rev * PI.toFloat()).coerceAtLeast(0f) else 0f
+                    alpha = bell * 0.38f
+                    if (bell > 0.005f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val blurPx = WORDMARK_BLOOM_BLUR_DP * density
                         renderEffect = AndroidRenderEffect.createBlurEffect(
                             blurPx,
                             blurPx,
