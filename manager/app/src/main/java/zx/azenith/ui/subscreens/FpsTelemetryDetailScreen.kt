@@ -456,26 +456,15 @@ fun FpsTelemetryDetailScreen(
                             }
                         }
 
-                        if (thermalRows.isNotEmpty()) {
-                            item(key = "thermal") {
+                        val thermalPowerRows = thermalRows + powerRows
+                        if (thermalPowerRows.isNotEmpty()) {
+                            item(key = "thermal_power") {
                                 TelemetryCollapsibleSection(
-                                    title = stringResource(R.string.fps_telemetry_section_thermals),
-                                    key = "thermal",
+                                    title = stringResource(R.string.fps_telemetry_section_thermal_power),
+                                    key = "thermal_power",
                                     defaultExpanded = true
                                 ) {
-                                    TelemetryMetricSection(rows = thermalRows)
-                                }
-                            }
-                        }
-
-                        if (powerRows.isNotEmpty()) {
-                            item(key = "power") {
-                                TelemetryCollapsibleSection(
-                                    title = stringResource(R.string.fps_telemetry_section_power),
-                                    key = "power",
-                                    defaultExpanded = true
-                                ) {
-                                    TelemetryMetricSection(rows = powerRows)
+                                    TelemetryMetricSection(rows = thermalPowerRows)
                                 }
                             }
                         }

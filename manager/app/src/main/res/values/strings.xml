@@ -142,6 +142,7 @@
     <string name="fps_telemetry_section_framerate">Frame Rate &amp; Pacing</string>
     <string name="fps_telemetry_section_thermals">Thermals</string>
     <string name="fps_telemetry_section_power">Power &amp; Battery</string>
+    <string name="fps_telemetry_section_thermal_power">Thermal &amp; Power</string>
     <string name="fps_telemetry_section_hardware">CPU &amp; GPU</string>
     <string name="fps_telemetry_section_session">Session Info</string>
     <string name="fps_telemetry_section_timeline">Timeline</string>

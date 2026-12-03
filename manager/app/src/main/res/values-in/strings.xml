@@ -110,6 +110,7 @@
     <string name="experimental_empty_title">No experiments yet</string>
     <string name="experimental_menu_desc">Try preview features that are still in development</string>
     <string name="fingerprint">Sidik jari</string>
+    <string name="fps_telemetry_section_thermal_power">Suhu &amp; Daya</string>
     <string name="fpsgo_ged">Parameter FPSGO dan GED</string>
     <string name="fpsgo_ged_desc">Terapkan nilai optimasi parameter FPSGO dan GED</string>
     <string name="freq_offset">Offset frekuensi</string>
