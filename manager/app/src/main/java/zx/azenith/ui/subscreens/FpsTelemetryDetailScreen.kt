@@ -348,31 +348,31 @@ fun FpsTelemetryDetailScreen(
 
                     val frameAvgForTile = s.fpsActiveAvg?.takeIf { it > 0 } ?: s.fpsAvg?.takeIf { it > 0 }
                     val frameTiles = buildList {
-                        frameAvgForTile?.let { add(TelemetryTile("Avg FPS", "$it", "FPS")) }
-                        s.fpsLow1?.let { add(TelemetryTile("1% Low", String.format(Locale.US, "%.1f", it), "FPS")) }
-                        csv?.avgFtMs?.let { add(TelemetryTile("Avg Frametime", String.format(Locale.US, "%.1f", it), "ms")) }
-                        s.jankCount?.let { add(TelemetryTile("Jank Frames", "$it")) }
+                        frameAvgForTile?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_avg_fps), "$it", "FPS")) }
+                        s.fpsLow1?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_low_1), String.format(Locale.US, "%.1f", it), "FPS")) }
+                        csv?.avgFtMs?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_avg_frametime), String.format(Locale.US, "%.1f", it), "ms")) }
+                        s.jankCount?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_jank_frames), "$it")) }
                     }
 
                     val frameRows = buildList {
                         s.fpsAvg?.takeIf { it > 0 && s.fpsActiveAvg != null && s.fpsActiveAvg > 0 && it != s.fpsActiveAvg }?.let {
-                            add(TelemetryMetricRow("Overall Avg FPS", "$it FPS"))
+                            add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_overall_avg_fps), "$it FPS"))
                         }
-                        s.fpsActiveMin?.takeIf { it > 0 }?.let { add(TelemetryMetricRow("Active Min FPS", "$it FPS")) }
-                        s.fpsMin?.takeIf { it >= 0 && it != s.fpsActiveMin }?.let { add(TelemetryMetricRow("Overall Min FPS", "$it FPS")) }
-                        s.fpsLow01?.let { add(TelemetryMetricRow("0.1% Low", String.format(Locale.US, "%.1f FPS", it))) }
+                        s.fpsActiveMin?.takeIf { it > 0 }?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_active_min_fps), "$it FPS")) }
+                        s.fpsMin?.takeIf { it >= 0 && it != s.fpsActiveMin }?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_overall_min_fps), "$it FPS")) }
+                        s.fpsLow01?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_low_01), String.format(Locale.US, "%.1f FPS", it))) }
                         csv?.maxFtMs?.let {
                             val label = if (it >= 500.0) "≥500.0 ms" else String.format(Locale.US, "%.1f ms", it)
-                            add(TelemetryMetricRow("Worst Frametime", label))
+                            add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_worst_frametime), label))
                         }
-                        csv?.avgRefreshHz?.let { add(TelemetryMetricRow("Refresh Rate", "$it Hz")) }
+                        csv?.avgRefreshHz?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_refresh_rate), "$it Hz")) }
                     }
 
                     val thermalPowerTiles = buildList {
-                        s.cpuTempMax?.let { add(TelemetryTile("CPU Peak Temp", String.format(Locale.US, "%.1f", it), "°C")) }
-                        s.avgPowerMw?.let { add(TelemetryTile("Avg Power", String.format(Locale.US, "%.2f", it / 1000.0), "W")) }
+                        s.cpuTempMax?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_cpu_peak_temp), String.format(Locale.US, "%.1f", it), "°C")) }
+                        s.avgPowerMw?.let { add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_avg_power), String.format(Locale.US, "%.2f", it / 1000.0), "W")) }
                         if (csv?.batLevelStart != null && csv.batLevelEnd != null) {
-                            add(TelemetryTile("Battery Level", "${csv.batLevelStart}% → ${csv.batLevelEnd}%"))
+                            add(TelemetryTile(stringResource(R.string.fps_telemetry_metric_battery_level), "${csv.batLevelStart}% → ${csv.batLevelEnd}%"))
                         }
                     }
 
@@ -380,7 +380,7 @@ fun FpsTelemetryDetailScreen(
                         if (s.batTempStart != null && s.batTempEnd != null) {
                             add(
                                 TelemetryMetricRow(
-                                    "Battery Temp",
+                                    stringResource(R.string.fps_telemetry_metric_battery_temp),
                                     String.format(Locale.US, "%.1f °C → %.1f °C", s.batTempStart, s.batTempEnd)
                                 )
                             )
@@ -394,7 +394,7 @@ fun FpsTelemetryDetailScreen(
                             }
                             add(
                                 TelemetryMetricRow(
-                                    label = "Battery Temp Delta",
+                                    label = stringResource(R.string.fps_telemetry_metric_battery_temp_delta),
                                     value = String.format(Locale.US, "%s%.1f °C", sign, it),
                                     valueColor = deltaColor
                                 )
@@ -403,7 +403,7 @@ fun FpsTelemetryDetailScreen(
                         if (s.batTempMin != null && s.batTempMax != null) {
                             add(
                                 TelemetryMetricRow(
-                                    "Battery Temp Range",
+                                    stringResource(R.string.fps_telemetry_metric_battery_temp_range),
                                     String.format(Locale.US, "%.1f °C – %.1f °C", s.batTempMin, s.batTempMax)
                                 )
                             )
@@ -411,21 +411,21 @@ fun FpsTelemetryDetailScreen(
                     }
 
                     val powerRows = buildList {
-                        csv?.avgCurrentMa?.let { add(TelemetryMetricRow("Avg Current", "$it mA")) }
-                        csv?.avgVoltageMv?.let { add(TelemetryMetricRow("Avg Voltage", String.format(Locale.US, "%.2f V", it / 1000.0))) }
+                        csv?.avgCurrentMa?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_avg_current), "$it mA")) }
+                        csv?.avgVoltageMv?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_avg_voltage), String.format(Locale.US, "%.2f V", it / 1000.0))) }
                     }
 
                     val cpuClusters = buildList {
-                        csv?.avgCpuFreqLMhz?.let { add("Little" to "$it MHz") }
-                        csv?.avgCpuFreqMMhz?.let { add("Mid" to "$it MHz") }
-                        csv?.avgCpuFreqBMhz?.let { add("Big" to "$it MHz") }
+                        csv?.avgCpuFreqLMhz?.let { add(stringResource(R.string.fps_telemetry_metric_cpu_cluster_little) to "$it MHz") }
+                        csv?.avgCpuFreqMMhz?.let { add(stringResource(R.string.fps_telemetry_metric_cpu_cluster_mid) to "$it MHz") }
+                        csv?.avgCpuFreqBMhz?.let { add(stringResource(R.string.fps_telemetry_metric_cpu_cluster_big) to "$it MHz") }
                     }
 
                     val hardwareRows = buildList {
                         csv?.avgCpuLoad?.let {
                             add(
                                 TelemetryMetricRow(
-                                    label = "Avg CPU Load",
+                                    label = stringResource(R.string.fps_telemetry_metric_avg_cpu_load),
                                     value = "$it%",
                                     progress = (it / 100f).coerceIn(0f, 1f)
                                 )
@@ -434,7 +434,7 @@ fun FpsTelemetryDetailScreen(
                         csv?.avgGpuLoad?.let {
                             add(
                                 TelemetryMetricRow(
-                                    label = "Avg GPU Load",
+                                    label = stringResource(R.string.fps_telemetry_metric_avg_gpu_load),
                                     value = "$it%",
                                     progress = (it / 100f).coerceIn(0f, 1f)
                                 )
@@ -442,11 +442,11 @@ fun FpsTelemetryDetailScreen(
                         }
                         if (csv?.avgGpuFreqMhz != null) {
                             val peakPart = csv.peakGpuFreqMhz?.let { " (peak $it MHz)" } ?: ""
-                            add(TelemetryMetricRow("GPU Frequency", "${csv.avgGpuFreqMhz} MHz$peakPart"))
+                            add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_gpu_freq), "${csv.avgGpuFreqMhz} MHz$peakPart"))
                         }
                         if (cpuClusters.size == 1) {
                             val (clusterName, freq) = cpuClusters.first()
-                            add(TelemetryMetricRow("CPU $clusterName Cluster", freq))
+                            add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_cpu_cluster_format, clusterName), freq))
                         }
                     }
 
@@ -455,11 +455,11 @@ fun FpsTelemetryDetailScreen(
                     val startTimeLabel = FpsTelemetryRepo.formatTimestamp(s.startEpochSec)
 
                     val sessionRows = buildList {
-                        if (profileLabel.isNotEmpty()) add(TelemetryMetricRow("Profile Mode", profileLabel))
-                        if (s.durationSec > 0L) add(TelemetryMetricRow("Duration", FpsTelemetryRepo.formatDuration(s.durationSec)))
-                        if (startTimeLabel.isNotEmpty()) add(TelemetryMetricRow("Recorded At", startTimeLabel))
-                        if (stopReasonLabel.isNotEmpty()) add(TelemetryMetricRow("Stop Reason", stopReasonLabel))
-                        if (s.incomplete) add(TelemetryMetricRow("Status", "Incomplete (recovered)"))
+                        if (profileLabel.isNotEmpty()) add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_profile_mode), profileLabel))
+                        if (s.durationSec > 0L) add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_duration), FpsTelemetryRepo.formatDuration(s.durationSec)))
+                        if (startTimeLabel.isNotEmpty()) add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_recorded_at), startTimeLabel))
+                        if (stopReasonLabel.isNotEmpty()) add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_stop_reason), stopReasonLabel))
+                        if (s.incomplete) add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_status), stringResource(R.string.fps_telemetry_metric_status_incomplete)))
                     }
 
                     LazyColumn(
