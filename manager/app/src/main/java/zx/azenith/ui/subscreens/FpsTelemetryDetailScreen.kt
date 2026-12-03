@@ -25,8 +25,8 @@ package zx.azenith.ui.subscreens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Memory
@@ -124,6 +125,7 @@ import zx.azenith.ui.util.TelemetryCsvDetail
 import zx.azenith.ui.util.TelemetryCsvSample
 import zx.azenith.ui.util.TelemetrySessionSummary
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -845,17 +847,41 @@ private fun TelemetryTimelineCard(
                     }
                 }
 
-                val rightLabel = if (activeSampleIdx != null) {
-                    "t = ${FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())}"
+                if (activeSampleIdx != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { scrubIndex = null }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "t = ${FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.onSecondaryContainer
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear),
+                                tint = colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                 } else {
-                    String.format(Locale.US, "Peak %.0f %s", allValidValues.maxOrNull() ?: 0f, unitSuffix)
+                    Text(
+                        text = String.format(Locale.US, "Peak %.0f %s", allValidValues.maxOrNull() ?: 0f, unitSuffix),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurfaceVariant
+                    )
                 }
-                Text(
-                    text = rightLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (activeSampleIdx != null) colorScheme.primary else colorScheme.onSurfaceVariant
-                )
             }
 
             val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -866,18 +892,40 @@ private fun TelemetryTimelineCard(
                     .fillMaxWidth()
                     .height(160.dp)
                     .pointerInput(samples) {
-                        detectTapGestures { offset ->
-                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            scrubIndex = (frac * (samples.size - 1)).roundToInt()
-                        }
-                    }
-                    .pointerInput(samples) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = { scrubIndex = null },
-                            onDragCancel = { scrubIndex = null }
-                        ) { change, _ ->
-                            val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            scrubIndex = (frac * (samples.size - 1)).roundToInt()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val width = size.width.coerceAtLeast(1).toFloat()
+                            fun updateScrub(x: Float) {
+                                val frac = (x / width).coerceIn(0f, 1f)
+                                scrubIndex = (frac * (samples.size - 1)).roundToInt()
+                            }
+
+                            val startPos = down.position
+                            var horizontalLocked = false
+                            val slop = viewConfiguration.touchSlop
+                            updateScrub(startPos.x)
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+
+                                val dx = abs(change.position.x - startPos.x)
+                                val dy = abs(change.position.y - startPos.y)
+                                if (!horizontalLocked) {
+                                    if (dy > slop && dy > dx * 1.5f) {
+                                        // Let parent LazyColumn handle clear vertical scrolls.
+                                        break
+                                    }
+                                    if (dx > slop * 0.5f) {
+                                        horizontalLocked = true
+                                    }
+                                }
+                                if (horizontalLocked) {
+                                    change.consume()
+                                    updateScrub(change.position.x)
+                                }
+                            }
                         }
                     }
             ) {
