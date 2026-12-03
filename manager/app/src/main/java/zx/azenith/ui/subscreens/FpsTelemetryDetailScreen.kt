@@ -61,14 +61,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Token
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -99,6 +103,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -127,13 +132,13 @@ import zx.azenith.ui.component.gamepadNotFocusable
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.component.rememberConfirmDialog
-import zx.azenith.ui.mainscreens.LabelText
 import zx.azenith.ui.mainscreens.SettingsSectionTitle
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.util.FpsTelemetryRepo
 import zx.azenith.ui.util.TelemetryCsvDetail
 import zx.azenith.ui.util.TelemetryCsvSample
+import zx.azenith.ui.util.TelemetryRating
 import zx.azenith.ui.util.TelemetrySessionSummary
 import java.util.Locale
 import kotlin.math.abs
@@ -520,150 +525,196 @@ private fun TelemetryHeroCard(
     val colorScheme = MaterialTheme.colorScheme
     val ratingLabel = telemetryRatingLabel(session.rating)
     val ratingColor = telemetryRatingColor(session.rating)
+    val ratingIcon = when (session.rating) {
+        TelemetryRating.EXCELLENT -> Icons.Rounded.CheckCircle
+        TelemetryRating.GOOD -> Icons.Rounded.ThumbUp
+        TelemetryRating.FAIR -> Icons.Rounded.WarningAmber
+        TelemetryRating.BAD -> Icons.Rounded.ErrorOutline
+    }
     val timestamp = FpsTelemetryRepo.formatTimestamp(session.startEpochSec)
     val duration = FpsTelemetryRepo.formatDuration(session.durationSec)
 
-    val highlights = buildList {
-        session.primaryFpsAvg?.let { add("AVG $it FPS") }
-        session.fpsLow1?.let { add(String.format(Locale.US, "1%% Low %.1f", it)) }
-        session.jankCount?.let { add("$it jank") }
-    }
+    // Pick up to 3 non-empty headline KPIs for the bottom strip
+    val kpiItems = buildList {
+        session.primaryFpsAvg?.let { add(TelemetryMetricRow("Avg FPS", "$it")) }
+        session.fpsLow1?.let { add(TelemetryMetricRow("1% Low", String.format(Locale.US, "%.1f", it))) }
+            ?: session.primaryFpsMin?.let { add(TelemetryMetricRow("Min FPS", "$it")) }
+        when {
+            session.cpuTempMax != null -> add(TelemetryMetricRow("CPU Peak", String.format(Locale.US, "%.1f°C", session.cpuTempMax)))
+            session.batTempMax != null -> add(TelemetryMetricRow("Bat Peak", String.format(Locale.US, "%.1f°C", session.batTempMax)))
+            session.avgPowerMw != null -> add(TelemetryMetricRow("Power", String.format(Locale.US, "%.1fW", session.avgPowerMw / 1000.0)))
+            session.jankCount != null -> add(TelemetryMetricRow("Jank", "${session.jankCount}"))
+        }
+    }.take(3)
 
-    Surface(
-        shape = azShape(26.dp),
-        color = colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                PackageIconImage(
-                    packageName = session.pkg,
-                    contentDescription = session.appLabel,
-                    size = 56.dp
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = session.appLabel,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = session.pkg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val meta = listOf(timestamp, duration).filter { it.isNotEmpty() }.joinToString(" · ")
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            // Assessment rating + profile banner
-            Surface(
-                shape = azShape(18.dp),
-                color = ratingColor.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth()
+    val sections = buildList<@Composable () -> Unit> {
+        add {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(ratingColor.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Speed,
-                                contentDescription = null,
-                                tint = ratingColor,
-                                modifier = Modifier.size(22.dp)
+                    PackageIconImage(
+                        packageName = session.pkg,
+                        contentDescription = session.appLabel,
+                        size = 56.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = session.appLabel,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = session.pkg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = listOf(timestamp, duration).filter { it.isNotEmpty() }.joinToString(" · ")
+                        if (meta.isNotEmpty()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp)
                             )
                         }
-                        Column {
+                    }
+                }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Assessment rating pill
+                    Surface(
+                        shape = CircleShape,
+                        color = ratingColor.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = ratingIcon,
+                                contentDescription = null,
+                                tint = ratingColor,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
                                 text = ratingLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
                                 color = ratingColor
                             )
-                            if (highlights.isNotEmpty()) {
-                                Text(
-                                    text = highlights.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
 
+                    // Profile mode pill
                     if (profileLabel.isNotEmpty()) {
                         Surface(
                             shape = CircleShape,
                             color = colorScheme.primaryContainer
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Token,
                                     contentDescription = null,
                                     tint = colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     text = profileLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = colorScheme.onPrimaryContainer
                                 )
                             }
                         }
                     }
+
+                    // Incomplete badge pill
+                    if (session.incomplete) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.errorContainer
+                        ) {
+                            Text(
+                                text = stringResource(R.string.fps_telemetry_incomplete),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            if (session.incomplete) {
-                Row {
-                    LabelText(
-                        text = stringResource(R.string.fps_telemetry_incomplete),
-                        color = colorScheme.error
-                    )
+        if (kpiItems.isNotEmpty()) {
+            add {
+                val stripBg = lerp(colorScheme.surfaceContainerLow, ratingColor, 0.08f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(stripBg)
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    kpiItems.forEachIndexed { index, kpi ->
+                        if (index > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(30.dp)
+                                    .background(colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = kpi.value,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (index == 0) ratingColor else colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = kpi.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+
+    ExpressiveList(content = sections)
 }
 
 @Composable
