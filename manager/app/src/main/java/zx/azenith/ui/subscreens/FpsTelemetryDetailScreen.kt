@@ -22,6 +22,13 @@
 
 package zx.azenith.ui.subscreens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,6 +108,8 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.AZenithSheet
+import zx.azenith.ui.component.BlurCrossfadeDurationMillis
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.ConfirmDialogHost
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.PackageIconImage
@@ -493,8 +502,6 @@ fun FpsTelemetryDetailScreen(
                 },
                 onItemClick = { index ->
                     availableTabs.getOrNull(index)?.let { selectedChartTab = it }
-                    showMetricSheet = false
-                    requestHideMetricSheet = false
                 },
                 externalHideRequest = requestHideMetricSheet,
                 onExternalHideConsumed = { requestHideMetricSheet = false }
@@ -768,19 +775,6 @@ private fun TelemetryTimelineCard(
     }
 
     val allValidValues = remember(seriesList) { seriesList.flatMap { it.values.filterNotNull() } }
-    val minVal = remember(allValidValues, activeTab) {
-        when (activeTab) {
-            TelemetryChartTab.FPS, TelemetryChartTab.LOAD, TelemetryChartTab.POWER -> 0f
-            else -> (allValidValues.minOrNull() ?: 0f) * 0.9f
-        }
-    }
-    val maxVal = remember(allValidValues, activeTab) {
-        val rawMax = allValidValues.maxOrNull() ?: 1f
-        when (activeTab) {
-            TelemetryChartTab.LOAD -> 100f
-            else -> max(rawMax * 1.1f, minVal + 1f)
-        }
-    }
 
     val unitSuffix = when (activeTab) {
         TelemetryChartTab.FPS -> "FPS"
@@ -812,6 +806,7 @@ private fun TelemetryTimelineCard(
                     color = colorScheme.primaryContainer,
                     modifier = Modifier
                         .clip(CircleShape)
+                        .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis))
                         .then(if (canSwitchMetric) Modifier.clickable { onOpenMetricSheet() } else Modifier)
                 ) {
                     Row(
@@ -824,17 +819,26 @@ private fun TelemetryTimelineCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = activeTab.icon,
-                            contentDescription = null,
-                            tint = colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
+                        AnimatedContent(
+                            targetState = activeTab.icon,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                            },
+                            label = "chartMetricIcon"
+                        ) { icon ->
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        BlurCrossfadeText(
                             text = activeTab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onPrimaryContainer
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (canSwitchMetric) {
                             Icon(
@@ -875,224 +879,309 @@ private fun TelemetryTimelineCard(
                         }
                     }
                 } else {
-                    Text(
+                    BlurCrossfadeText(
                         text = String.format(Locale.US, "Peak %.0f %s", allValidValues.maxOrNull() ?: 0f, unitSuffix),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
-            val crosshairColor = colorScheme.onSurface.copy(alpha = 0.65f)
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .pointerInput(samples) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val width = size.width.coerceAtLeast(1).toFloat()
-                            fun updateScrub(x: Float) {
-                                val frac = (x / width).coerceIn(0f, 1f)
-                                scrubIndex = (frac * (samples.size - 1)).roundToInt()
-                            }
-
-                            val startPos = down.position
-                            var horizontalLocked = false
-                            val slop = viewConfiguration.touchSlop
-                            updateScrub(startPos.x)
-
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-
-                                val dx = abs(change.position.x - startPos.x)
-                                val dy = abs(change.position.y - startPos.y)
-                                if (!horizontalLocked) {
-                                    if (dy > slop && dy > dx * 1.5f) {
-                                        // Let parent LazyColumn handle clear vertical scrolls.
-                                        break
-                                    }
-                                    if (dx > slop * 0.5f) {
-                                        horizontalLocked = true
-                                    }
+            Crossfade(
+                targetState = activeTab,
+                animationSpec = tween(durationMillis = 220),
+                label = "telemetryChartCrossfade"
+            ) { tab ->
+                val tabSeries: List<ChartSeries> = remember(samples, tab, primaryColor, secondaryColor) {
+                    buildList {
+                        when (tab) {
+                            TelemetryChartTab.FPS -> {
+                                val fpsVals = samples.map { it.fps }
+                                if (fpsVals.any { it != null }) {
+                                    add(ChartSeries("FPS", fpsVals, primaryColor, dashed = false))
                                 }
-                                if (horizontalLocked) {
-                                    change.consume()
-                                    updateScrub(change.position.x)
+                                val rrVals = samples.map { it.refreshHz }
+                                if (rrVals.any { it != null }) {
+                                    add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true))
                                 }
                             }
-                        }
-                    }
-            ) {
-                val w = size.width
-                val h = size.height
-                val span = (maxVal - minVal).coerceAtLeast(0.01f)
-                val gridDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
-
-                for (step in 1..3) {
-                    val y = h * (step / 4f)
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1.dp.toPx(),
-                        pathEffect = gridDash
-                    )
-                }
-
-                seriesList.forEachIndexed { sIdx, series ->
-                    val path = Path()
-                    val fillPath = Path()
-                    var started = false
-                    var firstX = 0f
-                    var lastX = 0f
-
-                    for (i in series.values.indices) {
-                        val v = series.values[i] ?: continue
-                        val x = if (series.values.size == 1) w / 2f else (i.toFloat() / (series.values.size - 1)) * w
-                        val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
-                        if (!started) {
-                            path.moveTo(x, y)
-                            if (sIdx == 0) {
-                                fillPath.moveTo(x, h)
-                                fillPath.lineTo(x, y)
-                                firstX = x
+                            TelemetryChartTab.FRAMETIME -> {
+                                val avgVals = samples.map { it.ftAvg }
+                                if (avgVals.any { it != null }) {
+                                    add(ChartSeries("Avg Frametime", avgVals, primaryColor, dashed = false))
+                                }
+                                val maxVals = samples.map { it.ftMax }
+                                if (maxVals.any { it != null }) {
+                                    add(ChartSeries("Peak Frametime", maxVals, warningColor, dashed = false))
+                                }
                             }
-                            started = true
-                        } else {
-                            path.lineTo(x, y)
-                            if (sIdx == 0) fillPath.lineTo(x, y)
-                        }
-                        lastX = x
-                    }
-
-                    if (started) {
-                        if (sIdx == 0) {
-                            fillPath.lineTo(lastX, h)
-                            fillPath.lineTo(firstX, h)
-                            fillPath.close()
-                            drawPath(
-                                path = fillPath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(series.color.copy(alpha = 0.22f), Color.Transparent)
-                                )
-                            )
-                        }
-                        drawPath(
-                            path = path,
-                            color = series.color,
-                            style = Stroke(
-                                width = if (sIdx == 0) 2.2.dp.toPx() else 1.8.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                                pathEffect = if (series.dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) else null
-                            )
-                        )
-                    }
-                }
-
-                activeSampleIdx?.let { idx ->
-                    val x = if (samples.size == 1) w / 2f else (idx.toFloat() / (samples.size - 1)) * w
-                    drawLine(
-                        color = crosshairColor,
-                        start = Offset(x, 0f),
-                        end = Offset(x, h),
-                        strokeWidth = 1.2.dp.toPx()
-                    )
-                    seriesList.forEach { series ->
-                        series.values.getOrNull(idx)?.let { v ->
-                            val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
-                            drawCircle(
-                                color = series.color,
-                                radius = 4.dp.toPx(),
-                                center = Offset(x, y)
-                            )
+                            TelemetryChartTab.THERMAL -> {
+                                val cpuVals = samples.map { it.cpuTemp }
+                                if (cpuVals.any { it != null }) {
+                                    add(ChartSeries("CPU Temp", cpuVals, primaryColor, dashed = false))
+                                }
+                                val batVals = samples.map { it.batTemp }
+                                if (batVals.any { it != null }) {
+                                    add(ChartSeries("Battery Temp", batVals, secondaryColor, dashed = false))
+                                }
+                            }
+                            TelemetryChartTab.LOAD -> {
+                                val cpuVals = samples.map { it.cpuLoad }
+                                if (cpuVals.any { it != null }) {
+                                    add(ChartSeries("CPU Load", cpuVals, primaryColor, dashed = false))
+                                }
+                                val gpuVals = samples.map { it.gpuLoad }
+                                if (gpuVals.any { it != null }) {
+                                    add(ChartSeries("GPU Load", gpuVals, secondaryColor, dashed = false))
+                                }
+                            }
+                            TelemetryChartTab.POWER -> {
+                                val pwrVals = samples.map { s ->
+                                    if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
+                                }
+                                if (pwrVals.any { it != null }) {
+                                    add(ChartSeries("Power", pwrVals, primaryColor, dashed = false))
+                                }
+                            }
                         }
                     }
                 }
-            }
-
-            // X-axis time bounds
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = FpsTelemetryRepo.formatDuration(samples.first().t.toLong()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = FpsTelemetryRepo.formatDuration(samples.last().t.toLong()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Legend
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                seriesList.forEach { series ->
-                    val valueText = if (activeSampleIdx != null) {
-                        series.values.getOrNull(activeSampleIdx)
-                            ?.let { String.format(Locale.US, "%.1f %s", it, unitSuffix) }
-                            ?: "—"
-                    } else {
-                        val valid = series.values.filterNotNull()
-                        valid.takeIf { it.isNotEmpty() }
-                            ?.average()
-                            ?.let { String.format(Locale.US, "%.1f %s", it, unitSuffix) }
-                            ?: ""
+                val tabValid = remember(tabSeries) { tabSeries.flatMap { it.values.filterNotNull() } }
+                val tabMin = remember(tabValid, tab) {
+                    when (tab) {
+                        TelemetryChartTab.FPS, TelemetryChartTab.LOAD, TelemetryChartTab.POWER -> 0f
+                        else -> (tabValid.minOrNull() ?: 0f) * 0.9f
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                }
+                val tabMax = remember(tabValid, tab) {
+                    val rawMax = tabValid.maxOrNull() ?: 1f
+                    when (tab) {
+                        TelemetryChartTab.LOAD -> 100f
+                        else -> max(rawMax * 1.1f, tabMin + 1f)
+                    }
+                }
+                val tabUnit = when (tab) {
+                    TelemetryChartTab.FPS -> "FPS"
+                    TelemetryChartTab.FRAMETIME -> "ms"
+                    TelemetryChartTab.THERMAL -> "°C"
+                    TelemetryChartTab.LOAD -> "%"
+                    TelemetryChartTab.POWER -> "W"
+                }
+
+                val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
+                val crosshairColor = colorScheme.onSurface.copy(alpha = 0.65f)
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .pointerInput(samples, tab) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val width = size.width.coerceAtLeast(1).toFloat()
+                                    fun updateScrub(x: Float) {
+                                        val frac = (x / width).coerceIn(0f, 1f)
+                                        scrubIndex = (frac * (samples.size - 1)).roundToInt()
+                                    }
+
+                                    val startPos = down.position
+                                    var horizontalLocked = false
+                                    val slop = viewConfiguration.touchSlop
+                                    updateScrub(startPos.x)
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+
+                                        val dx = abs(change.position.x - startPos.x)
+                                        val dy = abs(change.position.y - startPos.y)
+                                        if (!horizontalLocked) {
+                                            if (dy > slop && dy > dx * 1.5f) {
+                                                // Let parent LazyColumn handle clear vertical scrolls.
+                                                break
+                                            }
+                                            if (dx > slop * 0.5f) {
+                                                horizontalLocked = true
+                                            }
+                                        }
+                                        if (horizontalLocked) {
+                                            change.consume()
+                                            updateScrub(change.position.x)
+                                        }
+                                    }
+                                }
+                            }
                     ) {
-                        if (series.dashed) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(6.dp)
-                                        .height(3.dp)
-                                        .clip(CircleShape)
-                                        .background(series.color)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(6.dp)
-                                        .height(3.dp)
-                                        .clip(CircleShape)
-                                        .background(series.color)
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(series.color)
+                        val w = size.width
+                        val h = size.height
+                        val span = (tabMax - tabMin).coerceAtLeast(0.01f)
+                        val gridDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+
+                        for (step in 1..3) {
+                            val y = h * (step / 4f)
+                            drawLine(
+                                color = gridColor,
+                                start = Offset(0f, y),
+                                end = Offset(w, y),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = gridDash
                             )
                         }
+
+                        tabSeries.forEachIndexed { sIdx, series ->
+                            val path = Path()
+                            val fillPath = Path()
+                            var started = false
+                            var firstX = 0f
+                            var lastX = 0f
+
+                            for (i in series.values.indices) {
+                                val v = series.values[i] ?: continue
+                                val x = if (series.values.size == 1) w / 2f else (i.toFloat() / (series.values.size - 1)) * w
+                                val y = h - (((v - tabMin) / span).coerceIn(0f, 1f) * h)
+                                if (!started) {
+                                    path.moveTo(x, y)
+                                    if (sIdx == 0) {
+                                        fillPath.moveTo(x, h)
+                                        fillPath.lineTo(x, y)
+                                        firstX = x
+                                    }
+                                    started = true
+                                } else {
+                                    path.lineTo(x, y)
+                                    if (sIdx == 0) fillPath.lineTo(x, y)
+                                }
+                                lastX = x
+                            }
+
+                            if (started) {
+                                if (sIdx == 0) {
+                                    fillPath.lineTo(lastX, h)
+                                    fillPath.lineTo(firstX, h)
+                                    fillPath.close()
+                                    drawPath(
+                                        path = fillPath,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(series.color.copy(alpha = 0.22f), Color.Transparent)
+                                        )
+                                    )
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = series.color,
+                                    style = Stroke(
+                                        width = if (sIdx == 0) 2.2.dp.toPx() else 1.8.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                        pathEffect = if (series.dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) else null
+                                    )
+                                )
+                            }
+                        }
+
+                        activeSampleIdx?.let { idx ->
+                            val x = if (samples.size == 1) w / 2f else (idx.toFloat() / (samples.size - 1)) * w
+                            drawLine(
+                                color = crosshairColor,
+                                start = Offset(x, 0f),
+                                end = Offset(x, h),
+                                strokeWidth = 1.2.dp.toPx()
+                            )
+                            tabSeries.forEach { series ->
+                                series.values.getOrNull(idx)?.let { v ->
+                                    val y = h - (((v - tabMin) / span).coerceIn(0f, 1f) * h)
+                                    drawCircle(
+                                        color = series.color,
+                                        radius = 4.dp.toPx(),
+                                        center = Offset(x, y)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // X-axis time bounds
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            text = series.name,
+                            text = FpsTelemetryRepo.formatDuration(samples.first().t.toLong()),
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurfaceVariant
                         )
-                        if (valueText.isNotEmpty()) {
-                            Text(
-                                text = valueText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
+                        Text(
+                            text = FpsTelemetryRepo.formatDuration(samples.last().t.toLong()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Legend
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tabSeries.forEach { series ->
+                            val valueText = if (activeSampleIdx != null) {
+                                series.values.getOrNull(activeSampleIdx)
+                                    ?.let { String.format(Locale.US, "%.1f %s", it, tabUnit) }
+                                    ?: "—"
+                            } else {
+                                val valid = series.values.filterNotNull()
+                                valid.takeIf { it.isNotEmpty() }
+                                    ?.average()
+                                    ?.let { String.format(Locale.US, "%.1f %s", it, tabUnit) }
+                                    ?: ""
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (series.dashed) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(6.dp)
+                                                .height(3.dp)
+                                                .clip(CircleShape)
+                                                .background(series.color)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(6.dp)
+                                                .height(3.dp)
+                                                .clip(CircleShape)
+                                                .background(series.color)
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(series.color)
+                                    )
+                                }
+                                Text(
+                                    text = series.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                                if (valueText.isNotEmpty()) {
+                                    Text(
+                                        text = valueText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
                     }
                 }
