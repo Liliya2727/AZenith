@@ -31,8 +31,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -135,6 +139,80 @@ fun AppIconImage(
                         .fillMaxSize()
                         .clip(RoundedCornerShape(8.dp))
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun PackageIconImage(
+    packageName: String,
+    contentDescription: String? = null,
+    size: Dp = 48.dp
+) {
+    val context = LocalContext.current
+    val pm = context.packageManager
+    val density = LocalDensity.current
+    val targetSizePx = remember(size, density) {
+        with(density) { size.roundToPx() }
+    }
+
+    var appBitmap by remember(packageName) {
+        mutableStateOf(AppIconCache.get(packageName))
+    }
+    var loadFailed by remember(packageName) { mutableStateOf(false) }
+
+    LaunchedEffect(packageName, targetSizePx) {
+        if (appBitmap == null && !loadFailed) {
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    val appInfo = pm.getApplicationInfo(packageName, 0)
+                    AppIconCache.loadIcon(pm, appInfo, targetSizePx)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (loaded != null) {
+                appBitmap = loaded
+            } else {
+                loadFailed = true
+            }
+        }
+    }
+
+    Box(modifier = Modifier.size(size)) {
+        Crossfade(
+            targetState = appBitmap,
+            animationSpec = tween(durationMillis = 200),
+            label = "PkgIconFade"
+        ) { icon ->
+            when {
+                icon != null -> {
+                    Image(
+                        bitmap = icon,
+                        contentDescription = contentDescription ?: packageName,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                }
+                loadFailed -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = contentDescription ?: packageName,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(size * 0.52f)
+                        )
+                    }
+                }
+                else -> PlaceHolderBox(Modifier.fillMaxSize())
             }
         }
     }
