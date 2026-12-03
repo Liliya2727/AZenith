@@ -1090,6 +1090,30 @@ private fun niceAxisRange(
     return Triple(niceMin, niceMax, step)
 }
 
+private fun computeFrametimeTargetMs(samples: List<TelemetryCsvSample>): Float? {
+    val rrVals = samples.mapNotNull { it.refreshHz }
+    if (rrVals.isEmpty()) return null
+    val avgHz = rrVals.average()
+    val refHz = listOf(30, 60, 90, 120, 144).minBy { abs(it - avgHz) }
+    return 1000f / refHz.toFloat()
+}
+
+private fun chartAxisRange(
+    tab: TelemetryChartTab,
+    validValues: List<Float>
+): Triple<Float, Float, Float> = when (tab) {
+    TelemetryChartTab.LOAD -> Triple(0f, 100f, 25f)
+    TelemetryChartTab.FPS, TelemetryChartTab.POWER -> {
+        val rawMax = max(validValues.maxOrNull() ?: 1f, 1f)
+        niceAxisRange(0f, rawMax, tickCount = 4)
+    }
+    else -> {
+        val rawMin = validValues.minOrNull() ?: 0f
+        val rawMax = validValues.maxOrNull() ?: 1f
+        niceAxisRange(rawMin, rawMax, tickCount = 4)
+    }
+}
+
 private fun chartUnitSuffix(tab: TelemetryChartTab): String = when (tab) {
     TelemetryChartTab.FPS -> "FPS"
     TelemetryChartTab.FRAMETIME -> "ms"
@@ -1246,6 +1270,7 @@ private fun TelemetryTimelineCard(
             val density = LocalDensity.current
             val yLabelStyle = MaterialTheme.typography.labelSmall
             val yLabelColor = colorScheme.onSurfaceVariant
+            val frametimeTargetMs = remember(samples) { computeFrametimeTargetMs(samples) }
 
             Crossfade(
                 targetState = activeTab,
@@ -1257,18 +1282,7 @@ private fun TelemetryTimelineCard(
                 }
                 val tabValid = remember(tabSeries) { tabSeries.flatMap { it.values.filterNotNull() } }
                 val (tabMin, tabMax, tabStep) = remember(tabValid, tab) {
-                    when (tab) {
-                        TelemetryChartTab.LOAD -> Triple(0f, 100f, 25f)
-                        TelemetryChartTab.FPS, TelemetryChartTab.POWER -> {
-                            val rawMax = max(tabValid.maxOrNull() ?: 1f, 1f)
-                            niceAxisRange(0f, rawMax, tickCount = 4)
-                        }
-                        else -> {
-                            val rawMin = tabValid.minOrNull() ?: 0f
-                            val rawMax = tabValid.maxOrNull() ?: 1f
-                            niceAxisRange(rawMin, rawMax, tickCount = 4)
-                        }
-                    }
+                    chartAxisRange(tab, tabValid)
                 }
                 val tickValues = remember(tabMin, tabMax, tabStep) {
                     val count = ((tabMax - tabMin) / tabStep).roundToInt().coerceIn(1, 10)
@@ -1358,6 +1372,17 @@ private fun TelemetryTimelineCard(
                                 textLayoutResult = layoutResult,
                                 color = yLabelColor,
                                 topLeft = Offset(labelX, labelY)
+                            )
+                        }
+
+                        if (tab == TelemetryChartTab.FRAMETIME && frametimeTargetMs != null && frametimeTargetMs in tabMin..tabMax) {
+                            val refY = h - (((frametimeTargetMs - tabMin) / span).coerceIn(0f, 1f) * h)
+                            drawLine(
+                                color = secondaryColor,
+                                start = Offset(plotLeft, refY),
+                                end = Offset(w, refY),
+                                strokeWidth = 1.6.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
                             )
                         }
 
@@ -1467,6 +1492,15 @@ private fun TelemetryTimelineCard(
                     buildChartSeries(samples, tab, primaryColor, secondaryColor, warningColor)
                 }
                 val legendUnit = chartUnitSuffix(tab)
+                val showFrametimeTarget = remember(legendSeries, tab, frametimeTargetMs) {
+                    if (tab != TelemetryChartTab.FRAMETIME || frametimeTargetMs == null) {
+                        false
+                    } else {
+                        val valid = legendSeries.flatMap { it.values.filterNotNull() }
+                        val (minY, maxY, _) = chartAxisRange(tab, valid)
+                        frametimeTargetMs in minY..maxY
+                    }
+                }
 
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -1528,6 +1562,35 @@ private fun TelemetryTimelineCard(
                                     color = colorScheme.onSurface
                                 )
                             }
+                        }
+                    }
+
+                    if (showFrametimeTarget && frametimeTargetMs != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(6.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(secondaryColor)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(6.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(secondaryColor)
+                                )
+                            }
+                            Text(
+                                text = String.format(Locale.US, "Target %.1f ms", frametimeTargetMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
