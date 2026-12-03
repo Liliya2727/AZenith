@@ -266,11 +266,17 @@ fun FpsTelemetryDetailScreen(
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
+                val topBarBgAlpha by animateFloatAsState(
+                    targetValue = if (scrollBehavior.state.overlappedFraction > 0f) 0.92f else 0f,
+                    animationSpec = tween(150),
+                    label = "detailTopBarBgAlpha"
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .gamepadNotFocusable()
                         .appBarFade(MaterialTheme.colorScheme.surface, scrollBehavior.state.overlappedFraction)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = topBarBgAlpha))
                         .statusBarsPadding()
                 ) {
                     TopAppBar(
