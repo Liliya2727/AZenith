@@ -846,6 +846,16 @@ fun MainScreen(fromTileType: String? = null) {
                             FpsTelemetryScreen(navController)
                         }
                     }
+                    composable(
+                        route = "fpstelemetry_detail/{fileBase}",
+                        arguments = listOf(navArgument("fileBase") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val encoded = backStackEntry.arguments?.getString("fileBase").orEmpty()
+                        val fileBase = android.net.Uri.decode(encoded)
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            FpsTelemetryDetailScreen(navController, fileBase)
+                        }
+                    }
                     // One screen for every tab; the scope argument is what keeps a
                     // Tweaks search out of Settings and the other way round.
                     composable(

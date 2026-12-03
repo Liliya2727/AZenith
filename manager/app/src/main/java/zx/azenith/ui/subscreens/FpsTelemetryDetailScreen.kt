@@ -1,0 +1,844 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+
+package zx.azenith.ui.subscreens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Token
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import kotlinx.coroutines.launch
+import zx.azenith.R
+import zx.azenith.ui.component.ConfirmDialogHost
+import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.PackageIconImage
+import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.ScaffoldContainerColor
+import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.SkeletonSettingsList
+import zx.azenith.ui.component.appBarFade
+import zx.azenith.ui.component.gamepadNotFocusable
+import zx.azenith.ui.component.gamepadScreenEntry
+import zx.azenith.ui.component.hazePageSource
+import zx.azenith.ui.component.rememberConfirmDialog
+import zx.azenith.ui.mainscreens.LabelText
+import zx.azenith.ui.mainscreens.SettingsSectionTitle
+import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.theme.azShape
+import zx.azenith.ui.util.FpsTelemetryRepo
+import zx.azenith.ui.util.TelemetryCsvDetail
+import zx.azenith.ui.util.TelemetryCsvSample
+import zx.azenith.ui.util.TelemetrySessionSummary
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private data class TelemetryMetricRow(
+    val label: String,
+    val value: String
+)
+
+private enum class TelemetryChartTab(val label: String) {
+    FPS("FPS"),
+    FRAMETIME("Frame"),
+    THERMAL("Temp"),
+    LOAD("Load"),
+    POWER("Power")
+}
+
+@Composable
+fun FpsTelemetryDetailScreen(
+    navController: NavController,
+    fileBase: String
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+
+    var summary by remember(fileBase) { mutableStateOf<TelemetrySessionSummary?>(null) }
+    var csvDetail by remember(fileBase) { mutableStateOf<TelemetryCsvDetail?>(null) }
+    var isLoading by remember(fileBase) { mutableStateOf(true) }
+
+    LaunchedEffect(fileBase) {
+        isLoading = true
+        summary = FpsTelemetryRepo.loadSessionByBase(context, fileBase)
+        isLoading = false
+        if (summary != null) {
+            csvDetail = FpsTelemetryRepo.loadSessionCsv(fileBase)
+        }
+    }
+
+    val deleteDialog = rememberConfirmDialog(
+        onConfirm = {
+            coroutineScope.launch {
+                FpsTelemetryRepo.deleteSession(fileBase)
+                navController.safePopBackStack()
+            }
+        },
+        onDismiss = {}
+    )
+
+    RegisterGamepadActions(
+        enabled = true,
+        onCloseOverlay = {
+            if (deleteDialog.isShown) {
+                deleteDialog.cancel()
+                true
+            } else {
+                false
+            }
+        },
+        onBack = {
+            navController.safePopBackStack()
+            true
+        },
+        scrollState = listState,
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .gamepadNotFocusable()
+                        .appBarFade(MaterialTheme.colorScheme.surface, scrollBehavior.state.overlappedFraction)
+                        .statusBarsPadding()
+                ) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = summary?.appLabel ?: stringResource(R.string.fps_telemetry_title),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = { navController.safePopBackStack() },
+                                modifier = Modifier.focusProperties { canFocus = false }
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
+                            }
+                        },
+                        actions = {
+                            if (summary != null) {
+                                IconButton(
+                                    onClick = {
+                                        deleteDialog.showConfirm(
+                                            title = context.getString(R.string.fps_telemetry_delete_title),
+                                            content = context.getString(R.string.fps_telemetry_delete_msg),
+                                            confirm = context.getString(R.string.yes),
+                                            dismiss = context.getString(R.string.no)
+                                        )
+                                    },
+                                    modifier = Modifier.focusProperties { canFocus = false }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = stringResource(R.string.fps_telemetry_delete_title)
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent
+                        ),
+                        scrollBehavior = scrollBehavior,
+                        windowInsets = WindowInsets(0, 0, 0, 0)
+                    )
+                }
+            },
+            contentColor = ScaffoldContentColor(),
+            containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
+        ) { innerPadding ->
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 24.dp + navBottom
+            )
+
+            when {
+                isLoading -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().hazePageSource(),
+                        contentPadding = contentPadding
+                    ) {
+                        item { SkeletonSettingsList(rowCount = 4) }
+                    }
+                }
+
+                summary == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazePageSource()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.fps_telemetry_not_found),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                else -> {
+                    val s = summary!!
+                    val csv = csvDetail
+
+                    val frameRows = buildList {
+                        s.fpsActiveAvg?.takeIf { it > 0 }?.let { add(TelemetryMetricRow("Active Avg FPS", "$it FPS")) }
+                        s.fpsAvg?.takeIf { it > 0 && it != s.fpsActiveAvg }?.let { add(TelemetryMetricRow("Overall Avg FPS", "$it FPS")) }
+                        s.fpsActiveMin?.takeIf { it > 0 }?.let { add(TelemetryMetricRow("Active Min FPS", "$it FPS")) }
+                        s.fpsMin?.takeIf { it >= 0 && it != s.fpsActiveMin }?.let { add(TelemetryMetricRow("Overall Min FPS", "$it FPS")) }
+                        s.fpsLow1?.let { add(TelemetryMetricRow("1% Low", String.format(Locale.US, "%.1f FPS", it))) }
+                        s.fpsLow01?.let { add(TelemetryMetricRow("0.1% Low", String.format(Locale.US, "%.1f FPS", it))) }
+                        csv?.avgFtMs?.let { add(TelemetryMetricRow("Avg Frametime", String.format(Locale.US, "%.1f ms", it))) }
+                        csv?.maxFtMs?.let {
+                            val label = if (it >= 500.0) "≥500.0 ms" else String.format(Locale.US, "%.1f ms", it)
+                            add(TelemetryMetricRow("Worst Frametime", label))
+                        }
+                        s.jankCount?.let { add(TelemetryMetricRow("Jank Frames", "$it")) }
+                        csv?.avgRefreshHz?.let { add(TelemetryMetricRow("Refresh Rate", "$it Hz")) }
+                    }
+
+                    val thermalRows = buildList {
+                        s.cpuTempMax?.let { add(TelemetryMetricRow("CPU Peak Temp", String.format(Locale.US, "%.1f °C", it))) }
+                        if (s.batTempStart != null && s.batTempEnd != null) {
+                            add(
+                                TelemetryMetricRow(
+                                    "Battery Temp",
+                                    String.format(Locale.US, "%.1f °C → %.1f °C", s.batTempStart, s.batTempEnd)
+                                )
+                            )
+                        }
+                        s.batTempDelta?.let {
+                            val sign = if (it > 0) "+" else ""
+                            add(TelemetryMetricRow("Battery Temp Delta", String.format(Locale.US, "%s%.1f °C", sign, it)))
+                        }
+                        if (s.batTempMin != null && s.batTempMax != null) {
+                            add(
+                                TelemetryMetricRow(
+                                    "Battery Temp Range",
+                                    String.format(Locale.US, "%.1f °C – %.1f °C", s.batTempMin, s.batTempMax)
+                                )
+                            )
+                        }
+                    }
+
+                    val powerRows = buildList {
+                        s.avgPowerMw?.let {
+                            add(
+                                TelemetryMetricRow(
+                                    "Avg Power",
+                                    String.format(Locale.US, "%.2f W (%d mW)", it / 1000.0, it)
+                                )
+                            )
+                        }
+                        csv?.avgCurrentMa?.let { add(TelemetryMetricRow("Avg Current", "$it mA")) }
+                        csv?.avgVoltageMv?.let { add(TelemetryMetricRow("Avg Voltage", String.format(Locale.US, "%.2f V", it / 1000.0))) }
+                        if (csv?.batLevelStart != null && csv.batLevelEnd != null) {
+                            val diff = csv.batLevelEnd - csv.batLevelStart
+                            val diffStr = if (diff != 0) " ($diff%)" else ""
+                            add(TelemetryMetricRow("Battery Level", "${csv.batLevelStart}% → ${csv.batLevelEnd}%$diffStr"))
+                        }
+                    }
+
+                    val hardwareRows = buildList {
+                        csv?.avgCpuLoad?.let { add(TelemetryMetricRow("Avg CPU Load", "$it%")) }
+                        csv?.avgGpuLoad?.let { add(TelemetryMetricRow("Avg GPU Load", "$it%")) }
+                        if (csv?.avgGpuFreqMhz != null) {
+                            val peakPart = csv.peakGpuFreqMhz?.let { " (peak $it MHz)" } ?: ""
+                            add(TelemetryMetricRow("GPU Frequency", "${csv.avgGpuFreqMhz} MHz$peakPart"))
+                        }
+                        csv?.avgCpuFreqLMhz?.let { add(TelemetryMetricRow("CPU Little Cluster", "$it MHz")) }
+                        csv?.avgCpuFreqMMhz?.let { add(TelemetryMetricRow("CPU Mid Cluster", "$it MHz")) }
+                        csv?.avgCpuFreqBMhz?.let { add(TelemetryMetricRow("CPU Big Cluster", "$it MHz")) }
+                    }
+
+                    val profileLabel = FpsTelemetryRepo.formatProfileLabel(s.profile)
+                    val stopReasonLabel = FpsTelemetryRepo.formatStopReason(s.stopReason)
+                    val startTimeLabel = FpsTelemetryRepo.formatTimestamp(s.startEpochSec)
+
+                    val sessionRows = buildList {
+                        if (profileLabel.isNotEmpty()) add(TelemetryMetricRow("Profile Mode", profileLabel))
+                        if (s.durationSec > 0L) add(TelemetryMetricRow("Duration", FpsTelemetryRepo.formatDuration(s.durationSec)))
+                        if (startTimeLabel.isNotEmpty()) add(TelemetryMetricRow("Recorded At", startTimeLabel))
+                        if (stopReasonLabel.isNotEmpty()) add(TelemetryMetricRow("Stop Reason", stopReasonLabel))
+                        if (s.incomplete) add(TelemetryMetricRow("Status", "Incomplete (recovered)"))
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazePageSource()
+                            .gamepadScreenEntry(scopeKey = "subscreen:fps_telemetry_detail"),
+                        contentPadding = contentPadding
+                    ) {
+                        item(key = "hero") {
+                            TelemetryHeroCard(session = s, profileLabel = profileLabel)
+                        }
+
+                        if (csv != null && csv.samples.size >= 2) {
+                            val availableTabs = availableChartTabs(csv.samples)
+                            if (availableTabs.isNotEmpty()) {
+                                item(key = "timeline_title") {
+                                    SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_timeline))
+                                }
+                                item(key = "timeline_chart") {
+                                    TelemetryTimelineCard(
+                                        samples = csv.samples,
+                                        availableTabs = availableTabs
+                                    )
+                                }
+                            }
+                        }
+
+                        if (frameRows.isNotEmpty()) {
+                            item(key = "frame_title") {
+                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_framerate))
+                            }
+                            item(key = "frame_list") {
+                                TelemetryMetricSection(rows = frameRows)
+                            }
+                        }
+
+                        if (thermalRows.isNotEmpty()) {
+                            item(key = "thermal_title") {
+                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_thermals))
+                            }
+                            item(key = "thermal_list") {
+                                TelemetryMetricSection(rows = thermalRows)
+                            }
+                        }
+
+                        if (powerRows.isNotEmpty()) {
+                            item(key = "power_title") {
+                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_power))
+                            }
+                            item(key = "power_list") {
+                                TelemetryMetricSection(rows = powerRows)
+                            }
+                        }
+
+                        if (hardwareRows.isNotEmpty()) {
+                            item(key = "hw_title") {
+                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_hardware))
+                            }
+                            item(key = "hw_list") {
+                                TelemetryMetricSection(rows = hardwareRows)
+                            }
+                        }
+
+                        if (sessionRows.isNotEmpty()) {
+                            item(key = "session_title") {
+                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_session))
+                            }
+                            item(key = "session_list") {
+                                TelemetryMetricSection(rows = sessionRows)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ConfirmDialogHost(handle = deleteDialog)
+    }
+}
+
+@Composable
+private fun TelemetryHeroCard(
+    session: TelemetrySessionSummary,
+    profileLabel: String
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val ratingLabel = telemetryRatingLabel(session.rating)
+    val ratingColor = telemetryRatingColor(session.rating)
+    val timestamp = FpsTelemetryRepo.formatTimestamp(session.startEpochSec)
+    val duration = FpsTelemetryRepo.formatDuration(session.durationSec)
+
+    val highlights = buildList {
+        session.primaryFpsAvg?.let { add("AVG $it FPS") }
+        session.fpsLow1?.let { add(String.format(Locale.US, "1%% Low %.1f", it)) }
+        session.jankCount?.let { add("$it jank") }
+    }
+
+    Surface(
+        shape = azShape(26.dp),
+        color = colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                PackageIconImage(
+                    packageName = session.pkg,
+                    contentDescription = session.appLabel,
+                    size = 56.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = session.appLabel,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = session.pkg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = listOf(timestamp, duration).filter { it.isNotEmpty() }.joinToString(" · ")
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            // Assessment rating + profile banner
+            Surface(
+                shape = azShape(18.dp),
+                color = ratingColor.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(ratingColor.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = null,
+                                tint = ratingColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = ratingLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ratingColor
+                            )
+                            if (highlights.isNotEmpty()) {
+                                Text(
+                                    text = highlights.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    if (profileLabel.isNotEmpty()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.primaryContainer
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Token,
+                                    contentDescription = null,
+                                    tint = colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = profileLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (session.incomplete) {
+                Row {
+                    LabelText(
+                        text = stringResource(R.string.fps_telemetry_incomplete),
+                        color = colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryMetricSection(rows: List<TelemetryMetricRow>) {
+    ExpressiveList(
+        content = rows.map { row ->
+            {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = row.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = row.value,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    )
+}
+
+private fun availableChartTabs(samples: List<TelemetryCsvSample>): List<TelemetryChartTab> {
+    return buildList {
+        if (samples.any { it.fps != null }) add(TelemetryChartTab.FPS)
+        if (samples.any { it.ftAvg != null || it.ftMax != null }) add(TelemetryChartTab.FRAMETIME)
+        if (samples.any { it.cpuTemp != null || it.batTemp != null }) add(TelemetryChartTab.THERMAL)
+        if (samples.any { it.cpuLoad != null || it.gpuLoad != null }) add(TelemetryChartTab.LOAD)
+        if (samples.any { it.currentMa != null && it.voltageMv != null }) add(TelemetryChartTab.POWER)
+    }
+}
+
+@Composable
+private fun TelemetryTimelineCard(
+    samples: List<TelemetryCsvSample>,
+    availableTabs: List<TelemetryChartTab>
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var selectedTabIndex by remember(availableTabs) { mutableIntStateOf(0) }
+    val activeTab = availableTabs[selectedTabIndex.coerceIn(0, availableTabs.lastIndex)]
+    var scrubIndex by remember(activeTab) { mutableStateOf<Int?>(null) }
+
+    val primarySeries: List<Float?> = remember(samples, activeTab) {
+        when (activeTab) {
+            TelemetryChartTab.FPS -> samples.map { it.fps }
+            TelemetryChartTab.FRAMETIME -> samples.map { it.ftAvg }
+            TelemetryChartTab.THERMAL -> samples.map { it.cpuTemp ?: it.batTemp }
+            TelemetryChartTab.LOAD -> samples.map { it.cpuLoad ?: it.gpuLoad }
+            TelemetryChartTab.POWER -> samples.map { s ->
+                if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
+            }
+        }
+    }
+
+    val validValues = remember(primarySeries) { primarySeries.filterNotNull() }
+    val minVal = remember(validValues, activeTab) {
+        when (activeTab) {
+            TelemetryChartTab.FPS, TelemetryChartTab.LOAD, TelemetryChartTab.POWER -> 0f
+            else -> (validValues.minOrNull() ?: 0f) * 0.9f
+        }
+    }
+    val maxVal = remember(validValues, activeTab) {
+        val rawMax = validValues.maxOrNull() ?: 1f
+        when (activeTab) {
+            TelemetryChartTab.LOAD -> 100f
+            else -> max(rawMax * 1.1f, minVal + 1f)
+        }
+    }
+
+    val unitSuffix = when (activeTab) {
+        TelemetryChartTab.FPS -> "FPS"
+        TelemetryChartTab.FRAMETIME -> "ms"
+        TelemetryChartTab.THERMAL -> "°C"
+        TelemetryChartTab.LOAD -> "%"
+        TelemetryChartTab.POWER -> "W"
+    }
+
+    Surface(
+        shape = azShape(26.dp),
+        color = colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (availableTabs.size > 1) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    availableTabs.forEachIndexed { index, tab ->
+                        SegmentedButton(
+                            selected = index == selectedTabIndex,
+                            onClick = { selectedTabIndex = index },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = availableTabs.size),
+                            icon = {}
+                        ) {
+                            Text(
+                                text = tab.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live scrub or summary header
+            val activeSampleIdx = scrubIndex?.coerceIn(0, samples.lastIndex)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val readout = if (activeSampleIdx != null) {
+                    val v = primarySeries[activeSampleIdx]
+                    val tStr = FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())
+                    val vStr = v?.let { String.format(Locale.US, "%.1f %s", it, unitSuffix) } ?: "—"
+                    "$tStr · $vStr"
+                } else {
+                    val avg = validValues.takeIf { it.isNotEmpty() }?.average()
+                    avg?.let { String.format(Locale.US, "Avg %.1f %s", it, unitSuffix) } ?: ""
+                }
+                Text(
+                    text = readout,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.primary
+                )
+                Text(
+                    text = String.format(Locale.US, "Peak %.0f %s", validValues.maxOrNull() ?: 0f, unitSuffix),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+
+            val lineColor = colorScheme.primary
+            val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
+            val crosshairColor = colorScheme.tertiary
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(150.dp)
+                    .pointerInput(samples) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            scrubIndex = (frac * (samples.size - 1)).roundToInt()
+                        }
+                    }
+                    .pointerInput(samples) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { scrubIndex = null },
+                            onDragCancel = { scrubIndex = null }
+                        ) { change, _ ->
+                            val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            scrubIndex = (frac * (samples.size - 1)).roundToInt()
+                        }
+                    }
+            ) {
+                val w = size.width
+                val h = size.height
+                val span = (maxVal - minVal).coerceAtLeast(0.01f)
+
+                // Horizontal reference grid lines
+                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                for (step in 1..3) {
+                    val y = h * (step / 4f)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = dash
+                    )
+                }
+
+                val path = Path()
+                val fillPath = Path()
+                var started = false
+                var firstX = 0f
+                var lastX = 0f
+
+                for (i in primarySeries.indices) {
+                    val v = primarySeries[i] ?: continue
+                    val x = if (primarySeries.size == 1) w / 2f else (i.toFloat() / (primarySeries.size - 1)) * w
+                    val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
+                    if (!started) {
+                        path.moveTo(x, y)
+                        fillPath.moveTo(x, h)
+                        fillPath.lineTo(x, y)
+                        firstX = x
+                        started = true
+                    } else {
+                        path.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                    lastX = x
+                }
+
+                if (started) {
+                    fillPath.lineTo(lastX, h)
+                    fillPath.lineTo(firstX, h)
+                    fillPath.close()
+
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)
+                        )
+                    )
+                    drawPath(
+                        path = path,
+                        color = lineColor,
+                        style = Stroke(
+                            width = 2.2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
+
+                activeSampleIdx?.let { idx ->
+                    val x = if (samples.size == 1) w / 2f else (idx.toFloat() / (samples.size - 1)) * w
+                    drawLine(
+                        color = crosshairColor,
+                        start = Offset(x, 0f),
+                        end = Offset(x, h),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+                    primarySeries[idx]?.let { v ->
+                        val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
+                        drawCircle(
+                            color = crosshairColor,
+                            radius = 4.5.dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
