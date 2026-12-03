@@ -21,8 +21,6 @@ package zx.azenith.ui.subscreens
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -102,6 +100,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import kotlinx.coroutines.delay
 import zx.azenith.R
 import zx.azenith.ui.component.AZenithSheetContent
 import zx.azenith.ui.component.ExpressiveList
@@ -144,15 +143,33 @@ fun FpsTelemetryScreen(
     var isSearchMode by remember { mutableStateOf(false) }
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
     var requestHideSortSheet by rememberSaveable { mutableStateOf(false) }
+    var showSkeleton by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.loadSessions(context)
     }
 
+    LaunchedEffect(viewModel.isLoading) {
+        if (viewModel.isLoading) {
+            delay(120)
+            showSkeleton = true
+        } else {
+            showSkeleton = false
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
+        var wasPaused = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && !viewModel.isLoading) {
-                viewModel.loadSessions(context)
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> wasPaused = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (wasPaused && !viewModel.isLoading) {
+                        wasPaused = false
+                        viewModel.loadSessions(context)
+                    }
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -251,79 +268,92 @@ fun FpsTelemetryScreen(
                     bottom = 16.dp + navBottomPadding
                 )
 
-                when {
-                    viewModel.isLoading -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = contentPadding,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            item { SkeletonSettingsList(rowCount = 4) }
-                        }
-                    }
+                val bodyPhase = when {
+                    viewModel.isLoading && showSkeleton -> 1
+                    viewModel.isLoading -> 0
+                    groups.isEmpty() -> 2
+                    else -> 3
+                }
 
-                    groups.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(
-                                    top = innerPadding.calculateTopPadding(),
-                                    start = 32.dp,
-                                    end = 32.dp,
-                                    bottom = navBottomPadding
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                AnimatedContent(
+                    targetState = bodyPhase,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                    },
+                    label = "telemetry_body_transition"
+                ) { phase ->
+                    when (phase) {
+                        0 -> {
+                            Box(modifier = Modifier.fillMaxSize())
+                        }
+
+                        1 -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = contentPadding,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(80.dp)
-                                        .clip(azShape(26.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.QueryStats,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Text(
-                                    text = stringResource(
-                                        if (viewModel.searchTextFieldValue.text.isNotBlank())
-                                            R.string.fps_telemetry_no_matches
-                                        else
-                                            R.string.fps_telemetry_empty_title
+                                item { SkeletonSettingsList(rowCount = 4) }
+                            }
+                        }
+
+                        2 -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        top = innerPadding.calculateTopPadding(),
+                                        start = 32.dp,
+                                        end = 32.dp,
+                                        bottom = navBottomPadding
                                     ),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center
-                                )
-                                if (viewModel.searchTextFieldValue.text.isBlank()) {
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(80.dp)
+                                            .clip(azShape(26.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QueryStats,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(40.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(20.dp))
                                     Text(
-                                        text = stringResource(R.string.fps_telemetry_empty_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = stringResource(
+                                            if (viewModel.searchTextFieldValue.text.isNotBlank())
+                                                R.string.fps_telemetry_no_matches
+                                            else
+                                                R.string.fps_telemetry_empty_title
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center
                                     )
+                                    if (viewModel.searchTextFieldValue.text.isBlank()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.fps_telemetry_empty_desc),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    else -> {
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(animationSpec = spring(stiffness = 400f)),
-                            exit = fadeOut(animationSpec = spring(stiffness = 500f))
-                        ) {
+                        else -> {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier

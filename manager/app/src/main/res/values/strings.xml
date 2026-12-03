@@ -125,7 +125,7 @@
     <string name="fps_telemetry_sort_asc">Ascending</string>
     <string name="fps_telemetry_sort_desc">Descending</string>
     <string name="fps_telemetry_empty_title">No recordings yet</string>
-    <string name="fps_telemetry_empty_desc">Recorded framerate sessions from /data/adb/.config/AZenith/frameratedata will appear here.</string>
+    <string name="fps_telemetry_empty_desc">Recorded framerate sessions will appear here.</string>
     <string name="fps_telemetry_no_matches">No matching apps found</string>
     <string name="fps_telemetry_sessions_count">%1$d sessions</string>
     <string name="fps_telemetry_session_single">1 session</string>
