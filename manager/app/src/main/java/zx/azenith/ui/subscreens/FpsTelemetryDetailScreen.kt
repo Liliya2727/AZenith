@@ -23,14 +23,18 @@
 package zx.azenith.ui.subscreens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -89,10 +93,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -439,47 +445,62 @@ fun FpsTelemetryDetailScreen(
                         }
 
                         if (frameRows.isNotEmpty()) {
-                            item(key = "frame_title") {
-                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_framerate))
-                            }
-                            item(key = "frame_list") {
-                                TelemetryMetricSection(rows = frameRows)
+                            item(key = "frame") {
+                                TelemetryCollapsibleSection(
+                                    title = stringResource(R.string.fps_telemetry_section_framerate),
+                                    key = "frame",
+                                    defaultExpanded = true
+                                ) {
+                                    TelemetryMetricSection(rows = frameRows)
+                                }
                             }
                         }
 
                         if (thermalRows.isNotEmpty()) {
-                            item(key = "thermal_title") {
-                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_thermals))
-                            }
-                            item(key = "thermal_list") {
-                                TelemetryMetricSection(rows = thermalRows)
+                            item(key = "thermal") {
+                                TelemetryCollapsibleSection(
+                                    title = stringResource(R.string.fps_telemetry_section_thermals),
+                                    key = "thermal",
+                                    defaultExpanded = true
+                                ) {
+                                    TelemetryMetricSection(rows = thermalRows)
+                                }
                             }
                         }
 
                         if (powerRows.isNotEmpty()) {
-                            item(key = "power_title") {
-                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_power))
-                            }
-                            item(key = "power_list") {
-                                TelemetryMetricSection(rows = powerRows)
+                            item(key = "power") {
+                                TelemetryCollapsibleSection(
+                                    title = stringResource(R.string.fps_telemetry_section_power),
+                                    key = "power",
+                                    defaultExpanded = true
+                                ) {
+                                    TelemetryMetricSection(rows = powerRows)
+                                }
                             }
                         }
 
                         if (hardwareRows.isNotEmpty()) {
-                            item(key = "hw_title") {
-                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_hardware))
-                            }
-                            item(key = "hw_list") {
-                                TelemetryMetricSection(rows = hardwareRows)
+                            item(key = "hw") {
+                                TelemetryCollapsibleSection(
+                                    title = stringResource(R.string.fps_telemetry_section_hardware),
+                                    key = "hw",
+                                    defaultExpanded = false
+                                ) {
+                                    TelemetryMetricSection(rows = hardwareRows)
+                                }
                             }
                         }
 
                         if (sessionRows.isNotEmpty()) {
-                            item(key = "session_title") {
-                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_session))
-                            }
-                            item(key = "session_list") {
-                                TelemetryMetricSection(rows = sessionRows)
+                            item(key = "session") {
+                                TelemetryCollapsibleSection(
+                                    title = stringResource(R.string.fps_telemetry_section_session),
+                                    key = "session",
+                                    defaultExpanded = false
+                                ) {
+                                    TelemetryMetricSection(rows = sessionRows)
+                                }
                             }
                         }
                     }
@@ -690,6 +711,58 @@ private fun TelemetryHeroCard(
     }
 
     ExpressiveList(content = sections)
+}
+
+@Composable
+private fun TelemetryCollapsibleSection(
+    title: String,
+    key: String,
+    defaultExpanded: Boolean,
+    content: @Composable () -> Unit
+) {
+    var expanded by rememberSaveable(key) { mutableStateOf(defaultExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(250),
+        label = "sectionChevronRotation"
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 4.dp)
+                .clip(azShape(14.dp))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(chevronRotation)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
+    }
 }
 
 @Composable
