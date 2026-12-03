@@ -71,7 +71,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Token
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -580,77 +579,53 @@ private fun TelemetryHeroCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val meta = listOf(timestamp, duration).filter { it.isNotEmpty() }.joinToString(" · ")
+                        val meta = listOf(profileLabel, timestamp, duration).filter { it.isNotEmpty() }.joinToString(" · ")
                         if (meta.isNotEmpty()) {
                             Text(
                                 text = meta,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                         }
                     }
-                }
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Assessment rating pill
+                    // Compact assessment rating pill
                     Surface(
                         shape = CircleShape,
                         color = ratingColor.copy(alpha = 0.14f)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = ratingIcon,
                                 contentDescription = null,
                                 tint = ratingColor,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = ratingLabel,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = ratingColor
+                                color = ratingColor,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
+                }
 
-                    // Profile mode pill
-                    if (profileLabel.isNotEmpty()) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colorScheme.primaryContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Token,
-                                    contentDescription = null,
-                                    tint = colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = profileLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
-
-                    // Incomplete badge pill
-                    if (session.incomplete) {
+                if (session.incomplete) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Incomplete badge pill
                         Surface(
                             shape = CircleShape,
                             color = colorScheme.errorContainer
