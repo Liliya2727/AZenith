@@ -158,6 +158,13 @@ private data class TelemetryMetricRow(
     val valueColor: Color? = null
 )
 
+private data class TelemetryTile(
+    val label: String,
+    val value: String,
+    val unit: String? = null,
+    val valueColor: Color? = null
+)
+
 private enum class TelemetryChartTab(
     val label: String,
     val description: String,
@@ -339,24 +346,37 @@ fun FpsTelemetryDetailScreen(
                     val s = summary!!
                     val csv = csvDetail
 
+                    val frameAvgForTile = s.fpsActiveAvg?.takeIf { it > 0 } ?: s.fpsAvg?.takeIf { it > 0 }
+                    val frameTiles = buildList {
+                        frameAvgForTile?.let { add(TelemetryTile("Avg FPS", "$it", "FPS")) }
+                        s.fpsLow1?.let { add(TelemetryTile("1% Low", String.format(Locale.US, "%.1f", it), "FPS")) }
+                        csv?.avgFtMs?.let { add(TelemetryTile("Avg Frametime", String.format(Locale.US, "%.1f", it), "ms")) }
+                        s.jankCount?.let { add(TelemetryTile("Jank Frames", "$it")) }
+                    }
+
                     val frameRows = buildList {
-                        s.fpsActiveAvg?.takeIf { it > 0 }?.let { add(TelemetryMetricRow("Active Avg FPS", "$it FPS")) }
-                        s.fpsAvg?.takeIf { it > 0 && it != s.fpsActiveAvg }?.let { add(TelemetryMetricRow("Overall Avg FPS", "$it FPS")) }
+                        s.fpsAvg?.takeIf { it > 0 && s.fpsActiveAvg != null && s.fpsActiveAvg > 0 && it != s.fpsActiveAvg }?.let {
+                            add(TelemetryMetricRow("Overall Avg FPS", "$it FPS"))
+                        }
                         s.fpsActiveMin?.takeIf { it > 0 }?.let { add(TelemetryMetricRow("Active Min FPS", "$it FPS")) }
                         s.fpsMin?.takeIf { it >= 0 && it != s.fpsActiveMin }?.let { add(TelemetryMetricRow("Overall Min FPS", "$it FPS")) }
-                        s.fpsLow1?.let { add(TelemetryMetricRow("1% Low", String.format(Locale.US, "%.1f FPS", it))) }
                         s.fpsLow01?.let { add(TelemetryMetricRow("0.1% Low", String.format(Locale.US, "%.1f FPS", it))) }
-                        csv?.avgFtMs?.let { add(TelemetryMetricRow("Avg Frametime", String.format(Locale.US, "%.1f ms", it))) }
                         csv?.maxFtMs?.let {
                             val label = if (it >= 500.0) "≥500.0 ms" else String.format(Locale.US, "%.1f ms", it)
                             add(TelemetryMetricRow("Worst Frametime", label))
                         }
-                        s.jankCount?.let { add(TelemetryMetricRow("Jank Frames", "$it")) }
                         csv?.avgRefreshHz?.let { add(TelemetryMetricRow("Refresh Rate", "$it Hz")) }
                     }
 
+                    val thermalPowerTiles = buildList {
+                        s.cpuTempMax?.let { add(TelemetryTile("CPU Peak Temp", String.format(Locale.US, "%.1f", it), "°C")) }
+                        s.avgPowerMw?.let { add(TelemetryTile("Avg Power", String.format(Locale.US, "%.2f", it / 1000.0), "W")) }
+                        if (csv?.batLevelStart != null && csv.batLevelEnd != null) {
+                            add(TelemetryTile("Battery Level", "${csv.batLevelStart}% → ${csv.batLevelEnd}%"))
+                        }
+                    }
+
                     val thermalRows = buildList {
-                        s.cpuTempMax?.let { add(TelemetryMetricRow("CPU Peak Temp", String.format(Locale.US, "%.1f °C", it))) }
                         if (s.batTempStart != null && s.batTempEnd != null) {
                             add(
                                 TelemetryMetricRow(
@@ -391,21 +411,8 @@ fun FpsTelemetryDetailScreen(
                     }
 
                     val powerRows = buildList {
-                        s.avgPowerMw?.let {
-                            add(
-                                TelemetryMetricRow(
-                                    "Avg Power",
-                                    String.format(Locale.US, "%.2f W (%d mW)", it / 1000.0, it)
-                                )
-                            )
-                        }
                         csv?.avgCurrentMa?.let { add(TelemetryMetricRow("Avg Current", "$it mA")) }
                         csv?.avgVoltageMv?.let { add(TelemetryMetricRow("Avg Voltage", String.format(Locale.US, "%.2f V", it / 1000.0))) }
-                        if (csv?.batLevelStart != null && csv.batLevelEnd != null) {
-                            val diff = csv.batLevelEnd - csv.batLevelStart
-                            val diffStr = if (diff != 0) " ($diff%)" else ""
-                            add(TelemetryMetricRow("Battery Level", "${csv.batLevelStart}% → ${csv.batLevelEnd}%$diffStr"))
-                        }
                     }
 
                     val cpuClusters = buildList {
@@ -481,27 +488,43 @@ fun FpsTelemetryDetailScreen(
                             }
                         }
 
-                        if (frameRows.isNotEmpty()) {
+                        if (frameTiles.isNotEmpty() || frameRows.isNotEmpty()) {
                             item(key = "frame") {
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_framerate),
                                     key = "frame",
                                     defaultExpanded = true
                                 ) {
-                                    TelemetryMetricSection(rows = frameRows)
+                                    if (frameTiles.isNotEmpty()) {
+                                        TelemetryTileGrid(tiles = frameTiles)
+                                    }
+                                    if (frameTiles.isNotEmpty() && frameRows.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                    if (frameRows.isNotEmpty()) {
+                                        TelemetryMetricSection(rows = frameRows)
+                                    }
                                 }
                             }
                         }
 
                         val thermalPowerRows = thermalRows + powerRows
-                        if (thermalPowerRows.isNotEmpty()) {
+                        if (thermalPowerTiles.isNotEmpty() || thermalPowerRows.isNotEmpty()) {
                             item(key = "thermal_power") {
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_thermal_power),
                                     key = "thermal_power",
                                     defaultExpanded = true
                                 ) {
-                                    TelemetryMetricSection(rows = thermalPowerRows)
+                                    if (thermalPowerTiles.isNotEmpty()) {
+                                        TelemetryTileGrid(tiles = thermalPowerTiles)
+                                    }
+                                    if (thermalPowerTiles.isNotEmpty() && thermalPowerRows.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                    if (thermalPowerRows.isNotEmpty()) {
+                                        TelemetryMetricSection(rows = thermalPowerRows)
+                                    }
                                 }
                             }
                         }
@@ -793,6 +816,68 @@ private fun TelemetryCollapsibleSection(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryTileGrid(tiles: List<TelemetryTile>) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        tiles.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pair.forEach { tile ->
+                    Surface(
+                        shape = azShape(20.dp),
+                        color = colorScheme.surfaceContainerLow,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = tile.value,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tile.valueColor ?: colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (tile.unit != null) {
+                                    Text(
+                                        text = tile.unit,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(bottom = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = tile.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
