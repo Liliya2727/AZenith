@@ -365,9 +365,7 @@ fun FpsTelemetryScreen(
                                     item(key = "header_${group.pkg}") {
                                         TelemetryPackageSectionHeader(
                                             appLabel = group.appLabel,
-                                            pkg = group.pkg,
                                             sessionCount = group.sessions.size,
-                                            totalDurationSec = group.totalDurationSec,
                                             isFirst = groupIdx == 0
                                         )
                                     }
@@ -551,9 +549,7 @@ private fun FpsTelemetryTopAppBar(
 @Composable
 private fun TelemetryPackageSectionHeader(
     appLabel: String,
-    pkg: String,
     sessionCount: Int,
-    totalDurationSec: Long,
     isFirst: Boolean
 ) {
     Row(
@@ -568,32 +564,22 @@ private fun TelemetryPackageSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = appLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (pkg != appLabel) {
-                Text(
-                    text = pkg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        Text(
+            text = appLabel,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         val countLabel = if (sessionCount == 1) {
             stringResource(R.string.fps_telemetry_session_single)
         } else {
             stringResource(R.string.fps_telemetry_sessions_count, sessionCount)
         }
         Text(
-            text = "$countLabel · ${FpsTelemetryRepo.formatDuration(totalDurationSec)}",
+            text = countLabel,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp)
