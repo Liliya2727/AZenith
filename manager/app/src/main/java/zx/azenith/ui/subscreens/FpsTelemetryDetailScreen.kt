@@ -80,6 +80,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -152,7 +153,9 @@ import kotlin.math.roundToInt
 
 private data class TelemetryMetricRow(
     val label: String,
-    val value: String
+    val value: String,
+    val progress: Float? = null,
+    val valueColor: Color? = null
 )
 
 private enum class TelemetryChartTab(
@@ -364,7 +367,18 @@ fun FpsTelemetryDetailScreen(
                         }
                         s.batTempDelta?.let {
                             val sign = if (it > 0) "+" else ""
-                            add(TelemetryMetricRow("Battery Temp Delta", String.format(Locale.US, "%s%.1f °C", sign, it)))
+                            val deltaColor = when {
+                                it > 0.0 -> Color(0xFFFF9800)
+                                it < 0.0 -> Color(0xFF4CAF50)
+                                else -> null
+                            }
+                            add(
+                                TelemetryMetricRow(
+                                    label = "Battery Temp Delta",
+                                    value = String.format(Locale.US, "%s%.1f °C", sign, it),
+                                    valueColor = deltaColor
+                                )
+                            )
                         }
                         if (s.batTempMin != null && s.batTempMax != null) {
                             add(
@@ -394,16 +408,39 @@ fun FpsTelemetryDetailScreen(
                         }
                     }
 
+                    val cpuClusters = buildList {
+                        csv?.avgCpuFreqLMhz?.let { add("Little" to "$it MHz") }
+                        csv?.avgCpuFreqMMhz?.let { add("Mid" to "$it MHz") }
+                        csv?.avgCpuFreqBMhz?.let { add("Big" to "$it MHz") }
+                    }
+
                     val hardwareRows = buildList {
-                        csv?.avgCpuLoad?.let { add(TelemetryMetricRow("Avg CPU Load", "$it%")) }
-                        csv?.avgGpuLoad?.let { add(TelemetryMetricRow("Avg GPU Load", "$it%")) }
+                        csv?.avgCpuLoad?.let {
+                            add(
+                                TelemetryMetricRow(
+                                    label = "Avg CPU Load",
+                                    value = "$it%",
+                                    progress = (it / 100f).coerceIn(0f, 1f)
+                                )
+                            )
+                        }
+                        csv?.avgGpuLoad?.let {
+                            add(
+                                TelemetryMetricRow(
+                                    label = "Avg GPU Load",
+                                    value = "$it%",
+                                    progress = (it / 100f).coerceIn(0f, 1f)
+                                )
+                            )
+                        }
                         if (csv?.avgGpuFreqMhz != null) {
                             val peakPart = csv.peakGpuFreqMhz?.let { " (peak $it MHz)" } ?: ""
                             add(TelemetryMetricRow("GPU Frequency", "${csv.avgGpuFreqMhz} MHz$peakPart"))
                         }
-                        csv?.avgCpuFreqLMhz?.let { add(TelemetryMetricRow("CPU Little Cluster", "$it MHz")) }
-                        csv?.avgCpuFreqMMhz?.let { add(TelemetryMetricRow("CPU Mid Cluster", "$it MHz")) }
-                        csv?.avgCpuFreqBMhz?.let { add(TelemetryMetricRow("CPU Big Cluster", "$it MHz")) }
+                        if (cpuClusters.size == 1) {
+                            val (clusterName, freq) = cpuClusters.first()
+                            add(TelemetryMetricRow("CPU $clusterName Cluster", freq))
+                        }
                     }
 
                     val profileLabel = FpsTelemetryRepo.formatProfileLabel(s.profile)
@@ -469,14 +506,21 @@ fun FpsTelemetryDetailScreen(
                             }
                         }
 
-                        if (hardwareRows.isNotEmpty()) {
+                        if (hardwareRows.isNotEmpty() || cpuClusters.size >= 2) {
                             item(key = "hw") {
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_hardware),
                                     key = "hw",
                                     defaultExpanded = false
                                 ) {
-                                    TelemetryMetricSection(rows = hardwareRows)
+                                    TelemetryMetricSection(
+                                        rows = hardwareRows,
+                                        extraItems = if (cpuClusters.size >= 2) {
+                                            listOf { TelemetryClusterRow(clusters = cpuClusters) }
+                                        } else {
+                                            emptyList()
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -755,21 +799,28 @@ private fun TelemetryCollapsibleSection(
 }
 
 @Composable
-private fun TelemetryMetricSection(rows: List<TelemetryMetricRow>) {
-    ExpressiveList(
-        content = rows.map { row ->
-            {
+private fun TelemetryMetricSection(
+    rows: List<TelemetryMetricRow>,
+    extraItems: List<@Composable () -> Unit> = emptyList()
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val rowItems: List<@Composable () -> Unit> = rows.map { row ->
+        {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = row.label,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -777,12 +828,69 @@ private fun TelemetryMetricSection(rows: List<TelemetryMetricRow>) {
                         text = row.value,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = row.valueColor ?: colorScheme.onSurface
+                    )
+                }
+
+                row.progress?.let { fraction ->
+                    val pct = fraction * 100f
+                    val indicatorColor = when {
+                        pct > 90f -> colorScheme.error
+                        pct >= 70f -> Color(0xFFFF9800)
+                        else -> colorScheme.primary
+                    }
+                    LinearProgressIndicator(
+                        progress = { fraction.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape),
+                        color = indicatorColor,
+                        trackColor = colorScheme.surfaceContainerHighest,
+                        drawStopIndicator = {}
                     )
                 }
             }
         }
-    )
+    }
+
+    ExpressiveList(content = rowItems + extraItems)
+}
+
+@Composable
+private fun TelemetryClusterRow(clusters: List<Pair<String, String>>) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        clusters.forEach { (label, freq) ->
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = freq,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 private fun availableChartTabs(samples: List<TelemetryCsvSample>): List<TelemetryChartTab> {
