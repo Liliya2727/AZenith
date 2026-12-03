@@ -111,7 +111,6 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.AZenithSheet
-import zx.azenith.ui.component.BlurCrossfadeDurationMillis
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.ConfirmDialogHost
 import zx.azenith.ui.component.ExpressiveList
@@ -708,6 +707,73 @@ private fun availableChartTabs(samples: List<TelemetryCsvSample>): List<Telemetr
     }
 }
 
+private fun buildChartSeries(
+    samples: List<TelemetryCsvSample>,
+    tab: TelemetryChartTab,
+    primaryColor: Color,
+    secondaryColor: Color,
+    warningColor: Color
+): List<ChartSeries> = buildList {
+    when (tab) {
+        TelemetryChartTab.FPS -> {
+            val fpsVals = samples.map { it.fps }
+            if (fpsVals.any { it != null }) {
+                add(ChartSeries("FPS", fpsVals, primaryColor, dashed = false))
+            }
+            val rrVals = samples.map { it.refreshHz }
+            if (rrVals.any { it != null }) {
+                add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true))
+            }
+        }
+        TelemetryChartTab.FRAMETIME -> {
+            val avgVals = samples.map { it.ftAvg }
+            if (avgVals.any { it != null }) {
+                add(ChartSeries("Avg Frametime", avgVals, primaryColor, dashed = false))
+            }
+            val maxVals = samples.map { it.ftMax }
+            if (maxVals.any { it != null }) {
+                add(ChartSeries("Peak Frametime", maxVals, warningColor, dashed = false))
+            }
+        }
+        TelemetryChartTab.THERMAL -> {
+            val cpuVals = samples.map { it.cpuTemp }
+            if (cpuVals.any { it != null }) {
+                add(ChartSeries("CPU Temp", cpuVals, primaryColor, dashed = false))
+            }
+            val batVals = samples.map { it.batTemp }
+            if (batVals.any { it != null }) {
+                add(ChartSeries("Battery Temp", batVals, secondaryColor, dashed = false))
+            }
+        }
+        TelemetryChartTab.LOAD -> {
+            val cpuVals = samples.map { it.cpuLoad }
+            if (cpuVals.any { it != null }) {
+                add(ChartSeries("CPU Load", cpuVals, primaryColor, dashed = false))
+            }
+            val gpuVals = samples.map { it.gpuLoad }
+            if (gpuVals.any { it != null }) {
+                add(ChartSeries("GPU Load", gpuVals, secondaryColor, dashed = false))
+            }
+        }
+        TelemetryChartTab.POWER -> {
+            val pwrVals = samples.map { s ->
+                if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
+            }
+            if (pwrVals.any { it != null }) {
+                add(ChartSeries("Power", pwrVals, primaryColor, dashed = false))
+            }
+        }
+    }
+}
+
+private fun chartUnitSuffix(tab: TelemetryChartTab): String = when (tab) {
+    TelemetryChartTab.FPS -> "FPS"
+    TelemetryChartTab.FRAMETIME -> "ms"
+    TelemetryChartTab.THERMAL -> "°C"
+    TelemetryChartTab.LOAD -> "%"
+    TelemetryChartTab.POWER -> "W"
+}
+
 @Composable
 private fun TelemetryTimelineCard(
     samples: List<TelemetryCsvSample>,
@@ -722,70 +788,12 @@ private fun TelemetryTimelineCard(
     val secondaryColor = colorScheme.tertiary
     val warningColor = Color(0xFFFF9800)
 
-    val seriesList: List<ChartSeries> = remember(samples, activeTab, primaryColor, secondaryColor) {
-        buildList {
-            when (activeTab) {
-                TelemetryChartTab.FPS -> {
-                    val fpsVals = samples.map { it.fps }
-                    if (fpsVals.any { it != null }) {
-                        add(ChartSeries("FPS", fpsVals, primaryColor, dashed = false))
-                    }
-                    val rrVals = samples.map { it.refreshHz }
-                    if (rrVals.any { it != null }) {
-                        add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true))
-                    }
-                }
-                TelemetryChartTab.FRAMETIME -> {
-                    val avgVals = samples.map { it.ftAvg }
-                    if (avgVals.any { it != null }) {
-                        add(ChartSeries("Avg Frametime", avgVals, primaryColor, dashed = false))
-                    }
-                    val maxVals = samples.map { it.ftMax }
-                    if (maxVals.any { it != null }) {
-                        add(ChartSeries("Peak Frametime", maxVals, warningColor, dashed = false))
-                    }
-                }
-                TelemetryChartTab.THERMAL -> {
-                    val cpuVals = samples.map { it.cpuTemp }
-                    if (cpuVals.any { it != null }) {
-                        add(ChartSeries("CPU Temp", cpuVals, primaryColor, dashed = false))
-                    }
-                    val batVals = samples.map { it.batTemp }
-                    if (batVals.any { it != null }) {
-                        add(ChartSeries("Battery Temp", batVals, secondaryColor, dashed = false))
-                    }
-                }
-                TelemetryChartTab.LOAD -> {
-                    val cpuVals = samples.map { it.cpuLoad }
-                    if (cpuVals.any { it != null }) {
-                        add(ChartSeries("CPU Load", cpuVals, primaryColor, dashed = false))
-                    }
-                    val gpuVals = samples.map { it.gpuLoad }
-                    if (gpuVals.any { it != null }) {
-                        add(ChartSeries("GPU Load", gpuVals, secondaryColor, dashed = false))
-                    }
-                }
-                TelemetryChartTab.POWER -> {
-                    val pwrVals = samples.map { s ->
-                        if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
-                    }
-                    if (pwrVals.any { it != null }) {
-                        add(ChartSeries("Power", pwrVals, primaryColor, dashed = false))
-                    }
-                }
-            }
-        }
+    val seriesList = remember(samples, activeTab, primaryColor, secondaryColor) {
+        buildChartSeries(samples, activeTab, primaryColor, secondaryColor, warningColor)
     }
 
     val allValidValues = remember(seriesList) { seriesList.flatMap { it.values.filterNotNull() } }
-
-    val unitSuffix = when (activeTab) {
-        TelemetryChartTab.FPS -> "FPS"
-        TelemetryChartTab.FRAMETIME -> "ms"
-        TelemetryChartTab.THERMAL -> "°C"
-        TelemetryChartTab.LOAD -> "%"
-        TelemetryChartTab.POWER -> "W"
-    }
+    val unitSuffix = chartUnitSuffix(activeTab)
 
     val activeSampleIdx = scrubIndex?.coerceIn(0, samples.lastIndex)
     var lastScrubLabel by remember { mutableStateOf("") }
@@ -796,9 +804,7 @@ private fun TelemetryTimelineCard(
     Surface(
         shape = azShape(26.dp),
         color = colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(220))
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -914,62 +920,11 @@ private fun TelemetryTimelineCard(
 
             Crossfade(
                 targetState = activeTab,
-                animationSpec = tween(durationMillis = 220),
-                label = "telemetryChartCrossfade"
+                animationSpec = tween(durationMillis = 320),
+                label = "telemetryGraphCrossfade"
             ) { tab ->
-                val tabSeries: List<ChartSeries> = remember(samples, tab, primaryColor, secondaryColor) {
-                    buildList {
-                        when (tab) {
-                            TelemetryChartTab.FPS -> {
-                                val fpsVals = samples.map { it.fps }
-                                if (fpsVals.any { it != null }) {
-                                    add(ChartSeries("FPS", fpsVals, primaryColor, dashed = false))
-                                }
-                                val rrVals = samples.map { it.refreshHz }
-                                if (rrVals.any { it != null }) {
-                                    add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true))
-                                }
-                            }
-                            TelemetryChartTab.FRAMETIME -> {
-                                val avgVals = samples.map { it.ftAvg }
-                                if (avgVals.any { it != null }) {
-                                    add(ChartSeries("Avg Frametime", avgVals, primaryColor, dashed = false))
-                                }
-                                val maxVals = samples.map { it.ftMax }
-                                if (maxVals.any { it != null }) {
-                                    add(ChartSeries("Peak Frametime", maxVals, warningColor, dashed = false))
-                                }
-                            }
-                            TelemetryChartTab.THERMAL -> {
-                                val cpuVals = samples.map { it.cpuTemp }
-                                if (cpuVals.any { it != null }) {
-                                    add(ChartSeries("CPU Temp", cpuVals, primaryColor, dashed = false))
-                                }
-                                val batVals = samples.map { it.batTemp }
-                                if (batVals.any { it != null }) {
-                                    add(ChartSeries("Battery Temp", batVals, secondaryColor, dashed = false))
-                                }
-                            }
-                            TelemetryChartTab.LOAD -> {
-                                val cpuVals = samples.map { it.cpuLoad }
-                                if (cpuVals.any { it != null }) {
-                                    add(ChartSeries("CPU Load", cpuVals, primaryColor, dashed = false))
-                                }
-                                val gpuVals = samples.map { it.gpuLoad }
-                                if (gpuVals.any { it != null }) {
-                                    add(ChartSeries("GPU Load", gpuVals, secondaryColor, dashed = false))
-                                }
-                            }
-                            TelemetryChartTab.POWER -> {
-                                val pwrVals = samples.map { s ->
-                                    if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
-                                }
-                                if (pwrVals.any { it != null }) {
-                                    add(ChartSeries("Power", pwrVals, primaryColor, dashed = false))
-                                }
-                            }
-                        }
-                    }
+                val tabSeries = remember(samples, tab, primaryColor, secondaryColor) {
+                    buildChartSeries(samples, tab, primaryColor, secondaryColor, warningColor)
                 }
                 val tabValid = remember(tabSeries) { tabSeries.flatMap { it.values.filterNotNull() } }
                 val tabMin = remember(tabValid, tab) {
@@ -985,18 +940,11 @@ private fun TelemetryTimelineCard(
                         else -> max(rawMax * 1.1f, tabMin + 1f)
                     }
                 }
-                val tabUnit = when (tab) {
-                    TelemetryChartTab.FPS -> "FPS"
-                    TelemetryChartTab.FRAMETIME -> "ms"
-                    TelemetryChartTab.THERMAL -> "°C"
-                    TelemetryChartTab.LOAD -> "%"
-                    TelemetryChartTab.POWER -> "W"
-                }
 
                 val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
                 val crosshairColor = colorScheme.onSurface.copy(alpha = 0.65f)
 
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1143,67 +1091,81 @@ private fun TelemetryTimelineCard(
                             color = colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
 
-                    // Legend
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        tabSeries.forEach { series ->
-                            val valueText = if (activeSampleIdx != null) {
-                                series.values.getOrNull(activeSampleIdx)
-                                    ?.let { String.format(Locale.US, "%.1f %s", it, tabUnit) }
-                                    ?: "—"
-                            } else {
-                                val valid = series.values.filterNotNull()
-                                valid.takeIf { it.isNotEmpty() }
-                                    ?.average()
-                                    ?.let { String.format(Locale.US, "%.1f %s", it, tabUnit) }
-                                    ?: ""
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (series.dashed) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(6.dp)
-                                                .height(3.dp)
-                                                .clip(CircleShape)
-                                                .background(series.color)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .width(6.dp)
-                                                .height(3.dp)
-                                                .clip(CircleShape)
-                                                .background(series.color)
-                                        )
-                                    }
-                                } else {
+            // Legend with smooth crossfade + height animation (both growing and shrinking)
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(320)) togetherWith fadeOut(animationSpec = tween(220)))
+                        .using(SizeTransform(clip = false) { _, _ -> tween(320) })
+                },
+                label = "telemetryLegendCrossfade"
+            ) { tab ->
+                val legendSeries = remember(samples, tab, primaryColor, secondaryColor) {
+                    buildChartSeries(samples, tab, primaryColor, secondaryColor, warningColor)
+                }
+                val legendUnit = chartUnitSuffix(tab)
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    legendSeries.forEach { series ->
+                        val valueText = if (activeSampleIdx != null) {
+                            series.values.getOrNull(activeSampleIdx)
+                                ?.let { String.format(Locale.US, "%.1f %s", it, legendUnit) }
+                                ?: "—"
+                        } else {
+                            val valid = series.values.filterNotNull()
+                            valid.takeIf { it.isNotEmpty() }
+                                ?.average()
+                                ?.let { String.format(Locale.US, "%.1f %s", it, legendUnit) }
+                                ?: ""
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (series.dashed) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Box(
                                         modifier = Modifier
-                                            .size(9.dp)
+                                            .width(6.dp)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(series.color)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(6.dp)
+                                            .height(3.dp)
                                             .clip(CircleShape)
                                             .background(series.color)
                                     )
                                 }
-                                Text(
-                                    text = series.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colorScheme.onSurfaceVariant
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(series.color)
                                 )
-                                if (valueText.isNotEmpty()) {
-                                    Text(
-                                        text = valueText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.onSurface
-                                    )
-                                }
+                            }
+                            Text(
+                                text = series.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            if (valueText.isNotEmpty()) {
+                                Text(
+                                    text = valueText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface
+                                )
                             }
                         }
                     }
