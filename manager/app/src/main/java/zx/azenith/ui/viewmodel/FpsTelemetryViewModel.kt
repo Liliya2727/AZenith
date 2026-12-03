@@ -27,6 +27,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import zx.azenith.ui.util.FpsTelemetryRepo
 import zx.azenith.ui.util.TelemetryPackageGroup
+import zx.azenith.ui.util.TelemetryRating
 import zx.azenith.ui.util.TelemetrySessionSummary
 
 enum class TelemetrySortBy {
@@ -56,6 +57,75 @@ class FpsTelemetryViewModel : ViewModel() {
     var sortBy by mutableStateOf(TelemetrySortBy.NAME)
     var sortOrder by mutableStateOf(TelemetrySortOrder.ASCENDING)
 
+    var selectedRatings by mutableStateOf<Set<TelemetryRating>>(emptySet())
+        private set
+
+    var selectedProfiles by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    val activeFilterCount: Int by derivedStateOf {
+        selectedRatings.size + selectedProfiles.size
+    }
+
+    val availableProfiles: List<String> by derivedStateOf {
+        sessions
+            .map { FpsTelemetryRepo.formatProfileLabel(it.profile) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+    }
+
+    fun toggleRating(rating: TelemetryRating) {
+        selectedRatings = if (rating in selectedRatings) selectedRatings - rating else selectedRatings + rating
+    }
+
+    fun toggleProfile(profileLabel: String) {
+        selectedProfiles = if (profileLabel in selectedProfiles) selectedProfiles - profileLabel else selectedProfiles + profileLabel
+    }
+
+    fun resetFilters() {
+        selectedRatings = emptySet()
+        selectedProfiles = emptySet()
+        sortBy = TelemetrySortBy.NAME
+        sortOrder = TelemetrySortOrder.ASCENDING
+    }
+
+    private fun baseSearchFiltered(): List<TelemetrySessionSummary> {
+        val query = searchTextFieldValue.text.trim()
+        return if (query.isEmpty()) {
+            sessions
+        } else {
+            sessions.filter { s ->
+                s.appLabel.contains(query, ignoreCase = true) ||
+                    s.pkg.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    fun countForRating(rating: TelemetryRating): Int {
+        return baseSearchFiltered().count { s ->
+            val profileOk = selectedProfiles.isEmpty() ||
+                FpsTelemetryRepo.formatProfileLabel(s.profile) in selectedProfiles
+            profileOk && s.rating == rating
+        }
+    }
+
+    fun countForProfile(profileLabel: String): Int {
+        return baseSearchFiltered().count { s ->
+            val ratingOk = selectedRatings.isEmpty() || s.rating in selectedRatings
+            ratingOk && FpsTelemetryRepo.formatProfileLabel(s.profile) == profileLabel
+        }
+    }
+
+    val filteredSessions: List<TelemetrySessionSummary> by derivedStateOf {
+        baseSearchFiltered().filter { s ->
+            val ratingOk = selectedRatings.isEmpty() || s.rating in selectedRatings
+            val profileOk = selectedProfiles.isEmpty() ||
+                FpsTelemetryRepo.formatProfileLabel(s.profile) in selectedProfiles
+            ratingOk && profileOk
+        }
+    }
+
     fun updateSearch(value: TextFieldValue) {
         searchTextFieldValue = value
     }
@@ -78,15 +148,7 @@ class FpsTelemetryViewModel : ViewModel() {
     }
 
     val groupedPackages: List<TelemetryPackageGroup> by derivedStateOf {
-        val query = searchTextFieldValue.text.trim()
-        val filtered = if (query.isEmpty()) {
-            sessions
-        } else {
-            sessions.filter { s ->
-                s.appLabel.contains(query, ignoreCase = true) ||
-                    s.pkg.contains(query, ignoreCase = true)
-            }
-        }
+        val filtered = filteredSessions
 
         val groups = filtered
             .groupBy { it.pkg }
