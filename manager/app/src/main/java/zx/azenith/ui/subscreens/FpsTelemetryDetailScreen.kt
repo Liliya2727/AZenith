@@ -188,7 +188,8 @@ private data class ChartSeries(
     val name: String,
     val values: List<Float?>,
     val color: Color,
-    val dashed: Boolean = false
+    val dashed: Boolean = false,
+    val unit: String? = null
 )
 
 @Composable
@@ -1010,7 +1011,7 @@ private fun buildChartSeries(
             }
             val rrVals = samples.map { it.refreshHz }
             if (rrVals.any { it != null }) {
-                add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true))
+                add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true, unit = "Hz"))
             }
         }
         TelemetryChartTab.FRAMETIME -> {
@@ -1473,15 +1474,16 @@ private fun TelemetryTimelineCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     legendSeries.forEach { series ->
+                        val seriesUnit = series.unit ?: legendUnit
                         val valueText = if (activeSampleIdx != null) {
                             series.values.getOrNull(activeSampleIdx)
-                                ?.let { String.format(Locale.US, "%.1f %s", it, legendUnit) }
+                                ?.let { String.format(Locale.US, "%.1f %s", it, seriesUnit) }
                                 ?: "—"
                         } else {
                             val valid = series.values.filterNotNull()
                             valid.takeIf { it.isNotEmpty() }
                                 ?.average()
-                                ?.let { String.format(Locale.US, "%.1f %s", it, legendUnit) }
+                                ?.let { String.format(Locale.US, "%.1f %s", it, seriesUnit) }
                                 ?: ""
                         }
                         Row(
