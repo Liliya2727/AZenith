@@ -140,6 +140,7 @@
     <string name="fps_telemetry_section_hardware">CPU &amp; GPU</string>
     <string name="fps_telemetry_section_session">Session Info</string>
     <string name="fps_telemetry_section_timeline">Timeline</string>
+    <string name="fps_telemetry_chart_metric">Timeline Metric</string>
     <string name="fps_telemetry_delete_title">Delete recording?</string>
     <string name="fps_telemetry_delete_msg">This will permanently remove the selected session CSV and JSON files.</string>
     <string name="fps_telemetry_not_found">Recording data not found</string>

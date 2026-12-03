@@ -14,17 +14,24 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class
+)
 
 package zx.azenith.ui.subscreens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,8 +50,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Token
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -52,9 +64,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -63,7 +72,6 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +88,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -90,12 +99,16 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ui.component.AZenithSheet
 import zx.azenith.ui.component.ConfirmDialogHost
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.PackageIconImage
 import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.RootAppDialog
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.SheetItem
+import zx.azenith.ui.component.SheetRowStyle
 import zx.azenith.ui.component.SkeletonSettingsList
 import zx.azenith.ui.component.appBarFade
 import zx.azenith.ui.component.gamepadNotFocusable
@@ -119,13 +132,24 @@ private data class TelemetryMetricRow(
     val value: String
 )
 
-private enum class TelemetryChartTab(val label: String) {
-    FPS("FPS"),
-    FRAMETIME("Frame"),
-    THERMAL("Temp"),
-    LOAD("Load"),
-    POWER("Power")
+private enum class TelemetryChartTab(
+    val label: String,
+    val description: String,
+    val icon: ImageVector
+) {
+    FPS("FPS", "Frames per second & refresh rate", Icons.Rounded.Speed),
+    FRAMETIME("Frametime", "Average & peak frame time (ms)", Icons.Rounded.Timer),
+    THERMAL("Temperature", "CPU & battery temperature (°C)", Icons.Rounded.Thermostat),
+    LOAD("CPU & GPU Load", "Processor & graphics utilization (%)", Icons.Rounded.Memory),
+    POWER("Power", "Estimated power draw (W)", Icons.Rounded.Bolt)
 }
+
+private data class ChartSeries(
+    val name: String,
+    val values: List<Float?>,
+    val color: Color,
+    val dashed: Boolean = false
+)
 
 @Composable
 fun FpsTelemetryDetailScreen(
@@ -140,6 +164,15 @@ fun FpsTelemetryDetailScreen(
     var summary by remember(fileBase) { mutableStateOf<TelemetrySessionSummary?>(null) }
     var csvDetail by remember(fileBase) { mutableStateOf<TelemetryCsvDetail?>(null) }
     var isLoading by remember(fileBase) { mutableStateOf(true) }
+    var selectedChartTab by remember(fileBase) { mutableStateOf<TelemetryChartTab?>(null) }
+    var showMetricSheet by remember { mutableStateOf(false) }
+    var requestHideMetricSheet by remember { mutableStateOf(false) }
+
+    val availableTabs = remember(csvDetail) {
+        val samples = csvDetail?.samples ?: emptyList()
+        if (samples.size >= 2) availableChartTabs(samples) else emptyList()
+    }
+    val activeChartTab = selectedChartTab?.takeIf { it in availableTabs } ?: availableTabs.firstOrNull()
 
     LaunchedEffect(fileBase) {
         isLoading = true
@@ -163,11 +196,16 @@ fun FpsTelemetryDetailScreen(
     RegisterGamepadActions(
         enabled = true,
         onCloseOverlay = {
-            if (deleteDialog.isShown) {
-                deleteDialog.cancel()
-                true
-            } else {
-                false
+            when {
+                showMetricSheet && !requestHideMetricSheet -> {
+                    requestHideMetricSheet = true
+                    true
+                }
+                deleteDialog.isShown -> {
+                    deleteDialog.cancel()
+                    true
+                }
+                else -> false
             }
         },
         onBack = {
@@ -369,18 +407,17 @@ fun FpsTelemetryDetailScreen(
                             TelemetryHeroCard(session = s, profileLabel = profileLabel)
                         }
 
-                        if (csv != null && csv.samples.size >= 2) {
-                            val availableTabs = availableChartTabs(csv.samples)
-                            if (availableTabs.isNotEmpty()) {
-                                item(key = "timeline_title") {
-                                    SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_timeline))
-                                }
-                                item(key = "timeline_chart") {
-                                    TelemetryTimelineCard(
-                                        samples = csv.samples,
-                                        availableTabs = availableTabs
-                                    )
-                                }
+                        if (csv != null && activeChartTab != null) {
+                            item(key = "timeline_title") {
+                                SettingsSectionTitle(stringResource(R.string.fps_telemetry_section_timeline))
+                            }
+                            item(key = "timeline_chart") {
+                                TelemetryTimelineCard(
+                                    samples = csv.samples,
+                                    activeTab = activeChartTab,
+                                    canSwitchMetric = availableTabs.size > 1,
+                                    onOpenMetricSheet = { showMetricSheet = true }
+                                )
                             }
                         }
 
@@ -434,6 +471,33 @@ fun FpsTelemetryDetailScreen(
         }
 
         ConfirmDialogHost(handle = deleteDialog)
+
+        RootAppDialog {
+            AZenithSheet(
+                show = showMetricSheet && availableTabs.isNotEmpty(),
+                onDismiss = {
+                    showMetricSheet = false
+                    requestHideMetricSheet = false
+                },
+                title = stringResource(R.string.fps_telemetry_chart_metric),
+                style = SheetRowStyle.SingleSelect,
+                items = availableTabs.map { tab ->
+                    SheetItem(
+                        label = tab.label,
+                        summary = tab.description,
+                        icon = tab.icon,
+                        selected = tab == activeChartTab
+                    )
+                },
+                onItemClick = { index ->
+                    availableTabs.getOrNull(index)?.let { selectedChartTab = it }
+                    showMetricSheet = false
+                    requestHideMetricSheet = false
+                },
+                externalHideRequest = requestHideMetricSheet,
+                onExternalHideConsumed = { requestHideMetricSheet = false }
+            )
+        }
     }
 }
 
@@ -635,34 +699,81 @@ private fun availableChartTabs(samples: List<TelemetryCsvSample>): List<Telemetr
 @Composable
 private fun TelemetryTimelineCard(
     samples: List<TelemetryCsvSample>,
-    availableTabs: List<TelemetryChartTab>
+    activeTab: TelemetryChartTab,
+    canSwitchMetric: Boolean,
+    onOpenMetricSheet: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    var selectedTabIndex by remember(availableTabs) { mutableIntStateOf(0) }
-    val activeTab = availableTabs[selectedTabIndex.coerceIn(0, availableTabs.lastIndex)]
     var scrubIndex by remember(activeTab) { mutableStateOf<Int?>(null) }
 
-    val primarySeries: List<Float?> = remember(samples, activeTab) {
-        when (activeTab) {
-            TelemetryChartTab.FPS -> samples.map { it.fps }
-            TelemetryChartTab.FRAMETIME -> samples.map { it.ftAvg }
-            TelemetryChartTab.THERMAL -> samples.map { it.cpuTemp ?: it.batTemp }
-            TelemetryChartTab.LOAD -> samples.map { it.cpuLoad ?: it.gpuLoad }
-            TelemetryChartTab.POWER -> samples.map { s ->
-                if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
+    val primaryColor = colorScheme.primary
+    val secondaryColor = colorScheme.tertiary
+    val warningColor = Color(0xFFFF9800)
+
+    val seriesList: List<ChartSeries> = remember(samples, activeTab, primaryColor, secondaryColor) {
+        buildList {
+            when (activeTab) {
+                TelemetryChartTab.FPS -> {
+                    val fpsVals = samples.map { it.fps }
+                    if (fpsVals.any { it != null }) {
+                        add(ChartSeries("FPS", fpsVals, primaryColor, dashed = false))
+                    }
+                    val rrVals = samples.map { it.refreshHz }
+                    if (rrVals.any { it != null }) {
+                        add(ChartSeries("Refresh Rate", rrVals, secondaryColor, dashed = true))
+                    }
+                }
+                TelemetryChartTab.FRAMETIME -> {
+                    val avgVals = samples.map { it.ftAvg }
+                    if (avgVals.any { it != null }) {
+                        add(ChartSeries("Avg Frametime", avgVals, primaryColor, dashed = false))
+                    }
+                    val maxVals = samples.map { it.ftMax }
+                    if (maxVals.any { it != null }) {
+                        add(ChartSeries("Peak Frametime", maxVals, warningColor, dashed = false))
+                    }
+                }
+                TelemetryChartTab.THERMAL -> {
+                    val cpuVals = samples.map { it.cpuTemp }
+                    if (cpuVals.any { it != null }) {
+                        add(ChartSeries("CPU Temp", cpuVals, primaryColor, dashed = false))
+                    }
+                    val batVals = samples.map { it.batTemp }
+                    if (batVals.any { it != null }) {
+                        add(ChartSeries("Battery Temp", batVals, secondaryColor, dashed = false))
+                    }
+                }
+                TelemetryChartTab.LOAD -> {
+                    val cpuVals = samples.map { it.cpuLoad }
+                    if (cpuVals.any { it != null }) {
+                        add(ChartSeries("CPU Load", cpuVals, primaryColor, dashed = false))
+                    }
+                    val gpuVals = samples.map { it.gpuLoad }
+                    if (gpuVals.any { it != null }) {
+                        add(ChartSeries("GPU Load", gpuVals, secondaryColor, dashed = false))
+                    }
+                }
+                TelemetryChartTab.POWER -> {
+                    val pwrVals = samples.map { s ->
+                        if (s.currentMa != null && s.voltageMv != null) (s.currentMa * s.voltageMv) / 1_000_000f else null
+                    }
+                    if (pwrVals.any { it != null }) {
+                        add(ChartSeries("Power", pwrVals, primaryColor, dashed = false))
+                    }
+                }
             }
         }
     }
 
-    val validValues = remember(primarySeries) { primarySeries.filterNotNull() }
-    val minVal = remember(validValues, activeTab) {
+    val allValidValues = remember(seriesList) { seriesList.flatMap { it.values.filterNotNull() } }
+    val minVal = remember(allValidValues, activeTab) {
         when (activeTab) {
             TelemetryChartTab.FPS, TelemetryChartTab.LOAD, TelemetryChartTab.POWER -> 0f
-            else -> (validValues.minOrNull() ?: 0f) * 0.9f
+            else -> (allValidValues.minOrNull() ?: 0f) * 0.9f
         }
     }
-    val maxVal = remember(validValues, activeTab) {
-        val rawMax = validValues.maxOrNull() ?: 1f
+    val maxVal = remember(allValidValues, activeTab) {
+        val rawMax = allValidValues.maxOrNull() ?: 1f
         when (activeTab) {
             TelemetryChartTab.LOAD -> 100f
             else -> max(rawMax * 1.1f, minVal + 1f)
@@ -677,6 +788,8 @@ private fun TelemetryTimelineCard(
         TelemetryChartTab.POWER -> "W"
     }
 
+    val activeSampleIdx = scrubIndex?.coerceIn(0, samples.lastIndex)
+
     Surface(
         shape = azShape(26.dp),
         color = colorScheme.surfaceContainerLow,
@@ -686,63 +799,72 @@ private fun TelemetryTimelineCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (availableTabs.size > 1) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    availableTabs.forEachIndexed { index, tab ->
-                        SegmentedButton(
-                            selected = index == selectedTabIndex,
-                            onClick = { selectedTabIndex = index },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = availableTabs.size),
-                            icon = {}
-                        ) {
-                            Text(
-                                text = tab.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Live scrub or summary header
-            val activeSampleIdx = scrubIndex?.coerceIn(0, samples.lastIndex)
+            // Header row: metric selector pill (opens AZenithSheet) + scrub time / peak readout
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val readout = if (activeSampleIdx != null) {
-                    val v = primarySeries[activeSampleIdx]
-                    val tStr = FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())
-                    val vStr = v?.let { String.format(Locale.US, "%.1f %s", it, unitSuffix) } ?: "—"
-                    "$tStr · $vStr"
+                Surface(
+                    shape = CircleShape,
+                    color = colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .then(if (canSwitchMetric) Modifier.clickable { onOpenMetricSheet() } else Modifier)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            start = 12.dp,
+                            end = if (canSwitchMetric) 8.dp else 12.dp,
+                            top = 6.dp,
+                            bottom = 6.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = activeTab.icon,
+                            contentDescription = null,
+                            tint = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = activeTab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onPrimaryContainer
+                        )
+                        if (canSwitchMetric) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.fps_telemetry_chart_metric),
+                                tint = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                val rightLabel = if (activeSampleIdx != null) {
+                    "t = ${FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())}"
                 } else {
-                    val avg = validValues.takeIf { it.isNotEmpty() }?.average()
-                    avg?.let { String.format(Locale.US, "Avg %.1f %s", it, unitSuffix) } ?: ""
+                    String.format(Locale.US, "Peak %.0f %s", allValidValues.maxOrNull() ?: 0f, unitSuffix)
                 }
                 Text(
-                    text = readout,
+                    text = rightLabel,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.primary
-                )
-                Text(
-                    text = String.format(Locale.US, "Peak %.0f %s", validValues.maxOrNull() ?: 0f, unitSuffix),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = if (activeSampleIdx != null) colorScheme.primary else colorScheme.onSurfaceVariant
                 )
             }
 
-            val lineColor = colorScheme.primary
             val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
-            val crosshairColor = colorScheme.tertiary
+            val crosshairColor = colorScheme.onSurface.copy(alpha = 0.65f)
 
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(160.dp)
                     .pointerInput(samples) {
                         detectTapGestures { offset ->
                             val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -762,9 +884,8 @@ private fun TelemetryTimelineCard(
                 val w = size.width
                 val h = size.height
                 val span = (maxVal - minVal).coerceAtLeast(0.01f)
+                val gridDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
 
-                // Horizontal reference grid lines
-                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
                 for (step in 1..3) {
                     val y = h * (step / 4f)
                     drawLine(
@@ -772,53 +893,59 @@ private fun TelemetryTimelineCard(
                         start = Offset(0f, y),
                         end = Offset(w, y),
                         strokeWidth = 1.dp.toPx(),
-                        pathEffect = dash
+                        pathEffect = gridDash
                     )
                 }
 
-                val path = Path()
-                val fillPath = Path()
-                var started = false
-                var firstX = 0f
-                var lastX = 0f
+                seriesList.forEachIndexed { sIdx, series ->
+                    val path = Path()
+                    val fillPath = Path()
+                    var started = false
+                    var firstX = 0f
+                    var lastX = 0f
 
-                for (i in primarySeries.indices) {
-                    val v = primarySeries[i] ?: continue
-                    val x = if (primarySeries.size == 1) w / 2f else (i.toFloat() / (primarySeries.size - 1)) * w
-                    val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
-                    if (!started) {
-                        path.moveTo(x, y)
-                        fillPath.moveTo(x, h)
-                        fillPath.lineTo(x, y)
-                        firstX = x
-                        started = true
-                    } else {
-                        path.lineTo(x, y)
-                        fillPath.lineTo(x, y)
+                    for (i in series.values.indices) {
+                        val v = series.values[i] ?: continue
+                        val x = if (series.values.size == 1) w / 2f else (i.toFloat() / (series.values.size - 1)) * w
+                        val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
+                        if (!started) {
+                            path.moveTo(x, y)
+                            if (sIdx == 0) {
+                                fillPath.moveTo(x, h)
+                                fillPath.lineTo(x, y)
+                                firstX = x
+                            }
+                            started = true
+                        } else {
+                            path.lineTo(x, y)
+                            if (sIdx == 0) fillPath.lineTo(x, y)
+                        }
+                        lastX = x
                     }
-                    lastX = x
-                }
 
-                if (started) {
-                    fillPath.lineTo(lastX, h)
-                    fillPath.lineTo(firstX, h)
-                    fillPath.close()
-
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)
+                    if (started) {
+                        if (sIdx == 0) {
+                            fillPath.lineTo(lastX, h)
+                            fillPath.lineTo(firstX, h)
+                            fillPath.close()
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(series.color.copy(alpha = 0.22f), Color.Transparent)
+                                )
+                            )
+                        }
+                        drawPath(
+                            path = path,
+                            color = series.color,
+                            style = Stroke(
+                                width = if (sIdx == 0) 2.2.dp.toPx() else 1.8.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                                pathEffect = if (series.dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 8f)) else null
+                            )
                         )
-                    )
-                    drawPath(
-                        path = path,
-                        color = lineColor,
-                        style = Stroke(
-                            width = 2.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
+                    }
                 }
 
                 activeSampleIdx?.let { idx ->
@@ -827,15 +954,98 @@ private fun TelemetryTimelineCard(
                         color = crosshairColor,
                         start = Offset(x, 0f),
                         end = Offset(x, h),
-                        strokeWidth = 1.5.dp.toPx()
+                        strokeWidth = 1.2.dp.toPx()
                     )
-                    primarySeries[idx]?.let { v ->
-                        val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
-                        drawCircle(
-                            color = crosshairColor,
-                            radius = 4.5.dp.toPx(),
-                            center = Offset(x, y)
+                    seriesList.forEach { series ->
+                        series.values.getOrNull(idx)?.let { v ->
+                            val y = h - (((v - minVal) / span).coerceIn(0f, 1f) * h)
+                            drawCircle(
+                                color = series.color,
+                                radius = 4.dp.toPx(),
+                                center = Offset(x, y)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // X-axis time bounds
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = FpsTelemetryRepo.formatDuration(samples.first().t.toLong()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = FpsTelemetryRepo.formatDuration(samples.last().t.toLong()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Legend
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                seriesList.forEach { series ->
+                    val valueText = if (activeSampleIdx != null) {
+                        series.values.getOrNull(activeSampleIdx)
+                            ?.let { String.format(Locale.US, "%.1f %s", it, unitSuffix) }
+                            ?: "—"
+                    } else {
+                        val valid = series.values.filterNotNull()
+                        valid.takeIf { it.isNotEmpty() }
+                            ?.average()
+                            ?.let { String.format(Locale.US, "%.1f %s", it, unitSuffix) }
+                            ?: ""
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (series.dashed) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(6.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(series.color)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(6.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(series.color)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(series.color)
+                            )
+                        }
+                        Text(
+                            text = series.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
                         )
+                        if (valueText.isNotEmpty()) {
+                            Text(
+                                text = valueText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
