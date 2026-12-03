@@ -24,6 +24,7 @@ package zx.azenith.ui.subscreens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -814,7 +815,6 @@ private fun TelemetryTimelineCard(
                     color = colorScheme.primaryContainer,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis))
                         .then(if (canSwitchMetric) Modifier.clickable { onOpenMetricSheet() } else Modifier)
                 ) {
                     Row(
@@ -830,7 +830,8 @@ private fun TelemetryTimelineCard(
                         AnimatedContent(
                             targetState = activeTab.icon,
                             transitionSpec = {
-                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                                (fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(160)))
+                                    .using(SizeTransform(clip = false))
                             },
                             label = "chartMetricIcon"
                         ) { icon ->
@@ -866,6 +867,7 @@ private fun TelemetryTimelineCard(
                             .togetherWith(
                                 fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.86f, animationSpec = tween(140))
                             )
+                            .using(SizeTransform(clip = false))
                     },
                     contentAlignment = Alignment.CenterEnd,
                     label = "scrubTimestampPill"
