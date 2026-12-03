@@ -14,21 +14,31 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class
+)
 
 package zx.azenith.ui.subscreens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,30 +47,40 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -85,6 +105,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -105,6 +126,7 @@ import zx.azenith.R
 import zx.azenith.ui.component.AZenithSheetContent
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
+import zx.azenith.ui.component.FilterToggleButton
 import zx.azenith.ui.component.GamepadActionBadge
 import zx.azenith.ui.component.PackageIconImage
 import zx.azenith.ui.component.RegisterGamepadActions
@@ -112,13 +134,18 @@ import zx.azenith.ui.component.RootAppDialog
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
 import zx.azenith.ui.component.SkeletonSettingsList
+import zx.azenith.ui.component.SolidSectionBox
 import zx.azenith.ui.component.appBarFade
+import zx.azenith.ui.component.bottomShape
 import zx.azenith.ui.component.gamepadNotFocusable
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
+import zx.azenith.ui.component.middleShape
+import zx.azenith.ui.component.topShape
 import zx.azenith.ui.mainscreens.LabelText
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.theme.azShape
+import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.util.FpsTelemetryRepo
 import zx.azenith.ui.util.TelemetryRating
 import zx.azenith.ui.util.TelemetrySessionSummary
@@ -244,6 +271,7 @@ fun FpsTelemetryScreen(
                     onSearchChange = { viewModel.updateSearch(it) },
                     onBack = { navController.safePopBackStack() },
                     onOpenSort = { showSortSheet = true },
+                    activeFilterCount = viewModel.activeFilterCount,
                     focusRequester = focusRequester
                 )
             },
@@ -330,17 +358,23 @@ fun FpsTelemetryScreen(
                                     Spacer(modifier = Modifier.height(20.dp))
                                     Text(
                                         text = stringResource(
-                                            if (viewModel.searchTextFieldValue.text.isNotBlank())
-                                                R.string.fps_telemetry_no_matches
-                                            else
-                                                R.string.fps_telemetry_empty_title
+                                            when {
+                                                viewModel.searchTextFieldValue.text.isNotBlank() -> R.string.fps_telemetry_no_matches
+                                                viewModel.activeFilterCount > 0 -> R.string.fps_telemetry_no_filter_matches
+                                                else -> R.string.fps_telemetry_empty_title
+                                            }
                                         ),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center
                                     )
-                                    if (viewModel.searchTextFieldValue.text.isBlank()) {
+                                    if (viewModel.activeFilterCount > 0) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        TextButton(onClick = { viewModel.resetFilters() }) {
+                                            Text(stringResource(R.string.reset))
+                                        }
+                                    } else if (viewModel.searchTextFieldValue.text.isBlank()) {
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = stringResource(R.string.fps_telemetry_empty_desc),
@@ -403,12 +437,9 @@ fun FpsTelemetryScreen(
         }
 
         RootAppDialog {
-            TelemetrySortSheet(
+            TelemetryFilterSheet(
                 show = showSortSheet,
-                sortBy = viewModel.sortBy,
-                sortOrder = viewModel.sortOrder,
-                onSortByChange = { viewModel.sortBy = it },
-                onSortOrderChange = { viewModel.sortOrder = it },
+                viewModel = viewModel,
                 onDismiss = {
                     showSortSheet = false
                     requestHideSortSheet = false
@@ -429,6 +460,7 @@ private fun FpsTelemetryTopAppBar(
     onSearchChange: (TextFieldValue) -> Unit,
     onBack: () -> Unit,
     onOpenSort: () -> Unit,
+    activeFilterCount: Int,
     focusRequester: FocusRequester
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -527,10 +559,20 @@ private fun FpsTelemetryTopAppBar(
                                 onClick = onOpenSort,
                                 modifier = Modifier.focusProperties { canFocus = false }
                             ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.Sort,
-                                    contentDescription = stringResource(R.string.fps_telemetry_sort)
-                                )
+                                BadgedBox(
+                                    badge = {
+                                        if (activeFilterCount > 0) {
+                                            Badge { Text(activeFilterCount.toString()) }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.FilterList,
+                                        contentDescription = stringResource(R.string.fps_telemetry_filter_title),
+                                        tint = if (activeFilterCount > 0) colorScheme.primary
+                                        else colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     },
@@ -658,84 +700,260 @@ private fun TelemetrySessionRow(
     )
 }
 
+private fun telemetryOdometerSpecs(motion: MotionScheme): ContentTransform =
+    (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 2 }) togetherWith
+        (fadeOut(motion.defaultEffectsSpec()) + slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 })
+
 @Composable
-private fun TelemetrySortSheet(
+private fun TelemetryFilterSheet(
     show: Boolean,
-    sortBy: TelemetrySortBy,
-    sortOrder: TelemetrySortOrder,
-    onSortByChange: (TelemetrySortBy) -> Unit,
-    onSortOrderChange: (TelemetrySortOrder) -> Unit,
+    viewModel: FpsTelemetryViewModel,
     onDismiss: () -> Unit,
     externalHideRequest: Boolean,
     onExternalHideConsumed: () -> Unit
 ) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    if (!show) return
+
+    val shownCount = viewModel.filteredSessions.size
+    val availableProfiles = viewModel.availableProfiles
+
     AZenithSheetContent(
         show = show,
         onDismiss = onDismiss,
-        title = stringResource(R.string.fps_telemetry_sort),
+        title = stringResource(R.string.fps_telemetry_filter_title),
+        subtitle = stringResource(R.string.fps_telemetry_filter_subtitle),
+        titleBlurBoxed = true,
         externalHideRequest = externalHideRequest,
         onExternalHideConsumed = onExternalHideConsumed,
-        content = {
+        content = { dismissSheet ->
+            val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val context = LocalContext.current
+            val settingsPrefs = remember(context) {
+                context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+            }
+            val isBlurEnabled = settingsPrefs.getBoolean("expressive_blur_ui", false)
+            val sectionGap = if (isBlurEnabled) 2.dp else 16.dp
+            val m = currentPersonalization().cornerMultiplier
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp)
-                    .padding(bottom = navBottom + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(top = if (isBlurEnabled) 8.dp else 4.dp, bottom = navBar + 16.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.fps_telemetry_sort_by),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = sortBy == TelemetrySortBy.NAME,
-                            onClick = { onSortByChange(TelemetrySortBy.NAME) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                        ) {
-                            Text(stringResource(R.string.fps_telemetry_sort_name))
-                        }
-                        SegmentedButton(
-                            selected = sortBy == TelemetrySortBy.DURATION,
-                            onClick = { onSortByChange(TelemetrySortBy.DURATION) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                        ) {
-                            Text(stringResource(R.string.fps_telemetry_sort_duration))
+                TelemetryShownCountBadge(shownCount = shownCount)
+
+                Spacer(modifier = Modifier.height(16.dp))
+                TelemetryFilterGroup(
+                    title = stringResource(R.string.fps_telemetry_filter_rating),
+                    boxed = isBlurEnabled,
+                    shape = topShape(m)
+                ) {
+                    TelemetryRating.entries.forEach { rating ->
+                        FilterToggleButton(
+                            label = telemetryRatingLabel(rating),
+                            selected = rating in viewModel.selectedRatings,
+                            count = viewModel.countForRating(rating),
+                            onClick = { viewModel.toggleRating(rating) }
+                        )
+                    }
+                }
+
+                if (availableProfiles.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(sectionGap))
+                    TelemetryFilterGroup(
+                        title = stringResource(R.string.fps_telemetry_filter_profile),
+                        boxed = isBlurEnabled
+                    ) {
+                        availableProfiles.forEach { profileLabel ->
+                            FilterToggleButton(
+                                label = profileLabel,
+                                selected = profileLabel in viewModel.selectedProfiles,
+                                count = viewModel.countForProfile(profileLabel),
+                                onClick = { viewModel.toggleProfile(profileLabel) }
+                            )
                         }
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.fps_telemetry_sort_order),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = sortOrder == TelemetrySortOrder.ASCENDING,
-                            onClick = { onSortOrderChange(TelemetrySortOrder.ASCENDING) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                        ) {
-                            Text(stringResource(R.string.fps_telemetry_sort_asc))
+                Spacer(modifier = Modifier.height(sectionGap))
+                TelemetryFilterGroup(
+                    title = stringResource(R.string.fps_telemetry_sort),
+                    boxed = isBlurEnabled
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = viewModel.sortBy == TelemetrySortBy.NAME,
+                                onClick = { viewModel.sortBy = TelemetrySortBy.NAME },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fps_telemetry_sort_name),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            SegmentedButton(
+                                selected = viewModel.sortBy == TelemetrySortBy.DURATION,
+                                onClick = { viewModel.sortBy = TelemetrySortBy.DURATION },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fps_telemetry_sort_duration),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        SegmentedButton(
-                            selected = sortOrder == TelemetrySortOrder.DESCENDING,
-                            onClick = { onSortOrderChange(TelemetrySortOrder.DESCENDING) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                        ) {
-                            Text(stringResource(R.string.fps_telemetry_sort_desc))
+
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = viewModel.sortOrder == TelemetrySortOrder.ASCENDING,
+                                onClick = { viewModel.sortOrder = TelemetrySortOrder.ASCENDING },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fps_telemetry_sort_asc),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            SegmentedButton(
+                                selected = viewModel.sortOrder == TelemetrySortOrder.DESCENDING,
+                                onClick = { viewModel.sortOrder = TelemetrySortOrder.DESCENDING },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fps_telemetry_sort_desc),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
+                }
+
+                Spacer(modifier = Modifier.height(if (isBlurEnabled) 2.dp else 24.dp))
+                if (isBlurEnabled) {
+                    SolidSectionBox(shape = bottomShape(m)) {
+                        TelemetryFilterActions(
+                            onReset = { viewModel.resetFilters() },
+                            onDismiss = dismissSheet
+                        )
+                    }
+                } else {
+                    TelemetryFilterActions(
+                        onReset = { viewModel.resetFilters() },
+                        onDismiss = dismissSheet
+                    )
                 }
             }
         }
     )
+}
+
+@Composable
+private fun TelemetryShownCountBadge(shownCount: Int) {
+    val motion = MaterialTheme.motionScheme
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Surface(
+            color = scheme.primaryContainer,
+            shape = CircleShape
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                AnimatedContent(
+                    targetState = shownCount,
+                    transitionSpec = { telemetryOdometerSpecs(motion) },
+                    label = "telemetryShownCount"
+                ) { n ->
+                    val label = if (n == 1) {
+                        stringResource(R.string.fps_telemetry_session_single)
+                    } else {
+                        stringResource(R.string.fps_telemetry_sessions_count, n)
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryFilterGroup(
+    title: String,
+    boxed: Boolean,
+    shape: Shape? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable FlowRowScope.() -> Unit,
+) {
+    val resolvedShape = shape ?: middleShape(currentPersonalization().cornerMultiplier)
+    if (boxed) {
+        SolidSectionBox(shape = resolvedShape, modifier = modifier) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content
+            )
+        }
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            )
+            Surface(
+                shape = azShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FlowRow(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryFilterActions(onReset: () -> Unit, onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onReset) {
+            Text(stringResource(R.string.reset))
+        }
+        Button(onClick = onDismiss) {
+            Text(stringResource(R.string.done))
+        }
+    }
 }
 
 @Composable

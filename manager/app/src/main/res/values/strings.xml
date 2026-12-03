@@ -124,6 +124,11 @@
     <string name="fps_telemetry_sort_duration">Duration</string>
     <string name="fps_telemetry_sort_asc">Ascending</string>
     <string name="fps_telemetry_sort_desc">Descending</string>
+    <string name="fps_telemetry_filter_title">Filter &amp; Sort</string>
+    <string name="fps_telemetry_filter_subtitle">Combine filters and sort recorded sessions</string>
+    <string name="fps_telemetry_filter_rating">Rating</string>
+    <string name="fps_telemetry_filter_profile">Profile</string>
+    <string name="fps_telemetry_no_filter_matches">No sessions match current filters</string>
     <string name="fps_telemetry_empty_title">No recordings yet</string>
     <string name="fps_telemetry_empty_desc">Recorded framerate sessions will appear here.</string>
     <string name="fps_telemetry_no_matches">No matching apps found</string>
