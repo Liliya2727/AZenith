@@ -114,8 +114,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -148,7 +151,11 @@ import zx.azenith.ui.util.TelemetryRating
 import zx.azenith.ui.util.TelemetrySessionSummary
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private data class TelemetryMetricRow(
@@ -1047,6 +1054,41 @@ private fun buildChartSeries(
     }
 }
 
+private fun niceAxisRange(
+    rawMin: Float,
+    rawMax: Float,
+    tickCount: Int = 4
+): Triple<Float, Float, Float> {
+    val safeTicks = tickCount.coerceAtLeast(1)
+    val safeMin: Float
+    val safeMax: Float
+    if (rawMax <= rawMin) {
+        safeMin = if (rawMin > 0f) (rawMin - 1f).coerceAtLeast(0f) else rawMin - 1f
+        safeMax = rawMax + 1f
+    } else {
+        safeMin = rawMin
+        safeMax = rawMax
+    }
+    val roughStep = (safeMax - safeMin) / safeTicks
+    val exponent = floor(log10(roughStep.toDouble()))
+    val mag = 10.0.pow(exponent).toFloat()
+    val fraction = roughStep / mag
+    val niceFraction = when {
+        fraction <= 1f -> 1f
+        fraction <= 2f -> 2f
+        fraction <= 2.5f -> 2.5f
+        fraction <= 5f -> 5f
+        else -> 10f
+    }
+    val step = niceFraction * mag
+    val niceMin = floor(safeMin / step) * step
+    var niceMax = ceil(safeMax / step) * step
+    if (niceMax <= niceMin) {
+        niceMax = niceMin + step * safeTicks
+    }
+    return Triple(niceMin, niceMax, step)
+}
+
 private fun chartUnitSuffix(tab: TelemetryChartTab): String = when (tab) {
     TelemetryChartTab.FPS -> "FPS"
     TelemetryChartTab.FRAMETIME -> "ms"
@@ -1199,6 +1241,11 @@ private fun TelemetryTimelineCard(
                 }
             }
 
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val yLabelStyle = MaterialTheme.typography.labelSmall
+            val yLabelColor = colorScheme.onSurfaceVariant
+
             Crossfade(
                 targetState = activeTab,
                 animationSpec = tween(durationMillis = 320),
@@ -1208,21 +1255,40 @@ private fun TelemetryTimelineCard(
                     buildChartSeries(samples, tab, primaryColor, secondaryColor, warningColor)
                 }
                 val tabValid = remember(tabSeries) { tabSeries.flatMap { it.values.filterNotNull() } }
-                val tabMin = remember(tabValid, tab) {
+                val (tabMin, tabMax, tabStep) = remember(tabValid, tab) {
                     when (tab) {
-                        TelemetryChartTab.FPS, TelemetryChartTab.LOAD, TelemetryChartTab.POWER -> 0f
-                        else -> (tabValid.minOrNull() ?: 0f) * 0.9f
+                        TelemetryChartTab.LOAD -> Triple(0f, 100f, 25f)
+                        TelemetryChartTab.FPS, TelemetryChartTab.POWER -> {
+                            val rawMax = max(tabValid.maxOrNull() ?: 1f, 1f)
+                            niceAxisRange(0f, rawMax, tickCount = 4)
+                        }
+                        else -> {
+                            val rawMin = tabValid.minOrNull() ?: 0f
+                            val rawMax = tabValid.maxOrNull() ?: 1f
+                            niceAxisRange(rawMin, rawMax, tickCount = 4)
+                        }
                     }
                 }
-                val tabMax = remember(tabValid, tab) {
-                    val rawMax = tabValid.maxOrNull() ?: 1f
-                    when (tab) {
-                        TelemetryChartTab.LOAD -> 100f
-                        else -> max(rawMax * 1.1f, tabMin + 1f)
+                val tickValues = remember(tabMin, tabMax, tabStep) {
+                    val count = ((tabMax - tabMin) / tabStep).roundToInt().coerceIn(1, 10)
+                    List(count + 1) { i -> tabMin + i * tabStep }
+                }
+                val measuredTicks = remember(tickValues, tabStep, yLabelStyle) {
+                    tickValues.map { v ->
+                        val text = if (tabStep >= 1f) {
+                            String.format(Locale.US, "%.0f", v)
+                        } else {
+                            String.format(Locale.US, "%.1f", v)
+                        }
+                        v to textMeasurer.measure(text = text, style = yLabelStyle)
                     }
                 }
+                val labelGapPx = with(density) { 6.dp.toPx() }
+                val leftPadPx = (measuredTicks.maxOfOrNull { it.second.size.width } ?: 0) + labelGapPx
+                val leftPadDp = with(density) { leftPadPx.toDp() }
 
                 val gridColor = colorScheme.outlineVariant.copy(alpha = 0.45f)
+                val baselineColor = colorScheme.outlineVariant.copy(alpha = 0.8f)
                 val crosshairColor = colorScheme.onSurface.copy(alpha = 0.65f)
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1230,12 +1296,12 @@ private fun TelemetryTimelineCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(160.dp)
-                            .pointerInput(samples, tab) {
+                            .pointerInput(samples, tab, leftPadPx) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
-                                    val width = size.width.coerceAtLeast(1).toFloat()
+                                    val plotWidthPx = (size.width - leftPadPx).coerceAtLeast(1f)
                                     fun updateScrub(x: Float) {
-                                        val frac = (x / width).coerceIn(0f, 1f)
+                                        val frac = ((x - leftPadPx) / plotWidthPx).coerceIn(0f, 1f)
                                         scrubIndex = (frac * (samples.size - 1)).roundToInt()
                                     }
 
@@ -1270,17 +1336,27 @@ private fun TelemetryTimelineCard(
                     ) {
                         val w = size.width
                         val h = size.height
+                        val plotLeft = leftPadPx
+                        val plotWidth = (w - plotLeft).coerceAtLeast(1f)
                         val span = (tabMax - tabMin).coerceAtLeast(0.01f)
                         val gridDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
 
-                        for (step in 1..3) {
-                            val y = h * (step / 4f)
+                        measuredTicks.forEachIndexed { idx, (tickVal, layoutResult) ->
+                            val yLine = h - (((tickVal - tabMin) / span).coerceIn(0f, 1f) * h)
                             drawLine(
-                                color = gridColor,
-                                start = Offset(0f, y),
-                                end = Offset(w, y),
+                                color = if (idx == 0) baselineColor else gridColor,
+                                start = Offset(plotLeft, yLine),
+                                end = Offset(w, yLine),
                                 strokeWidth = 1.dp.toPx(),
-                                pathEffect = gridDash
+                                pathEffect = if (idx == 0) null else gridDash
+                            )
+                            val labelX = (plotLeft - labelGapPx - layoutResult.size.width).coerceAtLeast(0f)
+                            val labelY = (yLine - layoutResult.size.height / 2f)
+                                .coerceIn(0f, (h - layoutResult.size.height).coerceAtLeast(0f))
+                            drawText(
+                                textLayoutResult = layoutResult,
+                                color = yLabelColor,
+                                topLeft = Offset(labelX, labelY)
                             )
                         }
 
@@ -1288,12 +1364,12 @@ private fun TelemetryTimelineCard(
                             val path = Path()
                             val fillPath = Path()
                             var started = false
-                            var firstX = 0f
-                            var lastX = 0f
+                            var firstX = plotLeft
+                            var lastX = plotLeft
 
                             for (i in series.values.indices) {
                                 val v = series.values[i] ?: continue
-                                val x = if (series.values.size == 1) w / 2f else (i.toFloat() / (series.values.size - 1)) * w
+                                val x = plotLeft + if (series.values.size == 1) plotWidth / 2f else (i.toFloat() / (series.values.size - 1)) * plotWidth
                                 val y = h - (((v - tabMin) / span).coerceIn(0f, 1f) * h)
                                 if (!started) {
                                     path.moveTo(x, y)
@@ -1336,7 +1412,7 @@ private fun TelemetryTimelineCard(
                         }
 
                         activeSampleIdx?.let { idx ->
-                            val x = if (samples.size == 1) w / 2f else (idx.toFloat() / (samples.size - 1)) * w
+                            val x = plotLeft + if (samples.size == 1) plotWidth / 2f else (idx.toFloat() / (samples.size - 1)) * plotWidth
                             drawLine(
                                 color = crosshairColor,
                                 start = Offset(x, 0f),
@@ -1358,7 +1434,9 @@ private fun TelemetryTimelineCard(
 
                     // X-axis time bounds
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = leftPadDp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
