@@ -170,7 +170,13 @@ private data class TelemetryTile(
     val value: String,
     val unit: String? = null,
     val valueColor: Color? = null
-)
+) {
+    fun toMetricRow(): TelemetryMetricRow = TelemetryMetricRow(
+        label = label,
+        value = if (unit != null) "$value $unit" else value,
+        valueColor = valueColor
+    )
+}
 
 private enum class TelemetryChartTab(
     val label: String,
@@ -367,7 +373,7 @@ fun FpsTelemetryDetailScreen(
                             add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_overall_avg_fps), "$it FPS"))
                         }
                         s.fpsActiveMin?.takeIf { it > 0 }?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_active_min_fps), "$it FPS")) }
-                        s.fpsMin?.takeIf { it >= 0 && it != s.fpsActiveMin }?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_overall_min_fps), "$it FPS")) }
+                        s.fpsMin?.takeIf { it > 0 && it != s.fpsActiveMin }?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_overall_min_fps), "$it FPS")) }
                         s.fpsLow01?.let { add(TelemetryMetricRow(stringResource(R.string.fps_telemetry_metric_low_01), String.format(Locale.US, "%.1f FPS", it))) }
                         csv?.maxFtMs?.let {
                             val label = if (it >= 500.0) "≥500.0 ms" else String.format(Locale.US, "%.1f ms", it)
@@ -496,42 +502,50 @@ fun FpsTelemetryDetailScreen(
                             }
                         }
 
-                        if (frameTiles.isNotEmpty() || frameRows.isNotEmpty()) {
+                        val showFrameTiles = frameTiles.size >= 2
+                        val displayFrameRows = if (showFrameTiles) frameRows else frameTiles.map { it.toMetricRow() } + frameRows
+                        if (showFrameTiles || displayFrameRows.isNotEmpty()) {
                             item(key = "frame") {
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_framerate),
                                     key = "frame",
                                     defaultExpanded = true
                                 ) {
-                                    if (frameTiles.isNotEmpty()) {
+                                    if (showFrameTiles) {
                                         TelemetryTileGrid(tiles = frameTiles)
                                     }
-                                    if (frameTiles.isNotEmpty() && frameRows.isNotEmpty()) {
+                                    if (showFrameTiles && displayFrameRows.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                     }
-                                    if (frameRows.isNotEmpty()) {
-                                        TelemetryMetricSection(rows = frameRows)
+                                    if (displayFrameRows.isNotEmpty()) {
+                                        TelemetryMetricSection(rows = displayFrameRows)
                                     }
                                 }
                             }
                         }
 
                         val thermalPowerRows = thermalRows + powerRows
-                        if (thermalPowerTiles.isNotEmpty() || thermalPowerRows.isNotEmpty()) {
+                        val showThermalPowerTiles = thermalPowerTiles.size >= 2
+                        val displayThermalPowerRows = if (showThermalPowerTiles) {
+                            thermalPowerRows
+                        } else {
+                            thermalPowerTiles.map { it.toMetricRow() } + thermalPowerRows
+                        }
+                        if (showThermalPowerTiles || displayThermalPowerRows.isNotEmpty()) {
                             item(key = "thermal_power") {
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_thermal_power),
                                     key = "thermal_power",
                                     defaultExpanded = true
                                 ) {
-                                    if (thermalPowerTiles.isNotEmpty()) {
+                                    if (showThermalPowerTiles) {
                                         TelemetryTileGrid(tiles = thermalPowerTiles)
                                     }
-                                    if (thermalPowerTiles.isNotEmpty() && thermalPowerRows.isNotEmpty()) {
+                                    if (showThermalPowerTiles && displayThermalPowerRows.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                     }
-                                    if (thermalPowerRows.isNotEmpty()) {
-                                        TelemetryMetricSection(rows = thermalPowerRows)
+                                    if (displayThermalPowerRows.isNotEmpty()) {
+                                        TelemetryMetricSection(rows = displayThermalPowerRows)
                                     }
                                 }
                             }
