@@ -28,6 +28,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -785,11 +787,17 @@ private fun TelemetryTimelineCard(
     }
 
     val activeSampleIdx = scrubIndex?.coerceIn(0, samples.lastIndex)
+    var lastScrubLabel by remember { mutableStateOf("") }
+    if (activeSampleIdx != null) {
+        lastScrubLabel = "t = ${FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())}"
+    }
 
     Surface(
         shape = azShape(26.dp),
         color = colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(220))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -851,41 +859,54 @@ private fun TelemetryTimelineCard(
                     }
                 }
 
-                if (activeSampleIdx != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colorScheme.secondaryContainer,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { scrubIndex = null }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                AnimatedContent(
+                    targetState = activeSampleIdx != null,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.86f, animationSpec = tween(180)))
+                            .togetherWith(
+                                fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.86f, animationSpec = tween(140))
+                            )
+                    },
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "scrubTimestampPill"
+                ) { isScrubbing ->
+                    if (isScrubbing) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .animateContentSize(animationSpec = tween(150))
+                                .clickable { scrubIndex = null }
                         ) {
-                            Text(
-                                text = "t = ${FpsTelemetryRepo.formatDuration(samples[activeSampleIdx].t.toLong())}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colorScheme.onSecondaryContainer
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_clear),
-                                tint = colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = lastScrubLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.onSecondaryContainer
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_clear),
+                                    tint = colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
+                    } else {
+                        BlurCrossfadeText(
+                            text = String.format(Locale.US, "Peak %.0f %s", allValidValues.maxOrNull() ?: 0f, unitSuffix),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                } else {
-                    BlurCrossfadeText(
-                        text = String.format(Locale.US, "Peak %.0f %s", allValidValues.maxOrNull() ?: 0f, unitSuffix),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
 
