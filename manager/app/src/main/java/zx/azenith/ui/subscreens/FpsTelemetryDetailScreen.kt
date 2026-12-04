@@ -87,6 +87,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -266,64 +267,20 @@ fun FpsTelemetryDetailScreen(
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
-                val topBarBgAlpha by animateFloatAsState(
-                    targetValue = if (scrollBehavior.state.overlappedFraction > 0f) 0.92f else 0f,
-                    animationSpec = tween(150),
-                    label = "detailTopBarBgAlpha"
+                FpsTelemetryDetailTopAppBar(
+                    title = summary?.appLabel ?: stringResource(R.string.fps_telemetry_title),
+                    showDelete = summary != null,
+                    onBack = { navController.safePopBackStack() },
+                    onDelete = {
+                        deleteDialog.showConfirm(
+                            title = context.getString(R.string.fps_telemetry_delete_title),
+                            content = context.getString(R.string.fps_telemetry_delete_msg),
+                            confirm = context.getString(R.string.yes),
+                            dismiss = context.getString(R.string.no)
+                        )
+                    },
+                    scrollBehavior = scrollBehavior
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .gamepadNotFocusable()
-                        .appBarFade(MaterialTheme.colorScheme.surface, scrollBehavior.state.overlappedFraction)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = topBarBgAlpha))
-                        .statusBarsPadding()
-                ) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = summary?.appLabel ?: stringResource(R.string.fps_telemetry_title),
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(
-                                onClick = { navController.safePopBackStack() },
-                                modifier = Modifier.focusProperties { canFocus = false }
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
-                            }
-                        },
-                        actions = {
-                            if (summary != null) {
-                                IconButton(
-                                    onClick = {
-                                        deleteDialog.showConfirm(
-                                            title = context.getString(R.string.fps_telemetry_delete_title),
-                                            content = context.getString(R.string.fps_telemetry_delete_msg),
-                                            confirm = context.getString(R.string.yes),
-                                            dismiss = context.getString(R.string.no)
-                                        )
-                                    },
-                                    modifier = Modifier.focusProperties { canFocus = false }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.fps_telemetry_delete_title)
-                                    )
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = Color.Transparent
-                        ),
-                        scrollBehavior = scrollBehavior,
-                        windowInsets = WindowInsets(0, 0, 0, 0)
-                    )
-                }
             },
             contentColor = ScaffoldContentColor(),
             containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
@@ -1616,5 +1573,65 @@ private fun TelemetryTimelineCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FpsTelemetryDetailTopAppBar(
+    title: String,
+    showDelete: Boolean,
+    onBack: () -> Unit,
+    onDelete: () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior
+) {
+    val colorScheme = MaterialTheme.colorScheme
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .gamepadNotFocusable()
+            .appBarFade(colorScheme.surface, scrollBehavior.state.overlappedFraction)
+            .statusBarsPadding()
+    ) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            navigationIcon = {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.focusProperties { canFocus = false }
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back)
+                    )
+                }
+            },
+            actions = {
+                if (showDelete) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.focusProperties { canFocus = false }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.fps_telemetry_delete_title)
+                        )
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent
+            ),
+            scrollBehavior = scrollBehavior,
+            windowInsets = WindowInsets(0, 0, 0, 0)
+        )
     }
 }
