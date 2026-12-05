@@ -803,4 +803,25 @@
     <string name="media_editor_trim">Trim Video</string>
     <string name="media_editor_max_duration">Max %1$ds</string>
     <string name="media_editor_export_failed">Failed to save media</string>
+    <string name="bypass_telemetry_title">Live Telemetry</string>
+    <string name="bypass_telemetry_idle_ready">Charger connected — ready to probe</string>
+    <string name="bypass_telemetry_idle_unplugged">Connect a charger to start probing</string>
+    <string name="bypass_telemetry_initializing">Initializing probe…</string>
+    <string name="bypass_telemetry_testing_node">Testing %1$d of %2$d</string>
+    <string name="bypass_telemetry_testing_single">Testing node</string>
+    <string name="bypass_telemetry_settling">Waiting for baseline current…</string>
+    <string name="bypass_telemetry_compatible">Compatible node found</string>
+    <string name="bypass_telemetry_no_compatible">No compatible node found</string>
+    <string name="bypass_telemetry_aborted">Probe aborted</string>
+    <string name="bypass_telemetry_restored_banner">Restored a charge node left ON by an interrupted test.</string>
+    <string name="bypass_telemetry_battery_ma">Battery</string>
+    <string name="bypass_telemetry_baseline_ma">Baseline</string>
+    <string name="bypass_telemetry_input_ma">Input</string>
+    <string name="bypass_telemetry_steady">Steady %1$d%%</string>
+    <string name="bypass_telemetry_restore">Restore %1$d%%</string>
+    <string name="bypass_telemetry_node_summary">%1$d passed · %2$d failed</string>
+    <string name="bypass_telemetry_view_raw_log">Raw log</string>
+    <string name="bypass_telemetry_raw_log_title">Diagnostic Log</string>
+    <string name="bypass_telemetry_raw_log_empty">No diagnostic output yet.</string>
+    <string name="bypass_telemetry_chart_waiting">Waiting for current samples…</string>
 </resources>

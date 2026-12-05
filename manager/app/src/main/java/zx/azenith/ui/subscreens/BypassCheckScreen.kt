@@ -15,43 +15,98 @@
  */
 
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
- 
+
 package zx.azenith.ui.subscreens
 
-import zx.azenith.ui.theme.azShape
-
-
-import zx.azenith.ui.navigation.safePopBackStack
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,38 +114,244 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.fox2code.androidansi.ktx.parseAsAnsiAnnotatedString
 import com.topjohnwu.superuser.CallbackList
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileOutputStream
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
-import zx.azenith.ui.component.*
+import zx.azenith.ui.component.AZenithSheet
+import zx.azenith.ui.component.AZenithSheetContent
+import zx.azenith.ui.component.ConfirmDialogHost
+import zx.azenith.ui.component.ConfirmResult
+import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.ExpressiveListItem
+import zx.azenith.ui.component.ExpressiveListItemHighlight
+import zx.azenith.ui.component.LeadingIcon
+import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.RootAppDialog
+import zx.azenith.ui.component.ScaffoldContainerColor
+import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.SheetItem
+import zx.azenith.ui.component.SheetRowStyle
+import zx.azenith.ui.component.SkeletonSettingsList
+import zx.azenith.ui.component.appBarFade
+import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.ui.component.gamepadNotFocusable
+import zx.azenith.ui.component.gamepadScreenEntry
+import zx.azenith.ui.component.hazePageSource
+import zx.azenith.ui.component.rememberConfirmDialog
+import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.util.ConfigUtils
-
+import kotlin.math.abs
+import kotlin.math.max
 
 data class ShellOutput(
     val text: String,
-    val isCompleted: Boolean = false
+    val annotated: AnnotatedString = text.parseAsAnsiAnnotatedString()
+)
+
+private enum class TelemetryPhase {
+    Idle,
+    Initializing,
+    Testing,
+    Compatible,
+    NoCompatible,
+    Aborted
+}
+
+private data class BypassTelemetryState(
+    val phase: TelemetryPhase = TelemetryPhase.Idle,
+    val currentNodeName: String? = null,
+    val currentNodeIndex: Int = 0,
+    val totalNodes: Int = 0,
+    val elapsedSec: Int = 0,
+    val totalSec: Int = 0,
+    val baselineMa: Int? = null,
+    val currentMa: Int? = null,
+    val inputMa: Int? = null,
+    val batteryStatus: String? = null,
+    val samples: List<Int> = emptyList(),
+    val passedCount: Int = 0,
+    val failedCount: Int = 0,
+    val bestNodeName: String? = null,
+    val steadyPct: Int? = null,
+    val restorePct: Int? = null,
+    val statusNote: String? = null,
+    val restoredPendingNode: Boolean = false
 )
 
 private const val MAX_BYPASS_LOG_LINES = 1500
+private const val MAX_SPARKLINE_SAMPLES = 48
+private const val BYPASS_BINARY_PATH = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
+
+private val ANSI_REGEX = "\u001B\\[[;\\d]*m".toRegex()
+private val BASELINE_REGEX = "Baseline(?: battery current| before this node):\\s*(-?\\d+)\\s*mA".toRegex()
+private val TESTING_INDEXED_REGEX = "Testing Node \\((\\d+)/(\\d+)\\):\\s*(\\S+)".toRegex()
+private val TESTING_SINGLE_REGEX = "Testing Node:\\s*(\\S+)".toRegex()
+private val SAMPLE_REGEX =
+    "Checking current \\((\\d+)/(\\d+)s\\):\\s*([^|]+)\\|\\s*avg\\s*([^|]+)\\|\\s*input\\s*([^|]+)\\|\\s*node\\s*\"[^\"]*\"\\s*\\|\\s*(.+)".toRegex()
+private val NODE_STOPS_CHARGING_REGEX = "\\[SUCCESS]\\s+(\\S+)\\s+stops charging:".toRegex()
+private val FOUND_WORKING_REGEX = "Found working node:\\s*(\\S+)".toRegex()
+private val BEST_QUALITY_REGEX = "Best of \\d+ working node\\(s\\):\\s*steady\\s*(\\d+)%,\\s*restore\\s*(\\d+)%".toRegex()
+private val SINGLE_COMPAT_REGEX =
+    "Node is compatible:\\s*(\\S+).*?steady\\s*(\\d+)%,\\s*restore\\s*(\\d+)%".toRegex()
+private val FAILED_NODE_REGEX = "\\[FAILED]\\s+([^:]+):\\s*(.+)".toRegex()
+private val ABORTED_REGEX = "\\[!\\]\\s+ABORTED\\s*(.*)".toRegex()
+private val WARNING_REGEX = "\\[!\\]\\s+WARNING:\\s*(.+)".toRegex()
+private val INT_REGEX = "-?\\d+".toRegex()
+
+private fun stripAnsi(line: String): String = line.replace(ANSI_REGEX, "")
+
+private fun parseMaValue(raw: String): Int? = INT_REGEX.find(raw)?.value?.toIntOrNull()
+
+private fun escapeShellSingleQuotes(value: String): String =
+    "'" + value.replace("'", "'\\''") + "'"
+
+private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): BypassTelemetryState {
+    val line = stripAnsi(rawLine).trim()
+    if (line.isEmpty()) return state
+
+    BASELINE_REGEX.find(line)?.let { match ->
+        val ma = match.groupValues[1].toIntOrNull()
+        if (ma != null) {
+            return state.copy(baselineMa = ma)
+        }
+    }
+
+    TESTING_INDEXED_REGEX.find(line)?.let { match ->
+        val idx = match.groupValues[1].toIntOrNull() ?: state.currentNodeIndex
+        val total = match.groupValues[2].toIntOrNull() ?: state.totalNodes
+        val name = match.groupValues[3]
+        return state.copy(
+            phase = TelemetryPhase.Testing,
+            currentNodeName = name,
+            currentNodeIndex = idx,
+            totalNodes = total,
+            elapsedSec = 0,
+            totalSec = 0,
+            currentMa = null,
+            inputMa = null,
+            batteryStatus = null,
+            samples = emptyList(),
+            statusNote = null
+        )
+    }
+
+    TESTING_SINGLE_REGEX.find(line)?.let { match ->
+        val name = match.groupValues[1]
+        return state.copy(
+            phase = TelemetryPhase.Testing,
+            currentNodeName = name,
+            currentNodeIndex = 1,
+            totalNodes = 1,
+            elapsedSec = 0,
+            totalSec = 0,
+            currentMa = null,
+            inputMa = null,
+            batteryStatus = null,
+            samples = emptyList(),
+            statusNote = null
+        )
+    }
+
+    SAMPLE_REGEX.find(line)?.let { match ->
+        val elapsed = match.groupValues[1].toIntOrNull() ?: state.elapsedSec
+        val total = match.groupValues[2].toIntOrNull() ?: state.totalSec
+        val battMa = parseMaValue(match.groupValues[3])
+        val inMa = parseMaValue(match.groupValues[5])
+        val status = match.groupValues[6].trim().takeIf { it.isNotEmpty() && it != "?" }
+        val updatedSamples = if (battMa != null) {
+            (state.samples + battMa).takeLast(MAX_SPARKLINE_SAMPLES)
+        } else {
+            state.samples
+        }
+        return state.copy(
+            phase = TelemetryPhase.Testing,
+            elapsedSec = elapsed,
+            totalSec = total,
+            currentMa = battMa ?: state.currentMa,
+            inputMa = inMa ?: state.inputMa,
+            batteryStatus = status ?: state.batteryStatus,
+            samples = updatedSamples
+        )
+    }
+
+    if (NODE_STOPS_CHARGING_REGEX.containsMatchIn(line)) {
+        return state.copy(passedCount = state.passedCount + 1)
+    }
+
+    SINGLE_COMPAT_REGEX.find(line)?.let { match ->
+        return state.copy(
+            phase = TelemetryPhase.Compatible,
+            bestNodeName = match.groupValues[1],
+            steadyPct = match.groupValues[2].toIntOrNull(),
+            restorePct = match.groupValues[3].toIntOrNull(),
+            passedCount = max(1, state.passedCount),
+            statusNote = null
+        )
+    }
+
+    FOUND_WORKING_REGEX.find(line)?.let { match ->
+        return state.copy(
+            phase = TelemetryPhase.Compatible,
+            bestNodeName = match.groupValues[1],
+            statusNote = null
+        )
+    }
+
+    BEST_QUALITY_REGEX.find(line)?.let { match ->
+        return state.copy(
+            steadyPct = match.groupValues[1].toIntOrNull(),
+            restorePct = match.groupValues[2].toIntOrNull()
+        )
+    }
+
+    FAILED_NODE_REGEX.find(line)?.let { match ->
+        val reason = match.groupValues[2].trim()
+        return state.copy(
+            failedCount = state.failedCount + 1,
+            statusNote = reason
+        )
+    }
+
+    if (line.contains("No compatible standby charge node found")) {
+        return state.copy(phase = TelemetryPhase.NoCompatible)
+    }
+
+    ABORTED_REGEX.find(line)?.let { match ->
+        return state.copy(
+            phase = TelemetryPhase.Aborted,
+            statusNote = match.groupValues[1].trim().ifEmpty { state.statusNote }
+        )
+    }
+
+    WARNING_REGEX.find(line)?.let { match ->
+        return state.copy(statusNote = match.groupValues[1].trim())
+    }
+
+    return state
+}
 
 @Composable
 fun BypassChargeCheckScreen(navController: NavController) {
@@ -101,7 +362,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val coroutineScope = rememberCoroutineScope()
     val portraitListState = rememberLazyListState()
     val landscapeRightListState = rememberLazyListState()
 
@@ -116,7 +376,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
         scrollState = if (isLandscape) landscapeRightListState else portraitListState,
     )
 
-
     var activePath by remember { mutableStateOf("") }
     var availablePaths by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     // availablePaths is empty both while the node scan is still running and when
@@ -127,37 +386,31 @@ fun BypassChargeCheckScreen(navController: NavController) {
     // Node whose action sheet is open. Tapping a node never switches it directly:
     // the sheet offers switching or running a single node test first.
     var sheetNode by remember { mutableStateOf<Pair<String, String>?>(null) }
-    
 
     val logs = remember { mutableStateListOf<ShellOutput>() }
+    var telemetry by remember { mutableStateOf(BypassTelemetryState()) }
     var isRunning by remember { mutableStateOf(false) }
-    var hasRunDiagnosis by remember { mutableStateOf(false) }
-    var isConsoleClosed by remember { mutableStateOf(false) }
+    var isTelemetryDismissed by remember { mutableStateOf(false) }
+    var showRawLogSheet by remember { mutableStateOf(false) }
     var isScreenActive by remember { mutableStateOf(true) }
     DisposableEffect(Unit) {
         onDispose { isScreenActive = false }
     }
-    
-
-    val logScrollState = rememberScrollState()
-
 
     fun refreshBypassData(onComplete: ((List<Pair<String, String>>) -> Unit)? = null) {
-        activePath = ConfigUtils.load().standbyPath.ifEmpty { "UNSUPPORTED" }
-        
         scope.launch(Dispatchers.IO) {
-            val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
+            val loadedPath = ConfigUtils.load().standbyPath.ifEmpty { "UNSUPPORTED" }
 
             // A previous diagnosis can be killed while a charge node is ON: the
             // shell process dies and nobody restores the node. The daemon records
             // that intent on disk, so replay it here and the user does not have
             // to reboot just to charge again.
-            val restoreOut = Shell.cmd("$binaryPath -rp").exec().out
+            val restoreOut = Shell.cmd("$BYPASS_BINARY_PATH -rp").exec().out
             val restored = restoreOut.any { it.contains("Restored a charge node") }
 
-            val output = Shell.cmd("$binaryPath -bpl").exec().out
+            val output = Shell.cmd("$BYPASS_BINARY_PATH -bpl").exec().out
             val parsedList = output
-                .map { it.replace("\\u001B\\[[;\\d]*m".toRegex(), "") }
+                .map { stripAnsi(it) }
                 .filter { it.contains("FOUND") && !it.contains("NOT FOUND") }
                 .map { line ->
                     val parts = line.split("|")
@@ -166,13 +419,12 @@ fun BypassChargeCheckScreen(navController: NavController) {
                     Pair(name, path)
                 }
             withContext(Dispatchers.Main) {
+                if (!isScreenActive) return@withContext
+                activePath = loadedPath
                 if (restored) {
-                    logs.add(
-                        ShellOutput(
-                            "[INFO] A charge node left ON by an interrupted test was restored.",
-                            true
-                        )
-                    )
+                    val notice = context.getString(R.string.bypass_telemetry_restored_banner)
+                    logs.add(ShellOutput("[INFO] $notice"))
+                    telemetry = telemetry.copy(restoredPendingNode = true)
                 }
                 availablePaths = parsedList
                 isLoadingPaths = false
@@ -185,13 +437,14 @@ fun BypassChargeCheckScreen(navController: NavController) {
         refreshBypassData()
     }
 
-
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-                isChargerConnected = status == BatteryManager.BATTERY_STATUS_CHARGING || 
-                                     status == BatteryManager.BATTERY_STATUS_FULL
+                val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+                isChargerConnected = plugged != 0 ||
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
             }
         }
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -199,28 +452,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
             context.unregisterReceiver(receiver)
         }
     }
-
-
-    LaunchedEffect(logs.size) {
-        val maxScroll = logScrollState.maxValue
-        if (logs.isNotEmpty() && maxScroll > 0 && maxScroll < Int.MAX_VALUE) {
-            logScrollState.animateScrollTo(maxScroll)
-        }
-    }
-
-
-    val blockParentScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                return available
-            }
-        }
-    }
-
 
     fun applyBypassNode(nodeName: String) {
         ConfigUtils.set("standby_path", nodeName)
@@ -241,122 +472,105 @@ fun BypassChargeCheckScreen(navController: NavController) {
         }
     }
 
-    // `-tb` for one node: same console as the full scan, so the per-sample trace
-    // and the verdict stay readable afterwards.
-    fun runSingleNodeTest(nodeName: String) {
+    fun runBypassCommand(
+        command: String,
+        successRegex: Regex,
+        initialNodeName: String? = null,
+        totalNodes: Int = 0
+    ) {
+        if (isRunning || !isChargerConnected) return
+
+        // Keep previous raw logs bounded while resetting the live telemetry card
+        // cleanly for the new run.
         val excess = logs.size - MAX_BYPASS_LOG_LINES
         if (excess > 0) {
             repeat(excess) { logs.removeAt(0) }
         }
         if (logs.isNotEmpty()) {
-            logs.add(ShellOutput("", true))
+            logs.add(ShellOutput(""))
         }
         val firstNewLog = logs.size
 
         isRunning = true
-        hasRunDiagnosis = false
-        isConsoleClosed = false
+        isTelemetryDismissed = false
+        telemetry = BypassTelemetryState(
+            phase = TelemetryPhase.Initializing,
+            currentNodeName = initialNodeName,
+            currentNodeIndex = if (initialNodeName != null) 1 else 0,
+            totalNodes = totalNodes
+        )
 
-        scope.launch(Dispatchers.IO) {
-            val callbackList = object : CallbackList<String>() {
-                override fun onAddElement(line: String) {
-                    if (!isScreenActive) return
-                    scope.launch(Dispatchers.Main.immediate) {
-                        if (isScreenActive) {
-                            logs.add(ShellOutput(line, true))
-                        }
+        val callbackList = object : CallbackList<String>() {
+            override fun onAddElement(line: String) {
+                if (!isScreenActive) return
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (isScreenActive) {
+                        logs.add(ShellOutput(line))
+                        telemetry = reduceTelemetry(telemetry, line)
                     }
                 }
             }
+        }
 
-            val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
-            Shell.cmd("$binaryPath -tb \"$nodeName\" 2>&1").to(callbackList).submit {
-                if (!isScreenActive) return@submit
-                isRunning = false
-                hasRunDiagnosis = true
+        Shell.cmd("$command 2>&1").to(callbackList).submit {
+            if (!isScreenActive) return@submit
+            isRunning = false
 
-                val successRegex = "Node is compatible:\\s*(\\S+)".toRegex()
-                // Only this run: an older success line must not be applied again.
-                val cleanLogs = logs.drop(firstNewLog)
-                    .map { it.text.replace("\u001B\\[[;\\d]*m".toRegex(), "") }
-                val passedNode = cleanLogs.firstNotNullOfOrNull { successRegex.find(it)?.groupValues?.get(1) }
+            // Only inspect this run's lines so an older success never re-applies.
+            val cleanLogs = logs.drop(firstNewLog).map { stripAnsi(it.text) }
+            val matchedNode = cleanLogs.firstNotNullOfOrNull { successRegex.find(it)?.groupValues?.get(1) }
 
-                refreshBypassData { }
+            telemetry = when {
+                matchedNode != null -> telemetry.copy(
+                    phase = TelemetryPhase.Compatible,
+                    bestNodeName = matchedNode
+                )
+                telemetry.phase == TelemetryPhase.Aborted -> telemetry
+                telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing -> {
+                    val endPhase = if (telemetry.failedCount == 0 && telemetry.statusNote != null) {
+                        TelemetryPhase.Aborted
+                    } else {
+                        TelemetryPhase.NoCompatible
+                    }
+                    telemetry.copy(phase = endPhase)
+                }
+                else -> telemetry
+            }
 
-                if (passedNode != null) {
-                    scope.launch {
-                        val dialogResult = confirmDialogHandle.awaitConfirm(
-                            title = context.getString(R.string.dialog_diagnosis_complete_title),
-                            content = context.getString(R.string.dialog_diagnosis_complete_content, passedNode),
-                            confirm = context.getString(R.string.dialog_apply),
-                            dismiss = context.getString(R.string.dialog_dismiss)
-                        )
-                        if (dialogResult == ConfirmResult.Confirmed) {
-                            applyBypassNode(passedNode)
-                        }
+            refreshBypassData()
+
+            if (matchedNode != null) {
+                scope.launch {
+                    val dialogResult = confirmDialogHandle.awaitConfirm(
+                        title = context.getString(R.string.dialog_diagnosis_complete_title),
+                        content = context.getString(R.string.dialog_diagnosis_complete_content, matchedNode),
+                        confirm = context.getString(R.string.dialog_apply),
+                        dismiss = context.getString(R.string.dialog_dismiss)
+                    )
+                    if (dialogResult == ConfirmResult.Confirmed) {
+                        applyBypassNode(matchedNode)
                     }
                 }
             }
         }
     }
 
-    fun runCompatibilityCheck() {
-        // Keep the previous run on screen: a scan takes minutes and the result
-        // must stay readable after it finishes. Trim only to bound memory.
-        val excess = logs.size - MAX_BYPASS_LOG_LINES
-        if (excess > 0) {
-            repeat(excess) { logs.removeAt(0) }
-        }
-        if (logs.isNotEmpty()) {
-            logs.add(ShellOutput("", true))
-        }
-        val firstNewLog = logs.size
+    fun runSingleNodeTest(nodeName: String) {
+        val safeArg = escapeShellSingleQuotes(nodeName)
+        runBypassCommand(
+            command = "$BYPASS_BINARY_PATH -tb $safeArg",
+            successRegex = SINGLE_COMPAT_REGEX,
+            initialNodeName = nodeName,
+            totalNodes = 1
+        )
+    }
 
-        isRunning = true
-        hasRunDiagnosis = false
-        isConsoleClosed = false
-    
-        scope.launch(Dispatchers.IO) {
-            val callbackList = object : CallbackList<String>() {
-                override fun onAddElement(line: String) {
-                    if (!isScreenActive) return
-                    scope.launch(Dispatchers.Main.immediate) {
-                        if (isScreenActive) {
-                            logs.add(ShellOutput(line, true))
-                        }
-                    }
-                }
-            }
-    
-            val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
-            Shell.cmd("$binaryPath -cbc 2>&1").to(callbackList).submit { result ->
-                if (!isScreenActive) return@submit
-                isRunning = false
-                hasRunDiagnosis = true
-    
-                val successRegex = "Found working node:\\s*(\\S+)".toRegex()
-                // Only this run: an older success line must not be applied again.
-                val cleanLogs = logs.drop(firstNewLog)
-                    .map { it.text.replace("\u001B\\[[;\\d]*m".toRegex(), "") }
-                val successNode = cleanLogs.firstNotNullOfOrNull { successRegex.find(it)?.groupValues?.get(1) }
-    
-                refreshBypassData { }
-    
-                if (successNode != null) {
-                    scope.launch {
-                        val dialogResult = confirmDialogHandle.awaitConfirm(
-                            title = context.getString(R.string.dialog_diagnosis_complete_title),
-                            content = context.getString(R.string.dialog_diagnosis_complete_content, successNode),
-                            confirm = context.getString(R.string.dialog_apply),
-                            dismiss = context.getString(R.string.dialog_dismiss)
-                        )
-                        if (dialogResult == ConfirmResult.Confirmed) {
-                            applyBypassNode(successNode)
-                        }
-                    }
-                }
-            }
-        }
+    fun runCompatibilityCheck() {
+        runBypassCommand(
+            command = "$BYPASS_BINARY_PATH -cbc",
+            successRegex = FOUND_WORKING_REGEX,
+            totalNodes = availablePaths.size
+        )
     }
 
     ConfirmDialogHost(handle = confirmDialogHandle)
@@ -378,7 +592,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 SheetItem(
                     label = stringResource(R.string.str_test_this_node),
                     summary = if (isChargerConnected) stringResource(R.string.str_test_this_node_desc)
-                              else stringResource(R.string.str_plug_in_charger),
+                    else stringResource(R.string.str_plug_in_charger),
                     icon = Icons.Rounded.PlayArrow,
                     enabled = isChargerConnected && !isRunning,
                 ),
@@ -386,14 +600,22 @@ fun BypassChargeCheckScreen(navController: NavController) {
             onItemClick = { index ->
                 val target = sheetNode
                 if (target != null) {
-                    // The sheet hides itself before this runs; the dialog it opens
-                    // then owns the screen.
                     if (index == 0) confirmSwitchNode(target.first) else runSingleNodeTest(target.first)
                 }
             },
         )
     }
 
+    RootAppDialog {
+        AZenithSheetContent(
+            show = showRawLogSheet,
+            onDismiss = { showRawLogSheet = false },
+            title = stringResource(R.string.bypass_telemetry_raw_log_title),
+            content = {
+                RawBypassLogSheetBody(logs = logs)
+            }
+        )
+    }
 
     // Confirmation shared by the portrait button and the landscape one.
     val startCompatibilityCheck: () -> Unit = {
@@ -410,13 +632,15 @@ fun BypassChargeCheckScreen(navController: NavController) {
         }
     }
 
+    val hasTelemetryToShow = telemetry.phase != TelemetryPhase.Idle || telemetry.restoredPendingNode
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = { 
+        topBar = {
             BypassChgCheckTopAppBar(
                 onBack = { navController.safePopBackStack() },
-            scrollBehavior = scrollBehavior
-            ) 
+                scrollBehavior = scrollBehavior
+            )
         },
         contentColor = ScaffoldContentColor(),
         containerColor = ScaffoldContainerColor(colorScheme.surface)
@@ -425,25 +649,30 @@ fun BypassChargeCheckScreen(navController: NavController) {
         val bottomPad = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         if (isLandscape) {
-            // Landscape keeps the console open on the left -- empty until a run
-            // starts -- and puts every control on the right, so the trace and the
-            // actions can be read side by side.
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                BypassConsole(
-                    logs = logs,
-                    logScrollState = logScrollState,
+                Box(
                     modifier = Modifier
                         .weight(0.42f)
                         .fillMaxHeight()
                         .padding(top = topPad, bottom = bottomPad)
-                        .hazePageSource(),
-                    showClose = false
-                )
+                        .hazePageSource()
+                ) {
+                    BypassTelemetryCard(
+                        telemetry = telemetry,
+                        isRunning = isRunning,
+                        isChargerConnected = isChargerConnected,
+                        hasRawLogs = logs.isNotEmpty(),
+                        showClose = false,
+                        fillHeight = true,
+                        onOpenRawLogs = { showRawLogSheet = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
                 LazyColumn(
                     state = landscapeRightListState,
@@ -460,15 +689,15 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 ) {
                     bypassStatusItems(activePath = activePath)
                     bypassDiagnosticsItems(
-                        showConsole = false,
-                        logs = logs,
-                        logScrollState = logScrollState,
-                        isConsoleClosed = isConsoleClosed,
-                        onCloseConsole = { isConsoleClosed = true },
+                        showTelemetryCard = false,
+                        telemetry = telemetry,
+                        hasTelemetryToShow = hasTelemetryToShow,
+                        isTelemetryDismissed = isTelemetryDismissed,
+                        onDismissTelemetry = { isTelemetryDismissed = true },
+                        hasRawLogs = logs.isNotEmpty(),
+                        onOpenRawLogs = { showRawLogSheet = true },
                         isChargerConnected = isChargerConnected,
                         isRunning = isRunning,
-                        hasRunDiagnosis = hasRunDiagnosis,
-                        blockParentScroll = blockParentScroll,
                         onStart = startCompatibilityCheck
                     )
                     bypassNodesItems(
@@ -497,15 +726,15 @@ fun BypassChargeCheckScreen(navController: NavController) {
             ) {
                 bypassStatusItems(activePath = activePath)
                 bypassDiagnosticsItems(
-                    showConsole = true,
-                    logs = logs,
-                    logScrollState = logScrollState,
-                    isConsoleClosed = isConsoleClosed,
-                    onCloseConsole = { isConsoleClosed = true },
+                    showTelemetryCard = true,
+                    telemetry = telemetry,
+                    hasTelemetryToShow = hasTelemetryToShow,
+                    isTelemetryDismissed = isTelemetryDismissed,
+                    onDismissTelemetry = { isTelemetryDismissed = true },
+                    hasRawLogs = logs.isNotEmpty(),
+                    onOpenRawLogs = { showRawLogSheet = true },
                     isChargerConnected = isChargerConnected,
                     isRunning = isRunning,
-                    hasRunDiagnosis = hasRunDiagnosis,
-                    blockParentScroll = blockParentScroll,
                     onStart = startCompatibilityCheck
                 )
                 bypassNodesItems(
@@ -529,23 +758,23 @@ private fun LazyListScope.bypassStatusItems(activePath: String) {
             content = listOf {
                 val isUnsupported = activePath == "UNSUPPORTED" || activePath.isEmpty()
                 ExpressiveListItem(
-                    headlineContent = { 
+                    headlineContent = {
                         AnimatedContent(targetState = activePath, label = "activePathAnim") { path ->
                             Text(
                                 text = if (path == "UNSUPPORTED" || path.isEmpty()) stringResource(R.string.str_no_active_nodes) else path,
                                 fontWeight = FontWeight.Bold
-                            ) 
+                            )
                         }
                     },
-                    supportingContent = { 
-                        Text(if (isUnsupported) stringResource(R.string.str_no_active_nodes_desc) else stringResource(R.string.str_active_bypass_node)) 
+                    supportingContent = {
+                        Text(if (isUnsupported) stringResource(R.string.str_no_active_nodes_desc) else stringResource(R.string.str_active_bypass_node))
                     },
-                    leadingContent = { 
+                    leadingContent = {
                         LeadingIcon(
                             icon = if (isUnsupported) Icons.Rounded.Block else Icons.Rounded.ElectricBolt,
                             containerColor = if (isUnsupported) MaterialTheme.colorScheme.error.copy(alpha = 0.12f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             contentColor = if (isUnsupported) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        ) 
+                        )
                     }
                 )
             }
@@ -553,17 +782,17 @@ private fun LazyListScope.bypassStatusItems(activePath: String) {
     }
 }
 
-/** The diagnostics card, with the console below it in portrait. */
+/** The diagnostics card, with the live telemetry card below it in portrait. */
 private fun LazyListScope.bypassDiagnosticsItems(
-    showConsole: Boolean,
-    logs: List<ShellOutput>,
-    logScrollState: ScrollState,
-    isConsoleClosed: Boolean,
-    onCloseConsole: () -> Unit,
+    showTelemetryCard: Boolean,
+    telemetry: BypassTelemetryState,
+    hasTelemetryToShow: Boolean,
+    isTelemetryDismissed: Boolean,
+    onDismissTelemetry: () -> Unit,
+    hasRawLogs: Boolean,
+    onOpenRawLogs: () -> Unit,
     isChargerConnected: Boolean,
     isRunning: Boolean,
-    hasRunDiagnosis: Boolean,
-    blockParentScroll: NestedScrollConnection,
     onStart: () -> Unit
 ) {
     item {
@@ -600,16 +829,15 @@ private fun LazyListScope.bypassDiagnosticsItems(
                                 )
                             }
 
-
                             Spacer(modifier = Modifier.height(6.dp))
                             AnimatedContent(
-                                targetState = Triple(isChargerConnected, isRunning, hasRunDiagnosis),
+                                targetState = Pair(isChargerConnected, isRunning),
                                 label = "chargerStatusAnim"
-                            ) { (connected, running, _) ->
+                            ) { (connected, running) ->
                                 Text(
                                     text = if (!connected) stringResource(R.string.str_plug_in_charger)
-                                           else if (running) stringResource(R.string.str_checking_current)
-                                           else stringResource(R.string.str_safely_test),
+                                    else if (running) stringResource(R.string.str_checking_current)
+                                    else stringResource(R.string.str_safely_test),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (!connected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -653,24 +881,24 @@ private fun LazyListScope.bypassDiagnosticsItems(
                 }
             }
 
-            if (showConsole) {
+            if (showTelemetryCard) {
                 AnimatedVisibility(
-                    visible = logs.isNotEmpty() && !isConsoleClosed,
+                    visible = hasTelemetryToShow && !isTelemetryDismissed,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
-
                     Column {
                         Spacer(modifier = Modifier.height(16.dp))
-                        BypassConsole(
-                            logs = logs,
-                            logScrollState = logScrollState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 280.dp)
-                                .nestedScroll(blockParentScroll),
+                        BypassTelemetryCard(
+                            telemetry = telemetry,
+                            isRunning = isRunning,
+                            isChargerConnected = isChargerConnected,
+                            hasRawLogs = hasRawLogs,
                             showClose = true,
-                            onClose = onCloseConsole
+                            fillHeight = false,
+                            onOpenRawLogs = onOpenRawLogs,
+                            onClose = onDismissTelemetry,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -687,7 +915,7 @@ private fun LazyListScope.bypassNodesItems(
     isRunning: Boolean,
     onNodeClick: (Pair<String, String>) -> Unit
 ) {
-    item { 
+    item {
         BypassCheckTitle(text = stringResource(R.string.str_available_nodes, availablePaths.size))
 
         if (isLoadingPaths) {
@@ -709,8 +937,6 @@ private fun LazyListScope.bypassNodesItems(
                         val colorScheme = MaterialTheme.colorScheme
                         val isSelected = activePath == pathNode.first
 
-
-
                         val textScale by animateFloatAsState(
                             targetValue = if (isSelected) 1.08f else 1.0f,
                             animationSpec = tween(durationMillis = 200, easing = LinearOutSlowInEasing),
@@ -726,7 +952,7 @@ private fun LazyListScope.bypassNodesItems(
                                     onNodeClick(pathNode)
                                 }
                             },
-                            headlineContent = { 
+                            headlineContent = {
                                 Text(
                                     text = pathNode.first,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -736,7 +962,7 @@ private fun LazyListScope.bypassNodesItems(
                                         scaleY = textScale
                                         transformOrigin = TransformOrigin(0f, 0.5f)
                                     }
-                                ) 
+                                )
                             },
                             supportingContent = { Text(pathNode.second) },
                             leadingContent = {
@@ -747,7 +973,6 @@ private fun LazyListScope.bypassNodesItems(
                                 )
                             },
                             trailingContent = {
-
                                 AnimatedVisibility(
                                     visible = isSelected,
                                     enter = scaleIn(tween(durationMillis = 200, easing = LinearOutSlowInEasing)) + fadeIn(tween(200)),
@@ -755,7 +980,7 @@ private fun LazyListScope.bypassNodesItems(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
+                                        contentDescription = null,
                                         tint = colorScheme.primary
                                     )
                                 }
@@ -769,69 +994,587 @@ private fun LazyListScope.bypassNodesItems(
 }
 
 /**
- * The console card. Landscape pins it open in its own pane, so [showClose] is
- * false there and the close button is left out.
+ * Live M3 Expressive telemetry card replacing the raw black terminal console.
+ * Renders real-time phase/progress, live battery/baseline/input current, a mini
+ * current sparkline, and an optional trigger to open the raw diagnostic log sheet.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BypassConsole(
-    logs: List<ShellOutput>,
-    logScrollState: ScrollState,
-    modifier: Modifier = Modifier,
-    showClose: Boolean = true,
-    onClose: () -> Unit = {}
+private fun BypassTelemetryCard(
+    telemetry: BypassTelemetryState,
+    isRunning: Boolean,
+    isChargerConnected: Boolean,
+    hasRawLogs: Boolean,
+    showClose: Boolean,
+    fillHeight: Boolean,
+    onOpenRawLogs: () -> Unit,
+    onClose: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier,
+    val colorScheme = MaterialTheme.colorScheme
+
+    val accentColor = when (telemetry.phase) {
+        TelemetryPhase.Compatible -> colorScheme.primary
+        TelemetryPhase.NoCompatible -> colorScheme.error
+        TelemetryPhase.Aborted -> colorScheme.tertiary
+        TelemetryPhase.Testing, TelemetryPhase.Initializing -> colorScheme.primary
+        TelemetryPhase.Idle -> if (isChargerConnected) colorScheme.primary else colorScheme.onSurfaceVariant
+    }
+
+    val phaseIcon = when (telemetry.phase) {
+        TelemetryPhase.Compatible -> Icons.Rounded.CheckCircle
+        TelemetryPhase.NoCompatible -> Icons.Rounded.ErrorOutline
+        TelemetryPhase.Aborted -> Icons.Rounded.WarningAmber
+        TelemetryPhase.Testing, TelemetryPhase.Initializing -> Icons.Rounded.Bolt
+        TelemetryPhase.Idle -> Icons.Rounded.Bolt
+    }
+
+    val phaseLabel = when (telemetry.phase) {
+        TelemetryPhase.Idle -> stringResource(R.string.bypass_telemetry_title)
+        TelemetryPhase.Initializing -> stringResource(R.string.bypass_telemetry_initializing)
+        TelemetryPhase.Testing -> if (telemetry.totalNodes > 1 && telemetry.currentNodeIndex > 0) {
+            stringResource(R.string.bypass_telemetry_testing_node, telemetry.currentNodeIndex, telemetry.totalNodes)
+        } else {
+            stringResource(R.string.bypass_telemetry_testing_single)
+        }
+        TelemetryPhase.Compatible -> stringResource(R.string.bypass_telemetry_compatible)
+        TelemetryPhase.NoCompatible -> stringResource(R.string.bypass_telemetry_no_compatible)
+        TelemetryPhase.Aborted -> stringResource(R.string.bypass_telemetry_aborted)
+    }
+
+    val currentLow = telemetry.currentMa != null && abs(telemetry.currentMa) < 150
+    val curveColor = when {
+        telemetry.phase == TelemetryPhase.NoCompatible -> colorScheme.error
+        telemetry.phase == TelemetryPhase.Compatible -> colorScheme.primary
+        currentLow -> colorScheme.primary
+        else -> colorScheme.tertiary
+    }
+
+    Surface(
         shape = azShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Black)
+        color = colorScheme.surfaceContainerLow,
+        modifier = modifier
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // SelectionContainer is focusable for keyboard text selection, but it
-            // has no gamepad outline or activation — a dead d-pad stop. Touch
-            // selection still works; only d-pad focus search skips it.
-            SelectionContainer(modifier = Modifier.gamepadNotFocusable()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp)
-                        .padding(top = if (showClose) 28.dp else 0.dp)
-                        .verticalScroll(logScrollState)
-                        .horizontalScroll(rememberScrollState())
+        Column(
+            modifier = Modifier
+                .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header row: status badge + optional raw log & close buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    logs.forEach { line ->
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = phaseIcon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = line.text.parseAsAnsiAnnotatedString(),
-                            style = MaterialTheme.typography.labelSmall.copy(
+                            text = phaseLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val subtitleNode = telemetry.bestNodeName ?: telemetry.currentNodeName
+                        if (subtitleNode != null) {
+                            Text(
+                                text = subtitleNode,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontFamily = FontFamily.Monospace,
-                                lineHeight = 16.sp
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (telemetry.phase == TelemetryPhase.Idle) {
+                            Text(
+                                text = if (isChargerConnected) {
+                                    stringResource(R.string.bypass_telemetry_idle_ready)
+                                } else {
+                                    stringResource(R.string.bypass_telemetry_idle_unplugged)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isChargerConnected) colorScheme.onSurfaceVariant else colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (hasRawLogs) {
+                        FilledTonalIconButton(
+                            onClick = onOpenRawLogs,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colorScheme.surfaceContainerHigh,
+                                contentColor = colorScheme.onSurfaceVariant
                             ),
-                            color = Color.White,
-                            softWrap = false
+                            modifier = Modifier
+                                .size(32.dp)
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    focusKey = "bypass_check.raw_log",
+                                    onActivate = onOpenRawLogs
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Terminal,
+                                contentDescription = stringResource(R.string.bypass_telemetry_view_raw_log),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    if (showClose && !isRunning) {
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    focusKey = "bypass_check.close_telemetry",
+                                    onActivate = onClose
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.str_close_logs),
+                                tint = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Progress bar while running
+            if (isRunning) {
+                val hasTimer = telemetry.totalSec > 0 && telemetry.elapsedSec > 0
+                if (hasTimer) {
+                    val progressTarget = (telemetry.elapsedSec.toFloat() / telemetry.totalSec.toFloat()).coerceIn(0f, 1f)
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progressTarget,
+                        animationSpec = tween(durationMillis = 350, easing = LinearOutSlowInEasing),
+                        label = "telemetryProgressAnim"
+                    )
+                    LinearWavyProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Live current readout metrics
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TelemetryMetricTile(
+                    label = stringResource(R.string.bypass_telemetry_battery_ma),
+                    value = telemetry.currentMa?.let { "$it mA" } ?: "—",
+                    valueColor = if (currentLow) colorScheme.primary else colorScheme.onSurface,
+                    emphasized = true,
+                    modifier = Modifier.weight(1.15f)
+                )
+                TelemetryMetricTile(
+                    label = stringResource(R.string.bypass_telemetry_baseline_ma),
+                    value = telemetry.baselineMa?.let { "$it mA" } ?: "—",
+                    valueColor = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TelemetryMetricTile(
+                    label = stringResource(R.string.bypass_telemetry_input_ma),
+                    value = telemetry.inputMa?.let { "$it mA" } ?: "—",
+                    valueColor = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Mini current sparkline
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fillHeight) Modifier.weight(1f, fill = true).heightIn(min = 96.dp) else Modifier.height(104.dp))
+                    .clip(azShape(18.dp))
+                    .background(colorScheme.surfaceContainer)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (telemetry.samples.isEmpty()) {
+                    Text(
+                        text = when {
+                            isRunning && telemetry.phase == TelemetryPhase.Testing ->
+                                stringResource(R.string.bypass_telemetry_settling)
+                            isRunning ->
+                                stringResource(R.string.bypass_telemetry_chart_waiting)
+                            telemetry.phase == TelemetryPhase.Idle && isChargerConnected ->
+                                stringResource(R.string.bypass_telemetry_idle_ready)
+                            telemetry.phase == TelemetryPhase.Idle ->
+                                stringResource(R.string.bypass_telemetry_idle_unplugged)
+                            else ->
+                                stringResource(R.string.bypass_telemetry_chart_waiting)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    CurrentSparkline(
+                        samples = telemetry.samples,
+                        baselineMa = telemetry.baselineMa,
+                        lineColor = curveColor,
+                        baselineColor = colorScheme.outlineVariant,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Subtle live sample timer overlay in top-right corner of the chart
+                if (isRunning && telemetry.totalSec > 0) {
+                    Text(
+                        text = "${telemetry.elapsedSec}/${telemetry.totalSec}s",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
+            }
+
+            // Footer pills: battery status, steady/restore quality, pass/fail count
+            val hasFooterChips = telemetry.batteryStatus != null ||
+                telemetry.steadyPct != null ||
+                telemetry.restorePct != null ||
+                (telemetry.passedCount + telemetry.failedCount) > 0
+
+            if (hasFooterChips) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    telemetry.batteryStatus?.let { status ->
+                        TelemetryPill(
+                            text = status,
+                            containerColor = colorScheme.surfaceContainerHigh,
+                            contentColor = colorScheme.onSurface
+                        )
+                    }
+                    telemetry.steadyPct?.let { steady ->
+                        TelemetryPill(
+                            text = stringResource(R.string.bypass_telemetry_steady, steady),
+                            containerColor = colorScheme.primaryContainer,
+                            contentColor = colorScheme.onPrimaryContainer
+                        )
+                    }
+                    telemetry.restorePct?.let { restore ->
+                        TelemetryPill(
+                            text = stringResource(R.string.bypass_telemetry_restore, restore),
+                            containerColor = colorScheme.secondaryContainer,
+                            contentColor = colorScheme.onSecondaryContainer
+                        )
+                    }
+                    if (telemetry.passedCount + telemetry.failedCount > 0) {
+                        TelemetryPill(
+                            text = stringResource(
+                                R.string.bypass_telemetry_node_summary,
+                                telemetry.passedCount,
+                                telemetry.failedCount
+                            ),
+                            containerColor = colorScheme.surfaceContainerHigh,
+                            contentColor = colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            if (showClose) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(28.dp)
+            // Failure / warning note or pending-restore notice
+            val bannerText = telemetry.statusNote
+                ?: if (telemetry.restoredPendingNode) {
+                    stringResource(R.string.bypass_telemetry_restored_banner)
+                } else {
+                    null
+                }
+
+            if (bannerText != null) {
+                val isErrorNote = telemetry.phase == TelemetryPhase.NoCompatible || telemetry.phase == TelemetryPhase.Aborted
+                Surface(
+                    shape = azShape(14.dp),
+                    color = if (isErrorNote) colorScheme.errorContainer.copy(alpha = 0.65f) else colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.str_close_logs),
-                        tint = Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isErrorNote) Icons.Rounded.WarningAmber else Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = if (isErrorNote) colorScheme.onErrorContainer else colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = bannerText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isErrorNote) colorScheme.onErrorContainer else colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun TelemetryMetricTile(
+    label: String,
+    value: String,
+    valueColor: Color,
+    emphasized: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = azShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = if (emphasized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelemetryPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun CurrentSparkline(
+    samples: List<Int>,
+    baselineMa: Int?,
+    lineColor: Color,
+    baselineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        if (samples.isEmpty()) return@Canvas
+
+        val values = samples.map { abs(it).toFloat() }
+        val baselineVal = baselineMa?.let { abs(it).toFloat() }
+        val maxVal = max(
+            100f,
+            max(values.maxOrNull() ?: 100f, baselineVal ?: 0f) * 1.15f
+        )
+
+        val w = size.width
+        val h = size.height
+        val topPad = 6.dp.toPx()
+        val bottomPad = 6.dp.toPx()
+        val chartHeight = (h - topPad - bottomPad).coerceAtLeast(1f)
+
+        fun yFor(v: Float): Float {
+            val normalized = (v / maxVal).coerceIn(0f, 1f)
+            return topPad + chartHeight * (1f - normalized)
+        }
+
+        // Baseline dashed reference line
+        if (baselineVal != null && baselineVal > 0f) {
+            val by = yFor(baselineVal)
+            drawLine(
+                color = baselineColor,
+                start = Offset(0f, by),
+                end = Offset(w, by),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+            )
+        }
+
+        // Zero-current floor line
+        val zeroY = yFor(0f)
+        drawLine(
+            color = baselineColor.copy(alpha = 0.5f),
+            start = Offset(0f, zeroY),
+            end = Offset(w, zeroY),
+            strokeWidth = 1.dp.toPx()
+        )
+
+        val stepX = if (values.size > 1) w / (values.size - 1).toFloat() else 0f
+        val points = values.mapIndexed { index, v ->
+            val x = if (values.size > 1) index * stepX else w * 0.5f
+            Offset(x, yFor(v))
+        }
+
+        if (points.size >= 2) {
+            val linePath = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                for (i in 1 until points.size) {
+                    val prev = points[i - 1]
+                    val curr = points[i]
+                    val midX = (prev.x + curr.x) / 2f
+                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                }
+            }
+
+            val fillPath = Path().apply {
+                addPath(linePath)
+                lineTo(points.last().x, zeroY)
+                lineTo(points.first().x, zeroY)
+                close()
+            }
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        lineColor.copy(alpha = 0.28f),
+                        lineColor.copy(alpha = 0.0f)
+                    ),
+                    startY = topPad,
+                    endY = zeroY
+                )
+            )
+
+            drawPath(
+                path = linePath,
+                color = lineColor,
+                style = Stroke(
+                    width = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+
+        // Highlight latest sample point
+        val last = points.last()
+        drawCircle(
+            color = lineColor.copy(alpha = 0.25f),
+            radius = 7.dp.toPx(),
+            center = last
+        )
+        drawCircle(
+            color = lineColor,
+            radius = 3.5.dp.toPx(),
+            center = last
+        )
+    }
+}
+
+@Composable
+private fun RawBypassLogSheetBody(logs: List<ShellOutput>) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(logs.size) {
+        if (logs.isNotEmpty()) {
+            listState.animateScrollToItem(logs.lastIndex)
+        }
+    }
+
+    if (logs.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.bypass_telemetry_raw_log_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        return
+    }
+
+    Surface(
+        shape = azShape(20.dp),
+        color = Color.Black,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .heightIn(min = 200.dp, max = 420.dp)
+    ) {
+        SelectionContainer(modifier = Modifier.gamepadNotFocusable()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                contentPadding = PaddingValues(12.dp)
+            ) {
+                items(logs) { line ->
+                    Text(
+                        text = line.annotated,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            lineHeight = 16.sp
+                        ),
+                        color = Color.White,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun BypassCheckTitle(text: String) {
@@ -862,11 +1605,11 @@ fun BypassChgCheckTopAppBar(
             .statusBarsPadding()
     ) {
         TopAppBar(
-            title = { 
+            title = {
                 Text(
                     text = stringResource(R.string.CompatibilityCheck),
                     fontWeight = FontWeight.Bold
-                ) 
+                )
             },
             navigationIcon = {
                 IconButton(
@@ -875,7 +1618,7 @@ fun BypassChgCheckTopAppBar(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
-            },       
+            },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent
