@@ -1143,19 +1143,19 @@ private fun BypassTelemetryCard(
             ) {
                 TelemetryMetricTile(
                     label = stringResource(R.string.bypass_telemetry_battery_ma),
-                    value = telemetry.currentMa?.let { "$it mA" } ?: "—",
+                    value = telemetry.currentMa?.let { "$it mA" } ?: "N/A",
                     valueColor = if (currentLow) colorScheme.primary else colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 TelemetryMetricTile(
                     label = stringResource(R.string.bypass_telemetry_voltage),
-                    value = batteryVoltageMv?.let { String.format(Locale.US, "%.2f V", it / 1000f) } ?: "—",
+                    value = batteryVoltageMv?.let { String.format(Locale.US, "%.2f V", it / 1000f) } ?: "N/A",
                     valueColor = colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 TelemetryMetricTile(
                     label = stringResource(R.string.bypass_telemetry_baseline_ma),
-                    value = telemetry.baselineMa?.let { "$it mA" } ?: "—",
+                    value = telemetry.baselineMa?.let { "$it mA" } ?: "N/A",
                     valueColor = colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
