@@ -132,6 +132,8 @@ import com.fox2code.androidansi.ktx.parseAsAnsiAnnotatedString
 import com.topjohnwu.superuser.CallbackList
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
@@ -223,6 +225,14 @@ private fun parseMaValue(raw: String): Int? = INT_REGEX.find(raw)?.value?.toIntO
 
 private fun escapeShellSingleQuotes(value: String): String =
     "'" + value.replace("'", "'\\''") + "'"
+
+private fun batteryStatusLabel(status: Int): String? = when (status) {
+    BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+    BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
+    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
+    BatteryManager.BATTERY_STATUS_FULL -> "Full"
+    else -> null
+}
 
 private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): BypassTelemetryState {
     val line = stripAnsi(rawLine).trim()
@@ -376,6 +386,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
     var isLoadingPaths by remember { mutableStateOf(true) }
     var isChargerConnected by remember { mutableStateOf(false) }
     var batteryVoltageMv by remember { mutableStateOf<Int?>(null) }
+    var liveBatteryStatus by remember { mutableStateOf<String?>(null) }
+    var liveCurrentMa by remember { mutableStateOf<Int?>(null) }
+    var liveSamples by remember { mutableStateOf<List<Int>>(emptyList()) }
     // Node whose action sheet is open. Tapping a node never switches it directly:
     // the sheet offers switching or running a single node test first.
     var sheetNode by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -441,11 +454,46 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 if (voltageMv > 0) {
                     batteryVoltageMv = voltageMv
                 }
+                batteryStatusLabel(status)?.let { liveBatteryStatus = it }
             }
         }
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         onDispose {
             context.unregisterReceiver(receiver)
+        }
+    }
+
+    // Keep Current, Voltage, and the sparkline ticking live even when no
+    // compatibility probe is running (works while charging, standby, or discharging).
+    LaunchedEffect(isRunning, context) {
+        if (isRunning) return@LaunchedEffect
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        var inMicroAmps = false
+        while (isActive) {
+            val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (sticky != null) {
+                val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                val voltageMv = sticky.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                isChargerConnected = plugged != 0 ||
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                if (voltageMv > 0) {
+                    batteryVoltageMv = voltageMv
+                }
+                batteryStatusLabel(status)?.let { liveBatteryStatus = it }
+            }
+
+            val raw = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                ?: Int.MIN_VALUE
+            if (raw != Int.MIN_VALUE) {
+                val mag = abs(raw)
+                if (mag >= 10_000) inMicroAmps = true
+                val ma = if (inMicroAmps) mag / 1000 else mag
+                liveCurrentMa = ma
+                liveSamples = (liveSamples + ma).takeLast(MAX_SPARKLINE_SAMPLES)
+            }
+            delay(1000L)
         }
     }
 
@@ -658,6 +706,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
                     BypassTelemetryCard(
                         telemetry = telemetry,
                         batteryVoltageMv = batteryVoltageMv,
+                        liveCurrentMa = liveCurrentMa,
+                        liveSamples = liveSamples,
+                        liveBatteryStatus = liveBatteryStatus,
                         isRunning = isRunning,
                         isChargerConnected = isChargerConnected,
                         hasRawLogs = logs.isNotEmpty(),
@@ -685,6 +736,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
                         showTelemetryCard = false,
                         telemetry = telemetry,
                         batteryVoltageMv = batteryVoltageMv,
+                        liveCurrentMa = liveCurrentMa,
+                        liveSamples = liveSamples,
+                        liveBatteryStatus = liveBatteryStatus,
                         hasRawLogs = logs.isNotEmpty(),
                         onOpenRawLogs = { showRawLogSheet = true },
                         isChargerConnected = isChargerConnected,
@@ -720,6 +774,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
                     showTelemetryCard = true,
                     telemetry = telemetry,
                     batteryVoltageMv = batteryVoltageMv,
+                    liveCurrentMa = liveCurrentMa,
+                    liveSamples = liveSamples,
+                    liveBatteryStatus = liveBatteryStatus,
                     hasRawLogs = logs.isNotEmpty(),
                     onOpenRawLogs = { showRawLogSheet = true },
                     isChargerConnected = isChargerConnected,
@@ -776,6 +833,9 @@ private fun LazyListScope.bypassDiagnosticsItems(
     showTelemetryCard: Boolean,
     telemetry: BypassTelemetryState,
     batteryVoltageMv: Int?,
+    liveCurrentMa: Int?,
+    liveSamples: List<Int>,
+    liveBatteryStatus: String?,
     hasRawLogs: Boolean,
     onOpenRawLogs: () -> Unit,
     isChargerConnected: Boolean,
@@ -873,6 +933,9 @@ private fun LazyListScope.bypassDiagnosticsItems(
                 BypassTelemetryCard(
                     telemetry = telemetry,
                     batteryVoltageMv = batteryVoltageMv,
+                    liveCurrentMa = liveCurrentMa,
+                    liveSamples = liveSamples,
+                    liveBatteryStatus = liveBatteryStatus,
                     isRunning = isRunning,
                     isChargerConnected = isChargerConnected,
                     hasRawLogs = hasRawLogs,
@@ -981,6 +1044,9 @@ private fun LazyListScope.bypassNodesItems(
 private fun BypassTelemetryCard(
     telemetry: BypassTelemetryState,
     batteryVoltageMv: Int?,
+    liveCurrentMa: Int?,
+    liveSamples: List<Int>,
+    liveBatteryStatus: String?,
     isRunning: Boolean,
     isChargerConnected: Boolean,
     hasRawLogs: Boolean,
@@ -1019,8 +1085,17 @@ private fun BypassTelemetryCard(
         TelemetryPhase.Aborted -> stringResource(R.string.bypass_telemetry_aborted)
     }
 
-    val currentLow = telemetry.currentMa != null && abs(telemetry.currentMa) < 150
+    val displayCurrentMa = if (isRunning) telemetry.currentMa else liveCurrentMa ?: telemetry.currentMa
+    val displaySamples = if (isRunning) telemetry.samples else if (liveSamples.isNotEmpty()) liveSamples else telemetry.samples
+    val displayBatteryStatus = if (isRunning) {
+        telemetry.batteryStatus ?: liveBatteryStatus
+    } else {
+        liveBatteryStatus ?: telemetry.batteryStatus
+    }
+    val isDischargingNow = !isRunning && !isChargerConnected
+    val currentLow = isChargerConnected && displayCurrentMa != null && abs(displayCurrentMa) < 150
     val curveColor = when {
+        isDischargingNow -> colorScheme.error
         telemetry.phase == TelemetryPhase.NoCompatible -> colorScheme.error
         telemetry.phase == TelemetryPhase.Compatible -> colorScheme.primary
         currentLow -> colorScheme.primary
@@ -1141,10 +1216,20 @@ private fun BypassTelemetryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val formattedCurrent = when {
+                    displayCurrentMa == null -> "N/A"
+                    isDischargingNow && displayCurrentMa > 0 -> "-$displayCurrentMa mA"
+                    else -> "$displayCurrentMa mA"
+                }
+                val currentValueColor = when {
+                    currentLow -> colorScheme.primary
+                    isDischargingNow -> colorScheme.error
+                    else -> colorScheme.onSurface
+                }
                 TelemetryMetricTile(
                     label = stringResource(R.string.bypass_telemetry_battery_ma),
-                    value = telemetry.currentMa?.let { "$it mA" } ?: "N/A",
-                    valueColor = if (currentLow) colorScheme.primary else colorScheme.onSurface,
+                    value = formattedCurrent,
+                    valueColor = currentValueColor,
                     modifier = Modifier.weight(1f)
                 )
                 TelemetryMetricTile(
@@ -1171,7 +1256,7 @@ private fun BypassTelemetryCard(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (telemetry.samples.isEmpty()) {
+                if (displaySamples.isEmpty()) {
                     Text(
                         text = when {
                             isRunning && telemetry.phase == TelemetryPhase.Testing ->
@@ -1190,7 +1275,7 @@ private fun BypassTelemetryCard(
                     )
                 } else {
                     CurrentSparkline(
-                        samples = telemetry.samples,
+                        samples = displaySamples,
                         baselineMa = telemetry.baselineMa,
                         lineColor = curveColor,
                         baselineColor = colorScheme.outlineVariant,
@@ -1211,7 +1296,7 @@ private fun BypassTelemetryCard(
             }
 
             // Footer pills: battery status, steady/restore quality, pass/fail count
-            val hasFooterChips = telemetry.batteryStatus != null ||
+            val hasFooterChips = displayBatteryStatus != null ||
                 telemetry.steadyPct != null ||
                 telemetry.restorePct != null ||
                 (telemetry.passedCount + telemetry.failedCount) > 0
@@ -1221,7 +1306,7 @@ private fun BypassTelemetryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    telemetry.batteryStatus?.let { status ->
+                    displayBatteryStatus?.let { status ->
                         TelemetryPill(
                             text = status,
                             containerColor = colorScheme.surfaceContainerHigh,
