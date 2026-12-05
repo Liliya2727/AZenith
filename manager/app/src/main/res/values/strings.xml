@@ -814,9 +814,9 @@
     <string name="bypass_telemetry_no_compatible">No compatible node found</string>
     <string name="bypass_telemetry_aborted">Probe aborted</string>
     <string name="bypass_telemetry_restored_banner">Restored a charge node left ON by an interrupted test.</string>
-    <string name="bypass_telemetry_battery_ma">Battery</string>
+    <string name="bypass_telemetry_battery_ma">Current</string>
     <string name="bypass_telemetry_baseline_ma">Baseline</string>
-    <string name="bypass_telemetry_input_ma">Input</string>
+    <string name="bypass_telemetry_voltage">Voltage</string>
     <string name="bypass_telemetry_steady">Steady %1$d%%</string>
     <string name="bypass_telemetry_restore">Restore %1$d%%</string>
     <string name="bypass_telemetry_node_summary">%1$d passed · %2$d failed</string>

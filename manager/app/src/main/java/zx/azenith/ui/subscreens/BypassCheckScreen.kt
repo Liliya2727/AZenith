@@ -159,6 +159,7 @@ import zx.azenith.ui.component.rememberConfirmDialog
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.util.ConfigUtils
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -185,7 +186,6 @@ private data class BypassTelemetryState(
     val totalSec: Int = 0,
     val baselineMa: Int? = null,
     val currentMa: Int? = null,
-    val inputMa: Int? = null,
     val batteryStatus: String? = null,
     val samples: List<Int> = emptyList(),
     val passedCount: Int = 0,
@@ -247,7 +247,6 @@ private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): Bypas
             elapsedSec = 0,
             totalSec = 0,
             currentMa = null,
-            inputMa = null,
             batteryStatus = null,
             samples = emptyList(),
             statusNote = null
@@ -264,7 +263,6 @@ private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): Bypas
             elapsedSec = 0,
             totalSec = 0,
             currentMa = null,
-            inputMa = null,
             batteryStatus = null,
             samples = emptyList(),
             statusNote = null
@@ -275,7 +273,6 @@ private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): Bypas
         val elapsed = match.groupValues[1].toIntOrNull() ?: state.elapsedSec
         val total = match.groupValues[2].toIntOrNull() ?: state.totalSec
         val battMa = parseMaValue(match.groupValues[3])
-        val inMa = parseMaValue(match.groupValues[5])
         val status = match.groupValues[6].trim().takeIf { it.isNotEmpty() && it != "?" }
         val updatedSamples = if (battMa != null) {
             (state.samples + battMa).takeLast(MAX_SPARKLINE_SAMPLES)
@@ -287,7 +284,6 @@ private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): Bypas
             elapsedSec = elapsed,
             totalSec = total,
             currentMa = battMa ?: state.currentMa,
-            inputMa = inMa ?: state.inputMa,
             batteryStatus = status ?: state.batteryStatus,
             samples = updatedSamples
         )
@@ -379,6 +375,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
     // the scan needs its own flag rather than inferring from an empty list.
     var isLoadingPaths by remember { mutableStateOf(true) }
     var isChargerConnected by remember { mutableStateOf(false) }
+    var batteryVoltageMv by remember { mutableStateOf<Int?>(null) }
     // Node whose action sheet is open. Tapping a node never switches it directly:
     // the sheet offers switching or running a single node test first.
     var sheetNode by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -437,9 +434,13 @@ fun BypassChargeCheckScreen(navController: NavController) {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
                 val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+                val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
                 isChargerConnected = plugged != 0 ||
                     status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     status == BatteryManager.BATTERY_STATUS_FULL
+                if (voltageMv > 0) {
+                    batteryVoltageMv = voltageMv
+                }
             }
         }
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -656,6 +657,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 ) {
                     BypassTelemetryCard(
                         telemetry = telemetry,
+                        batteryVoltageMv = batteryVoltageMv,
                         isRunning = isRunning,
                         isChargerConnected = isChargerConnected,
                         hasRawLogs = logs.isNotEmpty(),
@@ -682,6 +684,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
                     bypassDiagnosticsItems(
                         showTelemetryCard = false,
                         telemetry = telemetry,
+                        batteryVoltageMv = batteryVoltageMv,
                         hasRawLogs = logs.isNotEmpty(),
                         onOpenRawLogs = { showRawLogSheet = true },
                         isChargerConnected = isChargerConnected,
@@ -716,6 +719,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 bypassDiagnosticsItems(
                     showTelemetryCard = true,
                     telemetry = telemetry,
+                    batteryVoltageMv = batteryVoltageMv,
                     hasRawLogs = logs.isNotEmpty(),
                     onOpenRawLogs = { showRawLogSheet = true },
                     isChargerConnected = isChargerConnected,
@@ -771,6 +775,7 @@ private fun LazyListScope.bypassStatusItems(activePath: String) {
 private fun LazyListScope.bypassDiagnosticsItems(
     showTelemetryCard: Boolean,
     telemetry: BypassTelemetryState,
+    batteryVoltageMv: Int?,
     hasRawLogs: Boolean,
     onOpenRawLogs: () -> Unit,
     isChargerConnected: Boolean,
@@ -867,6 +872,7 @@ private fun LazyListScope.bypassDiagnosticsItems(
                 Spacer(modifier = Modifier.height(16.dp))
                 BypassTelemetryCard(
                     telemetry = telemetry,
+                    batteryVoltageMv = batteryVoltageMv,
                     isRunning = isRunning,
                     isChargerConnected = isChargerConnected,
                     hasRawLogs = hasRawLogs,
@@ -974,6 +980,7 @@ private fun LazyListScope.bypassNodesItems(
 @Composable
 private fun BypassTelemetryCard(
     telemetry: BypassTelemetryState,
+    batteryVoltageMv: Int?,
     isRunning: Boolean,
     isChargerConnected: Boolean,
     hasRawLogs: Boolean,
@@ -1129,7 +1136,7 @@ private fun BypassTelemetryCard(
                 }
             }
 
-            // Live current readout metrics
+            // Live current, voltage, and baseline readout metrics
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1138,18 +1145,17 @@ private fun BypassTelemetryCard(
                     label = stringResource(R.string.bypass_telemetry_battery_ma),
                     value = telemetry.currentMa?.let { "$it mA" } ?: "—",
                     valueColor = if (currentLow) colorScheme.primary else colorScheme.onSurface,
-                    emphasized = true,
-                    modifier = Modifier.weight(1.15f)
+                    modifier = Modifier.weight(1f)
+                )
+                TelemetryMetricTile(
+                    label = stringResource(R.string.bypass_telemetry_voltage),
+                    value = batteryVoltageMv?.let { String.format(Locale.US, "%.2f V", it / 1000f) } ?: "—",
+                    valueColor = colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
                 TelemetryMetricTile(
                     label = stringResource(R.string.bypass_telemetry_baseline_ma),
                     value = telemetry.baselineMa?.let { "$it mA" } ?: "—",
-                    valueColor = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TelemetryMetricTile(
-                    label = stringResource(R.string.bypass_telemetry_input_ma),
-                    value = telemetry.inputMa?.let { "$it mA" } ?: "—",
                     valueColor = colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
@@ -1293,7 +1299,6 @@ private fun TelemetryMetricTile(
     label: String,
     value: String,
     valueColor: Color,
-    emphasized: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1314,7 +1319,7 @@ private fun TelemetryMetricTile(
             )
             Text(
                 text = value,
-                style = if (emphasized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = valueColor,
