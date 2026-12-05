@@ -60,7 +60,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -1040,27 +1039,18 @@ private fun BypassTelemetryCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = phaseIcon,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    LeadingIcon(
+                        icon = phaseIcon,
+                        containerColor = accentColor.copy(alpha = 0.12f),
+                        contentColor = accentColor
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = phaseLabel,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = colorScheme.onSurface,
                             maxLines = 1,
@@ -1093,16 +1083,18 @@ private fun BypassTelemetryCard(
                 }
 
                 if (hasRawLogs) {
+                    val rawLogShape = azShape(12.dp)
                     FilledTonalIconButton(
                         onClick = onOpenRawLogs,
+                        shape = rawLogShape,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = colorScheme.surfaceContainerHigh,
                             contentColor = colorScheme.onSurfaceVariant
                         ),
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(36.dp)
                             .gamepadFocusOutline(
-                                shape = CircleShape,
+                                shape = rawLogShape,
                                 focusKey = "bypass_check.raw_log",
                                 onActivate = onOpenRawLogs
                             )
@@ -1110,7 +1102,7 @@ private fun BypassTelemetryCard(
                         Icon(
                             imageVector = Icons.Rounded.Terminal,
                             contentDescription = stringResource(R.string.bypass_telemetry_view_raw_log),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1168,7 +1160,7 @@ private fun BypassTelemetryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (fillHeight) Modifier.weight(1f, fill = true).heightIn(min = 96.dp) else Modifier.height(104.dp))
-                    .clip(azShape(18.dp))
+                    .clip(azShape(16.dp))
                     .background(colorScheme.surfaceContainer)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
@@ -1269,7 +1261,7 @@ private fun BypassTelemetryCard(
             if (bannerText != null) {
                 val isErrorNote = telemetry.phase == TelemetryPhase.NoCompatible || telemetry.phase == TelemetryPhase.Aborted
                 Surface(
-                    shape = azShape(14.dp),
+                    shape = azShape(16.dp),
                     color = if (isErrorNote) colorScheme.errorContainer.copy(alpha = 0.65f) else colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1340,7 +1332,7 @@ private fun TelemetryPill(
     contentColor: Color
 ) {
     Surface(
-        shape = CircleShape,
+        shape = azShape(12.dp),
         color = containerColor
     ) {
         Text(
