@@ -28,12 +28,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -70,7 +68,6 @@ import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -390,7 +387,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
     val logs = remember { mutableStateListOf<ShellOutput>() }
     var telemetry by remember { mutableStateOf(BypassTelemetryState()) }
     var isRunning by remember { mutableStateOf(false) }
-    var isTelemetryDismissed by remember { mutableStateOf(false) }
     var showRawLogSheet by remember { mutableStateOf(false) }
     var isScreenActive by remember { mutableStateOf(true) }
     DisposableEffect(Unit) {
@@ -492,7 +488,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
         val firstNewLog = logs.size
 
         isRunning = true
-        isTelemetryDismissed = false
         telemetry = BypassTelemetryState(
             phase = TelemetryPhase.Initializing,
             currentNodeName = initialNodeName,
@@ -632,8 +627,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
         }
     }
 
-    val hasTelemetryToShow = telemetry.phase != TelemetryPhase.Idle || telemetry.restoredPendingNode
-
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -667,7 +660,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
                         isRunning = isRunning,
                         isChargerConnected = isChargerConnected,
                         hasRawLogs = logs.isNotEmpty(),
-                        showClose = false,
                         fillHeight = true,
                         onOpenRawLogs = { showRawLogSheet = true },
                         modifier = Modifier.fillMaxSize()
@@ -691,9 +683,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
                     bypassDiagnosticsItems(
                         showTelemetryCard = false,
                         telemetry = telemetry,
-                        hasTelemetryToShow = hasTelemetryToShow,
-                        isTelemetryDismissed = isTelemetryDismissed,
-                        onDismissTelemetry = { isTelemetryDismissed = true },
                         hasRawLogs = logs.isNotEmpty(),
                         onOpenRawLogs = { showRawLogSheet = true },
                         isChargerConnected = isChargerConnected,
@@ -728,9 +717,6 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 bypassDiagnosticsItems(
                     showTelemetryCard = true,
                     telemetry = telemetry,
-                    hasTelemetryToShow = hasTelemetryToShow,
-                    isTelemetryDismissed = isTelemetryDismissed,
-                    onDismissTelemetry = { isTelemetryDismissed = true },
                     hasRawLogs = logs.isNotEmpty(),
                     onOpenRawLogs = { showRawLogSheet = true },
                     isChargerConnected = isChargerConnected,
@@ -786,9 +772,6 @@ private fun LazyListScope.bypassStatusItems(activePath: String) {
 private fun LazyListScope.bypassDiagnosticsItems(
     showTelemetryCard: Boolean,
     telemetry: BypassTelemetryState,
-    hasTelemetryToShow: Boolean,
-    isTelemetryDismissed: Boolean,
-    onDismissTelemetry: () -> Unit,
     hasRawLogs: Boolean,
     onOpenRawLogs: () -> Unit,
     isChargerConnected: Boolean,
@@ -882,26 +865,16 @@ private fun LazyListScope.bypassDiagnosticsItems(
             }
 
             if (showTelemetryCard) {
-                AnimatedVisibility(
-                    visible = hasTelemetryToShow && !isTelemetryDismissed,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        BypassTelemetryCard(
-                            telemetry = telemetry,
-                            isRunning = isRunning,
-                            isChargerConnected = isChargerConnected,
-                            hasRawLogs = hasRawLogs,
-                            showClose = true,
-                            fillHeight = false,
-                            onOpenRawLogs = onOpenRawLogs,
-                            onClose = onDismissTelemetry,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(16.dp))
+                BypassTelemetryCard(
+                    telemetry = telemetry,
+                    isRunning = isRunning,
+                    isChargerConnected = isChargerConnected,
+                    hasRawLogs = hasRawLogs,
+                    fillHeight = false,
+                    onOpenRawLogs = onOpenRawLogs,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -1005,10 +978,8 @@ private fun BypassTelemetryCard(
     isRunning: Boolean,
     isChargerConnected: Boolean,
     hasRawLogs: Boolean,
-    showClose: Boolean,
     fillHeight: Boolean,
     onOpenRawLogs: () -> Unit,
-    onClose: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -1061,7 +1032,7 @@ private fun BypassTelemetryCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header row: status badge + optional raw log & close buttons
+            // Header row: status badge + optional raw log trigger
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1121,51 +1092,26 @@ private fun BypassTelemetryCard(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (hasRawLogs) {
-                        FilledTonalIconButton(
-                            onClick = onOpenRawLogs,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = colorScheme.surfaceContainerHigh,
-                                contentColor = colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier
-                                .size(32.dp)
-                                .gamepadFocusOutline(
-                                    shape = CircleShape,
-                                    focusKey = "bypass_check.raw_log",
-                                    onActivate = onOpenRawLogs
-                                )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Terminal,
-                                contentDescription = stringResource(R.string.bypass_telemetry_view_raw_log),
-                                modifier = Modifier.size(16.dp)
+                if (hasRawLogs) {
+                    FilledTonalIconButton(
+                        onClick = onOpenRawLogs,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = colorScheme.surfaceContainerHigh,
+                            contentColor = colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .size(32.dp)
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                focusKey = "bypass_check.raw_log",
+                                onActivate = onOpenRawLogs
                             )
-                        }
-                    }
-
-                    if (showClose && !isRunning) {
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .gamepadFocusOutline(
-                                    shape = CircleShape,
-                                    focusKey = "bypass_check.close_telemetry",
-                                    onActivate = onClose
-                                )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.str_close_logs),
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Terminal,
+                            contentDescription = stringResource(R.string.bypass_telemetry_view_raw_log),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
