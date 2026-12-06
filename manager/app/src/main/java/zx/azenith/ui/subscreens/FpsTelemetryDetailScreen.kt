@@ -470,7 +470,7 @@ fun FpsTelemetryDetailScreen(
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_session),
                                     key = "session",
-                                    defaultExpanded = false
+                                    defaultExpanded = true
                                 ) {
                                     TelemetryMetricSection(rows = sessionRows)
                                 }
@@ -511,7 +511,7 @@ fun FpsTelemetryDetailScreen(
                                 TelemetryCollapsibleSection(
                                     title = stringResource(R.string.fps_telemetry_section_thermal_power),
                                     key = "thermal_power",
-                                    defaultExpanded = true
+                                    defaultExpanded = false
                                 ) {
                                     if (showThermalPowerTiles) {
                                         TelemetryTileGrid(tiles = thermalPowerTiles)
