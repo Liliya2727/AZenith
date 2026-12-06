@@ -129,6 +129,7 @@ import zx.azenith.ui.component.AZenithSheet
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.ConfirmDialogHost
 import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.LeadingIcon
 import zx.azenith.ui.component.PackageIconImage
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.RootAppDialog
@@ -653,53 +654,63 @@ private fun TelemetryHeroCard(
                             )
                         }
                     }
-                    // Compact assessment rating pill
-                    Surface(
-                        shape = CircleShape,
-                        color = ratingColor.copy(alpha = 0.14f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = ratingIcon,
-                                contentDescription = null,
-                                tint = ratingColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = ratingLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = ratingColor,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                }
+            }
+        }
+
+        add {
+            val verdictBg = lerp(colorScheme.surfaceContainerLow, ratingColor, 0.06f)
+            val verdictSummary = buildList {
+                session.primaryFpsAvg?.let { add("$it FPS avg") }
+                session.fpsLow1?.let { add("1% low ${String.format(Locale.US, "%.1f", it)}") }
+                session.jankCount?.let { add("$it jank") }
+                    ?: session.avgPowerMw?.let { add("${String.format(Locale.US, "%.1f", it / 1000.0)}W") }
+            }.take(3).joinToString(" · ")
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(verdictBg)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                LeadingIcon(
+                    icon = ratingIcon,
+                    containerColor = ratingColor.copy(alpha = 0.14f),
+                    contentColor = ratingColor
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = ratingLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ratingColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (verdictSummary.isNotEmpty()) {
+                        Text(
+                            text = verdictSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-
                 if (session.incomplete) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = azShape(12.dp),
+                        color = colorScheme.errorContainer
                     ) {
-                        // Incomplete badge pill
-                        Surface(
-                            shape = CircleShape,
-                            color = colorScheme.errorContainer
-                        ) {
-                            Text(
-                                text = stringResource(R.string.fps_telemetry_incomplete),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.fps_telemetry_incomplete),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
                 }
             }
