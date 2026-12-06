@@ -448,7 +448,7 @@ fun FpsTelemetryDetailScreen(
                         contentPadding = contentPadding
                     ) {
                         item(key = "hero") {
-                            TelemetryHeroCard(session = s)
+                            TelemetryHeroCard(session = s, samples = csv?.samples)
                         }
 
                         if (csv != null && activeChartTab != null) {
@@ -578,9 +578,29 @@ fun FpsTelemetryDetailScreen(
     }
 }
 
+private fun computeSmoothnessPct(
+    session: TelemetrySessionSummary,
+    samples: List<TelemetryCsvSample>?
+): Int? {
+    val avg = session.primaryFpsAvg?.takeIf { it > 0 }?.toFloat() ?: return null
+    if (!samples.isNullOrEmpty()) {
+        val active = samples.mapNotNull { it.fps }.filter { it > 0f }
+        if (active.isNotEmpty()) {
+            val threshold = avg * 0.90f
+            val stable = active.count { it >= threshold }
+            return ((stable * 100.0) / active.size).roundToInt().coerceIn(0, 100)
+        }
+    }
+    val low = session.fpsLow1?.takeIf { it > 0.0 }
+        ?: session.primaryFpsMin?.takeIf { it >= 0 }?.toDouble()
+        ?: return null
+    return ((low / avg.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+}
+
 @Composable
 private fun TelemetryHeroCard(
-    session: TelemetrySessionSummary
+    session: TelemetrySessionSummary,
+    samples: List<TelemetryCsvSample>?
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val ratingLabel = telemetryRatingLabel(session.rating)
@@ -592,6 +612,7 @@ private fun TelemetryHeroCard(
         TelemetryRating.BAD -> Icons.Rounded.ErrorOutline
     }
     val timestamp = FpsTelemetryRepo.formatTimestamp(session.startEpochSec)
+    val smoothnessPct = remember(session, samples) { computeSmoothnessPct(session, samples) }
 
     // Pick up to 3 non-empty headline KPIs for the bottom strip
     val kpiItems = buildList {
@@ -599,6 +620,7 @@ private fun TelemetryHeroCard(
         session.fpsLow1?.let { add(TelemetryMetricRow("1% Low", String.format(Locale.US, "%.1f", it))) }
             ?: session.primaryFpsMin?.let { add(TelemetryMetricRow("Min FPS", "$it")) }
         when {
+            smoothnessPct != null -> add(TelemetryMetricRow("Smoothness", "$smoothnessPct%"))
             session.cpuTempMax != null -> add(TelemetryMetricRow("CPU Peak", String.format(Locale.US, "%.1f°C", session.cpuTempMax)))
             session.batTempMax != null -> add(TelemetryMetricRow("Bat Peak", String.format(Locale.US, "%.1f°C", session.batTempMax)))
             session.avgPowerMw != null -> add(TelemetryMetricRow("Power", String.format(Locale.US, "%.1fW", session.avgPowerMw / 1000.0)))
