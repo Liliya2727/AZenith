@@ -210,11 +210,17 @@ pub(crate) fn cleanup_stale() {
 /// moment the user switches focus — instead of waiting until the user clears
 /// the task from the recents. An empty or focused-only reply is therefore
 /// treated as "no useful recents data" and `recent` is left untouched.
-pub(crate) fn set_recent(list: Vec<String>) {
-    let focused = st().focused.as_ref().map(|(p, _, _)| p.clone());
-    let live: std::collections::HashSet<String> = st().procs.values().map(|(p, _)| p.clone()).collect();
-    let mut s = st();
+fn apply_recent_to(s: &mut St, list: Vec<String>) -> bool {
+    let focused = s.focused.as_ref().map(|(p, _, _)| p.clone());
+    let live: std::collections::HashSet<String> = s.procs.values().map(|(p, _)| p.clone()).collect();
+    let live_main: std::collections::HashSet<String> = s
+        .procs
+        .iter()
+        .filter(|(pid, _)| s.main_pids.contains(pid))
+        .map(|(_, (p, _))| p.clone())
+        .collect();
     s.recents_seen = true;
+    let prev_recent = s.recent.clone();
     let mut next = s.recent.clone();
     // Only replace `recent` when we have a real multi-task snapshot. A focused-
     // only (or empty) reply is not a full recents list; wiping on it would
@@ -227,6 +233,18 @@ pub(crate) fn set_recent(list: Vec<String>) {
             }
             if !next.contains(&p) {
                 next.push(p);
+            }
+        }
+        // Floating/freeform windows can cause Android's recents snapshot to
+        // return only 2 tasks and omit a game running underneath. Keep any
+        // previously recent app whose *main* process is still alive (dead or
+        // swiped apps have already lost their main pid via onProcessDied).
+        for p in &prev_recent {
+            if next.len() >= MAX_RECENT {
+                break;
+            }
+            if live_main.contains(p) && !next.contains(p) {
+                next.push(p.clone());
             }
         }
     }
@@ -248,6 +266,12 @@ pub(crate) fn set_recent(list: Vec<String>) {
     if focus_cleared {
         s.focused = None;
     }
+    changed
+}
+
+pub(crate) fn set_recent(list: Vec<String>) {
+    let mut s = st();
+    let changed = apply_recent_to(&mut s, list);
     drop(s);
     if changed {
         publish("recent");
@@ -1012,6 +1036,40 @@ mod tests {
             &mut s,
             t0 + MAIN_DEATH_GRACE + Duration::from_millis(1)
         ));
+        assert!(!s.recent.contains(&"com.game".to_string()));
+    }
+
+    #[test]
+    fn partial_recents_preserves_running_main_app_but_drops_dead_ones() {
+        // User opens a floating window ("com.float") over a running game ("com.game")
+        // while an old app ("com.dead") no longer has a live main process.
+        let mut s = st(
+            Some("com.float"),
+            &["com.float", "com.game", "com.launcher", "com.dead"],
+            &[(1, "com.float"), (2, "com.game"), (3, "com.launcher")],
+        );
+        // Android's recents reply only lists 2 tasks (omitting com.game and com.dead).
+        apply_recent_to(
+            &mut s,
+            vec!["com.float".to_string(), "com.launcher".to_string()],
+        );
+        assert!(s.recent.contains(&"com.game".to_string()));
+        assert!(!s.recent.contains(&"com.dead".to_string()));
+    }
+
+    #[test]
+    fn partial_recents_does_not_preserve_auxiliary_only_app() {
+        let mut s = st(
+            Some("com.float"),
+            &["com.float", "com.game", "com.launcher"],
+            &[(1, "com.float"), (2, "com.game"), (3, "com.launcher")],
+        );
+        // Only an auxiliary process remains for com.game (main pid already died).
+        s.main_pids.remove(&2);
+        apply_recent_to(
+            &mut s,
+            vec!["com.float".to_string(), "com.launcher".to_string()],
+        );
         assert!(!s.recent.contains(&"com.game".to_string()));
     }
 }
