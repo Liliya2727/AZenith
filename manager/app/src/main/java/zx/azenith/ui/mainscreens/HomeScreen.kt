@@ -634,7 +634,7 @@ private fun LaunchAZenithSpacePill(
                     Icon(
                         painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
                         contentDescription = stringResource(R.string.launch_azenith_space),
-                        modifier = Modifier.requiredSize(28.dp),
+                        modifier = Modifier.requiredSize(38.dp),
                         tint = pillContentColor
                     )
                 }
