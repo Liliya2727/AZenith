@@ -491,11 +491,10 @@ fun BypassChargeCheckScreen(navController: NavController) {
         }
     }
 
-    // Keep Current, Voltage, and the sparkline ticking live even when no
-    // compatibility probe is running, using the same sysfs current_now sources
-    // and uA/mA unit heuristic as archdaemon/src/bypass.rs.
-    LaunchedEffect(isRunning, context) {
-        if (isRunning) return@LaunchedEffect
+    // Keep Current, Voltage, status, and the sparkline ticking live continuously
+    // (including during init and baseline settling), using the same sysfs
+    // current_now sources and uA/mA unit heuristic as archdaemon/src/bypass.rs.
+    LaunchedEffect(context) {
         val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         var inMicroAmps = false
         var cachedSysfsPath: String? = null
@@ -1155,8 +1154,16 @@ private fun BypassTelemetryCard(
         TelemetryPhase.Aborted -> stringResource(R.string.bypass_telemetry_aborted)
     }
 
-    val displayCurrentMa = if (isRunning) telemetry.currentMa else liveCurrentMa ?: telemetry.currentMa
-    val displaySamples = if (isRunning) telemetry.samples else if (liveSamples.isNotEmpty()) liveSamples else telemetry.samples
+    val displayCurrentMa = if (isRunning) {
+        telemetry.currentMa ?: liveCurrentMa
+    } else {
+        liveCurrentMa ?: telemetry.currentMa
+    }
+    val displaySamples = when {
+        isRunning && telemetry.samples.isNotEmpty() -> telemetry.samples
+        liveSamples.isNotEmpty() -> liveSamples
+        else -> telemetry.samples
+    }
     val displayBatteryStatus = if (isRunning) {
         telemetry.batteryStatus ?: liveBatteryStatus
     } else {
