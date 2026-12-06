@@ -419,6 +419,7 @@ fun BannerCard(
     clickable: Boolean = true,
     tone: BannerTone = BannerTone.Neutral,
     shape: androidx.compose.ui.graphics.Shape = currentPersonalization().bannerCorner(),
+    trailingPill: (@Composable (HazeState) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -542,6 +543,16 @@ fun BannerCard(
                         }
                     }
                 }
+
+                if (trailingPill != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 24.dp, bottom = 20.dp)
+                    ) {
+                        trailingPill(bannerHazeState)
+                    }
+                }
             }
         }
     } else {
@@ -581,7 +592,11 @@ fun BannerCard(
                 
                 Box(modifier = Modifier.height(42.dp).width(1.5.dp).background(statusTextColor.copy(alpha = 0.3f)))
                 
-                Column(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.Start) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.Start
+                ) {
                     AnimatedContent(
                         targetState = status,
                         transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
@@ -604,6 +619,10 @@ fun BannerCard(
                             )
                         }
                     }
+                }
+
+                if (trailingPill != null) {
+                    trailingPill(bannerHazeState)
                 }
             }
         }

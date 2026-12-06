@@ -43,9 +43,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -55,13 +57,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,18 +67,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.materialkolor.PaletteStyle
-import com.materialkolor.rememberDynamicColorScheme
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.material3.Material3
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.*
 import zx.azenith.ui.gamespace.launchGameSpaceSeamless
-import zx.azenith.ui.theme.azShape
+import zx.azenith.ui.theme.ACCENT_TINT_BLUR
+import zx.azenith.ui.theme.accentTint
 import zx.azenith.ui.theme.currentPersonalization
-import zx.azenith.ui.util.getCachedBannerSeedColor
-import zx.azenith.ui.util.getHeaderImage
-import zx.azenith.ui.util.resolveBannerSeedColor
 import zx.azenith.ui.viewmodel.HomeViewModel
 import zx.azenith.ui.viewmodel.RootStatusState
 import zx.azenith.ui.viewmodel.StartupStage
@@ -96,29 +95,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var isBlurEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false)) }
-    var bannerUri by remember { mutableStateOf(context.getHeaderImage()) }
-
-    DisposableEffect(settingsPrefs) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "header_image_uri" || key == "enable_banner_image") {
-                bannerUri = context.getHeaderImage()
-            }
-        }
-        settingsPrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose {
-            settingsPrefs.unregisterOnSharedPreferenceChangeListener(listener)
-        }
-    }
-
-    var bannerSeedColor by remember(bannerUri) {
-        mutableStateOf(context.getCachedBannerSeedColor(bannerUri))
-    }
-    LaunchedEffect(bannerUri) {
-        val resolved = context.resolveBannerSeedColor(bannerUri)
-        if (resolved != null) {
-            bannerSeedColor = resolved
-        }
-    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -270,8 +246,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                     }
                 }
 
-                val bannerTopShape = topShape(currentPersonalization().cornerMultiplier)
-
                 if (isLandscape) {
 
 
@@ -284,29 +258,23 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                ExpressiveList(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    content = listOf(
-                                        {
-                                            BannerWithEasterEgg(
-                                                status = bannerStatus, pid = bannerPid,
-                                                isBannerEnabled = uiState.isBannerEnabled,
-                                                isBlurEnabled = isBlurEnabled,
-                                                modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
-                                                tone = bannerTone,
-                                                horizontalNav = HorizontalNav.PASS_BOTH,
-                                                shape = bannerTopShape
-                                            ) { }
-                                        },
-                                        {
-                                            LaunchAZenithSpaceRow(
-                                                seedColor = if (uiState.isBannerEnabled) bannerSeedColor else null,
-                                                isEntering = enteringGameSpace,
-                                                onClick = { enteringGameSpace = true }
-                                            )
-                                        }
-                                    )
-                                )
+                                BannerWithEasterEgg(
+                                    status = bannerStatus, pid = bannerPid,
+                                    isBannerEnabled = uiState.isBannerEnabled,
+                                    isBlurEnabled = isBlurEnabled,
+                                    modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
+                                    tone = bannerTone,
+                                    horizontalNav = HorizontalNav.PASS_BOTH,
+                                    trailingPill = { bannerHazeState ->
+                                        LaunchAZenithSpacePill(
+                                            isBannerEnabled = uiState.isBannerEnabled,
+                                            isBlurEnabled = isBlurEnabled,
+                                            bannerHazeState = bannerHazeState,
+                                            isEntering = enteringGameSpace,
+                                            onClick = { enteringGameSpace = true }
+                                        )
+                                    }
+                                ) { }
                             }
 
                             Row(
@@ -399,27 +367,22 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
 
                     Column() {
-                        ExpressiveList(
-                            content = listOf(
-                                {
-                                    BannerWithEasterEgg(
-                                        status = bannerStatus, pid = bannerPid,
-                                        isBannerEnabled = uiState.isBannerEnabled,
-                                        isBlurEnabled = isBlurEnabled,
-                                        modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
-                                        tone = bannerTone,
-                                        shape = bannerTopShape
-                                    ) { }
-                                },
-                                {
-                                    LaunchAZenithSpaceRow(
-                                        seedColor = if (uiState.isBannerEnabled) bannerSeedColor else null,
-                                        isEntering = enteringGameSpace,
-                                        onClick = { enteringGameSpace = true }
-                                    )
-                                }
-                            )
-                        )
+                        BannerWithEasterEgg(
+                            status = bannerStatus, pid = bannerPid,
+                            isBannerEnabled = uiState.isBannerEnabled,
+                            isBlurEnabled = isBlurEnabled,
+                            modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
+                            tone = bannerTone,
+                            trailingPill = { bannerHazeState ->
+                                LaunchAZenithSpacePill(
+                                    isBannerEnabled = uiState.isBannerEnabled,
+                                    isBlurEnabled = isBlurEnabled,
+                                    bannerHazeState = bannerHazeState,
+                                    isEntering = enteringGameSpace,
+                                    onClick = { enteringGameSpace = true }
+                                )
+                            }
+                        ) { }
 
                         AnimatedVisibility(
                             visible = showGameCard,
@@ -601,129 +564,87 @@ private fun rootTone(state: RootStatusState) = when (state) {
 }
 
 @Composable
-private fun LaunchAZenithSpaceRow(
-    seedColor: Color?,
+private fun LaunchAZenithSpacePill(
+    isBannerEnabled: Boolean,
+    isBlurEnabled: Boolean,
+    bannerHazeState: HazeState,
     isEntering: Boolean,
     onClick: () -> Unit
 ) {
-    val baseScheme = MaterialTheme.colorScheme
+    val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
-    val rowShape = bottomShape(currentPersonalization().cornerMultiplier)
-    val isDark = baseScheme.surface.luminance() < 0.5f
-    val tonalScheme = if (seedColor != null) {
-        rememberDynamicColorScheme(
-            seedColor = seedColor,
-            isDark = isDark,
-            isAmoled = false,
-            style = PaletteStyle.TonalSpot
-        )
-    } else {
-        baseScheme
-    }
+    val useBlur = isBannerEnabled && isBlurEnabled
+    val pillBgColor = colorScheme.primaryContainer
+    val pillContentColor = colorScheme.onPrimaryContainer
 
-    val containerColor by animateColorAsState(
-        targetValue = if (seedColor != null) {
-            lerp(baseScheme.surfaceContainerLow, tonalScheme.primaryContainer, 0.65f)
-        } else {
-            baseScheme.surfaceContainerLow
-        },
-        animationSpec = tween(300),
-        label = "launchRowContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (seedColor != null) tonalScheme.onPrimaryContainer else baseScheme.onSurface,
-        animationSpec = tween(300),
-        label = "launchRowContent"
-    )
-    val iconBoxColor by animateColorAsState(
-        targetValue = if (seedColor != null) tonalScheme.onPrimaryContainer.copy(alpha = 0.14f) else baseScheme.primary.copy(alpha = 0.12f),
-        animationSpec = tween(300),
-        label = "launchRowIconBox"
-    )
-    val iconTint by animateColorAsState(
-        targetValue = if (seedColor != null) tonalScheme.onPrimaryContainer else baseScheme.primary,
-        animationSpec = tween(300),
-        label = "launchRowIconTint"
-    )
-
-    val density = LocalDensity.current
-    var measuredHeightPx by remember { mutableIntStateOf(0) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (isEntering && measuredHeightPx > 0) {
-                    Modifier.height(with(density) { measuredHeightPx.toDp() })
-                } else {
-                    Modifier
-                }
-            )
-            .onSizeChanged { size ->
-                if (!isEntering && size.height > 0) {
-                    measuredHeightPx = size.height
-                }
-            }
-            .background(containerColor)
+    AnimatedVisibility(
+        visible = !isEntering,
+        enter = fadeIn(animationSpec = tween(180)),
+        exit = fadeOut(animationSpec = tween(140))
     ) {
-        AnimatedVisibility(
-            visible = !isEntering,
-            enter = fadeIn(animationSpec = tween(180)),
-            exit = fadeOut(animationSpec = tween(140)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val sharedRowModifier = if (sharedScope != null) {
-                with(sharedScope) {
-                    Modifier.sharedBounds(
-                        sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
-                        animatedVisibilityScope = this@AnimatedVisibility,
-                        enter = fadeIn(animationSpec = tween(220)),
-                        exit = fadeOut(animationSpec = tween(140)),
-                        resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-                        clipInOverlayDuringTransition = OverlayClip(rowShape),
-                        zIndexInOverlay = if (isEntering) 0f else 2f
-                    )
-                }
-            } else {
-                Modifier
+        val sharedPillModifier = if (sharedScope != null) {
+            with(sharedScope) {
+                Modifier.sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                    animatedVisibilityScope = this@AnimatedVisibility,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(140)),
+                    resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                    clipInOverlayDuringTransition = OverlayClip(CircleShape),
+                    zIndexInOverlay = if (isEntering) 0f else 2f
+                )
             }
-            ExpressiveListItemHighlight(
-                onClick = onClick,
-                containerColor = containerColor,
-                modifier = sharedRowModifier,
-                focusKey = "home.launch_azenith_space",
-                headlineContent = {
-                    Text(
-                        text = stringResource(R.string.launch_azenith_space),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor
-                    )
-                },
-                leadingContent = {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(azShape(12.dp))
-                            .background(iconBoxColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
-                            contentDescription = null,
-                            modifier = Modifier.requiredSize(42.dp),
-                            tint = iconTint
+        } else {
+            Modifier
+        }
+
+        Surface(
+            color = if (useBlur) Color.Transparent else pillBgColor,
+            shape = CircleShape,
+            modifier = sharedPillModifier
+                .clip(CircleShape)
+                .then(
+                    if (useBlur) {
+                        Modifier.hazeBlur(
+                            input = HazeInput.Sources(bannerHazeState),
+                            style = HazeBlurStyle.Material3(
+                                containerColor = pillBgColor.accentTint(ACCENT_TINT_BLUR)
+                            ) { blurRadius(14.dp) }
                         )
+                    } else {
+                        Modifier
                     }
-                },
-                trailingContent = {
+                )
+                .gamepadFocusOutline(
+                    shape = CircleShape,
+                    focusKey = "home.launch_azenith_space",
+                    onActivate = onClick
+                )
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = contentColor
+                        painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
+                        contentDescription = stringResource(R.string.launch_azenith_space),
+                        modifier = Modifier.requiredSize(28.dp),
+                        tint = pillContentColor
                     )
                 }
-            )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = pillContentColor
+                )
+            }
         }
     }
 }

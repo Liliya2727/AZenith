@@ -50,6 +50,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 import zx.azenith.ui.theme.currentPersonalization
 
 private const val SPACE_SHOOTER_SHARED_KEY = "banner_easter_egg_space_shooter"
@@ -69,6 +70,7 @@ fun BannerWithEasterEgg(
     tone: BannerTone = BannerTone.Neutral,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     shape: androidx.compose.ui.graphics.Shape = currentPersonalization().bannerCorner(),
+    trailingPill: (@Composable (HazeState) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -150,6 +152,7 @@ fun BannerWithEasterEgg(
                     clickable = false,
                     tone = tone,
                     shape = bannerShape,
+                    trailingPill = trailingPill,
                     onClick = {}
                 )
             }
