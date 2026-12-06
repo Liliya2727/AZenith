@@ -131,6 +131,8 @@ import androidx.navigation.NavController
 import com.fox2code.androidansi.ktx.parseAsAnsiAnnotatedString
 import com.topjohnwu.superuser.CallbackList
 import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFileInputStream
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -202,6 +204,32 @@ private data class BypassTelemetryState(
 private const val MAX_BYPASS_LOG_LINES = 1500
 private const val MAX_SPARKLINE_SAMPLES = 48
 private const val BYPASS_BINARY_PATH = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
+
+// Exact same sysfs lookup order as archdaemon/src/bypass.rs (BATTERY_CURRENT_PATHS).
+private val BATTERY_CURRENT_SYSFS_PATHS = listOf(
+    "/sys/class/power_supply/battery/current_now",
+    "/sys/class/power_supply/battery/current_avg",
+    "/sys/class/power_supply/battery/BatteryAverageCurrent"
+)
+
+private fun readFirstLineDirect(path: String): String? = try {
+    File(path).bufferedReader().use { it.readLine()?.trim() }?.takeIf { it.isNotEmpty() }
+} catch (_: Exception) {
+    null
+}
+
+private fun readFirstLineRoot(path: String): String? = try {
+    SuFileInputStream.open(path).bufferedReader().use { it.readLine()?.trim() }?.takeIf { it.isNotEmpty() }
+} catch (_: Exception) {
+    null
+}
+
+private fun parseRawSysfsLong(raw: String?): Long? {
+    val s = raw?.trim() ?: return null
+    val unsigned = s.trimStart('+', '-')
+    if (unsigned.isEmpty() || !unsigned[0].isDigit()) return null
+    return s.toLongOrNull()
+}
 
 private val ANSI_REGEX = "\u001B\\[[;\\d]*m".toRegex()
 private val BASELINE_REGEX = "Baseline(?: battery current| before this node):\\s*(-?\\d+)\\s*mA".toRegex()
@@ -464,11 +492,16 @@ fun BypassChargeCheckScreen(navController: NavController) {
     }
 
     // Keep Current, Voltage, and the sparkline ticking live even when no
-    // compatibility probe is running (works while charging, standby, or discharging).
+    // compatibility probe is running, using the same sysfs current_now sources
+    // and uA/mA unit heuristic as archdaemon/src/bypass.rs.
     LaunchedEffect(isRunning, context) {
         if (isRunning) return@LaunchedEffect
         val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         var inMicroAmps = false
+        var cachedSysfsPath: String? = null
+        var cachedUseRoot = false
+        var probedSysfs = false
+
         while (isActive) {
             val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             if (sticky != null) {
@@ -484,12 +517,49 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 batteryStatusLabel(status)?.let { liveBatteryStatus = it }
             }
 
-            val raw = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-                ?: Int.MIN_VALUE
-            if (raw != Int.MIN_VALUE) {
-                val mag = abs(raw)
-                if (mag >= 10_000) inMicroAmps = true
-                val ma = if (inMicroAmps) mag / 1000 else mag
+            val rawValue: Long? = withContext(Dispatchers.IO) {
+                // 1. Read from the cached sysfs path if already resolved.
+                val cached = cachedSysfsPath
+                if (cached != null) {
+                    val line = if (cachedUseRoot) readFirstLineRoot(cached) else readFirstLineDirect(cached)
+                    val parsed = parseRawSysfsLong(line)
+                    if (parsed != null) return@withContext parsed
+                    // Path became unreadable; re-probe on next pass.
+                    cachedSysfsPath = null
+                    probedSysfs = false
+                }
+
+                // 2. Probe BATTERY_CURRENT_SYSFS_PATHS in the exact archdaemon order.
+                if (!probedSysfs) {
+                    probedSysfs = true
+                    for (p in BATTERY_CURRENT_SYSFS_PATHS) {
+                        val direct = parseRawSysfsLong(readFirstLineDirect(p))
+                        if (direct != null) {
+                            cachedSysfsPath = p
+                            cachedUseRoot = false
+                            return@withContext direct
+                        }
+                    }
+                    for (p in BATTERY_CURRENT_SYSFS_PATHS) {
+                        val viaRoot = parseRawSysfsLong(readFirstLineRoot(p))
+                        if (viaRoot != null) {
+                            cachedSysfsPath = p
+                            cachedUseRoot = true
+                            return@withContext viaRoot
+                        }
+                    }
+                }
+
+                // 3. Fallback to Android BatteryManager if sysfs is inaccessible.
+                val prop = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                    ?: Int.MIN_VALUE
+                if (prop != Int.MIN_VALUE) prop.toLong() else null
+            }
+
+            if (rawValue != null) {
+                val mag = abs(rawValue)
+                if (mag >= 10_000L) inMicroAmps = true
+                val ma = (if (inMicroAmps) mag / 1000L else mag).toInt()
                 liveCurrentMa = ma
                 liveSamples = (liveSamples + ma).takeLast(MAX_SPARKLINE_SAMPLES)
             }
