@@ -176,7 +176,7 @@ object SearchIndex {
         SearchEntry(
             id = "tweaks.fps_telemetry",
             titleRes = R.string.fps_telemetry_title,
-            summaryRes = R.string.fps_telemetry_coming_soon,
+            summaryRes = R.string.fps_telemetry_subtitle,
             icon = Icons.Rounded.QueryStats,
             group = SearchGroup.Tweaks,
             target = SearchTarget.Route("fpstelemetryscreen")
