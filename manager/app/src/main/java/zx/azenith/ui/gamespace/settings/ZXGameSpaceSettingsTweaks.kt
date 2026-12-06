@@ -163,6 +163,7 @@ import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ZenithSlider
+import zx.azenith.ui.component.formatRendererLabel
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadKeyWatch
 import zx.azenith.ui.gamespace.AdaptiveSettingsGrid
@@ -874,7 +875,7 @@ private fun TweaksMainSubPane(
                     icon = Icons.Rounded.SettingsSuggest,
                     title = stringResource(R.string.renderengine),
                     summary = "HWUI 2D graphics hardware compositing pipeline",
-                    trailingBadge = (tweakViewModel.currentRenderer ?: "Default").uppercase(),
+                    trailingBadge = formatRendererLabel(context, tweakViewModel.currentRenderer ?: "default"),
                     onClick = { rendererDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(rendererDropDown),
                     shape = blockMiddleShape

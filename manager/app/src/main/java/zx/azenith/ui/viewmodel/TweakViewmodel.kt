@@ -262,11 +262,17 @@ class TweakViewModel : ViewModel() {
             rawRenderer.isEmpty() -> if (azenithRenderer.equals("default", ignoreCase = true)) "Default" else azenithRenderer
 
             else -> {
-                val isSameValue = rawRenderer.equals(azenithRenderer, ignoreCase = true)
+                val expectedHwui = when (azenithRenderer.lowercase()) {
+                    "skiavk", "skiavkthreaded", "vulkan" -> "skiavk"
+                    "skiagl", "skiaglthreaded", "gles", "opengl", "openglthreaded" -> "skiagl"
+                    else -> azenithRenderer.lowercase()
+                }
+                val isSameValue = rawRenderer.equals(azenithRenderer, ignoreCase = true) ||
+                    rawRenderer.equals(expectedHwui, ignoreCase = true)
                 val isAzenithDefault = azenithRenderer.equals("default", ignoreCase = true)
 
                 when {
-                    isSameValue -> if (rawRenderer.equals("default", ignoreCase = true)) "Default" else rawRenderer
+                    isSameValue -> if (azenithRenderer.equals("default", ignoreCase = true)) "Default" else azenithRenderer
                     isAzenithDefault -> "Default ($rawRenderer)"
                     else -> "$azenithRenderer ($rawRenderer)"
                 }

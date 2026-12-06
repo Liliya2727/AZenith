@@ -726,9 +726,7 @@ fun TweakScreen(
                                     modifier = Modifier.fillMaxSize().then(sharedTileModifier),
                                     icon = Icons.Rounded.SettingsSuggest,
                                     label = stringResource(R.string.renderengine),
-                                    value = viewModel.currentRenderer!!.let { r ->
-                                        if (r.startsWith("Default")) stringResource(R.string.Renderer_Default) + r.removePrefix("Default") else r
-                                    }.uppercase(),
+                                    value = formatRendererLabel(context, viewModel.currentRenderer!!),
                                     showArrow = true,
                                     highlight = true,
                                     isLoading = viewModel.isRendererLoading,
