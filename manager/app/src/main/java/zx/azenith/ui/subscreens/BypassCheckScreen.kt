@@ -189,9 +189,6 @@ private data class BypassTelemetryState(
     val elapsedSec: Int = 0,
     val totalSec: Int = 0,
     val baselineMa: Int? = null,
-    val currentMa: Int? = null,
-    val batteryStatus: String? = null,
-    val samples: List<Int> = emptyList(),
     val passedCount: Int = 0,
     val failedCount: Int = 0,
     val bestNodeName: String? = null,
@@ -235,8 +232,7 @@ private val ANSI_REGEX = "\u001B\\[[;\\d]*m".toRegex()
 private val BASELINE_REGEX = "Baseline(?: battery current| before this node):\\s*(-?\\d+)\\s*mA".toRegex()
 private val TESTING_INDEXED_REGEX = "Testing Node \\((\\d+)/(\\d+)\\):\\s*(\\S+)".toRegex()
 private val TESTING_SINGLE_REGEX = "Testing Node:\\s*(\\S+)".toRegex()
-private val SAMPLE_REGEX =
-    "Checking current \\((\\d+)/(\\d+)s\\):\\s*([^|]+)\\|\\s*avg\\s*([^|]+)\\|\\s*input\\s*([^|]+)\\|\\s*node\\s*\"[^\"]*\"\\s*\\|\\s*(.+)".toRegex()
+private val SAMPLE_TIMER_REGEX = "Checking current \\((\\d+)/(\\d+)s\\):".toRegex()
 private val NODE_STOPS_CHARGING_REGEX = "\\[SUCCESS]\\s+(\\S+)\\s+stops charging:".toRegex()
 private val FOUND_WORKING_REGEX = "Found working node:\\s*(\\S+)".toRegex()
 private val BEST_QUALITY_REGEX = "Best of \\d+ working node\\(s\\):\\s*steady\\s*(\\d+)%,\\s*restore\\s*(\\d+)%".toRegex()
@@ -245,11 +241,8 @@ private val SINGLE_COMPAT_REGEX =
 private val FAILED_NODE_REGEX = "\\[FAILED]\\s+([^:]+):\\s*(.+)".toRegex()
 private val ABORTED_REGEX = "\\[!\\]\\s+ABORTED\\s*(.*)".toRegex()
 private val WARNING_REGEX = "\\[!\\]\\s+WARNING:\\s*(.+)".toRegex()
-private val INT_REGEX = "-?\\d+".toRegex()
 
 private fun stripAnsi(line: String): String = line.replace(ANSI_REGEX, "")
-
-private fun parseMaValue(raw: String): Int? = INT_REGEX.find(raw)?.value?.toIntOrNull()
 
 private fun escapeShellSingleQuotes(value: String): String =
     "'" + value.replace("'", "'\\''") + "'"
@@ -284,9 +277,6 @@ private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): Bypas
             totalNodes = total,
             elapsedSec = 0,
             totalSec = 0,
-            currentMa = null,
-            batteryStatus = null,
-            samples = emptyList(),
             statusNote = null
         )
     }
@@ -300,30 +290,17 @@ private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): Bypas
             totalNodes = 1,
             elapsedSec = 0,
             totalSec = 0,
-            currentMa = null,
-            batteryStatus = null,
-            samples = emptyList(),
             statusNote = null
         )
     }
 
-    SAMPLE_REGEX.find(line)?.let { match ->
+    SAMPLE_TIMER_REGEX.find(line)?.let { match ->
         val elapsed = match.groupValues[1].toIntOrNull() ?: state.elapsedSec
         val total = match.groupValues[2].toIntOrNull() ?: state.totalSec
-        val battMa = parseMaValue(match.groupValues[3])
-        val status = match.groupValues[6].trim().takeIf { it.isNotEmpty() && it != "?" }
-        val updatedSamples = if (battMa != null) {
-            (state.samples + battMa).takeLast(MAX_SPARKLINE_SAMPLES)
-        } else {
-            state.samples
-        }
         return state.copy(
             phase = TelemetryPhase.Testing,
             elapsedSec = elapsed,
-            totalSec = total,
-            currentMa = battMa ?: state.currentMa,
-            batteryStatus = status ?: state.batteryStatus,
-            samples = updatedSamples
+            totalSec = total
         )
     }
 
@@ -1154,21 +1131,9 @@ private fun BypassTelemetryCard(
         TelemetryPhase.Aborted -> stringResource(R.string.bypass_telemetry_aborted)
     }
 
-    val displayCurrentMa = if (isRunning) {
-        telemetry.currentMa ?: liveCurrentMa
-    } else {
-        liveCurrentMa ?: telemetry.currentMa
-    }
-    val displaySamples = when {
-        isRunning && telemetry.samples.isNotEmpty() -> telemetry.samples
-        liveSamples.isNotEmpty() -> liveSamples
-        else -> telemetry.samples
-    }
-    val displayBatteryStatus = if (isRunning) {
-        telemetry.batteryStatus ?: liveBatteryStatus
-    } else {
-        liveBatteryStatus ?: telemetry.batteryStatus
-    }
+    val displayCurrentMa = liveCurrentMa
+    val displaySamples = liveSamples
+    val displayBatteryStatus = liveBatteryStatus
     val isDischargingNow = !isRunning && !isChargerConnected
     val currentLow = isChargerConnected && displayCurrentMa != null && abs(displayCurrentMa) < 150
     val curveColor = when {
