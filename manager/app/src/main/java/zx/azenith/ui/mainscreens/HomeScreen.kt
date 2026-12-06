@@ -262,7 +262,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     status = bannerStatus, pid = bannerPid,
                                     isBannerEnabled = uiState.isBannerEnabled,
                                     isBlurEnabled = isBlurEnabled,
-                                    modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
+                                    modifier = Modifier.fillMaxSize(),
                                     tone = bannerTone,
                                     horizontalNav = HorizontalNav.PASS_BOTH,
                                     trailingPill = { bannerHazeState ->
