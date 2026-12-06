@@ -15,7 +15,7 @@
 //! Utility commands merged from `binutils` (`sys.azenith-utilityconf`).
 
 use crate::utils::logging::{log_debug, log_error, log_info, log_warn};
-use crate::utils::{MY_PATH, cfg, chmod, resetprop, setprop, systemv};
+use crate::utils::{MY_PATH, cfg, chmod, getprop, resetprop, setprop, systemv};
 use glob::glob;
 use std::fs;
 use std::path::Path;
@@ -204,8 +204,80 @@ pub fn restartservice() {
     }
 }
 
+/// Resolves a renderer selection into valid AOSP properties:
+/// `(debug.hwui.renderer, debug.renderengine.backend, ro.hwui.use_vulkan)`.
+///
+/// `debug.hwui.renderer` only recognizes `"skiavk"` and `"skiagl"` on Android 10+;
+/// `"skiavkthreaded"` and `"skiaglthreaded"` are SurfaceFlinger RenderEngine
+/// backends introduced in Android 12 (API 31). Legacy saved values (`opengl`,
+/// `openglthreaded`, `gles`, `vulkan`) are mapped to their valid equivalents.
+fn resolve_renderer_props(
+    renderer: &str,
+    sdk: u32,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    let key = renderer.trim().to_ascii_lowercase();
+    if key.is_empty() || key == "default" {
+        return None;
+    }
+
+    let is_android_12_plus = sdk >= 31;
+    match key.as_str() {
+        "skiavk" | "vulkan" => Some((
+            "skiavk",
+            if is_android_12_plus { "skiavk" } else { "vulkan" },
+            "true",
+        )),
+        "skiavkthreaded" => Some((
+            "skiavk",
+            if is_android_12_plus {
+                "skiavkthreaded"
+            } else {
+                "vulkan"
+            },
+            "true",
+        )),
+        "skiagl" | "gles" | "opengl" | "openglthreaded" => Some((
+            "skiagl",
+            if is_android_12_plus { "skiagl" } else { "gles" },
+            "false",
+        )),
+        "skiaglthreaded" => Some((
+            "skiagl",
+            if is_android_12_plus {
+                "skiaglthreaded"
+            } else {
+                "gles"
+            },
+            "false",
+        )),
+        other => {
+            if other.contains("vk") || other.contains("vulkan") {
+                Some((
+                    "skiavk",
+                    if is_android_12_plus { "skiavk" } else { "vulkan" },
+                    "true",
+                ))
+            } else if other.contains("gl") || other.contains("gles") {
+                Some((
+                    "skiagl",
+                    if is_android_12_plus { "skiagl" } else { "gles" },
+                    "false",
+                ))
+            } else {
+                None
+            }
+        }
+    }
+}
+
 pub fn setrender(renderer: &str) {
-    if renderer == "default" || renderer.is_empty() {
+    let sdk = getprop("ro.build.version.sdk")
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(31);
+
+    let Some((hwui_renderer, re_backend, use_vulkan)) = resolve_renderer_props(renderer, sdk)
+    else {
         setprop("debug.hwui.renderer", "");
         setprop("debug.renderengine.backend", "");
         setprop("debug.hwui.render_thread", "");
@@ -214,48 +286,86 @@ pub fn setrender(renderer: &str) {
 
         log_info("renderer", "resetting renderers to default");
         return;
+    };
+
+    setprop("debug.hwui.renderer", hwui_renderer);
+    setprop("debug.renderengine.backend", re_backend);
+    resetprop("ro.hwui.use_vulkan", use_vulkan);
+
+    log_info(
+        "renderer",
+        &format!(
+            "renderer applied requested={} hwui={} renderengine={} sdk={}",
+            renderer, hwui_renderer, re_backend, sdk
+        ),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_renderer_props;
+
+    #[test]
+    fn default_and_empty_reset_renderer() {
+        assert_eq!(resolve_renderer_props("default", 34), None);
+        assert_eq!(resolve_renderer_props("", 30), None);
     }
 
-    setprop("debug.hwui.renderer", renderer);
-
-    if renderer.contains("threaded") {
-        setprop("debug.hwui.render_thread", "true");
-        if renderer.contains("skia") {
-            setprop("debug.skia.threaded_mode", "true");
-        } else {
-            setprop("debug.skia.threaded_mode", "false");
-        }
-    } else {
-        setprop("debug.hwui.render_thread", "false");
-        setprop("debug.skia.threaded_mode", "false");
+    #[test]
+    fn android_12_plus_maps_hwui_and_threaded_renderengine() {
+        assert_eq!(
+            resolve_renderer_props("skiavk", 34),
+            Some(("skiavk", "skiavk", "true"))
+        );
+        assert_eq!(
+            resolve_renderer_props("skiavkthreaded", 34),
+            Some(("skiavk", "skiavkthreaded", "true"))
+        );
+        assert_eq!(
+            resolve_renderer_props("skiagl", 31),
+            Some(("skiagl", "skiagl", "false"))
+        );
+        assert_eq!(
+            resolve_renderer_props("skiaglthreaded", 31),
+            Some(("skiagl", "skiaglthreaded", "false"))
+        );
     }
 
-    match renderer {
-        "skiavk" | "skiavkthreaded" | "vulkan" => {
-            setprop("debug.renderengine.backend", "vulkan");
-            resetprop("ro.hwui.use_vulkan", "true");
-        }
-        "skiagl" | "skiaglthreaded" | "gles" | "opengl" | "openglthreaded" => {
-            setprop("debug.renderengine.backend", "gles");
-            resetprop("ro.hwui.use_vulkan", "false");
-        }
-        "software" => {
-            setprop("debug.renderengine.backend", "");
-            resetprop("ro.hwui.use_vulkan", "false");
-        }
-        _ => {
-            if renderer.contains("vk") || renderer.contains("vulkan") {
-                setprop("debug.renderengine.backend", "vulkan");
-                resetprop("ro.hwui.use_vulkan", "true");
-            } else if renderer.contains("gl") || renderer.contains("gles") {
-                setprop("debug.renderengine.backend", "gles");
-                resetprop("ro.hwui.use_vulkan", "false");
-            } else {
-                setprop("debug.renderengine.backend", "");
-            }
-        }
+    #[test]
+    fn android_10_11_uses_legacy_renderengine_backends() {
+        assert_eq!(
+            resolve_renderer_props("skiavk", 30),
+            Some(("skiavk", "vulkan", "true"))
+        );
+        assert_eq!(
+            resolve_renderer_props("skiavkthreaded", 29),
+            Some(("skiavk", "vulkan", "true"))
+        );
+        assert_eq!(
+            resolve_renderer_props("skiagl", 30),
+            Some(("skiagl", "gles", "false"))
+        );
+        assert_eq!(
+            resolve_renderer_props("skiaglthreaded", 29),
+            Some(("skiagl", "gles", "false"))
+        );
     }
-    log_info("renderer", &format!("renderer applied renderer={}", renderer));
+
+    #[test]
+    fn legacy_opengl_and_vulkan_values_map_to_valid_skia_hwui() {
+        assert_eq!(
+            resolve_renderer_props("opengl", 34),
+            Some(("skiagl", "skiagl", "false"))
+        );
+        assert_eq!(
+            resolve_renderer_props("openglthreaded", 30),
+            Some(("skiagl", "gles", "false"))
+        );
+        assert_eq!(
+            resolve_renderer_props("vulkan", 34),
+            Some(("skiavk", "skiavk", "true"))
+        );
+    }
 }
 
 pub fn check_mali_path() {

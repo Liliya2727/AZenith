@@ -1,8 +1,22 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! Governor detection, fallback and installation (CPU, I/O scheduler, Mali GPU)
 //! plus the HWUI renderer. All of it runs during `initialize`.
 
 use crate::utils::logging::{log_info, log_warn};
-use crate::utils::props::{cfg, resetprop, setprop};
+use crate::utils::props::cfg;
 use crate::utils::sysfs::{chmod, hide_val, unhide_val, write_lock};
 use std::fs;
 use std::path::Path;
@@ -239,57 +253,7 @@ pub fn init_maligpu_governor() {
 }
 
 pub fn setrender(renderer: &str) {
-    if renderer == "default" || renderer.is_empty() {
-        setprop("debug.hwui.renderer", "");
-        setprop("debug.renderengine.backend", "");
-        setprop("debug.hwui.render_thread", "");
-        setprop("debug.skia.threaded_mode", "");
-        resetprop("ro.hwui.use_vulkan", ""); 
-        
-        log_info("renderer", "resetting renderers to default");
-        return;
-    }
-
-    setprop("debug.hwui.renderer", renderer);
-
-    if renderer.contains("threaded") {
-        setprop("debug.hwui.render_thread", "true");
-        if renderer.contains("skia") {
-            setprop("debug.skia.threaded_mode", "true");
-        } else {
-            setprop("debug.skia.threaded_mode", "false");
-        }
-    } else {
-        setprop("debug.hwui.render_thread", "false");
-        setprop("debug.skia.threaded_mode", "false");
-    }
-
-    match renderer {
-        "skiavk" | "skiavkthreaded" | "vulkan" => {
-            setprop("debug.renderengine.backend", "vulkan");
-            resetprop("ro.hwui.use_vulkan", "true"); 
-        }
-        "skiagl" | "skiaglthreaded" | "gles" | "opengl" | "openglthreaded" => {
-            setprop("debug.renderengine.backend", "gles");
-            resetprop("ro.hwui.use_vulkan", "false");
-        }
-        "software" => {
-            setprop("debug.renderengine.backend", "");
-            resetprop("ro.hwui.use_vulkan", "false");
-        }
-        _ => {
-            if renderer.contains("vk") || renderer.contains("vulkan") {
-                setprop("debug.renderengine.backend", "vulkan");
-                resetprop("ro.hwui.use_vulkan", "true");
-            } else if renderer.contains("gl") || renderer.contains("gles") {
-                setprop("debug.renderengine.backend", "gles");
-                resetprop("ro.hwui.use_vulkan", "false");
-            } else {
-                setprop("debug.renderengine.backend", "");
-            }
-        }
-    }
-    log_info("renderer", &format!("renderer applied renderer={}", renderer));
+    crate::utility::setrender(renderer);
 }
 
 pub fn init_renderer() {
