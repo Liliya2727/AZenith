@@ -958,16 +958,18 @@ private fun TweaksMainSubPane(
         )
 
         val rendererOptions = remember(context) {
-            listOf(
-                context.getString(R.string.Renderer_Default) to "default",
-                context.getString(R.string.renderer_skia_vk) to "skiavk",
-                context.getString(R.string.renderer_skia_vk_threaded) to "skiavkthreaded",
-                context.getString(R.string.renderer_skiagl) to "skiagl",
-                context.getString(R.string.renderer_skiagl_threaded) to "skiaglthreaded",
-                context.getString(R.string.renderer_opengl_es) to "opengl",
-                context.getString(R.string.renderer_opengl_es_threaded) to "openglthreaded",
-                context.getString(R.string.Renderer_Vulkan) to "vulkan"
-            )
+            val supportsThreaded = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            buildList {
+                add(context.getString(R.string.Renderer_Default) to "default")
+                add(context.getString(R.string.renderer_skia_vk) to "skiavk")
+                if (supportsThreaded) {
+                    add(context.getString(R.string.renderer_skia_vk_threaded) to "skiavkthreaded")
+                }
+                add(context.getString(R.string.renderer_skiagl) to "skiagl")
+                if (supportsThreaded) {
+                    add(context.getString(R.string.renderer_skiagl_threaded) to "skiaglthreaded")
+                }
+            }
         }
         val currentRenderer = tweakViewModel.currentRenderer ?: "default"
         ZXDropDownMenu(

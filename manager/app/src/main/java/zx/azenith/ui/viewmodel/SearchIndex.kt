@@ -281,7 +281,7 @@ object SearchIndex {
             icon = Icons.Rounded.SettingsSuggest,
             group = SearchGroup.Tweaks,
             target = SearchTarget.Pager("tweaks"),
-            keywordsRes = listOf(R.string.Renderer_Default, R.string.renderer_opengl_es, R.string.renderer_skiagl, R.string.renderer_skia_vk)
+            keywordsRes = listOf(R.string.Renderer_Default, R.string.renderer_skiagl, R.string.renderer_skia_vk)
         ),
         SearchEntry(
             id = "tweaks.section_power_thermal",
