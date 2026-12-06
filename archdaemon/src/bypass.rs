@@ -1403,6 +1403,24 @@ pub fn print_bypass_path_list() {
     println!("\u{1b}[36m[SUMMARY]\u{1b}[0m Total Nodes: {} | Available on this device: \u{1b}[1;32m{}\u{1b}[0m\n", BYPASS_LIST.len(), found_count);
 }
 
+/// Returns true when `pid` is still alive in `/proc` and its argv[0] still
+/// belongs to `pkg` (or a `pkg:<proc>` subprocess). Used to avoid treating a
+/// partial `background_apps` snapshot (e.g. when a floating window opens and
+/// `getRecentTasks` temporarily omits the game) as a game exit.
+fn is_tracked_game_pid_alive(pid: i32, pkg: &str) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let proc_name = bytes.split(|&b| b == 0).next().unwrap_or(&[]);
+    let Ok(name) = std::str::from_utf8(proc_name) else {
+        return false;
+    };
+    name == pkg || name.starts_with(&format!("{pkg}:"))
+}
+
 // ---------------------------------------------------------------------------
 // handle_background_apps_event
 // ---------------------------------------------------------------------------
@@ -1429,7 +1447,20 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
                 }
                 ctx.game.game_pid_count
             } else {
-                0
+                // A floating window / freeform overlay can cause Android's
+                // recents snapshot to drop the game temporarily even though
+                // its process is still running. Keep any tracked PID that is
+                // still alive and matches the game package so we don't exit
+                // performance and immediately reapply it when focus returns.
+                let mut alive_count = 0i32;
+                for i in 0..ctx.game.game_pid_count as usize {
+                    let pid = ctx.game.game_pids[i];
+                    if is_tracked_game_pid_alive(pid, &gamestart) {
+                        new_pids[alive_count as usize] = pid;
+                        alive_count += 1;
+                    }
+                }
+                alive_count
             }
         } else {
             0
@@ -1876,5 +1907,42 @@ mod tests {
         assert_eq!(ctx.game.game_pid_count, 1);
         assert_eq!(ctx.game.game_pids[0], pid);
         assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
+    }
+
+    // Floating window case: background_apps drops the game temporarily, but
+    // the tracked PID is still alive with matching cmdline -> do NOT exit.
+    #[test]
+    fn partial_background_preserves_live_game_pid() {
+        let pid = std::process::id() as i32;
+        let cmdline = std::fs::read("/proc/self/cmdline").unwrap_or_default();
+        let proc_name = std::str::from_utf8(cmdline.split(|&b| b == 0).next().unwrap_or(&[]))
+            .unwrap_or("")
+            .to_string();
+        assert!(!proc_name.is_empty());
+
+        let mut ctx = ctx_with_game();
+        ctx.game.gamestart = Some(proc_name.clone());
+        ctx.game.game_pids[0] = pid;
+        ctx.game.game_pid_count = 1;
+
+        let f = tmp_file("bgapps_float", "tw.nekomimi.nekogram 999999 10354\n");
+        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
+        assert_eq!(ctx.game.game_pid_count, 1);
+        assert_eq!(ctx.game.game_pids[0], pid);
+        assert_eq!(ctx.game.gamestart.as_deref(), Some(proc_name.as_str()));
+    }
+
+    // Real exit: background_apps drops the game and the tracked PID is gone ->
+    // gamestart is cleared.
+    #[test]
+    fn dead_game_pid_clears_gamestart() {
+        let mut ctx = ctx_with_game();
+        ctx.game.game_pids[0] = i32::MAX - 1;
+        ctx.game.game_pid_count = 1;
+
+        let f = tmp_file("bgapps_dead", "tw.nekomimi.nekogram 999999 10354\n");
+        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
+        assert_eq!(ctx.game.game_pid_count, 0);
+        assert!(ctx.game.gamestart.is_none());
     }
 }
