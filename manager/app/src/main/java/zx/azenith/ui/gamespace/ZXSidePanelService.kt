@@ -4788,7 +4788,7 @@ private fun PanelCustomizationContent(
                         if (hasCustomImage) {
                             state.updateCustomImage(null)
                         } else {
-                            state.updateCustomImage("android.resource://zx.azenith/drawable/ic_profile_icon")
+                            state.updateCustomImage("android.resource://zx.azenith/drawable/ic_launcher_monochrome")
                         }
                     }
             ) {
