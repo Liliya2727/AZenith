@@ -1599,7 +1599,7 @@ private fun MockScreen(
 
             // Fixed clearance so the large preview card stops cleanly above the
             // bottom-anchored NavBarMock without resizing when nav scale changes.
-            Spacer(modifier = Modifier.height(54.dp))
+            Spacer(modifier = Modifier.height(44.dp))
         }
 
         NavBarMock(
@@ -1850,6 +1850,7 @@ private fun NavBarMock(
                 // The card under this bar is the tap target that zooms the mock, so
                 // a live tab would swallow it.
                 interactive = false,
+                applySystemNavInset = false,
                 isBlurEnabled = isBlurEnabled,
                 hazeState = mockHaze,
                 pagerState = null,

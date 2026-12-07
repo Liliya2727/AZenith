@@ -1250,7 +1250,10 @@ fun BottomNavBar(
     // The Personalization preview draws this bar inside a card the user taps to
     // expand, so a live tab eats the tap meant for the card and the mock cannot
     // be zoomed. Off there: the pill keeps its look and drops its click handling.
-    interactive: Boolean = true
+    interactive: Boolean = true,
+    // Mock preview sits inside a card rather than at the device's bottom edge,
+    // so it must ignore WindowInsets.navigationBars (3-button / gesture hint).
+    applySystemNavInset: Boolean = true
 ) {
     // One Animatable for the whole style switch, so pinned and floating
     // interpolate together instead of each value snapping on its own clock and
@@ -1325,7 +1328,11 @@ fun BottomNavBar(
     // background reaches the bottom edge; a floating bar instead *keeps* the
     // inset as padding, which is what lifts it clear of the screen edge.
     // Animated so the bar sinks into the inset as it pins rather than jumping.
-    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val navInset = if (applySystemNavInset) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        0.dp
+    }
     // The inset as padding, straight through: full when floating so the bar
     // clears the gesture area, none when pinned so its surface reaches the edge.
     // Padded directly rather than via windowInsetsPadding, which would apply the
