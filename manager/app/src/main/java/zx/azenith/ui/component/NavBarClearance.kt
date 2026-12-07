@@ -20,7 +20,11 @@ import android.content.res.Configuration
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,7 +64,10 @@ fun isLandscapeNav(): Boolean =
 fun navBarEndClearance(): Dp {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     if (!landscape) return 0.dp
-    val target = if (NavDockState.expanded) NAV_DOCK_WIDTH else NAV_DOCK_HANDLE_WIDTH
+    val endInset = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateEndPadding(LocalLayoutDirection.current)
+    val target = (if (NavDockState.expanded) NAV_DOCK_WIDTH else NAV_DOCK_HANDLE_WIDTH) + endInset
     val isCurrent = LocalIsCurrentPagerPage.current
     val animated by animateDpAsState(
         targetValue = target,
@@ -102,5 +109,6 @@ fun navBarBottomClearance(navBarInset: Dp): Dp =
  */
 @Composable
 fun safeAreaStartInset(): Dp =
-    WindowInsets.displayCutout.asPaddingValues()
-        .calculateLeftPadding(LocalLayoutDirection.current)
+    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateStartPadding(LocalLayoutDirection.current)
