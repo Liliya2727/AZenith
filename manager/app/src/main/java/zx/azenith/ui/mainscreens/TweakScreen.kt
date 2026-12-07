@@ -439,7 +439,7 @@ fun TweakScreen(
                             icon = Icons.Rounded.QueryStats,
                             label = stringResource(R.string.fps_telemetry_title),
                             value = stringResource(R.string.fps_telemetry_subtitle),
-                            highlight = false,
+                            highlight = true,
                             showArrow = true,
                             focusKey = "tweaks.fps_telemetry",
                             focusIndex = 1,
