@@ -1596,17 +1596,20 @@ private fun MockScreen(
                 color = scheme.surfaceContainerLow,
                 shape = homeCardShape
             ) {}
-
-            NavBarMock(
-                navShape = personalization.navRadius,
-                labelMode = personalization.navLabels,
-                vibrantNav = personalization.vibrantNav,
-                navScale = personalization.navScale,
-                navSpacing = personalization.navSpacing,
-                isBlurEnabled = isBlurEnabled,
-                mockHaze = mockHaze
-            )
         }
+
+        NavBarMock(
+            navShape = personalization.navRadius,
+            labelMode = personalization.navLabels,
+            vibrantNav = personalization.vibrantNav,
+            navScale = personalization.navScale,
+            navSpacing = personalization.navSpacing,
+            isBlurEnabled = isBlurEnabled,
+            mockHaze = mockHaze,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
         }
     }
 }
