@@ -1596,6 +1596,10 @@ private fun MockScreen(
                 color = scheme.surfaceContainerLow,
                 shape = homeCardShape
             ) {}
+
+            // Fixed clearance so the large preview card stops cleanly above the
+            // bottom-anchored NavBarMock without resizing when nav scale changes.
+            Spacer(modifier = Modifier.height(54.dp))
         }
 
         NavBarMock(
