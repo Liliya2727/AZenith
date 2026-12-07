@@ -593,7 +593,7 @@ private fun LaunchAZenithSpacePill(
     val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
     val pillContentColor = if (isBlurEnabled) colorScheme.onSurface else colorScheme.onPrimaryContainer
-    val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.68f)
+    val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.40f)
 
     AnimatedVisibility(
         visible = !isEntering,

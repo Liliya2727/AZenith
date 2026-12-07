@@ -472,9 +472,9 @@ fun BannerCard(
                     )
                 }
 
-                val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.68f)
+                val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.40f)
                 val frostedStatusTint = when (tone) {
-                    BannerTone.Bad -> colorScheme.errorContainer.copy(alpha = 0.74f)
+                    BannerTone.Bad -> colorScheme.errorContainer.copy(alpha = 0.48f)
                     else -> cardFrostedTint
                 }
                 val bannerStatusTextColor = if (isBlurEnabled) {
@@ -664,8 +664,8 @@ fun Modifier.bannerFrostedGlass(
     .background(tintColor, shape)
     .background(
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.14f),
-            0.5f to Color.White.copy(alpha = 0.03f),
+            0f to Color.White.copy(alpha = 0.10f),
+            0.5f to Color.White.copy(alpha = 0.02f),
             1f to Color.Transparent
         ),
         shape
