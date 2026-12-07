@@ -269,6 +269,7 @@ object AudioUtil {
 
     @Synchronized
     fun onActivityPause() {
+        isGameHubActive = false
         pendingRebuild?.let { mainHandler.removeCallbacks(it) }
         pendingRebuild = null
         runCatching { soundPool?.autoPause() }
@@ -276,6 +277,7 @@ object AudioUtil {
 
     @Synchronized
     fun onActivityResume(context: Context) {
+        isGameHubActive = true
         if (!isInitialized) return
         val am = audioManagerRef ?: (context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
         if (am != null) {
