@@ -21,7 +21,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.SharedPreferences
+import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -127,6 +130,28 @@ import androidx.compose.ui.graphics.RectangleShape
 
 class MainActivity : ComponentActivity() {
     private var isStandingByForGameSpace by mutableStateOf(false)
+    private var lastDisplayRotation: Int = -1
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            val rot = currentDisplayRotation()
+            if (rot != lastDisplayRotation) {
+                lastDisplayRotation = rot
+                applyTransparentSystemBars()
+                window.decorView.post { applyTransparentSystemBars() }
+            }
+        }
+    }
+
+    private fun currentDisplayRotation(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            display?.rotation ?: -1
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
 
     private fun applyTransparentSystemBars() {
         enableEdgeToEdge(
@@ -141,6 +166,7 @@ class MainActivity : ComponentActivity() {
         )
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
+            @Suppress("DEPRECATION")
             window.isStatusBarContrastEnforced = false
         }
         @Suppress("DEPRECATION")
@@ -149,9 +175,24 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
     }
 
+    override fun onStart() {
+        super.onStart()
+        lastDisplayRotation = currentDisplayRotation()
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        dm?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+    }
+
+    override fun onStop() {
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        dm?.unregisterDisplayListener(displayListener)
+        super.onStop()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        lastDisplayRotation = currentDisplayRotation()
         applyTransparentSystemBars()
+        window.decorView.post { applyTransparentSystemBars() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
