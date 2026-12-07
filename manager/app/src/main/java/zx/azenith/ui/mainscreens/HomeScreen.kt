@@ -263,6 +263,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     trailingPill = if (uiState.isBannerEnabled) {
                                         { bannerHazeState ->
                                             LaunchAZenithSpacePill(
+                                                isBlurEnabled = isBlurEnabled,
                                                 bannerHazeState = bannerHazeState,
                                                 isEntering = enteringGameSpace,
                                                 onClick = { enteringGameSpace = true }
@@ -385,6 +386,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             trailingPill = if (uiState.isBannerEnabled) {
                                 { bannerHazeState ->
                                     LaunchAZenithSpacePill(
+                                        isBlurEnabled = isBlurEnabled,
                                         bannerHazeState = bannerHazeState,
                                         isEntering = enteringGameSpace,
                                         onClick = { enteringGameSpace = true }
@@ -583,13 +585,14 @@ private fun rootTone(state: RootStatusState) = when (state) {
 
 @Composable
 private fun LaunchAZenithSpacePill(
+    isBlurEnabled: Boolean,
     bannerHazeState: HazeState,
     isEntering: Boolean,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
-    val pillContentColor = colorScheme.onSurface
+    val pillContentColor = if (isBlurEnabled) colorScheme.onSurface else colorScheme.onPrimaryContainer
     val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.68f)
 
     AnimatedVisibility(
@@ -614,13 +617,18 @@ private fun LaunchAZenithSpacePill(
         }
 
         Surface(
-            color = Color.Transparent,
+            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer,
             shape = CircleShape,
             modifier = sharedPillModifier
-                .bannerFrostedGlass(
-                    hazeState = bannerHazeState,
-                    tintColor = cardFrostedTint,
-                    borderColor = colorScheme.onSurface
+                .then(
+                    if (isBlurEnabled) {
+                        Modifier.bannerFrostedGlass(
+                            hazeState = bannerHazeState,
+                            tintColor = cardFrostedTint
+                        )
+                    } else {
+                        Modifier.clip(CircleShape)
+                    }
                 )
                 .gamepadFocusOutline(
                     shape = CircleShape,

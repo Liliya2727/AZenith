@@ -53,7 +53,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -457,7 +456,7 @@ fun BannerCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .hazeSource(state = bannerHazeState)
+                        .then(if (isBlurEnabled) Modifier.hazeSource(state = bannerHazeState) else Modifier)
                 ) {
                     MediaBannerRenderer(
                         uriString = customBannerUri,
@@ -478,13 +477,13 @@ fun BannerCard(
                     BannerTone.Bad -> colorScheme.errorContainer.copy(alpha = 0.74f)
                     else -> cardFrostedTint
                 }
-                val frostedStatusText = when (tone) {
-                    BannerTone.Bad -> colorScheme.onErrorContainer
-                    else -> colorScheme.onSurface
-                }
-                val frostedStatusBorder = when (tone) {
-                    BannerTone.Bad -> colorScheme.onErrorContainer
-                    else -> colorScheme.onSurface
+                val bannerStatusTextColor = if (isBlurEnabled) {
+                    when (tone) {
+                        BannerTone.Bad -> colorScheme.onErrorContainer
+                        else -> colorScheme.onSurface
+                    }
+                } else {
+                    statusTextColor
                 }
 
                 Column(
@@ -495,13 +494,16 @@ fun BannerCard(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Surface(
-                        color = Color.Transparent,
+                        color = if (isBlurEnabled) Color.Transparent else statusBgColor,
                         shape = CircleShape,
-                        modifier = Modifier.bannerFrostedGlass(
-                            hazeState = bannerHazeState,
-                            tintColor = frostedStatusTint,
-                            borderColor = frostedStatusBorder
-                        )
+                        modifier = if (isBlurEnabled) {
+                            Modifier.bannerFrostedGlass(
+                                hazeState = bannerHazeState,
+                                tintColor = frostedStatusTint
+                            )
+                        } else {
+                            Modifier.clip(CircleShape)
+                        }
                     ) {
                         AnimatedContent(
                             targetState = status,
@@ -514,22 +516,25 @@ fun BannerCard(
                                 text = targetStatus, 
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), 
                                 fontWeight = FontWeight.Bold,
-                                color = frostedStatusText
+                                color = bannerStatusTextColor
                             )
                         }
                     }
 
 
                     if (pid.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(if (isBlurEnabled) 6.dp else 4.dp))
                         Surface(
-                            color = Color.Transparent,
+                            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer,
                             shape = CircleShape,
-                            modifier = Modifier.bannerFrostedGlass(
-                                hazeState = bannerHazeState,
-                                tintColor = cardFrostedTint,
-                                borderColor = colorScheme.onSurface
-                            )
+                            modifier = if (isBlurEnabled) {
+                                Modifier.bannerFrostedGlass(
+                                    hazeState = bannerHazeState,
+                                    tintColor = cardFrostedTint
+                                )
+                            } else {
+                                Modifier.clip(CircleShape)
+                            }
                         ) {
                             AnimatedContent(
                                 targetState = pid,
@@ -543,7 +548,7 @@ fun BannerCard(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold, 
-                                    color = colorScheme.onSurface.copy(alpha = 0.88f)
+                                    color = if (isBlurEnabled) colorScheme.onSurface.copy(alpha = 0.88f) else colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -642,12 +647,11 @@ enum class InfoTileTone { Neutral, Good, Bad }
 /**
  * Frosted glass treatment for pills floating over the banner media: live backdrop
  * blur, card-colored translucent tint for theme-matched contrast across bright or
- * dark artwork, subtle top specular sheen, and a 1dp glass rim border.
+ * dark artwork, and a subtle top specular sheen.
  */
 fun Modifier.bannerFrostedGlass(
     hazeState: HazeState,
     tintColor: Color,
-    borderColor: Color = Color.White,
     shape: Shape = CircleShape
 ): Modifier = this
     .clip(shape)
@@ -665,15 +669,6 @@ fun Modifier.bannerFrostedGlass(
             1f to Color.Transparent
         ),
         shape
-    )
-    .border(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            0f to borderColor.copy(alpha = 0.24f),
-            0.5f to borderColor.copy(alpha = 0.12f),
-            1f to borderColor.copy(alpha = 0.06f)
-        ),
-        shape = shape
     )
 
 /** Banner status semantics: Good reads as alive, Bad as a failure, Neutral as work in progress. */
