@@ -27,7 +27,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.theme.scaledShape
@@ -225,10 +232,25 @@ fun ScreenWrapper(
     ) {
         val rootHazeState = LocalAppHazeState.current
         val subscreenHazeState = remember { HazeState() }
+        val horizontalSafeInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal)
         CompositionLocalProvider(
             LocalAppHazeState provides if (isMainRootScreen) (rootHazeState ?: subscreenHazeState) else subscreenHazeState
         ) {
-            content()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (!isMainRootScreen) {
+                            Modifier.windowInsetsPadding(horizontalSafeInsets)
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                content()
+            }
         }
 
         // Dim Layer Overlay
