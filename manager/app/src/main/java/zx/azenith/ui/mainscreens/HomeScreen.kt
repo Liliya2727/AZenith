@@ -273,23 +273,10 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 ) { }
                             }
 
-                            Column(
+                            Row(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (!uiState.isBannerEnabled) {
-                                    LaunchAZenithSpaceCard(
-                                        tone = bannerTone,
-                                        isEntering = enteringGameSpace,
-                                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
-                                        onClick = { enteringGameSpace = true }
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -353,7 +340,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     }
                                 }
                             }
-                            }
                         }
 
                         AnimatedVisibility(
@@ -371,6 +357,15 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     )
                                 }
                             }
+                        }
+
+                        if (!uiState.isBannerEnabled) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            LaunchAZenithSpaceCard(
+                                tone = bannerTone,
+                                isEntering = enteringGameSpace,
+                                onClick = { enteringGameSpace = true }
+                            )
                         }
                     }
                 } else {
