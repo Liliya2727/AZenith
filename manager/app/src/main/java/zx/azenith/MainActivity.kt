@@ -213,6 +213,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView ->
+                splashView.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .withEndAction { splashView.remove() }
+                    .start()
+            }
+        }
         applyTransparentSystemBars()
 
         wireGamepadDirectionRepeat()
