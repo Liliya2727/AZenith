@@ -79,6 +79,7 @@ import zx.azenith.ui.component.*
 import zx.azenith.ui.gamespace.launchGameSpaceSeamless
 import zx.azenith.ui.theme.ACCENT_TINT_BLUR
 import zx.azenith.ui.theme.accentTint
+import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.viewmodel.HomeViewModel
 import zx.azenith.ui.viewmodel.RootStatusState
@@ -265,22 +266,37 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     modifier = Modifier.fillMaxSize(),
                                     tone = bannerTone,
                                     horizontalNav = HorizontalNav.PASS_BOTH,
-                                    trailingPill = { bannerHazeState ->
-                                        LaunchAZenithSpacePill(
-                                            isBannerEnabled = uiState.isBannerEnabled,
-                                            isBlurEnabled = isBlurEnabled,
-                                            bannerHazeState = bannerHazeState,
-                                            isEntering = enteringGameSpace,
-                                            onClick = { enteringGameSpace = true }
-                                        )
-                                    }
+                                    trailingPill = if (uiState.isBannerEnabled) {
+                                        { bannerHazeState ->
+                                            LaunchAZenithSpacePill(
+                                                isBannerEnabled = uiState.isBannerEnabled,
+                                                isBlurEnabled = isBlurEnabled,
+                                                bannerHazeState = bannerHazeState,
+                                                isEntering = enteringGameSpace,
+                                                onClick = { enteringGameSpace = true }
+                                            )
+                                        }
+                                    } else null
                                 ) { }
                             }
 
-                            Row(
+                            Column(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (!uiState.isBannerEnabled) {
+                                    LaunchAZenithSpaceCard(
+                                        tone = bannerTone,
+                                        isEntering = enteringGameSpace,
+                                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                                        onClick = { enteringGameSpace = true }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -344,6 +360,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     }
                                 }
                             }
+                            }
                         }
 
                         AnimatedVisibility(
@@ -373,15 +390,17 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             isBlurEnabled = isBlurEnabled,
                             modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
                             tone = bannerTone,
-                            trailingPill = { bannerHazeState ->
-                                LaunchAZenithSpacePill(
-                                    isBannerEnabled = uiState.isBannerEnabled,
-                                    isBlurEnabled = isBlurEnabled,
-                                    bannerHazeState = bannerHazeState,
-                                    isEntering = enteringGameSpace,
-                                    onClick = { enteringGameSpace = true }
-                                )
-                            }
+                            trailingPill = if (uiState.isBannerEnabled) {
+                                { bannerHazeState ->
+                                    LaunchAZenithSpacePill(
+                                        isBannerEnabled = uiState.isBannerEnabled,
+                                        isBlurEnabled = isBlurEnabled,
+                                        bannerHazeState = bannerHazeState,
+                                        isEntering = enteringGameSpace,
+                                        onClick = { enteringGameSpace = true }
+                                    )
+                                }
+                            } else null
                         ) { }
 
                         AnimatedVisibility(
@@ -399,6 +418,15 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     )
                                 }
                             }
+                        }
+
+                        if (!uiState.isBannerEnabled) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            LaunchAZenithSpaceCard(
+                                tone = bannerTone,
+                                isEntering = enteringGameSpace,
+                                onClick = { enteringGameSpace = true }
+                            )
                         }
 
 
@@ -643,6 +671,130 @@ private fun LaunchAZenithSpacePill(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = pillContentColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LaunchAZenithSpaceCard(
+    tone: BannerTone,
+    isEntering: Boolean,
+    modifier: Modifier = Modifier,
+    horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val sharedScope = LocalSharedTransitionScope.current
+    val shape = currentPersonalization().widgetCorner(26.dp)
+
+    val targetBgColor = when (tone) {
+        BannerTone.Good -> colorScheme.primaryContainer
+        BannerTone.Bad -> colorScheme.errorContainer
+        BannerTone.Neutral -> colorScheme.surfaceContainerLow
+    }
+    val targetContentColor = when (tone) {
+        BannerTone.Good -> colorScheme.onPrimaryContainer
+        BannerTone.Bad -> colorScheme.onErrorContainer
+        BannerTone.Neutral -> colorScheme.onSurfaceVariant
+    }
+
+    val cardBgColor by animateColorAsState(
+        targetValue = targetBgColor,
+        animationSpec = tween(200),
+        label = "LaunchSpaceCardBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContentColor,
+        animationSpec = tween(200),
+        label = "LaunchSpaceCardContent"
+    )
+
+    AnimatedVisibility(
+        visible = !isEntering,
+        enter = fadeIn(animationSpec = tween(180)),
+        exit = fadeOut(animationSpec = tween(140)),
+        modifier = modifier
+    ) {
+        val sharedCardModifier = if (sharedScope != null) {
+            with(sharedScope) {
+                Modifier.sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                    animatedVisibilityScope = this@AnimatedVisibility,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(140)),
+                    resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                    clipInOverlayDuringTransition = OverlayClip(shape),
+                    zIndexInOverlay = if (isEntering) 0f else 2f
+                )
+            }
+        } else {
+            Modifier
+        }
+
+        Surface(
+            shape = shape,
+            color = cardBgColor,
+            modifier = sharedCardModifier
+                .fillMaxWidth()
+                .clip(shape)
+                .gamepadFocusOutline(
+                    shape = shape,
+                    focusKey = "home.launch_azenith_space",
+                    onActivate = onClick,
+                    register = true,
+                    horizontalNav = horizontalNav
+                )
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = azShape(12.dp),
+                    color = contentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
+                            contentDescription = null,
+                            modifier = Modifier.requiredSize(44.dp),
+                            tint = contentColor
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(16.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.zx_gamespace_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = stringResource(R.string.launch_azenith_space_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor.copy(alpha = 0.8f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.launch_azenith_space),
+                    modifier = Modifier.size(22.dp),
+                    tint = contentColor.copy(alpha = 0.8f)
                 )
             }
         }

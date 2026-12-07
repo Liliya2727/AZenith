@@ -200,6 +200,7 @@
     <string name="gamespace_enter">Enter Game Space</string>
     <string name="gamespace_enter_desc">Hand off to the shell right now</string>
     <string name="launch_azenith_space">Launch AZenith Space</string>
+    <string name="launch_azenith_space_desc">Launch AZenith Space for a console-style game hub, quick profiles, and gamepad-first controls.</string>
     <string name="gamespace_hint">D-Pad Navigate · A Select · B Back · L1/R1 Switch Tab</string>
     <string name="gamespace_hint_select">Select</string>
     <string name="gamespace_hint_play">Play</string>
