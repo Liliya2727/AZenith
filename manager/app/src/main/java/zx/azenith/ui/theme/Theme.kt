@@ -298,6 +298,7 @@ fun AZenithTheme(
     
     val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
     LaunchedEffect(darkTheme, orientation) {
+        (context as? zx.azenith.MainActivity)?.updateAppDarkTheme(darkTheme)
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowInsetsControllerCompat(window, view)
 

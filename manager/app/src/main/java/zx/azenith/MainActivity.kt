@@ -131,6 +131,11 @@ import androidx.compose.ui.graphics.RectangleShape
 class MainActivity : ComponentActivity() {
     private var isStandingByForGameSpace by mutableStateOf(false)
     private var lastDisplayRotation: Int = -1
+    private var isAppDarkTheme: Boolean? = null
+
+    fun updateAppDarkTheme(dark: Boolean) {
+        isAppDarkTheme = dark
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -154,15 +159,19 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun applyTransparentSystemBars() {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            ),
-            navigationBarStyle = SystemBarStyle.auto(
+        val isDark = isAppDarkTheme
+            ?: ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+        val barStyle = if (isDark) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             )
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle
         )
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
