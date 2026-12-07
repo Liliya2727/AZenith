@@ -53,6 +53,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -97,7 +99,6 @@ import coil.decode.ImageDecoderDecoder
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zx.azenith.R
@@ -111,8 +112,6 @@ import zx.azenith.ui.util.getMediaTransform
 import zx.azenith.ui.util.getRealDeviceName
 import zx.azenith.ui.util.getSELinuxStatus
 import zx.azenith.ui.theme.currentPersonalization
-import zx.azenith.ui.theme.ACCENT_TINT_BLUR
-import zx.azenith.ui.theme.accentTint
 
 
 @Composable
@@ -458,7 +457,7 @@ fun BannerCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .then(if (isBlurEnabled) Modifier.hazeSource(state = bannerHazeState) else Modifier)
+                        .hazeSource(state = bannerHazeState)
                 ) {
                     MediaBannerRenderer(
                         uriString = customBannerUri,
@@ -474,6 +473,20 @@ fun BannerCard(
                     )
                 }
 
+                val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.68f)
+                val frostedStatusTint = when (tone) {
+                    BannerTone.Bad -> colorScheme.errorContainer.copy(alpha = 0.74f)
+                    else -> cardFrostedTint
+                }
+                val frostedStatusText = when (tone) {
+                    BannerTone.Bad -> colorScheme.onErrorContainer
+                    else -> colorScheme.onSurface
+                }
+                val frostedStatusBorder = when (tone) {
+                    BannerTone.Bad -> colorScheme.onErrorContainer
+                    else -> colorScheme.onSurface
+                }
+
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -482,16 +495,13 @@ fun BannerCard(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Surface(
-                        color = if (isBlurEnabled) Color.Transparent else statusBgColor,
+                        color = Color.Transparent,
                         shape = CircleShape,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .then(if (isBlurEnabled) Modifier.hazeBlur(
-                                input = HazeInput.Sources(bannerHazeState),
-                                style = HazeBlurStyle.Material3(
-                                    containerColor = statusBgColor.accentTint(ACCENT_TINT_BLUR)
-                                ) { blurRadius(14.dp) }
-                            ) else Modifier)
+                        modifier = Modifier.bannerFrostedGlass(
+                            hazeState = bannerHazeState,
+                            tintColor = frostedStatusTint,
+                            borderColor = frostedStatusBorder
+                        )
                     ) {
                         AnimatedContent(
                             targetState = status,
@@ -504,26 +514,22 @@ fun BannerCard(
                                 text = targetStatus, 
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), 
                                 fontWeight = FontWeight.Bold,
-                                color = statusTextColor
+                                color = frostedStatusText
                             )
                         }
                     }
 
 
                     if (pid.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Surface(
-                            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer, 
+                            color = Color.Transparent,
                             shape = CircleShape,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(if (isBlurEnabled) Modifier.hazeBlur(
-                                input = HazeInput.Sources(bannerHazeState),
-                                style = HazeBlurStyle.Material3(
-                                    containerColor = colorScheme.primaryContainer
-                                        .accentTint(ACCENT_TINT_BLUR)
-                                ) { blurRadius(14.dp) }
-                            ) else Modifier)
+                            modifier = Modifier.bannerFrostedGlass(
+                                hazeState = bannerHazeState,
+                                tintColor = cardFrostedTint,
+                                borderColor = colorScheme.onSurface
+                            )
                         ) {
                             AnimatedContent(
                                 targetState = pid,
@@ -537,7 +543,7 @@ fun BannerCard(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold, 
-                                    color = colorScheme.onPrimaryContainer
+                                    color = colorScheme.onSurface.copy(alpha = 0.88f)
                                 )
                             }
                         }
@@ -632,6 +638,43 @@ fun BannerCard(
 
 /** Status semantics for [InfoTile]; Neutral keeps the pre-existing highlight behaviour. */
 enum class InfoTileTone { Neutral, Good, Bad }
+
+/**
+ * Frosted glass treatment for pills floating over the banner media: live backdrop
+ * blur, card-colored translucent tint for theme-matched contrast across bright or
+ * dark artwork, subtle top specular sheen, and a 1dp glass rim border.
+ */
+fun Modifier.bannerFrostedGlass(
+    hazeState: HazeState,
+    tintColor: Color,
+    borderColor: Color = Color.White,
+    shape: Shape = CircleShape
+): Modifier = this
+    .clip(shape)
+    .hazeBlur(
+        input = HazeInput.Sources(hazeState),
+        style = HazeBlurStyle {
+            blurRadius(20.dp)
+        }
+    )
+    .background(tintColor, shape)
+    .background(
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.14f),
+            0.5f to Color.White.copy(alpha = 0.03f),
+            1f to Color.Transparent
+        ),
+        shape
+    )
+    .border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            0f to borderColor.copy(alpha = 0.24f),
+            0.5f to borderColor.copy(alpha = 0.12f),
+            1f to borderColor.copy(alpha = 0.06f)
+        ),
+        shape = shape
+    )
 
 /** Banner status semantics: Good reads as alive, Bad as a failure, Neutral as work in progress. */
 enum class BannerTone { Neutral, Good, Bad }

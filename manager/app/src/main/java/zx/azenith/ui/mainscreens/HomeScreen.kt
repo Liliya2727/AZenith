@@ -67,18 +67,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.material3.Material3
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.*
 import zx.azenith.ui.gamespace.launchGameSpaceSeamless
-import zx.azenith.ui.theme.ACCENT_TINT_BLUR
-import zx.azenith.ui.theme.accentTint
 import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.viewmodel.HomeViewModel
@@ -269,8 +263,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     trailingPill = if (uiState.isBannerEnabled) {
                                         { bannerHazeState ->
                                             LaunchAZenithSpacePill(
-                                                isBannerEnabled = uiState.isBannerEnabled,
-                                                isBlurEnabled = isBlurEnabled,
                                                 bannerHazeState = bannerHazeState,
                                                 isEntering = enteringGameSpace,
                                                 onClick = { enteringGameSpace = true }
@@ -393,8 +385,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             trailingPill = if (uiState.isBannerEnabled) {
                                 { bannerHazeState ->
                                     LaunchAZenithSpacePill(
-                                        isBannerEnabled = uiState.isBannerEnabled,
-                                        isBlurEnabled = isBlurEnabled,
                                         bannerHazeState = bannerHazeState,
                                         isEntering = enteringGameSpace,
                                         onClick = { enteringGameSpace = true }
@@ -593,17 +583,14 @@ private fun rootTone(state: RootStatusState) = when (state) {
 
 @Composable
 private fun LaunchAZenithSpacePill(
-    isBannerEnabled: Boolean,
-    isBlurEnabled: Boolean,
     bannerHazeState: HazeState,
     isEntering: Boolean,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
-    val useBlur = isBannerEnabled && isBlurEnabled
-    val pillBgColor = colorScheme.primaryContainer
-    val pillContentColor = colorScheme.onPrimaryContainer
+    val pillContentColor = colorScheme.onSurface
+    val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.68f)
 
     AnimatedVisibility(
         visible = !isEntering,
@@ -627,21 +614,13 @@ private fun LaunchAZenithSpacePill(
         }
 
         Surface(
-            color = if (useBlur) Color.Transparent else pillBgColor,
+            color = Color.Transparent,
             shape = CircleShape,
             modifier = sharedPillModifier
-                .clip(CircleShape)
-                .then(
-                    if (useBlur) {
-                        Modifier.hazeBlur(
-                            input = HazeInput.Sources(bannerHazeState),
-                            style = HazeBlurStyle.Material3(
-                                containerColor = pillBgColor.accentTint(ACCENT_TINT_BLUR)
-                            ) { blurRadius(14.dp) }
-                        )
-                    } else {
-                        Modifier
-                    }
+                .bannerFrostedGlass(
+                    hazeState = bannerHazeState,
+                    tintColor = cardFrostedTint,
+                    borderColor = colorScheme.onSurface
                 )
                 .gamepadFocusOutline(
                     shape = CircleShape,
