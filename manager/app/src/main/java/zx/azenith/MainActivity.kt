@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -98,6 +99,7 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -587,6 +589,27 @@ fun MainScreen(fromTileType: String? = null) {
         if (useScrollAnimation != newScroll) useScrollAnimation = newScroll
     }
 
+    // Sync blur and scroll toggles immediately when changed from Personalization
+    // instead of waiting for the 2-second root-probing loop below.
+    DisposableEffect(settingsPrefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            when (key) {
+                "expressive_blur_ui" -> {
+                    val newBlur = prefs.getBoolean("expressive_blur_ui", false)
+                    if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
+                }
+                "use_scroll_animation" -> {
+                    val newScroll = prefs.getBoolean("use_scroll_animation", true)
+                    if (useScrollAnimation != newScroll) useScrollAnimation = newScroll
+                }
+            }
+        }
+        settingsPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            settingsPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+
     // Probing root is a fork+exec through su, so the very first call blocks for
     // as long as the su prompt takes. It is launched rather than awaited so it
     // cannot sit in front of the first composition, and the loop is seeded with
@@ -724,6 +747,13 @@ fun MainScreen(fromTileType: String? = null) {
                     
                     modifier = Modifier
                         .fillMaxSize()
+                        // Keep the root blur source attached on NavHost rather than inside
+                        // composable("main"): navigating to a subscreen disposes the main
+                        // destination, which used to detach the source and race with the
+                        // navbar sliding back in. Haze 2 skips layer capture whenever no
+                        // consumer demands it, so this has zero cost when blur is off or
+                        // the navbar is hidden.
+                        .hazeSource(hazeState)
                         .background(MaterialTheme.colorScheme.surface)
                         .nestedScroll(nestedScrollConnection),
                     enterTransition = { zx.azenith.ui.navigation.enterTransition() },
@@ -760,12 +790,10 @@ fun MainScreen(fromTileType: String? = null) {
                                 ) {
                             HorizontalPager(
                                 state = pagerState,
-                                // Register the pager once as the blur source for the outer
-                                // BottomNavBar/NavDock; each tab owns its own HazeState below
-                                // so TopAppBar blurs never collide across overlapping pages.
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(if (isBlurEnabled) Modifier.hazeSource(hazeState) else Modifier),
+                                // Each tab owns its own HazeState below so TopAppBar blurs
+                                // never collide across overlapping pages; the outer navbar/dock
+                                // samples the root NavHost source above.
+                                modifier = Modifier.fillMaxSize(),
                                 // Prefetch all adjacent pages for long jumps.
                                 beyondViewportPageCount = 3
                             ) { page ->
@@ -1161,77 +1189,95 @@ fun MainScreen(fromTileType: String? = null) {
                     }
                 }
 
-                if (isLandscape) {
-                    // A panel beside the page rather than the bar rotated onto its
-                    // side: every destination keeps its name, and the page narrows
-                    // instead of being covered.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxHeight()
-                            // Slide only, never alpha: a translucent layer is skipped
-                            // by the haze source capture, so animating opacity would
-                            // silently drop the blur.
-                            .graphicsLayer {
-                                translationX = size.width * (1f - navBarVisibilityProgressState.value)
-                            }
-                    ) {
-                        // The dock draws itself over the end edge; the strip it needs
-                        // is reserved by the pages' own end clearance, which animates
-                        // off the same state the panel's width does. Nothing to lay
-                        // out here beyond the panel, or the page would be inset twice.
-                        zx.azenith.ui.component.NavDock(
-                            items = navItems,
-                            selectedRoute = currentRoute,
-                            // The dock is the only thing naming the page once landscape
-                            // drops the top app bar, so it names the page rather than
-                            // the app.
-                            title = stringResource(
-                                navItems.firstOrNull { it.route == currentRoute }?.labelRes
-                                    ?: R.string.app_name
-                            ),
-                            onItemSelected = onNavSelected,
-                            blurring = isBlurEnabled,
-                            accentPanel = currentPersonalization().vibrantNav && !isBlurEnabled,
-                            scale = currentPersonalization().navScale,
-                            spacing = currentPersonalization().navSpacing,
-                            cornerFraction = currentPersonalization().navRadius,
-                            labels = currentPersonalization().navLabels != NavLabelMode.Never,
-                            hazeState = hazeState
-                        )
+                val isNavBarVisible by remember(shouldShowNavBar, navBarRevealGateOpen) {
+                    derivedStateOf {
+                        (shouldShowNavBar && navBarRevealGateOpen) ||
+                            navBarVisibilityProgressState.value > 0.001f
                     }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            // Slide only, never alpha (see the dock above).
-                            .graphicsLayer {
-                                translationY = size.height * (1f - navBarVisibilityProgressState.value)
-                            }
-                    ) {
-                        BottomNavBar(
-                            items = navItems,
-                            selectedRoute = currentRoute,
-                            pagerState = pagerState,
-                            // Target committed on a tap, so the pill animates once
-                            // to the destination instead of following the pager
-                            // through every page a long scroll crosses. Null during
-                            // a manual swipe, where the offset drives the pill.
-                            selectionRouteOverride = navSelectionPage?.let { pagerRoutes[it] },
-                            isBlurEnabled = isBlurEnabled,
-                            hazeState = hazeState,
-                            navStyle = currentPersonalization().navStyle,
-                            navShape = currentPersonalization().navRadius,
-                            navLabels = currentPersonalization().navLabels,
-                            // The blur owns the bar's colour, so the tint is off
-                            // whenever it is on regardless of what the pref still says.
-                            vibrantNav = currentPersonalization().vibrantNav && !isBlurEnabled,
-                            navScale = currentPersonalization().navScale,
-                            navSpacing = currentPersonalization().navSpacing,
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            onItemSelected = onNavSelected
-                        )
+                }
+
+                if (isNavBarVisible) {
+                    if (isLandscape) {
+                        // A panel beside the page rather than the bar rotated onto its
+                        // side: every destination keeps its name, and the page narrows
+                        // instead of being covered.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                // Place in the layout phase rather than graphicsLayer so
+                                // HazeEffectNode receives fresh onPlaced/onGloballyPositioned
+                                // coordinates on every slide frame instead of keeping stale
+                                // offscreen bounds.
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        val offsetX = (placeable.width * (1f - navBarVisibilityProgressState.value)).roundToInt()
+                                        placeable.place(offsetX, 0)
+                                    }
+                                }
+                        ) {
+                            // The dock draws itself over the end edge; the strip it needs
+                            // is reserved by the pages' own end clearance, which animates
+                            // off the same state the panel's width does. Nothing to lay
+                            // out here beyond the panel, or the page would be inset twice.
+                            zx.azenith.ui.component.NavDock(
+                                items = navItems,
+                                selectedRoute = currentRoute,
+                                // The dock is the only thing naming the page once landscape
+                                // drops the top app bar, so it names the page rather than
+                                // the app.
+                                title = stringResource(
+                                    navItems.firstOrNull { it.route == currentRoute }?.labelRes
+                                        ?: R.string.app_name
+                                ),
+                                onItemSelected = onNavSelected,
+                                blurring = isBlurEnabled,
+                                accentPanel = currentPersonalization().vibrantNav && !isBlurEnabled,
+                                scale = currentPersonalization().navScale,
+                                spacing = currentPersonalization().navSpacing,
+                                cornerFraction = currentPersonalization().navRadius,
+                                labels = currentPersonalization().navLabels != NavLabelMode.Never,
+                                hazeState = hazeState
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                // Place in the layout phase rather than graphicsLayer (see the dock above).
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        val offsetY = (placeable.height * (1f - navBarVisibilityProgressState.value)).roundToInt()
+                                        placeable.place(0, offsetY)
+                                    }
+                                }
+                        ) {
+                            BottomNavBar(
+                                items = navItems,
+                                selectedRoute = currentRoute,
+                                pagerState = pagerState,
+                                // Target committed on a tap, so the pill animates once
+                                // to the destination instead of following the pager
+                                // through every page a long scroll crosses. Null during
+                                // a manual swipe, where the offset drives the pill.
+                                selectionRouteOverride = navSelectionPage?.let { pagerRoutes[it] },
+                                isBlurEnabled = isBlurEnabled,
+                                hazeState = hazeState,
+                                navStyle = currentPersonalization().navStyle,
+                                navShape = currentPersonalization().navRadius,
+                                navLabels = currentPersonalization().navLabels,
+                                // The blur owns the bar's colour, so the tint is off
+                                // whenever it is on regardless of what the pref still says.
+                                vibrantNav = currentPersonalization().vibrantNav && !isBlurEnabled,
+                                navScale = currentPersonalization().navScale,
+                                navSpacing = currentPersonalization().navSpacing,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                                onItemSelected = onNavSelected
+                            )
+                        }
                     }
                 }
                 
