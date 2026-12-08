@@ -105,7 +105,7 @@
     <string name="dnd_mode_gaming_desc">Automatically enable Do Not Disturb under performance profile</string>
     <string name="done">Done</string>
     <string name="enable_bypass_charge">Enable Standby Charge</string>
-    <string name="enable_bypass_charge_desc">Enable standby charge under performance profile</string>
+    <string name="enable_bypass_charge_desc">Enable standby charge while an AZenith app is active</string>
     <string name="err_failed_load_changelog">Failed to load changelog</string>
     <string name="err_invalid_backup">Backup file is invalid or corrupted (.zx)</string>
     <string name="experimental_empty_desc">Experimental features show up here as they are ready for testing.</string>

@@ -103,7 +103,7 @@
     <string name="dnd_mode_gaming_desc">Aktifkan jangan ganggu secara otomatis di bawah profil performa</string>
     <string name="done">Selesai</string>
     <string name="enable_bypass_charge">Aktifkan Standby Charge</string>
-    <string name="enable_bypass_charge_desc">Aktifkan standby charge di bawah profil performa</string>
+    <string name="enable_bypass_charge_desc">Aktifkan standby charge saat aplikasi AZenith aktif</string>
     <string name="err_failed_load_changelog">Gagal memuat log perubahan</string>
     <string name="err_invalid_backup">File cadangan tidak valid atau rusak (.zx)</string>
     <string name="experimental_empty_desc">Experimental features show up here as they are ready for testing.</string>
