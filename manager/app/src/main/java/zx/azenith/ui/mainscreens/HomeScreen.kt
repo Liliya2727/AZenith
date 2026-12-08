@@ -103,7 +103,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     val profileDialogOrigin = rememberDialogOrigin()
     val profileTileModifier = profileDialogOrigin.trackedModifier()
     val sharedScope = LocalSharedTransitionScope.current
-    val profileSharedKey = "home_profile_dialog"
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -277,46 +276,20 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(
+                                InfoTile(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .then(profileTileModifier)
-                                ) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = !showProfileDialog,
-                                        enter = fadeIn(animationSpec = tween(180)),
-                                        exit = fadeOut(animationSpec = tween(120)),
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        val tileShape = currentPersonalization().widgetCorner(26.dp)
-                                        val sharedTileModifier = if (sharedScope != null) {
-                                            with(sharedScope) {
-                                                Modifier.sharedBounds(
-                                                    sharedContentState = rememberSharedContentState(key = profileSharedKey),
-                                                    animatedVisibilityScope = this@AnimatedVisibility,
-                                                    enter = fadeIn(animationSpec = tween(180)),
-                                                    exit = fadeOut(animationSpec = tween(120)),
-                                                    zIndexInOverlay = if (showProfileDialog) 2f else 0f,
-                                                    clipInOverlayDuringTransition = OverlayClip(tileShape)
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        }
-                                        InfoTile(
-                                            modifier = Modifier.fillMaxSize().then(sharedTileModifier),
-                                            icon = Icons.Rounded.Token,
-                                            label = stringResource(R.string.current_profile),
-                                            value = stringResource(uiState.currentProfileRes),
-                                            highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                            showArrow = uiState.autoMode == "0",
-                                            isLoading = uiState.isProfileApplying,
-                                            horizontalNav = HorizontalNav.PASS_BOTH,
-                                            expandIconBox = true
-                                        ) { if (uiState.autoMode == "0") showProfileDialog = true }
-                                    }
-                                }
+                                        .then(profileTileModifier),
+                                    icon = Icons.Rounded.Token,
+                                    label = stringResource(R.string.current_profile),
+                                    value = stringResource(uiState.currentProfileRes),
+                                    highlight = (uiState.currentProfileRes != R.string.status_initializing),
+                                    showArrow = uiState.autoMode == "0",
+                                    isLoading = uiState.isProfileApplying,
+                                    horizontalNav = HorizontalNav.PASS_BOTH,
+                                    expandIconBox = true
+                                ) { if (uiState.autoMode == "0") showProfileDialog = true }
 
                                 InfoTile(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -425,45 +398,19 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 .height(IntrinsicSize.Max),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
+                            InfoTile(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .then(profileTileModifier)
-                            ) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = !showProfileDialog,
-                                    enter = fadeIn(animationSpec = tween(180)),
-                                    exit = fadeOut(animationSpec = tween(120)),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    val tileShape = currentPersonalization().widgetCorner(26.dp)
-                                    val sharedTileModifier = if (sharedScope != null) {
-                                        with(sharedScope) {
-                                            Modifier.sharedBounds(
-                                                sharedContentState = rememberSharedContentState(key = profileSharedKey),
-                                                animatedVisibilityScope = this@AnimatedVisibility,
-                                                enter = fadeIn(animationSpec = tween(180)),
-                                                exit = fadeOut(animationSpec = tween(120)),
-                                                zIndexInOverlay = if (showProfileDialog) 2f else 0f,
-                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
-                                            )
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                    InfoTile(
-                                        modifier = Modifier.fillMaxSize().then(sharedTileModifier),
-                                        icon = Icons.Rounded.Token,
-                                        label = stringResource(R.string.current_profile),
-                                        value = stringResource(uiState.currentProfileRes),
-                                        highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                        showArrow = uiState.autoMode == "0",
-                                        isLoading = uiState.isProfileApplying,
-                                        horizontalNav = HorizontalNav.BLOCK_LEFT
-                                    ) { if (uiState.autoMode == "0") showProfileDialog = true }
-                                }
-                            }
+                                    .then(profileTileModifier),
+                                icon = Icons.Rounded.Token,
+                                label = stringResource(R.string.current_profile),
+                                value = stringResource(uiState.currentProfileRes),
+                                highlight = (uiState.currentProfileRes != R.string.status_initializing),
+                                showArrow = uiState.autoMode == "0",
+                                isLoading = uiState.isProfileApplying,
+                                horizontalNav = HorizontalNav.BLOCK_LEFT
+                            ) { if (uiState.autoMode == "0") showProfileDialog = true }
 
                             InfoTile(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -547,7 +494,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             show = showProfileDialog,
             onDismiss = { showProfileDialog = false },
             origin = profileDialogOrigin.origin,
-            sharedKey = profileSharedKey,
             currentProfile = uiState.currentProfileValue,
             onProfile = { profileReason ->
                 viewModel.applyProfile(profileReason) {

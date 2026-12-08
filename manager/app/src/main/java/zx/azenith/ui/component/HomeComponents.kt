@@ -757,8 +757,7 @@ fun InfoTile(
                 register = true,
                 horizontalNav = horizontalNav
             )
-            .clickable { onClick() }
-            .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis)),
+            .clickable { onClick() },
         color = cardBgColor,
         shape = cardShape
     ) {
