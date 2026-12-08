@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.gamespace
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -28,19 +30,28 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import dev.chrisbanes.haze.HazeState
 import zx.azenith.ui.component.GamepadDirectionRepeat
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.GamepadStickScroll
+import zx.azenith.ui.component.LocalActiveDialogCount
+import zx.azenith.ui.component.LocalAppBlurEnabled
+import zx.azenith.ui.component.LocalAppHazeState
+import zx.azenith.ui.component.RootDialogsProvider
 import zx.azenith.ui.theme.AZenithTheme
 import zx.azenith.ui.util.BgmManager
 import zx.azenith.ui.util.TapHapticState
-import zx.azenith.ui.util.tapHaptic
 
 /**
  * Hosts Game Space. Separate from [zx.azenith.MainActivity] because the shell needs a landscape,
@@ -226,23 +237,51 @@ class ZXGameSpaceActivity : ComponentActivity() {
             // Material You straight through: the shell reads the same dynamic palette as the
             // manager, in whichever mode the system is in, so there is no branded dark room.
             AZenithTheme {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .tapHaptic()
-                ) {
-                    ZXGameSpaceShell(
-                        onExit = { finish() },
-                        onExitApp = { finishAffinity() },
-                        onIntroFinished = {
-                            if (!introCompleted) {
-                                introCompleted = true
-                                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                                    BgmManager.onActivityResume(this@ZXGameSpaceActivity)
-                                }
-                            }
+                val context = LocalContext.current
+                val settingsPrefs = remember {
+                    context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                }
+                var isBlurEnabled by remember {
+                    mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false))
+                }
+                val hazeState = remember { HazeState() }
+                val activeDialogCount = remember { mutableStateOf(0) }
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                DisposableEffect(settingsPrefs) {
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+                        if (key == "expressive_blur_ui") {
+                            val newBlur = prefs.getBoolean("expressive_blur_ui", false)
+                            if (isBlurEnabled != newBlur) isBlurEnabled = newBlur
                         }
-                    )
+                    }
+                    settingsPrefs.registerOnSharedPreferenceChangeListener(listener)
+                    onDispose {
+                        settingsPrefs.unregisterOnSharedPreferenceChangeListener(listener)
+                    }
+                }
+
+                CompositionLocalProvider(
+                    LocalAppHazeState provides hazeState,
+                    LocalAppBlurEnabled provides isBlurEnabled,
+                    LocalActiveDialogCount provides activeDialogCount,
+                    LocalGameSpaceSnackbarHostState provides snackbarHostState
+                ) {
+                    RootDialogsProvider {
+                        ZXGameSpaceShell(
+                            onExit = { finish() },
+                            onExitApp = { finishAffinity() },
+                            onIntroFinished = {
+                                if (!introCompleted) {
+                                    introCompleted = true
+                                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                                        BgmManager.onActivityResume(this@ZXGameSpaceActivity)
+                                    }
+                                }
+                            },
+                            snackbarHostState = snackbarHostState
+                        )
+                    }
                 }
             }
         }
