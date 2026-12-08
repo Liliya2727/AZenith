@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import zx.azenith.R
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ZenithSlider
@@ -452,12 +453,14 @@ internal fun BentoStatCard(
 
             Spacer(Modifier.height(2.dp))
 
-            Text(
+            BlurCrossfadeText(
                 text = headline,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = scheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                blurRadius = 4.dp,
+                durationMillis = 350
             )
         }
     }
@@ -523,47 +526,39 @@ internal fun BentoInputHeroCard(
                     color = scheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(2.dp))
-                AnimatedContent(
-                    targetState = isGamepad to controllerName,
-                    transitionSpec = {
-                        fadeIn(animationSpec = motion.defaultEffectsSpec())
-                            .togetherWith(fadeOut(animationSpec = motion.defaultEffectsSpec()))
-                    },
-                    label = "InputHeroTitle"
-                ) { (gamepadActive, name) ->
-                    Text(
-                        text = if (gamepadActive) (name ?: stringResource(R.string.quick_settings_gamepad)) else stringResource(R.string.quick_settings_input_touchscreen),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                val inputTitle = if (isGamepad) {
+                    controllerName ?: stringResource(R.string.quick_settings_gamepad)
+                } else {
+                    stringResource(R.string.quick_settings_input_touchscreen)
                 }
+                BlurCrossfadeText(
+                    text = inputTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    blurRadius = 4.dp,
+                    durationMillis = 350
+                )
             }
 
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = if (isGamepad) scheme.secondaryContainer else scheme.surfaceContainerHigh
             ) {
-                AnimatedContent(
-                    targetState = isGamepad,
-                    transitionSpec = {
-                        fadeIn(animationSpec = motion.defaultEffectsSpec())
-                            .togetherWith(fadeOut(animationSpec = motion.defaultEffectsSpec()))
-                    },
-                    label = "InputHeroBadge"
-                ) { gamepadActive ->
-                    Text(
-                        text = if (gamepadActive) "GAMEPAD" else "TOUCH",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            letterSpacing = 0.8.sp
-                        ),
-                        color = if (gamepadActive) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
-                }
+                BlurCrossfadeText(
+                    text = if (isGamepad) "GAMEPAD" else "TOUCH",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = if (isGamepad) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    maxLines = 1,
+                    blurRadius = 3.dp,
+                    durationMillis = 300
+                )
             }
         }
     }

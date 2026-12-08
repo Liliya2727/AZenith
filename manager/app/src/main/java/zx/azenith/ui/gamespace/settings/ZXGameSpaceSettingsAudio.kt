@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package zx.azenith.ui.gamespace.settings
 
 import android.graphics.Bitmap
@@ -88,7 +90,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapVerticalCircle
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -145,6 +148,7 @@ import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
+import zx.azenith.ui.gamespace.LocalGameSpaceSnackbarHostState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.util.AudioUtil
@@ -299,6 +303,7 @@ internal fun SettingsAudioPane(
     val currentAlbumArt by BgmManager.currentAlbumArt.collectAsStateWithLifecycle()
 
     var isImportingMusic by remember { mutableStateOf(false) }
+    val snackbarHostState = LocalGameSpaceSnackbarHostState.current
 
     val audioPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -309,7 +314,12 @@ internal fun SettingsAudioPane(
                 try {
                     val count = BgmManager.addTracksFromUris(context, uris)
                     if (count > 0) {
-                        Toast.makeText(context, "Added $count track(s)", Toast.LENGTH_SHORT).show()
+                        val message = "Added $count track(s)"
+                        if (snackbarHostState != null) {
+                            snackbarHostState.showSnackbar(message)
+                        } else {
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 } finally {
                     isImportingMusic = false
@@ -437,9 +447,8 @@ internal fun SettingsAudioPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            CircularProgressIndicator(
+            CircularWavyProgressIndicator(
                 modifier = Modifier.size(36.dp),
-                strokeWidth = 3.5.dp,
                 color = scheme.primary
             )
             Column(

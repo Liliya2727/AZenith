@@ -137,6 +137,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.util.getGameWallpaperMode
 import zx.azenith.ui.util.setGameWallpaperMode
 import zx.azenith.ui.util.getGameWallpaperUri
@@ -1350,12 +1351,14 @@ internal fun ActiveProfilesBentoCard(
                 )
             }
 
-            Text(
+            BlurCrossfadeText(
                 text = "$profile · $chipsetName\n$deviceName",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                 color = scheme.onSurfaceVariant,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                blurRadius = 4.dp,
+                durationMillis = 380
             )
         }
     }

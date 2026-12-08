@@ -18,6 +18,8 @@
 
 package zx.azenith.ui.gamespace
 
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
@@ -44,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.LocalAppHazeState
@@ -52,6 +56,40 @@ import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.viewmodel.ApplistViewmodel
 
 val LocalGameSpaceSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
+
+/**
+ * Lets non-Composable GameSpace helpers (e.g. [GameLauncher], [GameLaunchController])
+ * post messages to the active [ZenithSnackbarHost], falling back to [Toast] if the shell
+ * is not currently attached.
+ */
+internal object GameSpaceSnackbarBridge {
+    private var hostState: SnackbarHostState? = null
+    private var scope: CoroutineScope? = null
+
+    fun attach(hostState: SnackbarHostState, scope: CoroutineScope) {
+        this.hostState = hostState
+        this.scope = scope
+    }
+
+    fun detach(hostState: SnackbarHostState) {
+        if (this.hostState === hostState) {
+            this.hostState = null
+            this.scope = null
+        }
+    }
+
+    fun show(context: Context, message: String) {
+        val activeHost = hostState
+        val activeScope = scope
+        if (activeHost != null && activeScope != null) {
+            activeScope.launch {
+                activeHost.showSnackbar(message)
+            }
+        } else {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
 
 /**
  * Game Space in one place: the boot intro hands off to the hub, and both sit on the same scheme
@@ -72,6 +110,13 @@ fun ZXGameSpaceShell(
     val applist: ApplistViewmodel = viewModel()
     val scope = rememberCoroutineScope()
     val rootHazeState = LocalAppHazeState.current
+
+    DisposableEffect(snackbarHostState, scope) {
+        GameSpaceSnackbarBridge.attach(snackbarHostState, scope)
+        onDispose {
+            GameSpaceSnackbarBridge.detach(snackbarHostState)
+        }
+    }
 
     var introActive by remember { mutableStateOf(true) }
     var leaving by remember { mutableStateOf(false) }

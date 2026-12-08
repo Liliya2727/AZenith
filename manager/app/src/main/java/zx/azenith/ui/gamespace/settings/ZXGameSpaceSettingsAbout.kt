@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package zx.azenith.ui.gamespace.settings
 
 import android.util.Log
@@ -51,7 +53,8 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1072,7 +1075,7 @@ internal fun SettingsAboutPane(
                                 .focusProperties { canFocus = false }
                         ) {
                             if (libraries == null) {
-                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                             } else {
                                 LibrariesContainer(
                                     libraries = libraries,
@@ -1230,7 +1233,7 @@ internal fun SettingsAboutPane(
                                 .focusProperties { canFocus = false }
                         ) {
                             if (changelogText.isBlank()) {
-                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                             } else {
                                 Column(
                                     modifier = Modifier

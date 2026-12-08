@@ -431,7 +431,7 @@ object GameLauncher {
         scope.launch {
             val res = launch(context, packageName, label)
             if (res is GameLaunchResult.Failure) {
-                Toast.makeText(context, context.getString(R.string.toast_app_launch_fail), Toast.LENGTH_SHORT).show()
+                GameSpaceSnackbarBridge.show(context, context.getString(R.string.toast_app_launch_fail))
             }
         }
     }
@@ -494,7 +494,7 @@ class GameLaunchController {
 
     private fun handleFailure(scope: CoroutineScope, context: Context, packageName: String, res: GameLaunchResult.Failure) {
         Log.e(TAG, "Game launch failed for $packageName: ${res.reason}", res.throwable)
-        Toast.makeText(context, context.getString(R.string.toast_app_launch_fail), Toast.LENGTH_SHORT).show()
+        GameSpaceSnackbarBridge.show(context, context.getString(R.string.toast_app_launch_fail))
         reverseToIdle(scope)
     }
 
@@ -545,7 +545,7 @@ class GameLaunchController {
                     val res = launchSafely(context, packageName, label)
                     if (res is GameLaunchResult.Failure) {
                         Log.e(TAG, "Game launch failed for $packageName: ${res.reason}", res.throwable)
-                        Toast.makeText(context, context.getString(R.string.toast_app_launch_fail), Toast.LENGTH_SHORT).show()
+                        GameSpaceSnackbarBridge.show(context, context.getString(R.string.toast_app_launch_fail))
                         lockInput(false)
                         state = GameLaunchState.Idle
                     } else {

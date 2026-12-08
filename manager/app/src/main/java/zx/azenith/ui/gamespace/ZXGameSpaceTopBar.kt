@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.RegisterGamepadActions
 import androidx.compose.animation.AnimatedVisibility
@@ -681,13 +682,16 @@ internal fun ZXGameSpaceTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
+                        BlurCrossfadeText(
                             text = clock,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.2.sp
                             ),
-                            color = scheme.onSurface
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            blurRadius = 3.dp,
+                            durationMillis = 320
                         )
 
                         Box(
@@ -729,12 +733,15 @@ internal fun ZXGameSpaceTopBar(
                                     tint = tempColor,
                                     modifier = Modifier.size(15.dp)
                                 )
-                                Text(
+                                BlurCrossfadeText(
                                     text = "${tempC.roundToInt()}°C",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = tempColor
+                                    color = tempColor,
+                                    maxLines = 1,
+                                    blurRadius = 3.dp,
+                                    durationMillis = 320
                                 )
                             }
                         }
