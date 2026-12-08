@@ -159,6 +159,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import zx.azenith.R
 import androidx.compose.material3.HorizontalDivider
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.RegisterGamepadActions
@@ -167,7 +168,7 @@ import zx.azenith.ui.component.formatRendererLabel
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadKeyWatch
 import zx.azenith.ui.gamespace.AdaptiveSettingsGrid
-import zx.azenith.ui.gamespace.BindGameSpaceDialogGamepad
+import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
@@ -1493,106 +1494,89 @@ private fun BypassChargingSubPane(
         )
 
     // Found Working Node Confirmation Dialog
-    foundWorkingNode?.let { node ->
-        Dialog(onDismissRequest = { foundWorkingNode = null }) {
-            BindGameSpaceDialogGamepad()
-            val dialogToken = remember { Any() }
-            val applyRequester = remember { FocusRequester() }
-            DisposableEffect(Unit) {
-                GameSpaceOverlayState.acquire(dialogToken, "FoundWorkingNodeDialog")
-                onDispose {
-                    GameSpaceOverlayState.release(dialogToken)
+    var lastFoundWorkingNode by remember { mutableStateOf("") }
+    foundWorkingNode?.let { lastFoundWorkingNode = it }
+    val applyRequester = remember { FocusRequester() }
+    val applyNodeAction = {
+        AudioUtil.playOk(context)
+        bypassPath = lastFoundWorkingNode
+        ConfigUtils.set("standby_path", lastFoundWorkingNode)
+        foundWorkingNode = null
+    }
+    val dismissNodeAction = {
+        AudioUtil.playCancel(context)
+        foundWorkingNode = null
+    }
+
+    GameSpaceDialog(
+        visible = foundWorkingNode != null,
+        overlayTag = "FoundWorkingNodeDialog",
+        onDismiss = { foundWorkingNode = null },
+        spec = DialogSpec(
+            minWidth = 360.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 24.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        LaunchedEffect(foundWorkingNode) {
+            if (foundWorkingNode != null && GameSpaceInputSource.isGamepadLast) {
+                for (attempt in 1..12) {
+                    withFrameNanos { }
+                    if (runCatching { applyRequester.requestFocus() }.getOrDefault(false)) break
                 }
             }
-            LaunchedEffect(Unit) {
-                if (GameSpaceInputSource.isGamepadLast) {
-                    for (attempt in 1..12) {
-                        withFrameNanos { }
-                        if (runCatching { applyRequester.requestFocus() }.getOrDefault(false)) break
-                    }
-                }
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = "Working Node Found",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
             }
-            val applyNodeAction = {
-                bypassPath = node
-                ConfigUtils.set("standby_path", node)
-                foundWorkingNode = null
-            }
-            CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurface,
-                    tonalElevation = 6.dp,
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(24.dp))
-                        .gamepadKeyWatch()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
-                                 event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE)
-                            ) {
-                                foundWorkingNode = null
-                                true
-                            } else {
-                                false
-                            }
-                        }
+            Text(
+                text = "Automated diagnostics confirmed cutoff control using node [$lastFoundWorkingNode]. Apply this node as the active hardware standby charge target?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = dismissNodeAction,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        onActivate = dismissNodeAction
+                    )
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = "Working Node Found",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = "Automated diagnostics confirmed cutoff control using node [$node]. Apply this node as the active hardware standby charge target?",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant
+                    Text("Dismiss", color = scheme.outline)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = applyNodeAction,
+                    modifier = Modifier
+                        .focusRequester(applyRequester)
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            onActivate = applyNodeAction
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = { foundWorkingNode = null },
-                                colors = ButtonDefaults.textButtonColors(),
-                                modifier = Modifier.gamepadFocusOutline(
-                                    shape = CircleShape,
-                                    onActivate = { foundWorkingNode = null }
-                                )
-                            ) {
-                                Text("Dismiss", color = scheme.outline)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = applyNodeAction,
-                                modifier = Modifier
-                                    .focusRequester(applyRequester)
-                                    .gamepadFocusOutline(
-                                        shape = CircleShape,
-                                        onActivate = applyNodeAction
-                                    )
-                            ) {
-                                Text("Apply Node")
-                            }
-                        }
-                    }
+                ) {
+                    Text("Apply Node")
                 }
             }
         }

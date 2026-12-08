@@ -1261,19 +1261,18 @@ fun ZXGameSpaceHub(
             }
         )
 
-        if (exitPrompt) {
-            ZXGameSpaceExitDialog(
-                onDismiss = { exitPrompt = false },
-                onExitShell = {
-                    exitPrompt = false
-                    onExit()
-                },
-                onExitApp = {
-                    exitPrompt = false
-                    onExitApp()
-                }
-            )
-        }
+        ZXGameSpaceExitDialog(
+            visible = exitPrompt,
+            onDismiss = { exitPrompt = false },
+            onExitShell = {
+                exitPrompt = false
+                onExit()
+            },
+            onExitApp = {
+                exitPrompt = false
+                onExitApp()
+            }
+        )
 
         ZXGameSpaceAppSettingsOverlay(
             visible = tuningPkg != null,

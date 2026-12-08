@@ -81,17 +81,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.launch
 import zx.azenith.R
-import zx.azenith.ui.component.LocalGamepadFocusEnabled
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.gamepadFocusOutline
-import zx.azenith.ui.component.gamepadKeyWatch
 import zx.azenith.ui.gamespace.AdaptiveSettingsGrid
-import zx.azenith.ui.gamespace.BindGameSpaceDialogGamepad
+import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.gamespace.GameSpaceInputSource
-import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
 import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
+import zx.azenith.ui.util.AudioUtil
 import zx.azenith.ui.util.RebootManager
 import zx.azenith.ui.util.dumpDiagnosticLogs
 import zx.azenith.ui.viewmodel.SettingsViewModel
@@ -349,105 +348,88 @@ internal fun SettingsGeneralPane(
         )
     }
 
-    pendingDisableTweakValue?.let { targetChecked ->
-        Dialog(onDismissRequest = { pendingDisableTweakValue = null }) {
-            BindGameSpaceDialogGamepad()
-            val dialogToken = remember { Any() }
-            val confirmRequester = remember { FocusRequester() }
-            DisposableEffect(Unit) {
-                GameSpaceOverlayState.acquire(dialogToken, "DisableTweakRebootDialog")
-                onDispose {
-                    GameSpaceOverlayState.release(dialogToken)
+    var lastDisableTweakValue by remember { mutableStateOf(false) }
+    pendingDisableTweakValue?.let { lastDisableTweakValue = it }
+    val confirmRequester = remember { FocusRequester() }
+    val confirmAction = {
+        AudioUtil.playOk(context)
+        settingsViewModel.setDisableTweak(lastDisableTweakValue)
+        pendingDisableTweakValue = null
+    }
+    val dismissDisableTweak = {
+        AudioUtil.playCancel(context)
+        pendingDisableTweakValue = null
+    }
+
+    GameSpaceDialog(
+        visible = pendingDisableTweakValue != null,
+        overlayTag = "DisableTweakRebootDialog",
+        onDismiss = { pendingDisableTweakValue = null },
+        spec = DialogSpec(
+            minWidth = 360.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 24.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        LaunchedEffect(pendingDisableTweakValue) {
+            if (pendingDisableTweakValue != null && GameSpaceInputSource.isGamepadLast) {
+                for (attempt in 1..12) {
+                    withFrameNanos { }
+                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
                 }
             }
-            LaunchedEffect(Unit) {
-                if (GameSpaceInputSource.isGamepadLast) {
-                    for (attempt in 1..12) {
-                        withFrameNanos { }
-                        if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
-                    }
-                }
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = stringResource(R.string.dialog_reboot_required_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
             }
-            val confirmAction = {
-                settingsViewModel.setDisableTweak(targetChecked)
-                pendingDisableTweakValue = null
-            }
-            CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurface,
-                    tonalElevation = 6.dp,
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(24.dp))
-                        .gamepadKeyWatch()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
-                                 event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE)
-                            ) {
-                                pendingDisableTweakValue = null
-                                true
-                            } else {
-                                false
-                            }
-                        }
+            Text(
+                text = stringResource(R.string.reboot_required_content),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = dismissDisableTweak,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        onActivate = dismissDisableTweak
+                    )
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Warning,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.dialog_reboot_required_title),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.reboot_required_content),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant
+                    Text(stringResource(R.string.no), color = scheme.outline)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = confirmAction,
+                    modifier = Modifier
+                        .focusRequester(confirmRequester)
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            onActivate = confirmAction
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = { pendingDisableTweakValue = null },
-                                colors = ButtonDefaults.textButtonColors(),
-                                modifier = Modifier.gamepadFocusOutline(
-                                    shape = CircleShape,
-                                    onActivate = { pendingDisableTweakValue = null }
-                                )
-                            ) {
-                                Text(stringResource(R.string.no), color = scheme.outline)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = confirmAction,
-                                modifier = Modifier
-                                    .focusRequester(confirmRequester)
-                                    .gamepadFocusOutline(
-                                        shape = CircleShape,
-                                        onActivate = confirmAction
-                                    )
-                            ) {
-                                Text(stringResource(R.string.yes))
-                            }
-                        }
-                    }
+                ) {
+                    Text(stringResource(R.string.yes))
                 }
             }
         }
