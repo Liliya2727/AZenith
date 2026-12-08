@@ -734,11 +734,7 @@ internal fun SettingsSwitchCard(
 
     val toggleCard = {
         val newVal = !checked
-        if (newVal) {
-            AudioUtil.playOk(context)
-        } else {
-            AudioUtil.playCancel(context)
-        }
+        playGameSpaceToggleSfx(context, newVal)
         onCheckedChange(newVal)
     }
 
@@ -823,6 +819,15 @@ internal fun SettingsSwitchCard(
     }
 }
 
+/** Plays consistent GameSpace toggle SFX for both direct switch taps and row taps. */
+internal fun playGameSpaceToggleSfx(context: android.content.Context, checked: Boolean) {
+    if (checked) {
+        AudioUtil.playOk(context)
+    } else {
+        AudioUtil.playCancel(context)
+    }
+}
+
 /** Material 3 Switch with checkmark and X icon spring morphing in the thumb for GameSpace. */
 @Composable
 internal fun GameSpaceSwitch(
@@ -835,11 +840,7 @@ internal fun GameSpaceSwitch(
     val scheme = MaterialTheme.colorScheme
     val handleCheckedChange: ((Boolean) -> Unit)? = if (onCheckedChange != null) {
         { newVal ->
-            if (newVal) {
-                AudioUtil.playOk(context)
-            } else {
-                AudioUtil.playCancel(context)
-            }
+            playGameSpaceToggleSfx(context, newVal)
             onCheckedChange(newVal)
         }
     } else null

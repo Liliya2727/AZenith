@@ -615,6 +615,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 val masterShape = RoundedCornerShape(18.dp)
                                 val toggleMaster = {
                                     val next = !localMasterOn
+                                    playGameSpaceToggleSfx(context, next)
                                     localMasterOn = next
                                     viewModel.toggleMasterSwitch(pkg, next)
                                     ApplistViewmodel.apps = ApplistViewmodel.apps.map {
@@ -1644,6 +1645,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     // Custom Stage Switch Card
                                     val masterShape = RoundedCornerShape(18.dp)
                                     val toggleCustomStage = {
+                                        val nextActive = !isOverrideActive
+                                        playGameSpaceToggleSfx(context, nextActive)
                                         val nextMode = if (isOverrideActive) {
                                             "default"
                                         } else if (customUri != null) {
@@ -1724,6 +1727,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     }
                                     val toggleFloatingShapes = {
                                         val next = !floatingShapesEnabled
+                                        playGameSpaceToggleSfx(context, next)
                                         floatingShapesEnabled = next
                                         prefs.edit().putBoolean("gamespace_floating_shapes_enabled", next).apply()
                                     }

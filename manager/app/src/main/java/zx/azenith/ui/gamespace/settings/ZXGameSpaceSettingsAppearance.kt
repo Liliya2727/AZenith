@@ -153,6 +153,7 @@ import zx.azenith.ui.gamespace.GAMESPACE_PRESET_KEY_COLORS
 import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.GameSpaceSwitch
+import zx.azenith.ui.gamespace.playGameSpaceToggleSfx
 import zx.azenith.ui.theme.ColorEngine
 import zx.azenith.ui.theme.ColorMode
 import zx.azenith.ui.util.batchResetGameWallpapers
@@ -392,6 +393,7 @@ internal fun SettingsAppearancePane(
                 context.setHomeWallpaperBlur(it)
             },
             onFloatingShapesToggled = {
+                playGameSpaceToggleSfx(context, it)
                 floatingShapesEnabled = it
                 prefs.edit().putBoolean("gamespace_floating_shapes_enabled", it).apply()
             },
