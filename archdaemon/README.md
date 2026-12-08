@@ -391,9 +391,11 @@ Auto-stops on `GameClosed`, `PkgChanged`, or `DaemonStop`.
 78 nodes (`BYPASS_LIST`) across common / MediaTek / Oplus / QCOM /
 Transsion battery/charger sysfs paths.
 
-* **Dynamic Standby (`handle_dynamic_bypass`)**: active during
-  Performance mode or when a tracked game has per-app
-  `bypass_charging = true`. Locks `target_level = max(battery, 20)` at
+* **Dynamic Standby (`handle_dynamic_bypass`)**: active whenever a
+  tracked AZenith app is running (`gamestart.is_some()`), independent of
+  the active performance profile (respects per-app `bypass_charging`
+  overrides and falls back to global `standby_chg`). Locks
+  `target_level = max(battery, 20)` at
   session start (`STANDBY_CHARGE_FLOOR_PCT = 20`,
   `STANDBY_CHARGE_HYSTERESIS_PCT = 2`), pauses charging when
   `battery >= target` and `read_ma() > 50`, and resumes when
