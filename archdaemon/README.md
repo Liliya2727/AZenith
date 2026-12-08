@@ -338,10 +338,15 @@ rate, renderer, Android 12–16 `cmd game` resolution/FPS downscale, PID
   * Active game in foreground & screen on → **Performance (`1`)**
   * Battery saver on → **Eco (`3`)**
   * Everything else → **Balanced (`2`)**
-  * Screen-off grace: **10 s**. Foreground-away drop grace: **30 s**
-    (only when `drop_foreground = true`). PID retries: **5 × 200 ms**.
+  * Screen-off grace: **10 s**. App Timeout: **30 s** away from
+    foreground clears the active app (only when `drop_foreground = true`,
+    in both Auto and Manual modes). PID retries: **5 × 200 ms**.
 * **Manual mode** (`auto_mode = false` / `current_modes = 0`):
-  * Applies Balanced once after init, then never auto-switches profiles.
+  * Applies Balanced once after init, then never auto-switches profiles
+    except screen-off protection: if Performance (`1`) is active when the
+    screen turns off for **10 s**, drops to Balanced (`2`) and restores
+    Performance (`1`) when the screen turns back on (Balanced/Eco stay
+    untouched).
   * Still tracks games, applies/restores per-app overrides, triggers
     Standby Charge & Sidepanel, and supports manual `-p <1|2|3>` switches.
 * **Prelaunch** (`-pl <pkg>`): pre-applies renderer, resolution, profile,
@@ -392,8 +397,9 @@ Auto-stops on `GameClosed`, `PkgChanged`, or `DaemonStop`.
 Transsion battery/charger sysfs paths.
 
 * **Dynamic Standby (`handle_dynamic_bypass`)**: active whenever a
-  tracked AZenith app is running (`gamestart.is_some()`), independent of
-  the active performance profile (respects per-app `bypass_charging`
+  tracked AZenith app is running (`gamestart.is_some()`) and the screen
+  is effectively on (respecting the 10 s screen-off grace), independent
+  of the active performance profile (respects per-app `bypass_charging`
   overrides and falls back to global `standby_chg`). Locks
   `target_level = max(battery, 20)` at
   session start (`STANDBY_CHARGE_FLOOR_PCT = 20`,

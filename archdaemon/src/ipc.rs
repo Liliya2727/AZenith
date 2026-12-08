@@ -311,7 +311,11 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
             if let Some(line) = std::io::BufReader::new(fp).lines().next() {
                 if let Ok(s) = line {
                     let trimmed = s.trim().to_string();
-                    ctx.profile.cur_mode = ProfileMode::from_i32(trimmed.parse().unwrap_or(0));
+                    let new_mode = ProfileMode::from_i32(trimmed.parse().unwrap_or(0));
+                    if new_mode != ctx.profile.cur_mode {
+                        ctx.power.manual_screen_off_dropped_perf = false;
+                    }
+                    ctx.profile.cur_mode = new_mode;
                 }
             }
         }
@@ -334,6 +338,7 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                     }
                     if ctx.is_initialize_complete && ctx.prev_ai_state_str() != ai_state {
                         log_info!("inotify", "dynamic profile toggled action=reapply_balanced");
+                        ctx.power.manual_screen_off_dropped_perf = false;
                         ctx.profile.cur_mode = ProfileMode::PerfCommon;
                         apply_balanced_profile(ctx);
                         let bytes = ai_state.as_bytes();
@@ -449,7 +454,11 @@ fn process_event(
                 if let Some(line) = std::io::BufReader::new(fp).lines().next() {
                     if let Ok(s) = line {
                         let trimmed = s.trim().to_string();
-                        ctx.profile.cur_mode = ProfileMode::from_i32(trimmed.parse().unwrap_or(0));
+                        let new_mode = ProfileMode::from_i32(trimmed.parse().unwrap_or(0));
+                        if new_mode != ctx.profile.cur_mode {
+                            ctx.power.manual_screen_off_dropped_perf = false;
+                        }
+                        ctx.profile.cur_mode = new_mode;
                     }
                 }
             }
@@ -475,6 +484,7 @@ fn process_event(
                         }
                         if ctx.is_initialize_complete && ctx.prev_ai_state_str() != ai_state {
                             log_info!("inotify", "dynamic profile toggled action=reapply_balanced");
+                            ctx.power.manual_screen_off_dropped_perf = false;
                             ctx.profile.cur_mode = ProfileMode::PerfCommon;
                             apply_balanced_profile(ctx);
                             let bytes = ai_state.as_bytes();
@@ -576,6 +586,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
         let _ = crate::io::write2file(super::core::DAEMON_MODES_APP, false, false, &format!("{ai_state}\n"));
         if ctx.is_initialize_complete && ctx.prev_ai_state_str() != ai_state {
             log_info!("inotify", "config.json auto_mode toggled action=reapply_balanced");
+            ctx.power.manual_screen_off_dropped_perf = false;
             ctx.profile.cur_mode = ProfileMode::PerfCommon;
             apply_balanced_profile(ctx);
             let bytes = ai_state.as_bytes();

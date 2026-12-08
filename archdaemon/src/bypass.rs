@@ -1551,7 +1551,7 @@ pub const STANDBY_CHARGE_FLOOR_PCT: i32 = 20;
 pub const STANDBY_CHARGE_HYSTERESIS_PCT: i32 = 2;
 
 fn standby_charge_allowed_for_session(ctx: &DaemonContext) -> bool {
-    if ctx.game.gamestart.is_none() {
+    if ctx.game.gamestart.is_none() || !ctx.power.effective_screen_on {
         return false;
     }
     if IS_FALSE!(ctx.opts_bypass_charging()) {
@@ -1970,6 +1970,14 @@ mod tests {
         ctx.profile.cur_mode = ProfileMode::PerformanceProfile;
         ctx.config.standby_chg = true;
         GameConfig::set_field(&mut ctx.opts.bypass_charging, "true");
+        assert!(!standby_charge_allowed_for_session(&ctx));
+
+        // Screen off (after 10s grace) disables Standby Charge even with an active app.
+        let mut ctx = ctx_with_game();
+        ctx.config.standby_chg = true;
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "default");
+        assert!(standby_charge_allowed_for_session(&ctx));
+        ctx.power.effective_screen_on = false;
         assert!(!standby_charge_allowed_for_session(&ctx));
     }
 }

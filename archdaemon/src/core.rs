@@ -322,13 +322,28 @@ pub struct GameState {
     pub prelaunched_pkg: Option<String>,
 }
 
-/// Power-related state (grace period, foreground away)
-#[derive(Debug, Clone, Default)]
+/// Power-related state (screen-off grace period, App Timeout)
+#[derive(Debug, Clone)]
 pub struct PowerState {
     pub grace_period_active: bool,
     pub screen_off_timer: i64,
     pub fg_away_active: bool,
     pub fg_away_timer: i64,
+    pub effective_screen_on: bool,
+    pub manual_screen_off_dropped_perf: bool,
+}
+
+impl Default for PowerState {
+    fn default() -> Self {
+        Self {
+            grace_period_active: false,
+            screen_off_timer: 0,
+            fg_away_active: false,
+            fg_away_timer: 0,
+            effective_screen_on: true,
+            manual_screen_off_dropped_perf: false,
+        }
+    }
 }
 
 /// Snapshot of a package's pre-existing GameManager state before AZenith modifies it.
