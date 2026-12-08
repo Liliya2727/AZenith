@@ -388,8 +388,8 @@
     <string name="prefsdesc">Additional configurations applied automatically on boot</string>
     <string name="prev">Previous</string>
     <string name="profile_perflite">Lite Performance</string>
-    <string name="profile_timeout">Performance Profile Timeout</string>
-    <string name="profile_timeout_desc">Exit the performance profile automatically 30 seconds after the game goes to background. Useful if you occasionally forget to clear the game from recent tasks.</string>
+    <string name="profile_timeout">App Timeout</string>
+    <string name="profile_timeout_desc">Clear the active app automatically 30 seconds after it leaves the foreground. Useful if you occasionally forget to close it from recent tasks.</string>
     <string name="Profile_Balanced">Balanced</string>
     <string name="Profile_ECO_mode">Eco Mode</string>
     <string name="Profile_Performance">Performance</string>

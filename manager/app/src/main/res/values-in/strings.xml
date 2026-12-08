@@ -241,8 +241,8 @@
     <string name="prefsdesc">Konfigurasi tambahan yang diterapkan otomatis saat boot</string>
     <string name="prev">Sebelumnya</string>
     <string name="profile_perflite">Performa ringan</string>
-    <string name="profile_timeout">Waktu habis profil performa</string>
-    <string name="profile_timeout_desc">Keluar dari profil performa secara otomatis setelah game beralih ke latar belakang selama 30 detik; jika Anda kadang lupa menghapus game dari tugas terbaru, fitur ini sangat berguna</string>
+    <string name="profile_timeout">App Timeout</string>
+    <string name="profile_timeout_desc">Hapus aplikasi aktif secara otomatis setelah 30 detik keluar dari foreground; berguna jika Anda kadang lupa menutup aplikasi dari tugas terbaru</string>
     <string name="Profile_Balanced">Mode seimbang</string>
     <string name="Profile_ECO_mode">Mode hemat daya</string>
     <string name="Profile_Performance">Mode performa</string>
