@@ -30,6 +30,7 @@ import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -108,6 +109,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -629,6 +633,21 @@ internal fun BentoStatCard(
     val interactiveModifier = if (onClick != null || onLongClick != null) {
         modifier
             .springPressBounce(pressedScale = 0.96f)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            event.nativeKeyEvent.repeatCount == 0 &&
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_X
+                        ) {
+                            onLongClick()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                } else Modifier
+            )
             .gamepadFocusOutline(
                 shape = cardShape,
                 register = true,

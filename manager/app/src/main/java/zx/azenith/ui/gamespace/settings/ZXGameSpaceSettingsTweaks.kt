@@ -2119,6 +2119,7 @@ private fun PreferencedTweaksSubPane(
         }
     }
 
+    val noRequester = remember { FocusRequester() }
     val confirmRequester = remember { FocusRequester() }
     val confirmRebootAction = {
         AudioUtil.playOk(context)
@@ -2142,7 +2143,9 @@ private fun PreferencedTweaksSubPane(
         )
     ) {
         LaunchedEffect(pendingRebootAction) {
-            if (pendingRebootAction != null && GameSpaceInputSource.isGamepadLast) {
+            if (pendingRebootAction != null &&
+                (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected)
+            ) {
                 for (attempt in 1..12) {
                     withFrameNanos { }
                     if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
@@ -2179,10 +2182,15 @@ private fun PreferencedTweaksSubPane(
                 Button(
                     onClick = dismissRebootAction,
                     colors = ButtonDefaults.textButtonColors(),
-                    modifier = Modifier.gamepadFocusOutline(
-                        shape = CircleShape,
-                        onActivate = dismissRebootAction
-                    )
+                    modifier = Modifier
+                        .focusRequester(noRequester)
+                        .focusProperties { right = confirmRequester }
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            onActivate = dismissRebootAction
+                        )
+                        .focusProperties { canFocus = false }
                 ) {
                     Text(stringResource(R.string.no), color = scheme.outline)
                 }
@@ -2191,10 +2199,13 @@ private fun PreferencedTweaksSubPane(
                     onClick = confirmRebootAction,
                     modifier = Modifier
                         .focusRequester(confirmRequester)
+                        .focusProperties { left = noRequester }
                         .gamepadFocusOutline(
                             shape = CircleShape,
+                            register = true,
                             onActivate = confirmRebootAction
                         )
+                        .focusProperties { canFocus = false }
                 ) {
                     Text(stringResource(R.string.yes))
                 }
