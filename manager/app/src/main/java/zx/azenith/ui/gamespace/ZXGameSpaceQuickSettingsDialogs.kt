@@ -373,20 +373,24 @@ private suspend fun connectWifiEntry(entry: QuickWifiEntry) =
     }
 
 private suspend fun loadPairedBluetoothEntries(
+    bluetoothManager: BluetoothManager?,
     audioEndpoints: List<QuickBluetoothEndpoint>,
     inputDevices: List<QuickInputDevice>
 ): List<QuickBtDeviceEntry> = withContext(Dispatchers.IO) {
-    val bonded = loadBondedBluetoothDevices()
+    val bonded = loadBondedBluetoothDevices(bluetoothManager)
     val connectedMacs = loadConnectedBluetoothMacs()
 
     val entries = bonded.map { dev ->
         val connectedByMac = connectedMacs.contains(dev.mac)
-        val connectedByAudio = audioEndpoints.any { dev.matchesName(it.name) }
+        val matchedAudio = audioEndpoints.firstOrNull { dev.matchesName(it.name) }
         val connectedByInput = inputDevices.any { dev.matchesName(it.name) }
+        val preferredName = dev.customAlias?.takeIf { it.isNotBlank() }
+            ?: matchedAudio?.name?.takeIf { it.isNotBlank() && it != "Bluetooth Audio" }
+            ?: dev.displayName
         QuickBtDeviceEntry(
-            name = dev.displayName,
+            name = preferredName,
             mac = dev.mac,
-            isConnected = connectedByMac || connectedByAudio || connectedByInput
+            isConnected = connectedByMac || matchedAudio != null || connectedByInput
         )
     }.toMutableList()
 
@@ -934,7 +938,7 @@ internal fun QuickSettingsBluetoothDialog(
             return@LaunchedEffect
         }
         isLoading = true
-        entries = loadPairedBluetoothEntries(audioEndpoints, inputDevices)
+        entries = loadPairedBluetoothEntries(bluetoothManager, audioEndpoints, inputDevices)
         isLoading = false
     }
 
