@@ -853,6 +853,15 @@ private fun TweaksMainSubPane(
                 spacing = 10.dp
             )
 
+            SettingsActionCard(
+                icon = Icons.Rounded.Tune,
+                title = stringResource(R.string.gov_settings),
+                summary = stringResource(R.string.gov_settingsdesc),
+                onClick = { onNavigateToSubTab(TweaksSubTab.Governors) },
+                focusRequester = subTabCardRequesters[TweaksSubTab.Governors],
+                onPositioned = { onCardPositioned(TweaksSubTab.Governors) }
+            )
+
             // --- 3. Display & Rendering Subsystems ---
             TweaksSectionHeader("Display & Rendering")
 
@@ -912,16 +921,6 @@ private fun TweaksMainSubPane(
                     focusRequester = subTabCardRequesters[TweaksSubTab.BypassCharging],
                     onPositioned = { onCardPositioned(TweaksSubTab.BypassCharging) },
                     shape = blockTopShape
-                )
-
-                SettingsActionCard(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.gov_settings),
-                    summary = stringResource(R.string.gov_settingsdesc),
-                    onClick = { onNavigateToSubTab(TweaksSubTab.Governors) },
-                    focusRequester = subTabCardRequesters[TweaksSubTab.Governors],
-                    onPositioned = { onCardPositioned(TweaksSubTab.Governors) },
-                    shape = blockMiddleShape
                 )
 
                 SettingsActionCard(

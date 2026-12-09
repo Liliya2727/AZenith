@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -116,6 +117,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import zx.azenith.R
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadFocusNav
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
@@ -976,16 +978,20 @@ internal fun SettingsActionCard(
             if (!trailingBadge.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (enabled) scheme.primaryContainer else scheme.surfaceContainerHighest
+                    color = if (enabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                    modifier = Modifier.animateContentSize()
                 ) {
-                    Text(
+                    BlurCrossfadeText(
                         text = trailingBadge,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
                         color = if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        maxLines = 1,
+                        blurRadius = 3.dp,
+                        durationMillis = 320
                     )
                 }
             } else if (enabled) {
