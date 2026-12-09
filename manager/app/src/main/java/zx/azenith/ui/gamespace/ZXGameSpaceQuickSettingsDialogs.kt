@@ -53,11 +53,13 @@ import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NetworkWifi1Bar
+import androidx.compose.material.icons.rounded.NetworkWifi2Bar
+import androidx.compose.material.icons.rounded.NetworkWifi3Bar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SignalWifi0Bar
 import androidx.compose.material.icons.rounded.SignalWifi4Bar
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.Wifi1Bar
-import androidx.compose.material.icons.rounded.Wifi2Bar
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -121,10 +123,9 @@ internal data class QuickBtDeviceEntry(
 private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
 private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry> = withContext(Dispatchers.IO) {
+    // 1. Read saved networks ONLY as metadata lookup (networkId + security) for in-range networks.
     val savedBySsid = LinkedHashMap<String, Pair<Int, String>>()
     val savedOut = Shell.cmd("cmd wifi list-networks 2>/dev/null").exec().out
-    // Format: Network Id      SSID                         Security type
-    // Example: 0               MyHomeWiFi                   wpa2-psk
     val savedRegex = Regex("^(\\d+)\\s+(.+?)\\s{2,}(\\S+)\\s*$")
     for (raw in savedOut) {
         val line = raw.trim()
@@ -140,73 +141,103 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         }
     }
 
-    val entriesBySsid = LinkedHashMap<String, QuickWifiEntry>()
-    val scanOut = Shell.cmd("cmd wifi list-scan-results 2>/dev/null").exec().out
-    // Format: BSSID   Frequency   RSSI   Age(sec)   SSID   Flags
-    val scanRegex = Regex("^[0-9a-fA-F:]{17}\\s+\\d+\\s+(-?\\d+)\\s+\\S+\\s+(.+?)\\s+(\\[.+])$")
-    for (raw in scanOut) {
-        val line = raw.trim()
-        if (line.isEmpty() || line.startsWith("BSSID", ignoreCase = true)) continue
-        val m = scanRegex.find(line) ?: continue
-        val rssi = m.groupValues[1].toIntOrNull()
-        val ssid = m.groupValues[2].trim()
-        val flags = m.groupValues[3]
-        if (ssid.isBlank() || ssid == "<hidden>") continue
+    // 2. Read live connected SSID + RSSI directly from `cmd wifi status`.
+    val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+    var liveConnectedSsid = connectedSsid?.takeIf { it.isNotBlank() && it != "Wi-Fi" && it != "<unknown ssid>" }
+    var liveConnectedRssi: Int? = null
+    for (line in statusOut) {
+        if (liveConnectedSsid == null) {
+            Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
+                ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+                ?.let { liveConnectedSsid = it }
+        }
+        if (liveConnectedRssi == null) {
+            Regex("RSSI:\\s*(-?\\d+)").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?.takeIf { it in -127..-1 }
+                ?.let { liveConnectedRssi = it }
+        }
+    }
 
+    // 3. Parse ONLY actually nearby / in-range networks from live scan results.
+    val entriesBySsid = LinkedHashMap<String, QuickWifiEntry>()
+
+    fun recordScanEntry(ssid: String, rssi: Int?, flags: String) {
+        val cleanSsid = ssid.trim().removeSurrounding("\"")
+        if (cleanSsid.isBlank() || cleanSsid == "<hidden>" || cleanSsid == "<unknown ssid>") return
         val isWpa3 = flags.contains("SAE", ignoreCase = true) || flags.contains("WPA3", ignoreCase = true)
-        val isSecured = isWpa3 || flags.contains("WPA", ignoreCase = true) || flags.contains("WEP", ignoreCase = true)
+        val isSecured = isWpa3 || flags.contains("WPA", ignoreCase = true) || flags.contains("WEP", ignoreCase = true) || flags.contains("EAP", ignoreCase = true)
         val secType = when {
             isWpa3 -> "wpa3"
             isSecured -> "wpa2"
             else -> "open"
         }
-        val saved = savedBySsid[ssid]
-        val existing = entriesBySsid[ssid]
-        if (existing == null || (rssi != null && (existing.rssi == null || rssi > existing.rssi))) {
-            entriesBySsid[ssid] = QuickWifiEntry(
-                ssid = ssid,
+        val saved = savedBySsid[cleanSsid]
+        val isConn = !liveConnectedSsid.isNullOrBlank() && cleanSsid == liveConnectedSsid
+        val effectiveRssi = if (isConn && liveConnectedRssi != null) liveConnectedRssi else rssi
+        val existing = entriesBySsid[cleanSsid]
+        if (existing == null || (effectiveRssi != null && (existing.rssi == null || effectiveRssi > existing.rssi))) {
+            entriesBySsid[cleanSsid] = QuickWifiEntry(
+                ssid = cleanSsid,
                 networkId = saved?.first,
-                rssi = rssi,
+                rssi = effectiveRssi,
                 isSecured = isSecured || (saved != null && !saved.second.contains("open") && !saved.second.contains("none")),
                 securityType = secType,
-                isConnected = !connectedSsid.isNullOrBlank() && ssid == connectedSsid
+                isConnected = isConn
             )
         }
     }
 
-    // Include saved networks even if not in the latest scan cache.
-    for ((ssid, info) in savedBySsid) {
-        if (!entriesBySsid.containsKey(ssid)) {
-            val sec = info.second
-            val isOpen = sec.contains("open") || sec.contains("none")
-            val isWpa3 = sec.contains("wpa3") || sec.contains("sae")
-            entriesBySsid[ssid] = QuickWifiEntry(
-                ssid = ssid,
-                networkId = info.first,
-                rssi = null,
-                isSecured = !isOpen,
-                securityType = when {
-                    isOpen -> "open"
-                    isWpa3 -> "wpa3"
-                    else -> "wpa2"
-                },
-                isConnected = !connectedSsid.isNullOrBlank() && ssid == connectedSsid
-            )
+    // Primary: `cmd wifi list-scan-results`
+    // AOSP columns: BSSID  Frequency  RSSI  Age(sec)  SSID  Flags
+    val scanOut = Shell.cmd("cmd wifi list-scan-results 2>/dev/null").exec().out
+    val scanPrefixRegex = Regex("^([0-9a-fA-F:]{17})\\s+(\\d+)\\s+(-?\\d+)\\s+([0-9.]+)\\s+(.*)$")
+    for (raw in scanOut) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("BSSID", ignoreCase = true)) continue
+        val m = scanPrefixRegex.find(line) ?: continue
+        val rssi = m.groupValues[3].toIntOrNull()?.takeIf { it in -127..-1 }
+        val ageSec = m.groupValues[4].toDoubleOrNull()
+        if (ageSec != null && ageSec > 120.0) continue
+        val rest = m.groupValues[5].trim()
+        val flagsIdx = rest.indexOf('[')
+        val ssidPart = if (flagsIdx >= 0) rest.substring(0, flagsIdx).trim() else rest
+        val flagsPart = if (flagsIdx >= 0) rest.substring(flagsIdx).trim() else ""
+        recordScanEntry(ssidPart, rssi, flagsPart)
+    }
+
+    // Fallback: `wpa_cli -i wlan0 scan_results` (tab-separated: bssid \t freq \t rssi \t flags \t ssid)
+    if (entriesBySsid.isEmpty()) {
+        val wpaOut = Shell.cmd("wpa_cli -i wlan0 scan_results 2>/dev/null").exec().out
+        for (raw in wpaOut) {
+            val parts = raw.split('\t')
+            if (parts.size < 5) continue
+            val rssi = parts[2].trim().toIntOrNull()?.takeIf { it in -127..-1 }
+            val flags = parts[3].trim()
+            val ssid = parts.subList(4, parts.size).joinToString("\t").trim()
+            recordScanEntry(ssid, rssi, flags)
         }
     }
 
-    // Ensure currently connected SSID is always present at top.
-    if (!connectedSsid.isNullOrBlank() && connectedSsid != "Wi-Fi" && !entriesBySsid.containsKey(connectedSsid)) {
-        entriesBySsid[connectedSsid] = QuickWifiEntry(
-            ssid = connectedSsid,
-            networkId = savedBySsid[connectedSsid]?.first,
-            isConnected = true
-        )
+    // Ensure currently connected SSID is always present at top with live RSSI.
+    if (!liveConnectedSsid.isNullOrBlank()) {
+        val existing = entriesBySsid[liveConnectedSsid]
+        if (existing == null) {
+            entriesBySsid[liveConnectedSsid!!] = QuickWifiEntry(
+                ssid = liveConnectedSsid!!,
+                networkId = savedBySsid[liveConnectedSsid]?.first,
+                rssi = liveConnectedRssi,
+                isConnected = true
+            )
+        } else if (liveConnectedRssi != null) {
+            entriesBySsid[liveConnectedSsid!!] = existing.copy(
+                rssi = liveConnectedRssi,
+                isConnected = true
+            )
+        }
     }
 
     entriesBySsid.values.sortedWith(
         compareByDescending<QuickWifiEntry> { it.isConnected }
-            .thenByDescending { it.networkId != null }
             .thenByDescending { it.rssi ?: Int.MIN_VALUE }
             .thenBy { it.ssid.lowercase(Locale.US) }
     )
@@ -372,6 +403,18 @@ internal fun QuickSettingsWifiDialog(
         isLoading = true
         entries = loadWifiEntries(connectedSsid)
         isLoading = false
+    }
+
+    // Trigger a fresh hardware scan when the dialog opens so nearby APs and RSSI are up to date.
+    LaunchedEffect(visible, isWifiOn) {
+        if (!visible || !isWifiOn) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+        }
+        delay(1500L)
+        if (visible && isWifiOn) {
+            entries = loadWifiEntries(connectedSsid)
+        }
     }
 
     GameSpaceDialog(
@@ -647,8 +690,10 @@ private fun WifiDeviceRow(
     val signalIcon = when {
         entry.rssi == null -> Icons.Rounded.Wifi
         entry.rssi >= -55 -> Icons.Rounded.SignalWifi4Bar
-        entry.rssi >= -70 -> Icons.Rounded.Wifi2Bar
-        else -> Icons.Rounded.Wifi1Bar
+        entry.rssi >= -66 -> Icons.Rounded.NetworkWifi3Bar
+        entry.rssi >= -77 -> Icons.Rounded.NetworkWifi2Bar
+        entry.rssi >= -88 -> Icons.Rounded.NetworkWifi1Bar
+        else -> Icons.Rounded.SignalWifi0Bar
     }
 
     Surface(
