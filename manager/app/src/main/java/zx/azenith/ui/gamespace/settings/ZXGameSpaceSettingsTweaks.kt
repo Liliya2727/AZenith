@@ -1218,21 +1218,6 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            BypassTelemetryCard(
-                telemetry = telemetry,
-                batteryVoltageMv = liveBatteryStats.batteryVoltageMv,
-                liveCurrentMa = liveBatteryStats.liveCurrentMa,
-                liveSamples = liveBatteryStats.liveSamples,
-                liveBatteryStatus = liveBatteryStats.liveBatteryStatus,
-                isRunning = isRunningDiagnostic || isTestingActiveNode,
-                isChargerConnected = liveBatteryStats.isChargerConnected || isCharging,
-                hasRawLogs = diagnosticLogs.isNotEmpty(),
-                fillHeight = false,
-                onOpenRawLogs = { showConsole = !showConsole },
-                cardShape = RoundedCornerShape(22.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
             // Setup Required Banner
             if (isNeedSetup) {
                 Surface(
@@ -1530,6 +1515,22 @@ private fun BypassChargingSubPane(
                     }
                 }
             }
+
+            BypassTelemetryCard(
+                telemetry = telemetry,
+                batteryVoltageMv = liveBatteryStats.batteryVoltageMv,
+                liveCurrentMa = liveBatteryStats.liveCurrentMa,
+                liveSamples = liveBatteryStats.liveSamples,
+                liveBatteryStatus = liveBatteryStats.liveBatteryStatus,
+                isRunning = isRunningDiagnostic || isTestingActiveNode,
+                isChargerConnected = liveBatteryStats.isChargerConnected || isCharging,
+                hasRawLogs = diagnosticLogs.isNotEmpty(),
+                fillHeight = false,
+                onOpenRawLogs = { showConsole = !showConsole },
+                cardShape = RoundedCornerShape(22.dp),
+                containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         ZXDropDownMenu(
