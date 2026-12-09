@@ -2254,8 +2254,7 @@ private fun BgmPlaylistStagingSection(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                stagingCard(Modifier.width(halfWidth))
-                Spacer(Modifier.width(gap))
+                stagingCard(Modifier.padding(end = gap).width(halfWidth))
                 playlistCard(Modifier.weight(1f))
             }
         }
