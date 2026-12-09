@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFileInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -582,15 +583,154 @@ internal fun rememberQuickBluetoothEnabled(
     return enabled
 }
 
+internal data class BondedBtDevice(
+    val mac: String,
+    val factoryName: String?,
+    val customAlias: String?
+) {
+    val displayName: String
+        get() = customAlias?.takeIf { it.isNotBlank() }
+            ?: factoryName?.takeIf { it.isNotBlank() }
+            ?: mac
+
+    fun matchesName(candidate: String): Boolean {
+        val norm = candidate.trim()
+        if (norm.isEmpty()) return false
+        return norm.equals(factoryName?.trim(), ignoreCase = true) ||
+            norm.equals(customAlias?.trim(), ignoreCase = true)
+    }
+}
+
+private val BT_CONFIG_PATHS = listOf(
+    "/data/misc/bluedroid/bt_config.conf",
+    "/data/misc/bluedroid/bt_config.bak"
+)
+
+private val BT_MAC_REGEX = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
+
+/**
+ * Reads all paired/bonded Bluetooth devices (Classic + BLE, online or offline) from Bluedroid's
+ * `bt_config.conf`, preferring user-defined `Alias` over factory `Name`. Never reads or logs keys.
+ */
+internal suspend fun loadBondedBluetoothDevices(): List<BondedBtDevice> = withContext(Dispatchers.IO) {
+    val byMac = LinkedHashMap<String, BondedBtDevice>()
+
+    for (path in BT_CONFIG_PATHS) {
+        val parsed = runCatching {
+            SuFileInputStream.open(path).bufferedReader().useLines { lines ->
+                val list = mutableListOf<BondedBtDevice>()
+                var curMac: String? = null
+                var curName: String? = null
+                var curAlias: String? = null
+                var curBonded = false
+
+                fun flushSection() {
+                    val mac = curMac
+                    if (mac != null && curBonded) {
+                        list.add(BondedBtDevice(mac = mac, factoryName = curName, customAlias = curAlias))
+                    }
+                    curMac = null
+                    curName = null
+                    curAlias = null
+                    curBonded = false
+                }
+
+                for (raw in lines) {
+                    val line = raw.trim()
+                    if (line.isEmpty() || line.startsWith("#")) continue
+                    if (line.startsWith("[") && line.endsWith("]")) {
+                        flushSection()
+                        val section = line.substring(1, line.length - 1).trim()
+                        if (BT_MAC_REGEX.matches(section)) {
+                            curMac = section.uppercase(Locale.US)
+                        }
+                        continue
+                    }
+                    if (curMac == null) continue
+                    val eq = line.indexOf('=')
+                    if (eq <= 0) continue
+                    val key = line.substring(0, eq).trim()
+                    when (key) {
+                        "Name" -> curName = line.substring(eq + 1).trim().takeIf { it.isNotEmpty() }
+                        "Alias" -> curAlias = line.substring(eq + 1).trim().takeIf { it.isNotEmpty() }
+                        "LinkKey", "LE_KEY_PENC", "LE_KEY_PID", "LE_KEY_LENC", "LE_KEY_LID", "LE_KEY_PCSRK" -> {
+                            curBonded = true
+                        }
+                    }
+                }
+                flushSection()
+                list
+            }
+        }.getOrNull()
+
+        if (!parsed.isNullOrEmpty()) {
+            for (d in parsed) {
+                byMac[d.mac] = d
+            }
+            break
+        }
+    }
+
+    // Fallback: also parse `dumpsys bluetooth_manager` Bonded devices block if bt_config was empty.
+    if (byMac.isEmpty()) {
+        val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+        val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
+        var inBonded = false
+        for (raw in out) {
+            val line = raw.trim()
+            if (line.startsWith("Bonded devices:")) {
+                inBonded = true
+                continue
+            }
+            if (inBonded) {
+                val m = bondedLineRegex.find(line)
+                if (m != null) {
+                    val mac = m.groupValues[1].uppercase(Locale.US)
+                    val name = m.groupValues[2].trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    if (name != null) {
+                        byMac[mac] = BondedBtDevice(mac = mac, factoryName = name, customAlias = null)
+                    }
+                } else if (line.isEmpty() || !line.contains(":")) {
+                    inBonded = false
+                }
+            }
+        }
+    }
+
+    byMac.values.toList()
+}
+
+internal suspend fun loadConnectedBluetoothMacs(): Set<String> = withContext(Dispatchers.IO) {
+    val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val connected = LinkedHashSet<String>()
+    for (raw in out) {
+        val line = raw.trim()
+        if (line.contains("STATE_CONNECTED", ignoreCase = true) ||
+            line.contains("CurState=Connected", ignoreCase = true) ||
+            line.contains("Connected: true", ignoreCase = true) ||
+            line.contains("connectionState: 2", ignoreCase = true) ||
+            line.contains("mCurrentState: Connected", ignoreCase = true) ||
+            (line.contains("ActiveDevice", ignoreCase = true) && !line.contains("null", ignoreCase = true))
+        ) {
+            BT_MAC_REGEX.findAll(line).forEach { m ->
+                connected.add(m.groupValues[1].uppercase(Locale.US))
+            }
+        }
+    }
+    connected
+}
+
 @Composable
 internal fun rememberQuickConnectedBluetoothNames(
     active: Boolean,
     isBtOn: Boolean,
-    audioEndpoints: List<QuickBluetoothEndpoint>
+    audioEndpoints: List<QuickBluetoothEndpoint>,
+    inputDevices: List<QuickInputDevice> = emptyList()
 ): List<String> {
     val context = LocalContext.current
     var aclTick by remember { mutableIntStateOf(0) }
-    var extraNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var bondedDevices by remember { mutableStateOf<List<BondedBtDevice>>(emptyList()) }
+    var connectedMacs by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -608,65 +748,44 @@ internal fun rememberQuickConnectedBluetoothNames(
 
     LaunchedEffect(active, isBtOn, aclTick) {
         if (!isBtOn) {
-            extraNames = emptyList()
+            connectedMacs = emptySet()
             return@LaunchedEffect
         }
         if (!active) return@LaunchedEffect
-
-        val resolved = withContext(Dispatchers.IO) {
-            // Query connected Bluetooth device names via root dumpsys so non-audio devices
-            // (controllers, keyboards, watches) also show up without requiring runtime BT permissions.
-            val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
-            val bondedMap = LinkedHashMap<String, String>()
-            val connectedMacs = LinkedHashSet<String>()
-            val macRegex = Regex("([0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2})")
-            val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
-
-            var inBondedSection = false
-            for (raw in out) {
-                val line = raw.trim()
-                if (line.startsWith("Bonded devices:")) {
-                    inBondedSection = true
-                    continue
-                }
-                if (inBondedSection) {
-                    val m = bondedLineRegex.find(line)
-                    if (m != null) {
-                        val mac = m.groupValues[1].uppercase(Locale.US)
-                        val name = m.groupValues[2].trim()
-                        if (name.isNotBlank() && !name.equals("null", ignoreCase = true)) {
-                            bondedMap[mac] = name
-                        }
-                        continue
-                    } else if (line.isEmpty() || !line.contains(":")) {
-                        inBondedSection = false
-                    }
-                }
-                if (line.contains("STATE_CONNECTED", ignoreCase = true) ||
-                    line.contains("CurState=Connected", ignoreCase = true) ||
-                    line.contains("Connected: true", ignoreCase = true) ||
-                    (line.contains("ActiveDevice", ignoreCase = true) && !line.contains("null", ignoreCase = true))
-                ) {
-                    macRegex.find(line)?.groupValues?.getOrNull(1)?.let { mac ->
-                        connectedMacs.add(mac.uppercase(Locale.US))
-                    }
-                }
-            }
-
-            connectedMacs.mapNotNull { mac -> bondedMap[mac] }.distinct()
-        }
-        extraNames = resolved
+        bondedDevices = loadBondedBluetoothDevices()
+        connectedMacs = loadConnectedBluetoothMacs()
     }
 
-    return remember(audioEndpoints, extraNames, isBtOn) {
-        if (!isBtOn) emptyList()
-        else (audioEndpoints.map { it.name } + extraNames)
-            .map { it.trim() }
-            .filter { it.isNotBlank() && it != "Bluetooth Audio" }
-            .distinct()
-            .ifEmpty {
-                audioEndpoints.map { it.name }.filter { it.isNotBlank() }.distinct()
+    return remember(audioEndpoints, inputDevices, bondedDevices, connectedMacs, isBtOn) {
+        if (!isBtOn) return@remember emptyList()
+        val resolved = LinkedHashSet<String>()
+
+        // 1. Connected MACs from dumpsys -> always resolve to custom Alias when set.
+        for (dev in bondedDevices) {
+            if (connectedMacs.contains(dev.mac)) {
+                resolved.add(dev.displayName)
             }
+        }
+
+        // 2. Active Bluetooth audio endpoints -> map factory name to custom Alias if bonded.
+        for (ep in audioEndpoints) {
+            val rawName = ep.name.trim()
+            if (rawName.isBlank() || rawName == "Bluetooth Audio") continue
+            val matched = bondedDevices.firstOrNull { it.matchesName(rawName) }
+            resolved.add(matched?.displayName ?: rawName)
+        }
+
+        // 3. Connected input devices (e.g. Bluetooth gamepads/keyboards/mice) that match a bonded BT device.
+        for (input in inputDevices) {
+            val matched = bondedDevices.firstOrNull { it.matchesName(input.name) }
+            if (matched != null) {
+                resolved.add(matched.displayName)
+            }
+        }
+
+        resolved.toList().ifEmpty {
+            audioEndpoints.map { it.name }.filter { it.isNotBlank() }.distinct()
+        }
     }
 }
 

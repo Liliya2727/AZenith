@@ -219,7 +219,8 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val connectedBtNames = rememberQuickConnectedBluetoothNames(
         active = visible,
         isBtOn = isBtOn,
-        audioEndpoints = bluetoothEndpoints
+        audioEndpoints = bluetoothEndpoints,
+        inputDevices = inputDevices
     )
 
     val sharedScope = LocalSharedTransitionScope.current
@@ -582,6 +583,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         visible = showBluetoothDialog,
         isBtOn = isBtOn,
         audioEndpoints = bluetoothEndpoints,
+        inputDevices = inputDevices,
         bluetoothManager = bluetoothManager,
         onToggleBluetooth = setBluetoothEnabled,
         onDismiss = { showBluetoothDialog = false },

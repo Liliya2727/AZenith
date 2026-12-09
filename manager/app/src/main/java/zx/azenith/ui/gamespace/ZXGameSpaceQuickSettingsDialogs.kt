@@ -372,63 +372,38 @@ private suspend fun connectWifiEntry(entry: QuickWifiEntry) =
         }
     }
 
-private suspend fun loadPairedBluetoothEntries(audioEndpoints: List<QuickBluetoothEndpoint>): List<QuickBtDeviceEntry> =
-    withContext(Dispatchers.IO) {
-        val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
-        val bondedMap = LinkedHashMap<String, String>()
-        val connectedMacs = LinkedHashSet<String>()
-        val macRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
-        val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
+private suspend fun loadPairedBluetoothEntries(
+    audioEndpoints: List<QuickBluetoothEndpoint>,
+    inputDevices: List<QuickInputDevice>
+): List<QuickBtDeviceEntry> = withContext(Dispatchers.IO) {
+    val bonded = loadBondedBluetoothDevices()
+    val connectedMacs = loadConnectedBluetoothMacs()
 
-        var inBondedSection = false
-        for (raw in out) {
-            val line = raw.trim()
-            if (line.startsWith("Bonded devices:")) {
-                inBondedSection = true
-                continue
-            }
-            if (inBondedSection) {
-                val m = bondedLineRegex.find(line)
-                if (m != null) {
-                    val mac = m.groupValues[1].uppercase(Locale.US)
-                    val name = m.groupValues[2].trim()
-                    if (name.isNotBlank() && !name.equals("null", ignoreCase = true)) {
-                        bondedMap[mac] = name
-                    }
-                    continue
-                } else if (line.isEmpty() || !line.contains(":")) {
-                    inBondedSection = false
-                }
-            }
-            if (line.contains("STATE_CONNECTED", ignoreCase = true) ||
-                line.contains("CurState=Connected", ignoreCase = true) ||
-                line.contains("Connected: true", ignoreCase = true) ||
-                (line.contains("ActiveDevice", ignoreCase = true) && !line.contains("null", ignoreCase = true))
-            ) {
-                macRegex.find(line)?.groupValues?.getOrNull(1)?.let { mac ->
-                    connectedMacs.add(mac.uppercase(Locale.US))
-                }
-            }
-        }
-
-        val audioNames = audioEndpoints.map { it.name.trim().lowercase(Locale.US) }.toSet()
-        val entries = bondedMap.map { (mac, name) ->
-            val connected = connectedMacs.contains(mac) || audioNames.contains(name.lowercase(Locale.US))
-            QuickBtDeviceEntry(name = name, mac = mac, isConnected = connected)
-        }.toMutableList()
-
-        // Include any active audio endpoint not matched in bondedMap.
-        for (ep in audioEndpoints) {
-            if (entries.none { it.name.equals(ep.name, ignoreCase = true) }) {
-                entries.add(QuickBtDeviceEntry(name = ep.name, mac = "", isConnected = true))
-            }
-        }
-
-        entries.sortedWith(
-            compareByDescending<QuickBtDeviceEntry> { it.isConnected }
-                .thenBy { it.name.lowercase(Locale.US) }
+    val entries = bonded.map { dev ->
+        val connectedByMac = connectedMacs.contains(dev.mac)
+        val connectedByAudio = audioEndpoints.any { dev.matchesName(it.name) }
+        val connectedByInput = inputDevices.any { dev.matchesName(it.name) }
+        QuickBtDeviceEntry(
+            name = dev.displayName,
+            mac = dev.mac,
+            isConnected = connectedByMac || connectedByAudio || connectedByInput
         )
+    }.toMutableList()
+
+    // Include any active audio endpoint not matched in bonded list.
+    for (ep in audioEndpoints) {
+        val rawName = ep.name.trim()
+        if (rawName.isBlank() || rawName == "Bluetooth Audio") continue
+        if (bonded.none { it.matchesName(rawName) } && entries.none { it.name.equals(rawName, ignoreCase = true) }) {
+            entries.add(QuickBtDeviceEntry(name = rawName, mac = "", isConnected = true))
+        }
     }
+
+    entries.sortedWith(
+        compareByDescending<QuickBtDeviceEntry> { it.isConnected }
+            .thenBy { it.name.lowercase(Locale.US) }
+    )
+}
 
 @SuppressLint("MissingPermission")
 private suspend fun toggleBluetoothDeviceConnection(
@@ -937,6 +912,7 @@ internal fun QuickSettingsBluetoothDialog(
     visible: Boolean,
     isBtOn: Boolean,
     audioEndpoints: List<QuickBluetoothEndpoint>,
+    inputDevices: List<QuickInputDevice> = emptyList(),
     bluetoothManager: BluetoothManager?,
     onToggleBluetooth: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -950,7 +926,7 @@ internal fun QuickSettingsBluetoothDialog(
     var refreshTick by remember { mutableIntStateOf(0) }
     var busyMac by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(visible, isBtOn, audioEndpoints, refreshTick) {
+    LaunchedEffect(visible, isBtOn, audioEndpoints, inputDevices, refreshTick) {
         if (!visible) return@LaunchedEffect
         if (!isBtOn) {
             entries = emptyList()
@@ -958,7 +934,7 @@ internal fun QuickSettingsBluetoothDialog(
             return@LaunchedEffect
         }
         isLoading = true
-        entries = loadPairedBluetoothEntries(audioEndpoints)
+        entries = loadPairedBluetoothEntries(audioEndpoints, inputDevices)
         isLoading = false
     }
 
