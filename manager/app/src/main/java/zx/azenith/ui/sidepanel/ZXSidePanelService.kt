@@ -16,7 +16,11 @@
 
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
-package zx.azenith.ui.gamespace
+package zx.azenith.ui.sidepanel
+
+import zx.azenith.ui.gamespace.ZXFloatingAppManager
+import zx.azenith.ui.livemonitor.FloatingMonitorPill
+import zx.azenith.ui.livemonitor.LiveMonitorSubscreen
 
 import android.app.ActivityManager
 import android.app.NotificationChannel
