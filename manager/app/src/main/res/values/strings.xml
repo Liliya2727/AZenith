@@ -825,4 +825,22 @@
     <string name="bypass_telemetry_raw_log_title">Diagnostic Log</string>
     <string name="bypass_telemetry_raw_log_empty">No diagnostic output yet.</string>
     <string name="bypass_telemetry_chart_waiting">Waiting for current samples…</string>
+    <string name="gamespace_settings_general_subtitle">Core daemon behavior, system services, and diagnostic utilities</string>
+    <string name="gamespace_settings_notifications_desc">Post status notifications when active profile switches</string>
+    <string name="gamespace_settings_auto_mode_desc">Lock daemon in active mode instead of pausing during screen-off</string>
+    <string name="gamespace_settings_haptic_desc">Tactile impulse feedback on interactive taps and toggles</string>
+    <string name="gamespace_settings_toast_desc">Display brief toast notifications on profile and state switches</string>
+    <string name="gamespace_settings_verbose_log_desc">Write extended debug diagnostics to /data/adb/.config/AZenith</string>
+    <string name="gamespace_settings_show_icon_desc">Show the AZenith launcher icon on the home screen</string>
+    <string name="gamespace_restart_failed">Restart failed</string>
+    <string name="gamespace_saving">Saving…</string>
+    <string name="gamespace_saved">Saved</string>
+    <string name="gamespace_failed">Failed</string>
+    <string name="gamespace_backup_config_desc">Export tweaks and per-app profiles to a backup file</string>
+    <string name="gamespace_restore_success">Configuration restored successfully</string>
+    <string name="gamespace_working_node_found_title">Working Node Found</string>
+    <string name="gamespace_working_node_found_desc">Automated diagnostics confirmed cutoff control using node [%1$s]. Apply this node as the active hardware standby charge target?</string>
+    <string name="gamespace_dismiss">Dismiss</string>
+    <string name="gamespace_apply_node">Apply Node</string>
+    <string name="bgm_added_tracks">Added %1$d track(s)</string>
 </resources>
