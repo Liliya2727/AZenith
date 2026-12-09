@@ -1,0 +1,1085 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package zx.azenith.ui.gamespace
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothConnected
+import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SignalWifi4Bar
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Wifi1Bar
+import androidx.compose.material.icons.rounded.Wifi2Bar
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.topjohnwu.superuser.Shell
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import zx.azenith.R
+import zx.azenith.ui.component.DialogSpec
+import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.ui.util.AudioUtil
+
+internal data class QuickWifiEntry(
+    val ssid: String,
+    val networkId: Int? = null,
+    val rssi: Int? = null,
+    val isSecured: Boolean = false,
+    val securityType: String = "wpa2",
+    val isConnected: Boolean = false
+)
+
+internal data class QuickBtDeviceEntry(
+    val name: String,
+    val mac: String,
+    val isConnected: Boolean
+)
+
+private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry> = withContext(Dispatchers.IO) {
+    val savedBySsid = LinkedHashMap<String, Pair<Int, String>>()
+    val savedOut = Shell.cmd("cmd wifi list-networks 2>/dev/null").exec().out
+    // Format: Network Id      SSID                         Security type
+    // Example: 0               MyHomeWiFi                   wpa2-psk
+    val savedRegex = Regex("^(\\d+)\\s+(.+?)\\s{2,}(\\S+)\\s*$")
+    for (raw in savedOut) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("Network Id", ignoreCase = true)) continue
+        val m = savedRegex.find(line)
+        if (m != null) {
+            val id = m.groupValues[1].toIntOrNull() ?: continue
+            val ssid = m.groupValues[2].trim().removeSurrounding("\"")
+            val sec = m.groupValues[3].trim().lowercase(Locale.US)
+            if (ssid.isNotBlank()) {
+                savedBySsid[ssid] = id to sec
+            }
+        }
+    }
+
+    val entriesBySsid = LinkedHashMap<String, QuickWifiEntry>()
+    val scanOut = Shell.cmd("cmd wifi list-scan-results 2>/dev/null").exec().out
+    // Format: BSSID   Frequency   RSSI   Age(sec)   SSID   Flags
+    val scanRegex = Regex("^[0-9a-fA-F:]{17}\\s+\\d+\\s+(-?\\d+)\\s+\\S+\\s+(.+?)\\s+(\\[.+])$")
+    for (raw in scanOut) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("BSSID", ignoreCase = true)) continue
+        val m = scanRegex.find(line) ?: continue
+        val rssi = m.groupValues[1].toIntOrNull()
+        val ssid = m.groupValues[2].trim()
+        val flags = m.groupValues[3]
+        if (ssid.isBlank() || ssid == "<hidden>") continue
+
+        val isWpa3 = flags.contains("SAE", ignoreCase = true) || flags.contains("WPA3", ignoreCase = true)
+        val isSecured = isWpa3 || flags.contains("WPA", ignoreCase = true) || flags.contains("WEP", ignoreCase = true)
+        val secType = when {
+            isWpa3 -> "wpa3"
+            isSecured -> "wpa2"
+            else -> "open"
+        }
+        val saved = savedBySsid[ssid]
+        val existing = entriesBySsid[ssid]
+        if (existing == null || (rssi != null && (existing.rssi == null || rssi > existing.rssi))) {
+            entriesBySsid[ssid] = QuickWifiEntry(
+                ssid = ssid,
+                networkId = saved?.first,
+                rssi = rssi,
+                isSecured = isSecured || (saved != null && !saved.second.contains("open") && !saved.second.contains("none")),
+                securityType = secType,
+                isConnected = !connectedSsid.isNullOrBlank() && ssid == connectedSsid
+            )
+        }
+    }
+
+    // Include saved networks even if not in the latest scan cache.
+    for ((ssid, info) in savedBySsid) {
+        if (!entriesBySsid.containsKey(ssid)) {
+            val sec = info.second
+            val isOpen = sec.contains("open") || sec.contains("none")
+            val isWpa3 = sec.contains("wpa3") || sec.contains("sae")
+            entriesBySsid[ssid] = QuickWifiEntry(
+                ssid = ssid,
+                networkId = info.first,
+                rssi = null,
+                isSecured = !isOpen,
+                securityType = when {
+                    isOpen -> "open"
+                    isWpa3 -> "wpa3"
+                    else -> "wpa2"
+                },
+                isConnected = !connectedSsid.isNullOrBlank() && ssid == connectedSsid
+            )
+        }
+    }
+
+    // Ensure currently connected SSID is always present at top.
+    if (!connectedSsid.isNullOrBlank() && connectedSsid != "Wi-Fi" && !entriesBySsid.containsKey(connectedSsid)) {
+        entriesBySsid[connectedSsid] = QuickWifiEntry(
+            ssid = connectedSsid,
+            networkId = savedBySsid[connectedSsid]?.first,
+            isConnected = true
+        )
+    }
+
+    entriesBySsid.values.sortedWith(
+        compareByDescending<QuickWifiEntry> { it.isConnected }
+            .thenByDescending { it.networkId != null }
+            .thenByDescending { it.rssi ?: Int.MIN_VALUE }
+            .thenBy { it.ssid.lowercase(Locale.US) }
+    )
+}
+
+private suspend fun connectWifiEntry(entry: QuickWifiEntry, password: String? = null): Boolean =
+    withContext(Dispatchers.IO) {
+        val quotedSsid = shellQuote(entry.ssid)
+        val res = when {
+            !password.isNullOrEmpty() -> {
+                val sec = if (entry.securityType == "wpa3") "wpa3" else "wpa2"
+                Shell.cmd("cmd wifi connect-network $quotedSsid $sec ${shellQuote(password)} 2>&1").exec()
+            }
+            entry.networkId != null -> {
+                // Prefer wpa_cli for already-saved networks, fall back to cmd wifi for open networks.
+                val wpa = Shell.cmd(
+                    "wpa_cli -i wlan0 enable_network ${entry.networkId} >/dev/null 2>&1; " +
+                        "wpa_cli -i wlan0 select_network ${entry.networkId} 2>&1"
+                ).exec()
+                if (wpa.isSuccess && wpa.out.any { it.trim().equals("OK", ignoreCase = true) }) {
+                    wpa
+                } else if (!entry.isSecured) {
+                    Shell.cmd("cmd wifi connect-network $quotedSsid open 2>&1").exec()
+                } else {
+                    wpa
+                }
+            }
+            !entry.isSecured -> {
+                Shell.cmd("cmd wifi connect-network $quotedSsid open 2>&1").exec()
+            }
+            else -> return@withContext false
+        }
+        res.isSuccess
+    }
+
+private suspend fun loadPairedBluetoothEntries(audioEndpoints: List<QuickBluetoothEndpoint>): List<QuickBtDeviceEntry> =
+    withContext(Dispatchers.IO) {
+        val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+        val bondedMap = LinkedHashMap<String, String>()
+        val connectedMacs = LinkedHashSet<String>()
+        val macRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
+        val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
+
+        var inBondedSection = false
+        for (raw in out) {
+            val line = raw.trim()
+            if (line.startsWith("Bonded devices:")) {
+                inBondedSection = true
+                continue
+            }
+            if (inBondedSection) {
+                val m = bondedLineRegex.find(line)
+                if (m != null) {
+                    val mac = m.groupValues[1].uppercase(Locale.US)
+                    val name = m.groupValues[2].trim()
+                    if (name.isNotBlank() && !name.equals("null", ignoreCase = true)) {
+                        bondedMap[mac] = name
+                    }
+                    continue
+                } else if (line.isEmpty() || !line.contains(":")) {
+                    inBondedSection = false
+                }
+            }
+            if (line.contains("STATE_CONNECTED", ignoreCase = true) ||
+                line.contains("CurState=Connected", ignoreCase = true) ||
+                line.contains("Connected: true", ignoreCase = true) ||
+                (line.contains("ActiveDevice", ignoreCase = true) && !line.contains("null", ignoreCase = true))
+            ) {
+                macRegex.find(line)?.groupValues?.getOrNull(1)?.let { mac ->
+                    connectedMacs.add(mac.uppercase(Locale.US))
+                }
+            }
+        }
+
+        val audioNames = audioEndpoints.map { it.name.trim().lowercase(Locale.US) }.toSet()
+        val entries = bondedMap.map { (mac, name) ->
+            val connected = connectedMacs.contains(mac) || audioNames.contains(name.lowercase(Locale.US))
+            QuickBtDeviceEntry(name = name, mac = mac, isConnected = connected)
+        }.toMutableList()
+
+        // Include any active audio endpoint not matched in bondedMap.
+        for (ep in audioEndpoints) {
+            if (entries.none { it.name.equals(ep.name, ignoreCase = true) }) {
+                entries.add(QuickBtDeviceEntry(name = ep.name, mac = "", isConnected = true))
+            }
+        }
+
+        entries.sortedWith(
+            compareByDescending<QuickBtDeviceEntry> { it.isConnected }
+                .thenBy { it.name.lowercase(Locale.US) }
+        )
+    }
+
+@SuppressLint("MissingPermission")
+private suspend fun toggleBluetoothDeviceConnection(
+    context: Context,
+    bluetoothManager: BluetoothManager?,
+    mac: String,
+    connect: Boolean
+): Boolean {
+    if (mac.isBlank()) return false
+    val adapter: BluetoothAdapter = bluetoothManager?.adapter ?: return false
+    val device: BluetoothDevice = runCatching { adapter.getRemoteDevice(mac) }.getOrNull() ?: return false
+    val methodName = if (connect) "connect" else "disconnect"
+
+    // Try A2DP and HEADSET profile proxies first (covers audio & headsets when permitted).
+    for (profileId in intArrayOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
+        val proxy = withTimeoutOrNull(1500L) {
+            suspendCancellableCoroutine<BluetoothProfile?> { cont ->
+                val listener = object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                        if (cont.isActive) cont.resume(proxy)
+                    }
+                    override fun onServiceDisconnected(profile: Int) = Unit
+                }
+                val ok = runCatching { adapter.getProfileProxy(context, listener, profileId) }.getOrDefault(false)
+                if (!ok && cont.isActive) cont.resume(null)
+            }
+        }
+        if (proxy != null) {
+            val invoked = runCatching {
+                val method = proxy.javaClass.getMethod(methodName, BluetoothDevice::class.java)
+                (method.invoke(proxy, device) as? Boolean) ?: true
+            }.getOrDefault(false)
+            runCatching { adapter.closeProfileProxy(profileId, proxy) }
+            if (invoked) return true
+        }
+    }
+
+    return false
+}
+
+@Composable
+internal fun QuickSettingsWifiDialog(
+    visible: Boolean,
+    isWifiOn: Boolean,
+    connectedSsid: String?,
+    onToggleWifi: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    sharedKey: String
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf<List<QuickWifiEntry>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var busySsid by remember { mutableStateOf<String?>(null) }
+    var passwordTarget by remember { mutableStateOf<QuickWifiEntry?>(null) }
+    var passwordInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(visible, isWifiOn, connectedSsid, refreshTick) {
+        if (!visible) {
+            passwordTarget = null
+            passwordInput = ""
+            return@LaunchedEffect
+        }
+        if (!isWifiOn) {
+            entries = emptyList()
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        entries = loadWifiEntries(connectedSsid)
+        isLoading = false
+    }
+
+    GameSpaceDialog(
+        visible = visible,
+        overlayTag = "QuickSettingsWifiDialog",
+        onDismiss = onDismiss,
+        sharedKey = sharedKey,
+        spec = DialogSpec(
+            minWidth = 380.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isWifiOn) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isWifiOn) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                                contentDescription = null,
+                                tint = if (isWifiOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.quick_settings_net_wifi),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isWifiOn) {
+                        IconButton(
+                            onClick = {
+                                AudioUtil.playOk(context)
+                                scope.launch(Dispatchers.IO) {
+                                    Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                                    delay(900L)
+                                    refreshTick++
+                                }
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    GameSpaceSwitch(
+                        checked = isWifiOn,
+                        onCheckedChange = { onToggleWifi(it) }
+                    )
+                }
+            }
+
+            // Body
+            if (!isWifiOn) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.quick_settings_wifi_off_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            } else if (isLoading && entries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularWavyProgressIndicator(
+                        modifier = Modifier.size(34.dp),
+                        color = scheme.primary
+                    )
+                }
+            } else if (entries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.quick_settings_wifi_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                val connectedList = entries.filter { it.isConnected }
+                val availableList = entries.filter { !it.isConnected }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (connectedList.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.quick_settings_connected_section).uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = scheme.primary
+                        )
+                        connectedList.forEach { entry ->
+                            WifiDeviceRow(
+                                entry = entry,
+                                isBusy = busySsid == entry.ssid,
+                                onClick = {}
+                            )
+                        }
+                    }
+
+                    if (availableList.isNotEmpty()) {
+                        if (connectedList.isNotEmpty()) Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.quick_settings_available_section).uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = scheme.onSurfaceVariant
+                        )
+                        availableList.forEach { entry ->
+                            val isPasswordExpanded = passwordTarget?.ssid == entry.ssid
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                WifiDeviceRow(
+                                    entry = entry,
+                                    isBusy = busySsid == entry.ssid,
+                                    onClick = {
+                                        if (busySsid != null) return@WifiDeviceRow
+                                        AudioUtil.playOk(context)
+                                        if (entry.networkId != null || !entry.isSecured) {
+                                            passwordTarget = null
+                                            busySsid = entry.ssid
+                                            scope.launch {
+                                                connectWifiEntry(entry)
+                                                delay(1200L)
+                                                busySsid = null
+                                                refreshTick++
+                                            }
+                                        } else {
+                                            passwordTarget = if (isPasswordExpanded) null else entry
+                                            passwordInput = ""
+                                        }
+                                    }
+                                )
+
+                                AnimatedVisibility(
+                                    visible = isPasswordExpanded,
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = passwordInput,
+                                            onValueChange = { passwordInput = it },
+                                            singleLine = true,
+                                            visualTransformation = PasswordVisualTransformation(),
+                                            placeholder = { Text(stringResource(R.string.quick_settings_wifi_password)) },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(
+                                            onClick = {
+                                                if (passwordInput.length < 8) return@Button
+                                                AudioUtil.playOk(context)
+                                                val pwd = passwordInput
+                                                passwordTarget = null
+                                                passwordInput = ""
+                                                busySsid = entry.ssid
+                                                scope.launch {
+                                                    connectWifiEntry(entry, password = pwd)
+                                                    delay(1500L)
+                                                    busySsid = null
+                                                    refreshTick++
+                                                }
+                                            },
+                                            enabled = passwordInput.length >= 8
+                                        ) {
+                                            Text(stringResource(R.string.quick_settings_wifi_connect))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Footer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = {
+                        AudioUtil.playOk(context)
+                        onDismiss()
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.quick_settings_more_settings))
+                }
+                Button(
+                    onClick = {
+                        AudioUtil.playCancel(context)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) {
+                    Text(stringResource(R.string.quick_settings_done))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WifiDeviceRow(
+    entry: QuickWifiEntry,
+    isBusy: Boolean,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val signalIcon = when {
+        entry.rssi == null -> Icons.Rounded.Wifi
+        entry.rssi >= -55 -> Icons.Rounded.SignalWifi4Bar
+        entry.rssi >= -70 -> Icons.Rounded.Wifi2Bar
+        else -> Icons.Rounded.Wifi1Bar
+    }
+
+    Surface(
+        shape = shape,
+        color = if (entry.isConnected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        contentColor = if (entry.isConnected) scheme.onPrimaryContainer else scheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .gamepadFocusOutline(
+                shape = shape,
+                register = true,
+                onActivate = onClick
+            )
+            .clip(shape)
+            .focusProperties { canFocus = false }
+            .clickable(enabled = !entry.isConnected && !isBusy, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = signalIcon,
+                contentDescription = null,
+                tint = if (entry.isConnected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.ssid,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val subtitle = when {
+                    isBusy -> stringResource(R.string.quick_settings_connecting)
+                    entry.isConnected -> stringResource(R.string.quick_settings_connected_section)
+                    entry.networkId != null -> stringResource(R.string.quick_settings_saved_label)
+                    else -> null
+                }
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (entry.isConnected) {
+                            scheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            scheme.onSurfaceVariant
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+            when {
+                isBusy -> CircularWavyProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = scheme.primary
+                )
+                entry.isConnected -> Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = scheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                entry.isSecured -> Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickSettingsBluetoothDialog(
+    visible: Boolean,
+    isBtOn: Boolean,
+    audioEndpoints: List<QuickBluetoothEndpoint>,
+    bluetoothManager: BluetoothManager?,
+    onToggleBluetooth: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    sharedKey: String
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf<List<QuickBtDeviceEntry>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var busyMac by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(visible, isBtOn, audioEndpoints, refreshTick) {
+        if (!visible) return@LaunchedEffect
+        if (!isBtOn) {
+            entries = emptyList()
+            isLoading = false
+            return@LaunchedEffect
+        }
+        isLoading = true
+        entries = loadPairedBluetoothEntries(audioEndpoints)
+        isLoading = false
+    }
+
+    GameSpaceDialog(
+        visible = visible,
+        overlayTag = "QuickSettingsBluetoothDialog",
+        onDismiss = onDismiss,
+        sharedKey = sharedKey,
+        spec = DialogSpec(
+            minWidth = 380.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isBtOn) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isBtOn) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
+                                contentDescription = null,
+                                tint = if (isBtOn) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.quick_settings_bluetooth),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isBtOn) {
+                        IconButton(
+                            onClick = {
+                                AudioUtil.playOk(context)
+                                refreshTick++
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    GameSpaceSwitch(
+                        checked = isBtOn,
+                        onCheckedChange = { onToggleBluetooth(it) }
+                    )
+                }
+            }
+
+            // Body
+            if (!isBtOn) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.quick_settings_bt_off_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            } else if (isLoading && entries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularWavyProgressIndicator(
+                        modifier = Modifier.size(34.dp),
+                        color = scheme.secondary
+                    )
+                }
+            } else if (entries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.quick_settings_bt_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                val connectedList = entries.filter { it.isConnected }
+                val availableList = entries.filter { !it.isConnected }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (connectedList.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.quick_settings_connected_section).uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = scheme.secondary
+                        )
+                        connectedList.forEach { entry ->
+                            BluetoothDeviceRow(
+                                entry = entry,
+                                isBusy = busyMac == entry.mac && entry.mac.isNotBlank(),
+                                onClick = {
+                                    if (busyMac != null || entry.mac.isBlank()) return@BluetoothDeviceRow
+                                    AudioUtil.playCancel(context)
+                                    busyMac = entry.mac
+                                    scope.launch {
+                                        val ok = toggleBluetoothDeviceConnection(
+                                            context = context,
+                                            bluetoothManager = bluetoothManager,
+                                            mac = entry.mac,
+                                            connect = false
+                                        )
+                                        if (!ok) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        }
+                                        delay(1000L)
+                                        busyMac = null
+                                        refreshTick++
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (availableList.isNotEmpty()) {
+                        if (connectedList.isNotEmpty()) Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.quick_settings_available_section).uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            ),
+                            color = scheme.onSurfaceVariant
+                        )
+                        availableList.forEach { entry ->
+                            BluetoothDeviceRow(
+                                entry = entry,
+                                isBusy = busyMac == entry.mac && entry.mac.isNotBlank(),
+                                onClick = {
+                                    if (busyMac != null || entry.mac.isBlank()) return@BluetoothDeviceRow
+                                    AudioUtil.playOk(context)
+                                    busyMac = entry.mac
+                                    scope.launch {
+                                        val ok = toggleBluetoothDeviceConnection(
+                                            context = context,
+                                            bluetoothManager = bluetoothManager,
+                                            mac = entry.mac,
+                                            connect = true
+                                        )
+                                        if (!ok) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        }
+                                        delay(1200L)
+                                        busyMac = null
+                                        refreshTick++
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Footer
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = {
+                        AudioUtil.playOk(context)
+                        onDismiss()
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.quick_settings_more_settings))
+                }
+                Button(
+                    onClick = {
+                        AudioUtil.playCancel(context)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) {
+                    Text(stringResource(R.string.quick_settings_done))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BluetoothDeviceRow(
+    entry: QuickBtDeviceEntry,
+    isBusy: Boolean,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+
+    Surface(
+        shape = shape,
+        color = if (entry.isConnected) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+        contentColor = if (entry.isConnected) scheme.onSecondaryContainer else scheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .gamepadFocusOutline(
+                shape = shape,
+                register = true,
+                onActivate = onClick
+            )
+            .clip(shape)
+            .focusProperties { canFocus = false }
+            .clickable(enabled = !isBusy, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (entry.isConnected) Icons.Rounded.BluetoothConnected else Icons.Rounded.Bluetooth,
+                contentDescription = null,
+                tint = if (entry.isConnected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = when {
+                        isBusy && entry.isConnected -> stringResource(R.string.quick_settings_disconnecting)
+                        isBusy -> stringResource(R.string.quick_settings_connecting)
+                        entry.isConnected -> stringResource(R.string.quick_settings_bt_tap_to_disconnect)
+                        else -> stringResource(R.string.quick_settings_bt_tap_to_connect)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (entry.isConnected) {
+                        scheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    } else {
+                        scheme.onSurfaceVariant
+                    },
+                    maxLines = 1
+                )
+            }
+            if (isBusy) {
+                CircularWavyProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = scheme.secondary
+                )
+            } else if (entry.isConnected) {
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.secondary.copy(alpha = 0.16f),
+                    modifier = Modifier.size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = scheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

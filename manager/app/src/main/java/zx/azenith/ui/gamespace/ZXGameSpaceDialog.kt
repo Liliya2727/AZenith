@@ -43,6 +43,7 @@ internal fun GameSpaceDialog(
     onDismiss: () -> Unit,
     spec: DialogSpec = DialogSpec.Confirm,
     playDismissSfx: Boolean = true,
+    sharedKey: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -74,6 +75,7 @@ internal fun GameSpaceDialog(
                 onDismiss = handleDismiss,
                 modifier = modifier,
                 spec = spec,
+                sharedKey = sharedKey,
                 content = content
             )
         }

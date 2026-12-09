@@ -14,7 +14,12 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalSharedTransitionApi::class,
+    ExperimentalFoundationApi::class
+)
 
 package zx.azenith.ui.gamespace
 
@@ -27,9 +32,11 @@ import android.net.ConnectivityManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,8 +44,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,7 +106,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,6 +122,7 @@ import kotlinx.coroutines.delay
 import zx.azenith.R
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
+import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ZenithSlider
 import zx.azenith.ui.component.gamepadFocusOutline
@@ -197,6 +209,29 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         isBtOn = isBtOn,
         audioEndpoints = bluetoothEndpoints
     )
+
+    val sharedScope = LocalSharedTransitionScope.current
+    val haptic = LocalHapticFeedback.current
+    val wifiDialogSharedKey = "qs_wifi_dialog"
+    val btDialogSharedKey = "qs_bluetooth_dialog"
+    var showWifiDialog by remember { mutableStateOf(false) }
+    var showBluetoothDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            showWifiDialog = false
+            showBluetoothDialog = false
+        }
+    }
+
+    val setWifiEnabled: (Boolean) -> Unit = { next ->
+        wifiOverride = next
+        Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
+    }
+    val setBluetoothEnabled: (Boolean) -> Unit = { next ->
+        btOverride = next
+        Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
+    }
 
     val cutoutInsets = WindowInsets.displayCutout.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
@@ -330,12 +365,12 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 .verticalScroll(scrollState),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                        // Bento Row 1: Network (Wi-Fi Toggle) & Bluetooth (BT Toggle)
+                        // Bento Row 1: Network (Wi-Fi Toggle / Hold for Dialog) & Bluetooth (BT Toggle / Hold for Dialog)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Wi-Fi / Network Bento Card (tap to toggle Wi-Fi)
+                            // Wi-Fi / Network Bento Card (tap to toggle Wi-Fi, hold to open Wi-Fi dialog)
                             val netCategory = when {
                                 isWifiOn -> stringResource(R.string.quick_settings_net_wifi)
                                 network.isCellular -> stringResource(R.string.quick_settings_net_cellular)
@@ -350,26 +385,54 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             val toggleWifi = {
                                 val next = !isWifiOn
                                 playGameSpaceToggleSfx(context, next)
-                                wifiOverride = next
-                                Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
+                                setWifiEnabled(next)
                             }
-                            BentoStatCard(
-                                icon = when {
-                                    isWifiOn -> Icons.Rounded.Wifi
-                                    network.isCellular -> Icons.Rounded.SignalCellularAlt
-                                    else -> Icons.Rounded.WifiOff
-                                },
-                                iconContainerColor = if (isWifiOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                                iconTint = if (isWifiOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                category = netCategory,
-                                headline = netHeadline,
-                                active = isWifiOn,
-                                activeContainerColor = scheme.primaryContainer.copy(alpha = 0.28f),
-                                onClick = toggleWifi,
-                                modifier = Modifier.weight(1f)
-                            )
+                            val openWifiDialog = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                AudioUtil.playOk(context)
+                                showWifiDialog = true
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showWifiDialog,
+                                    enter = fadeIn(animationSpec = tween(180)),
+                                    exit = fadeOut(animationSpec = tween(120))
+                                ) {
+                                    val tileAnimScope = this
+                                    val tileShape = RoundedCornerShape(20.dp)
+                                    val sharedWifiMod = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = wifiDialogSharedKey),
+                                                animatedVisibilityScope = tileAnimScope,
+                                                enter = fadeIn(animationSpec = tween(180)),
+                                                exit = fadeOut(animationSpec = tween(120)),
+                                                zIndexInOverlay = if (showWifiDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else Modifier
 
-                            // Bluetooth Bento Card (tap to toggle Bluetooth, shows connected device name(s))
+                                    BentoStatCard(
+                                        icon = when {
+                                            isWifiOn -> Icons.Rounded.Wifi
+                                            network.isCellular -> Icons.Rounded.SignalCellularAlt
+                                            else -> Icons.Rounded.WifiOff
+                                        },
+                                        iconContainerColor = if (isWifiOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                        iconTint = if (isWifiOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                        category = netCategory,
+                                        headline = netHeadline,
+                                        active = isWifiOn,
+                                        activeContainerColor = scheme.primaryContainer.copy(alpha = 0.28f),
+                                        onClick = toggleWifi,
+                                        onLongClick = openWifiDialog,
+                                        modifier = Modifier.fillMaxWidth().then(sharedWifiMod)
+                                    )
+                                }
+                            }
+
+                            // Bluetooth Bento Card (tap to toggle Bluetooth, hold to open Bluetooth dialog)
                             val btHeadline = when {
                                 !isBtOn -> stringResource(R.string.quick_settings_value_none)
                                 connectedBtNames.size == 1 -> connectedBtNames[0]
@@ -382,24 +445,52 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             val toggleBluetooth = {
                                 val next = !isBtOn
                                 playGameSpaceToggleSfx(context, next)
-                                btOverride = next
-                                Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
+                                setBluetoothEnabled(next)
                             }
-                            BentoStatCard(
-                                icon = when {
-                                    isBtOn && connectedBtNames.isNotEmpty() -> Icons.Rounded.BluetoothConnected
-                                    isBtOn -> Icons.Rounded.Bluetooth
-                                    else -> Icons.Rounded.BluetoothDisabled
-                                },
-                                iconContainerColor = if (isBtOn) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                                iconTint = if (isBtOn) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                                category = stringResource(R.string.quick_settings_bluetooth),
-                                headline = btHeadline,
-                                active = isBtOn,
-                                activeContainerColor = scheme.secondaryContainer.copy(alpha = 0.32f),
-                                onClick = toggleBluetooth,
-                                modifier = Modifier.weight(1f)
-                            )
+                            val openBluetoothDialog = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                AudioUtil.playOk(context)
+                                showBluetoothDialog = true
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showBluetoothDialog,
+                                    enter = fadeIn(animationSpec = tween(180)),
+                                    exit = fadeOut(animationSpec = tween(120))
+                                ) {
+                                    val tileAnimScope = this
+                                    val tileShape = RoundedCornerShape(20.dp)
+                                    val sharedBtMod = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = btDialogSharedKey),
+                                                animatedVisibilityScope = tileAnimScope,
+                                                enter = fadeIn(animationSpec = tween(180)),
+                                                exit = fadeOut(animationSpec = tween(120)),
+                                                zIndexInOverlay = if (showBluetoothDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else Modifier
+
+                                    BentoStatCard(
+                                        icon = when {
+                                            isBtOn && connectedBtNames.isNotEmpty() -> Icons.Rounded.BluetoothConnected
+                                            isBtOn -> Icons.Rounded.Bluetooth
+                                            else -> Icons.Rounded.BluetoothDisabled
+                                        },
+                                        iconContainerColor = if (isBtOn) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                                        iconTint = if (isBtOn) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                        category = stringResource(R.string.quick_settings_bluetooth),
+                                        headline = btHeadline,
+                                        active = isBtOn,
+                                        activeContainerColor = scheme.secondaryContainer.copy(alpha = 0.32f),
+                                        onClick = toggleBluetooth,
+                                        onLongClick = openBluetoothDialog,
+                                        modifier = Modifier.fillMaxWidth().then(sharedBtMod)
+                                    )
+                                }
+                            }
                         }
 
                         // Bento Row 2: Input Mode Hero Bento Card
@@ -461,6 +552,25 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             }
         }
     }
+
+    QuickSettingsWifiDialog(
+        visible = showWifiDialog,
+        isWifiOn = isWifiOn,
+        connectedSsid = if (network.isWifi) (resolvedWifiSsid ?: network.label) else null,
+        onToggleWifi = setWifiEnabled,
+        onDismiss = { showWifiDialog = false },
+        sharedKey = wifiDialogSharedKey
+    )
+
+    QuickSettingsBluetoothDialog(
+        visible = showBluetoothDialog,
+        isBtOn = isBtOn,
+        audioEndpoints = bluetoothEndpoints,
+        bluetoothManager = bluetoothManager,
+        onToggleBluetooth = setBluetoothEnabled,
+        onDismiss = { showBluetoothDialog = false },
+        sharedKey = btDialogSharedKey
+    )
     }
 }
 
@@ -478,7 +588,8 @@ internal fun BentoStatCard(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val cardShape = RoundedCornerShape(20.dp)
@@ -497,17 +608,20 @@ internal fun BentoStatCard(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "BentoStatIconTint"
     )
-    val interactiveModifier = if (onClick != null) {
+    val interactiveModifier = if (onClick != null || onLongClick != null) {
         modifier
             .springPressBounce(pressedScale = 0.96f)
             .gamepadFocusOutline(
                 shape = cardShape,
                 register = true,
-                onActivate = onClick
+                onActivate = onClick ?: onLongClick
             )
             .clip(cardShape)
             .focusProperties { canFocus = false }
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = { onClick?.invoke() },
+                onLongClick = onLongClick
+            )
     } else {
         modifier
     }
