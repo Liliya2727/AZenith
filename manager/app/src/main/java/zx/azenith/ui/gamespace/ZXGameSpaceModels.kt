@@ -17,7 +17,10 @@
 package zx.azenith.ui.gamespace
 
 import android.app.ActivityManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -66,12 +69,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -467,6 +474,187 @@ internal fun rememberQuickBluetoothEndpoints(
     }
 
     return endpoints
+}
+
+@Composable
+internal fun rememberQuickWifiEnabled(context: Context): Boolean {
+    val wifiManager = remember(context) {
+        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    }
+    var enabled by remember(wifiManager) {
+        mutableStateOf(runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false))
+    }
+
+    DisposableEffect(context, wifiManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val state = intent?.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN)
+                when (state) {
+                    WifiManager.WIFI_STATE_ENABLED, WifiManager.WIFI_STATE_ENABLING -> enabled = true
+                    WifiManager.WIFI_STATE_DISABLED, WifiManager.WIFI_STATE_DISABLING -> enabled = false
+                    else -> enabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(enabled)
+                }
+            }
+        }
+        val filter = IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION)
+        runCatching { context.registerReceiver(receiver, filter) }
+        enabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    return enabled
+}
+
+@Composable
+internal fun rememberQuickWifiSsid(
+    active: Boolean,
+    isWifiConnected: Boolean,
+    apiLabel: String
+): String? {
+    var rootSsid by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(active, isWifiConnected, apiLabel) {
+        if (!active || !isWifiConnected) {
+            if (!isWifiConnected) rootSsid = null
+            return@LaunchedEffect
+        }
+        if (apiLabel.isNotBlank() && apiLabel != "Wi-Fi" && apiLabel != "<unknown ssid>") {
+            rootSsid = apiLabel
+            return@LaunchedEffect
+        }
+        val resolved = withContext(Dispatchers.IO) {
+            val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+            val fromCmd = statusOut.firstNotNullOfOrNull { line ->
+                Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
+            }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+            if (fromCmd != null) return@withContext fromCmd
+
+            val dumpOut = Shell.cmd("dumpsys wifi 2>/dev/null | grep -m1 'mWifiInfo SSID:'").exec().out
+            dumpOut.firstNotNullOfOrNull { line ->
+                Regex("SSID:\\s*\"?([^\",]+)\"?").find(line)?.groupValues?.getOrNull(1)?.trim()
+            }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        }
+        rootSsid = resolved
+    }
+
+    return rootSsid
+}
+
+@Composable
+internal fun rememberQuickBluetoothEnabled(
+    context: Context,
+    bluetoothManager: BluetoothManager?
+): Boolean {
+    var enabled by remember(bluetoothManager) {
+        mutableStateOf(runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(false))
+    }
+
+    DisposableEffect(context, bluetoothManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val state = intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                when (state) {
+                    BluetoothAdapter.STATE_ON, BluetoothAdapter.STATE_TURNING_ON -> enabled = true
+                    BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> enabled = false
+                    else -> enabled = runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(enabled)
+                }
+            }
+        }
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        runCatching { context.registerReceiver(receiver, filter) }
+        enabled = runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(false)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    return enabled
+}
+
+@Composable
+internal fun rememberQuickConnectedBluetoothNames(
+    active: Boolean,
+    isBtOn: Boolean,
+    audioEndpoints: List<QuickBluetoothEndpoint>
+): List<String> {
+    val context = LocalContext.current
+    var aclTick by remember { mutableIntStateOf(0) }
+    var extraNames by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                aclTick++
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }
+        runCatching { context.registerReceiver(receiver, filter) }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    LaunchedEffect(active, isBtOn, aclTick) {
+        if (!isBtOn) {
+            extraNames = emptyList()
+            return@LaunchedEffect
+        }
+        if (!active) return@LaunchedEffect
+
+        val resolved = withContext(Dispatchers.IO) {
+            // Query connected Bluetooth device names via root dumpsys so non-audio devices
+            // (controllers, keyboards, watches) also show up without requiring runtime BT permissions.
+            val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+            val bondedMap = LinkedHashMap<String, String>()
+            val connectedMacs = LinkedHashSet<String>()
+            val macRegex = Regex("([0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2})")
+            val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
+
+            var inBondedSection = false
+            for (raw in out) {
+                val line = raw.trim()
+                if (line.startsWith("Bonded devices:")) {
+                    inBondedSection = true
+                    continue
+                }
+                if (inBondedSection) {
+                    val m = bondedLineRegex.find(line)
+                    if (m != null) {
+                        val mac = m.groupValues[1].uppercase(Locale.US)
+                        val name = m.groupValues[2].trim()
+                        if (name.isNotBlank() && !name.equals("null", ignoreCase = true)) {
+                            bondedMap[mac] = name
+                        }
+                        continue
+                    } else if (line.isEmpty() || !line.contains(":")) {
+                        inBondedSection = false
+                    }
+                }
+                if (line.contains("STATE_CONNECTED", ignoreCase = true) ||
+                    line.contains("CurState=Connected", ignoreCase = true) ||
+                    line.contains("Connected: true", ignoreCase = true) ||
+                    (line.contains("ActiveDevice", ignoreCase = true) && !line.contains("null", ignoreCase = true))
+                ) {
+                    macRegex.find(line)?.groupValues?.getOrNull(1)?.let { mac ->
+                        connectedMacs.add(mac.uppercase(Locale.US))
+                    }
+                }
+            }
+
+            connectedMacs.mapNotNull { mac -> bondedMap[mac] }.distinct()
+        }
+        extraNames = resolved
+    }
+
+    return remember(audioEndpoints, extraNames, isBtOn) {
+        if (!isBtOn) emptyList()
+        else (audioEndpoints.map { it.name } + extraNames)
+            .map { it.trim() }
+            .filter { it.isNotBlank() && it != "Bluetooth Audio" }
+            .distinct()
+            .ifEmpty {
+                audioEndpoints.map { it.name }.filter { it.isNotBlank() }.distinct()
+            }
+    }
 }
 
 internal enum class QuickInputKind {

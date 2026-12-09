@@ -27,6 +27,7 @@ import android.net.ConnectivityManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -85,12 +86,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -101,7 +105,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.topjohnwu.superuser.Shell
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import zx.azenith.R
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
@@ -151,11 +157,46 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
 
     // Hardware status monitoring
     val network = rememberQuickNetworkState(connectivityManager)
+    val systemWifiEnabled = rememberQuickWifiEnabled(context)
+    val resolvedWifiSsid = rememberQuickWifiSsid(
+        active = visible,
+        isWifiConnected = network.isWifi,
+        apiLabel = network.label
+    )
     val bluetoothEndpoints = rememberQuickBluetoothEndpoints(audioManager, bluetoothManager)
+    val systemBtEnabled = rememberQuickBluetoothEnabled(context, bluetoothManager)
     val inputDevices = rememberQuickInputDevices(inputManager)
-    val isBtOn = remember(bluetoothEndpoints, visible) {
-        bluetoothEndpoints.isNotEmpty() || runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(false)
+
+    // Optimistic toggle overrides so taps feel instant while `svc` updates the system state.
+    var wifiOverride by remember { mutableStateOf<Boolean?>(null) }
+    var btOverride by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(systemWifiEnabled) {
+        if (wifiOverride == systemWifiEnabled) wifiOverride = null
     }
+    LaunchedEffect(wifiOverride) {
+        if (wifiOverride != null) {
+            delay(3000L)
+            wifiOverride = null
+        }
+    }
+    LaunchedEffect(systemBtEnabled) {
+        if (btOverride == systemBtEnabled) btOverride = null
+    }
+    LaunchedEffect(btOverride) {
+        if (btOverride != null) {
+            delay(3000L)
+            btOverride = null
+        }
+    }
+
+    val isWifiOn = wifiOverride ?: (systemWifiEnabled || network.isWifi)
+    val isBtOn = btOverride ?: (systemBtEnabled || bluetoothEndpoints.isNotEmpty())
+    val connectedBtNames = rememberQuickConnectedBluetoothNames(
+        active = visible,
+        isBtOn = isBtOn,
+        audioEndpoints = bluetoothEndpoints
+    )
 
     val cutoutInsets = WindowInsets.displayCutout.asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
@@ -289,53 +330,71 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 .verticalScroll(scrollState),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                        // Bento Row 1: Network & Bluetooth
+                        // Bento Row 1: Network (Wi-Fi Toggle) & Bluetooth (BT Toggle)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Network Bento Card
+                            // Wi-Fi / Network Bento Card (tap to toggle Wi-Fi)
                             val netCategory = when {
-                                !network.isConnected -> stringResource(R.string.quick_settings_network)
-                                network.isWifi -> stringResource(R.string.quick_settings_net_wifi)
+                                isWifiOn -> stringResource(R.string.quick_settings_net_wifi)
                                 network.isCellular -> stringResource(R.string.quick_settings_net_cellular)
-                                else -> stringResource(R.string.quick_settings_network)
+                                else -> stringResource(R.string.quick_settings_net_wifi)
                             }
                             val netHeadline = when {
-                                !network.isConnected -> stringResource(R.string.quick_settings_offline)
-                                else -> network.label
+                                network.isWifi && isWifiOn -> resolvedWifiSsid ?: network.label
+                                isWifiOn -> stringResource(R.string.quick_settings_value_active)
+                                network.isCellular -> network.label
+                                else -> stringResource(R.string.quick_settings_offline)
+                            }
+                            val toggleWifi = {
+                                val next = !isWifiOn
+                                playGameSpaceToggleSfx(context, next)
+                                wifiOverride = next
+                                Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
                             }
                             BentoStatCard(
                                 icon = when {
-                                    !network.isConnected -> Icons.Rounded.WifiOff
-                                    network.isWifi -> Icons.Rounded.Wifi
+                                    isWifiOn -> Icons.Rounded.Wifi
                                     network.isCellular -> Icons.Rounded.SignalCellularAlt
-                                    else -> Icons.Rounded.Wifi
+                                    else -> Icons.Rounded.WifiOff
                                 },
-                                iconContainerColor = if (network.isConnected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                                iconTint = if (network.isConnected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                iconContainerColor = if (isWifiOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                iconTint = if (isWifiOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                 category = netCategory,
                                 headline = netHeadline,
+                                active = isWifiOn,
+                                activeContainerColor = scheme.primaryContainer.copy(alpha = 0.28f),
+                                onClick = toggleWifi,
                                 modifier = Modifier.weight(1f)
                             )
 
-                            // Bluetooth Bento Card (shows Active when enabled, connected device name if paired, None only when disabled)
-                            val btDevice = bluetoothEndpoints.firstOrNull()?.name
+                            // Bluetooth Bento Card (tap to toggle Bluetooth, shows connected device name(s))
                             val btHeadline = when {
-                                bluetoothEndpoints.isNotEmpty() -> btDevice ?: stringResource(R.string.quick_settings_value_active)
-                                isBtOn -> stringResource(R.string.quick_settings_value_active)
-                                else -> stringResource(R.string.quick_settings_value_none)
+                                !isBtOn -> stringResource(R.string.quick_settings_value_none)
+                                connectedBtNames.size == 1 -> connectedBtNames[0]
+                                connectedBtNames.size > 1 -> "${connectedBtNames[0]} +${connectedBtNames.size - 1}"
+                                else -> stringResource(R.string.quick_settings_value_active)
+                            }
+                            val toggleBluetooth = {
+                                val next = !isBtOn
+                                playGameSpaceToggleSfx(context, next)
+                                btOverride = next
+                                Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
                             }
                             BentoStatCard(
                                 icon = when {
-                                    bluetoothEndpoints.isNotEmpty() -> Icons.Rounded.BluetoothConnected
+                                    isBtOn && connectedBtNames.isNotEmpty() -> Icons.Rounded.BluetoothConnected
                                     isBtOn -> Icons.Rounded.Bluetooth
                                     else -> Icons.Rounded.BluetoothDisabled
                                 },
-                                iconContainerColor = if (bluetoothEndpoints.isNotEmpty()) scheme.secondaryContainer else if (isBtOn) scheme.surfaceContainerHigh else scheme.surfaceContainer,
-                                iconTint = if (bluetoothEndpoints.isNotEmpty()) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                iconContainerColor = if (isBtOn) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                                iconTint = if (isBtOn) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
                                 category = stringResource(R.string.quick_settings_bluetooth),
                                 headline = btHeadline,
+                                active = isBtOn,
+                                activeContainerColor = scheme.secondaryContainer.copy(alpha = 0.32f),
+                                onClick = toggleBluetooth,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -413,13 +472,47 @@ internal fun BentoStatCard(
     iconTint: Color,
     category: String,
     headline: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+    onClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
+    val cardShape = RoundedCornerShape(20.dp)
+    val animatedCardColor by animateColorAsState(
+        targetValue = if (active) activeContainerColor else scheme.surfaceContainerHighest,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "BentoStatCardBg"
+    )
+    val animatedIconBg by animateColorAsState(
+        targetValue = iconContainerColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "BentoStatIconBg"
+    )
+    val animatedIconTint by animateColorAsState(
+        targetValue = iconTint,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "BentoStatIconTint"
+    )
+    val interactiveModifier = if (onClick != null) {
+        modifier
+            .springPressBounce(pressedScale = 0.96f)
+            .gamepadFocusOutline(
+                shape = cardShape,
+                register = true,
+                onActivate = onClick
+            )
+            .clip(cardShape)
+            .focusProperties { canFocus = false }
+            .clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.surfaceContainerHighest,
-        modifier = modifier
+        shape = cardShape,
+        color = animatedCardColor,
+        modifier = interactiveModifier
     ) {
         Column(
             modifier = Modifier
@@ -428,14 +521,14 @@ internal fun BentoStatCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = iconContainerColor,
+                color = animatedIconBg,
                 modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = iconTint,
+                        tint = animatedIconTint,
                         modifier = Modifier.size(20.dp)
                     )
                 }
