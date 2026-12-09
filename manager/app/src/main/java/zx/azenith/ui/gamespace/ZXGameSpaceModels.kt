@@ -40,6 +40,7 @@ import android.os.Build
 import android.view.InputDevice
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddHome
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BrightnessAuto
@@ -62,7 +63,6 @@ import androidx.compose.material.icons.rounded.SwapVerticalCircle
 import androidx.compose.material.icons.rounded.ThermostatAuto
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.WebStories
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -130,7 +130,7 @@ internal enum class SettingsSidebarTab(
 ) {
     General(R.string.gamespace_settings_general, Icons.Rounded.Tune),
     Tweaks(R.string.nav_tweaks, Icons.Rounded.Bolt),
-    Sidepanel(R.string.sidepanels_title, Icons.Rounded.ViewSidebar),
+    Sidepanel(R.string.sidepanels_title, Icons.AutoMirrored.Rounded.ViewSidebar),
     Appearance(R.string.appearance, Icons.Rounded.Palette),
     Audio(R.string.section_audio, Icons.AutoMirrored.Rounded.VolumeUp),
     About(R.string.section_about, Icons.Rounded.Info)
@@ -268,7 +268,7 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
         titleRes = R.string.sidepanels_title,
         summaryText = "Customize Side Panel dock position, swipe sensitivity, and edge bar length",
         tab = SettingsSidebarTab.Sidepanel,
-        icon = Icons.Rounded.ViewSidebar
+        icon = Icons.AutoMirrored.Rounded.ViewSidebar
     ),
 
     // Appearance
@@ -280,7 +280,7 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
     ),
     SettingsSearchItem(
         titleRes = R.string.pers_text_scale,
-        summaryText = "App scale percent from 60% downscale to 150% upscale",
+        summaryText = "App scale percent from 60% downscale to 100% native scale",
         tab = SettingsSidebarTab.Appearance,
         icon = Icons.Rounded.ZoomIn
     ),

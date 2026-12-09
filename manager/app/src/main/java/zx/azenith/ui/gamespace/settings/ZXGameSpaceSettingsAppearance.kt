@@ -218,10 +218,10 @@ internal fun SettingsAppearancePane(
     var colorModeValue by remember { mutableIntStateOf(prefs.getInt("color_mode", ColorMode.SYSTEM.value)) }
     var keyColorValue by remember { mutableIntStateOf(prefs.getInt("key_color", 0)) }
     var appScalePercent by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150))
+        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100))
     }
     var confirmedScale by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150))
+        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100))
     }
     var pendingScaleConfirm by remember { mutableStateOf<Int?>(null) }
     var lastScaleOriginRequester by remember { mutableStateOf<FocusRequester?>(null) }
@@ -289,7 +289,7 @@ internal fun SettingsAppearancePane(
                     keyColorValue = prefs.getInt("key_color", 0)
                 }
                 "gamespace_app_scale" -> {
-                    val updated = prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150)
+                    val updated = prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100)
                     appScalePercent = updated
                     if (pendingScaleConfirm == null) {
                         confirmedScale = updated
@@ -1085,7 +1085,7 @@ private fun AppScaleSection(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "60% downscale to 150% upscale",
+                            text = "60% downscale to 100% native scale",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -1099,7 +1099,7 @@ private fun AppScaleSection(
                     val stepBtnShape = RoundedCornerShape(12.dp)
                     val decreaseScaleAction = {
                         if (sliderScalePercent > 60) {
-                            val next = (sliderScalePercent - 5).coerceIn(60, 150)
+                            val next = (sliderScalePercent - 5).coerceIn(60, 100)
                             sliderScalePercent = next
                             onScaleCommitted(next, decreaseRequester)
                         }
@@ -1130,13 +1130,13 @@ private fun AppScaleSection(
                     }
 
                     val resetScaleAction = {
-                        sliderScalePercent = 85
-                        onScaleCommitted(85, resetRequester)
+                        sliderScalePercent = 75
+                        onScaleCommitted(75, resetRequester)
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (sliderScalePercent == 85) scheme.primaryContainer else scheme.primary,
-                        contentColor = if (sliderScalePercent == 85) scheme.onPrimaryContainer else scheme.onPrimary,
+                        color = if (sliderScalePercent == 75) scheme.primaryContainer else scheme.primary,
+                        contentColor = if (sliderScalePercent == 75) scheme.onPrimaryContainer else scheme.onPrimary,
                         modifier = Modifier
                             .focusRequester(resetRequester)
                             .gamepadFocusOutline(
@@ -1156,8 +1156,8 @@ private fun AppScaleSection(
                     }
 
                     val increaseScaleAction = {
-                        if (sliderScalePercent < 150) {
-                            val next = (sliderScalePercent + 5).coerceIn(60, 150)
+                        if (sliderScalePercent < 100) {
+                            val next = (sliderScalePercent + 5).coerceIn(60, 100)
                             sliderScalePercent = next
                             onScaleCommitted(next, increaseRequester)
                         }
@@ -1176,7 +1176,7 @@ private fun AppScaleSection(
                             )
                             .clip(stepBtnShape)
                             .focusProperties { canFocus = false }
-                            .clickable(enabled = sliderScalePercent < 150, onClick = increaseScaleAction)
+                            .clickable(enabled = sliderScalePercent < 100, onClick = increaseScaleAction)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -1192,14 +1192,14 @@ private fun AppScaleSection(
             ZenithSlider(
                 value = sliderScalePercent.toFloat(),
                 onValueChange = { raw ->
-                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(60, 150)
+                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(60, 100)
                     sliderScalePercent = snapped
                 },
                 onValueChangeFinished = {
                     onScaleCommitted(sliderScalePercent, sliderRequester)
                 },
-                valueRange = 60f..150f,
-                steps = 17,
+                valueRange = 60f..100f,
+                steps = 7,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)

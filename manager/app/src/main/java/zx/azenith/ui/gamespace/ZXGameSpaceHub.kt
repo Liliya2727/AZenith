@@ -149,12 +149,12 @@ fun ZXGameSpaceHub(
 
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var appScalePercent by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150))
+        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100))
     }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "gamespace_app_scale") {
-                appScalePercent = prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150)
+                appScalePercent = prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
