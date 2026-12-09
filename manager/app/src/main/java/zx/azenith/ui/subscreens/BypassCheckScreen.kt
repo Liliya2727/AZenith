@@ -1196,7 +1196,8 @@ internal fun BypassTelemetryCard(
     fillHeight: Boolean,
     onOpenRawLogs: () -> Unit,
     modifier: Modifier = Modifier,
-    cardShape: androidx.compose.ui.graphics.Shape = azShape(26.dp)
+    cardShape: androidx.compose.ui.graphics.Shape = azShape(26.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -1244,7 +1245,7 @@ internal fun BypassTelemetryCard(
 
     Surface(
         shape = cardShape,
-        color = colorScheme.surfaceContainerLow,
+        color = containerColor,
         modifier = modifier
     ) {
         Column(
