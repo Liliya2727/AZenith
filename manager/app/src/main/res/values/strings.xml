@@ -287,6 +287,7 @@
     <string name="quick_settings_bt_le_speaker">LE speaker</string>
     <string name="quick_settings_bt_sco">Headset call audio</string>
     <string name="quick_settings_bt_unknown">Bluetooth audio</string>
+    <string name="quick_settings_bt_connected_count">%1$d Devices</string>
     <string name="quick_settings_detail_address">IP address</string>
     <string name="quick_settings_detail_bandwidth">Bandwidth</string>
     <string name="quick_settings_detail_interface">Interface</string>
