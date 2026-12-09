@@ -177,8 +177,13 @@ import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.rememberZXDropDownState
 import zx.azenith.ui.gamespace.springPressBounce
 import zx.azenith.ui.component.zxDropDownAnchor
+import zx.azenith.ui.subscreens.BypassTelemetryCard
+import zx.azenith.ui.subscreens.BypassTelemetryState
 import zx.azenith.ui.subscreens.ColorPreset
 import zx.azenith.ui.subscreens.ColorSliderItem
+import zx.azenith.ui.subscreens.TelemetryPhase
+import zx.azenith.ui.subscreens.reduceTelemetry
+import zx.azenith.ui.subscreens.rememberLiveBypassBatteryStats
 import zx.azenith.ui.util.AudioUtil
 import zx.azenith.ui.util.DebugUtils
 import zx.azenith.ui.util.ConfigUtils
@@ -1017,6 +1022,8 @@ private fun BypassChargingSubPane(
     var batteryCapacity by remember { mutableIntStateOf(0) }
     var batteryTempC by remember { mutableFloatStateOf(0f) }
     var isCharging by remember { mutableStateOf(false) }
+    val liveBatteryStats = rememberLiveBypassBatteryStats(context)
+    var telemetry by remember { mutableStateOf(BypassTelemetryState()) }
 
     fun refreshNodes() {
         isLoadingNodes = true
@@ -1107,14 +1114,19 @@ private fun BypassChargingSubPane(
         val firstNewLog = diagnosticLogs.size
 
         isRunningDiagnostic = true
-        showConsole = true
+        showConsole = false
         foundWorkingNode = null
+        telemetry = BypassTelemetryState(
+            phase = TelemetryPhase.Initializing,
+            totalNodes = availableNodes.size
+        )
 
         scope.launch(Dispatchers.IO) {
             val callbackList = object : CallbackList<String>() {
                 override fun onAddElement(line: String) {
                     scope.launch(Dispatchers.Main.immediate) {
                         diagnosticLogs.add(line)
+                        telemetry = reduceTelemetry(telemetry, line)
                     }
                 }
             }
@@ -1130,6 +1142,11 @@ private fun BypassChargingSubPane(
                 val detected = cleanLogs.firstNotNullOfOrNull { successRegex.find(it)?.groupValues?.get(1) }
                 if (detected != null) {
                     foundWorkingNode = detected
+                    if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                        telemetry = telemetry.copy(phase = TelemetryPhase.Compatible, bestNodeName = detected)
+                    }
+                } else if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                    telemetry = telemetry.copy(phase = TelemetryPhase.NoCompatible)
                 }
             }
         }
@@ -1200,6 +1217,21 @@ private fun BypassChargingSubPane(
                     }
                 }
             }
+
+            BypassTelemetryCard(
+                telemetry = telemetry,
+                batteryVoltageMv = liveBatteryStats.batteryVoltageMv,
+                liveCurrentMa = liveBatteryStats.liveCurrentMa,
+                liveSamples = liveBatteryStats.liveSamples,
+                liveBatteryStatus = liveBatteryStats.liveBatteryStatus,
+                isRunning = isRunningDiagnostic || isTestingActiveNode,
+                isChargerConnected = liveBatteryStats.isChargerConnected || isCharging,
+                hasRawLogs = diagnosticLogs.isNotEmpty(),
+                fillHeight = false,
+                onOpenRawLogs = { showConsole = !showConsole },
+                cardShape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
             // Setup Required Banner
             if (isNeedSetup) {
@@ -1382,15 +1414,37 @@ private fun BypassChargingSubPane(
                         onClick = {
                             isTestingActiveNode = true
                             activeNodeTestFeedback = "Testing cutoff on $bypassPath for 10s..."
-                            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -tb $bypassPath 2>&1").submit { res ->
-                                isTestingActiveNode = false
-                                val success = res.out.any { it.contains("[SUCCESS]") }
-                                activeNodeTestFeedback = if (success) {
-                                    "Cutoff verified on $bypassPath (0 mA achieved)"
-                                } else {
-                                    "Cutoff test failed or current didn't stop"
+                            telemetry = BypassTelemetryState(
+                                phase = TelemetryPhase.Initializing,
+                                currentNodeName = bypassPath,
+                                currentNodeIndex = 1,
+                                totalNodes = 1
+                            )
+                            val nodeCallback = object : CallbackList<String>() {
+                                override fun onAddElement(line: String) {
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        diagnosticLogs.add(line)
+                                        telemetry = reduceTelemetry(telemetry, line)
+                                    }
                                 }
                             }
+                            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -tb $bypassPath 2>&1")
+                                .to(nodeCallback)
+                                .submit { res ->
+                                    isTestingActiveNode = false
+                                    val success = res.out.any { it.contains("[SUCCESS]") }
+                                    activeNodeTestFeedback = if (success) {
+                                        "Cutoff verified on $bypassPath (0 mA achieved)"
+                                    } else {
+                                        "Cutoff test failed or current didn't stop"
+                                    }
+                                    if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                                        telemetry = telemetry.copy(
+                                            phase = if (success) TelemetryPhase.Compatible else TelemetryPhase.NoCompatible,
+                                            bestNodeName = if (success) bypassPath else telemetry.bestNodeName
+                                        )
+                                    }
+                                }
                         },
                         shape = blockBottomShape
                     )
