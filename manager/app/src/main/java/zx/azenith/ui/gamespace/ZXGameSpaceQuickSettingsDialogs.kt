@@ -109,10 +109,18 @@ internal data class QuickWifiEntry(
     val ssid: String,
     val networkId: Int? = null,
     val rssi: Int? = null,
+    val frequencyMhz: Int? = null,
     val isSecured: Boolean = false,
     val securityType: String = "wpa2",
     val isConnected: Boolean = false
 )
+
+private fun QuickWifiEntry.bandLabel(): String? = when (frequencyMhz) {
+    in 2400..2500 -> "2.4 GHz"
+    in 4900..5900 -> "5 GHz"
+    in 5925..7125 -> "6 GHz"
+    else -> null
+}
 
 internal data class QuickBtDeviceEntry(
     val name: String,
@@ -141,10 +149,11 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         }
     }
 
-    // 2. Read live connected SSID + RSSI directly from `cmd wifi status`.
+    // 2. Read live connected SSID + RSSI + Frequency directly from `cmd wifi status`.
     val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
     var liveConnectedSsid = connectedSsid?.takeIf { it.isNotBlank() && it != "Wi-Fi" && it != "<unknown ssid>" }
     var liveConnectedRssi: Int? = null
+    var liveConnectedFreq: Int? = null
     for (line in statusOut) {
         if (liveConnectedSsid == null) {
             Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
@@ -156,12 +165,17 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
                 ?.takeIf { it in -127..-1 }
                 ?.let { liveConnectedRssi = it }
         }
+        if (liveConnectedFreq == null) {
+            Regex("Frequency:\\s*(\\d+)").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?.takeIf { it in 2400..7200 }
+                ?.let { liveConnectedFreq = it }
+        }
     }
 
     // 3. Parse ONLY actually nearby / in-range networks from live scan results.
     val entriesBySsid = LinkedHashMap<String, QuickWifiEntry>()
 
-    fun recordScanEntry(ssid: String, rssi: Int?, flags: String) {
+    fun recordScanEntry(ssid: String, rssi: Int?, freqMhz: Int?, flags: String) {
         val cleanSsid = ssid.trim().removeSurrounding("\"")
         if (cleanSsid.isBlank() || cleanSsid == "<hidden>" || cleanSsid == "<unknown ssid>") return
         val isWpa3 = flags.contains("SAE", ignoreCase = true) || flags.contains("WPA3", ignoreCase = true)
@@ -174,12 +188,14 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         val saved = savedBySsid[cleanSsid]
         val isConn = !liveConnectedSsid.isNullOrBlank() && cleanSsid == liveConnectedSsid
         val effectiveRssi = if (isConn && liveConnectedRssi != null) liveConnectedRssi else rssi
+        val effectiveFreq = if (isConn && liveConnectedFreq != null) liveConnectedFreq else freqMhz
         val existing = entriesBySsid[cleanSsid]
         if (existing == null || (effectiveRssi != null && (existing.rssi == null || effectiveRssi > existing.rssi))) {
             entriesBySsid[cleanSsid] = QuickWifiEntry(
                 ssid = cleanSsid,
                 networkId = saved?.first,
                 rssi = effectiveRssi,
+                frequencyMhz = effectiveFreq ?: existing?.frequencyMhz,
                 isSecured = isSecured || (saved != null && !saved.second.contains("open") && !saved.second.contains("none")),
                 securityType = secType,
                 isConnected = isConn
@@ -195,6 +211,7 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         val line = raw.trim()
         if (line.isEmpty() || line.startsWith("BSSID", ignoreCase = true)) continue
         val m = scanPrefixRegex.find(line) ?: continue
+        val freqMhz = m.groupValues[2].toIntOrNull()?.takeIf { it in 2400..7200 }
         val rssi = m.groupValues[3].toIntOrNull()?.takeIf { it in -127..-1 }
         val ageSec = m.groupValues[4].toDoubleOrNull()
         if (ageSec != null && ageSec > 120.0) continue
@@ -202,7 +219,7 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         val flagsIdx = rest.indexOf('[')
         val ssidPart = if (flagsIdx >= 0) rest.substring(0, flagsIdx).trim() else rest
         val flagsPart = if (flagsIdx >= 0) rest.substring(flagsIdx).trim() else ""
-        recordScanEntry(ssidPart, rssi, flagsPart)
+        recordScanEntry(ssidPart, rssi, freqMhz, flagsPart)
     }
 
     // Fallback: `wpa_cli -i wlan0 scan_results` (tab-separated: bssid \t freq \t rssi \t flags \t ssid)
@@ -211,26 +228,30 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         for (raw in wpaOut) {
             val parts = raw.split('\t')
             if (parts.size < 5) continue
+            val freqMhz = parts[1].trim().toIntOrNull()?.takeIf { it in 2400..7200 }
             val rssi = parts[2].trim().toIntOrNull()?.takeIf { it in -127..-1 }
             val flags = parts[3].trim()
             val ssid = parts.subList(4, parts.size).joinToString("\t").trim()
-            recordScanEntry(ssid, rssi, flags)
+            recordScanEntry(ssid, rssi, freqMhz, flags)
         }
     }
 
-    // Ensure currently connected SSID is always present at top with live RSSI.
-    if (!liveConnectedSsid.isNullOrBlank()) {
-        val existing = entriesBySsid[liveConnectedSsid]
+    // Ensure currently connected SSID is always present at top with live RSSI & band.
+    val activeSsid = liveConnectedSsid
+    if (!activeSsid.isNullOrBlank()) {
+        val existing = entriesBySsid[activeSsid]
         if (existing == null) {
-            entriesBySsid[liveConnectedSsid!!] = QuickWifiEntry(
-                ssid = liveConnectedSsid!!,
-                networkId = savedBySsid[liveConnectedSsid]?.first,
+            entriesBySsid[activeSsid] = QuickWifiEntry(
+                ssid = activeSsid,
+                networkId = savedBySsid[activeSsid]?.first,
                 rssi = liveConnectedRssi,
+                frequencyMhz = liveConnectedFreq,
                 isConnected = true
             )
-        } else if (liveConnectedRssi != null) {
-            entriesBySsid[liveConnectedSsid!!] = existing.copy(
-                rssi = liveConnectedRssi,
+        } else {
+            entriesBySsid[activeSsid] = existing.copy(
+                rssi = liveConnectedRssi ?: existing.rssi,
+                frequencyMhz = liveConnectedFreq ?: existing.frequencyMhz,
                 isConnected = true
             )
         }
@@ -725,12 +746,43 @@ private fun WifiDeviceRow(
                 modifier = Modifier.size(20.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.ssid,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = entry.ssid,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    entry.bandLabel()?.let { band ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (entry.isConnected) {
+                                scheme.onPrimaryContainer.copy(alpha = 0.14f)
+                            } else {
+                                scheme.surfaceContainerHigh
+                            }
+                        ) {
+                            Text(
+                                text = band,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (entry.isConnected) {
+                                    scheme.onPrimaryContainer
+                                } else {
+                                    scheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 val subtitle = when {
                     isBusy -> stringResource(R.string.quick_settings_connecting)
                     entry.isConnected -> stringResource(R.string.quick_settings_connected_section)
