@@ -172,7 +172,7 @@ data class ShellOutput(
     val annotated: AnnotatedString = text.parseAsAnsiAnnotatedString()
 )
 
-private enum class TelemetryPhase {
+internal enum class TelemetryPhase {
     Idle,
     Initializing,
     Testing,
@@ -181,7 +181,7 @@ private enum class TelemetryPhase {
     Aborted
 }
 
-private data class BypassTelemetryState(
+internal data class BypassTelemetryState(
     val phase: TelemetryPhase = TelemetryPhase.Idle,
     val currentNodeName: String? = null,
     val currentNodeIndex: Int = 0,
@@ -197,6 +197,103 @@ private data class BypassTelemetryState(
     val statusNote: String? = null,
     val restoredPendingNode: Boolean = false
 )
+
+internal data class LiveBypassBatteryStats(
+    val isChargerConnected: Boolean = false,
+    val batteryVoltageMv: Int? = null,
+    val liveCurrentMa: Int? = null,
+    val liveSamples: List<Int> = emptyList(),
+    val liveBatteryStatus: String? = null
+)
+
+@Composable
+internal fun rememberLiveBypassBatteryStats(context: Context): LiveBypassBatteryStats {
+    var stats by remember { mutableStateOf(LiveBypassBatteryStats()) }
+
+    LaunchedEffect(context) {
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        var inMicroAmps = false
+        var cachedSysfsPath: String? = null
+        var cachedUseRoot = false
+        var probedSysfs = false
+
+        while (isActive) {
+            var chargerConnected = stats.isChargerConnected
+            var voltageMvOut = stats.batteryVoltageMv
+            var statusLabel = stats.liveBatteryStatus
+
+            val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (sticky != null) {
+                val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                val voltageMv = sticky.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                chargerConnected = plugged != 0 ||
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                if (voltageMv > 0) {
+                    voltageMvOut = voltageMv
+                }
+                batteryStatusLabel(status)?.let { statusLabel = it }
+            }
+
+            val rawValue: Long? = withContext(Dispatchers.IO) {
+                val cached = cachedSysfsPath
+                if (cached != null) {
+                    val line = if (cachedUseRoot) readFirstLineRoot(cached) else readFirstLineDirect(cached)
+                    val parsed = parseRawSysfsLong(line)
+                    if (parsed != null) return@withContext parsed
+                    cachedSysfsPath = null
+                    probedSysfs = false
+                }
+
+                if (!probedSysfs) {
+                    probedSysfs = true
+                    for (p in BATTERY_CURRENT_SYSFS_PATHS) {
+                        val direct = parseRawSysfsLong(readFirstLineDirect(p))
+                        if (direct != null) {
+                            cachedSysfsPath = p
+                            cachedUseRoot = false
+                            return@withContext direct
+                        }
+                    }
+                    for (p in BATTERY_CURRENT_SYSFS_PATHS) {
+                        val viaRoot = parseRawSysfsLong(readFirstLineRoot(p))
+                        if (viaRoot != null) {
+                            cachedSysfsPath = p
+                            cachedUseRoot = true
+                            return@withContext viaRoot
+                        }
+                    }
+                }
+
+                val prop = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                    ?: Int.MIN_VALUE
+                if (prop != Int.MIN_VALUE) prop.toLong() else null
+            }
+
+            var currentMa = stats.liveCurrentMa
+            var samples = stats.liveSamples
+            if (rawValue != null) {
+                val mag = abs(rawValue)
+                if (mag >= 10_000L) inMicroAmps = true
+                val ma = (if (inMicroAmps) mag / 1000L else mag).toInt()
+                currentMa = ma
+                samples = (samples + ma).takeLast(MAX_SPARKLINE_SAMPLES)
+            }
+
+            stats = LiveBypassBatteryStats(
+                isChargerConnected = chargerConnected,
+                batteryVoltageMv = voltageMvOut,
+                liveCurrentMa = currentMa,
+                liveSamples = samples,
+                liveBatteryStatus = statusLabel
+            )
+            delay(1000L)
+        }
+    }
+
+    return stats
+}
 
 private const val MAX_BYPASS_LOG_LINES = 1500
 private const val MAX_SPARKLINE_SAMPLES = 48
@@ -255,7 +352,7 @@ private fun batteryStatusLabel(status: Int): String? = when (status) {
     else -> null
 }
 
-private fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): BypassTelemetryState {
+internal fun reduceTelemetry(state: BypassTelemetryState, rawLine: String): BypassTelemetryState {
     val line = stripAnsi(rawLine).trim()
     if (line.isEmpty()) return state
 
@@ -1087,7 +1184,7 @@ private fun LazyListScope.bypassNodesItems(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BypassTelemetryCard(
+internal fun BypassTelemetryCard(
     telemetry: BypassTelemetryState,
     batteryVoltageMv: Int?,
     liveCurrentMa: Int?,
@@ -1098,7 +1195,8 @@ private fun BypassTelemetryCard(
     hasRawLogs: Boolean,
     fillHeight: Boolean,
     onOpenRawLogs: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardShape: androidx.compose.ui.graphics.Shape = azShape(26.dp)
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -1145,7 +1243,7 @@ private fun BypassTelemetryCard(
     }
 
     Surface(
-        shape = azShape(26.dp),
+        shape = cardShape,
         color = colorScheme.surfaceContainerLow,
         modifier = modifier
     ) {
