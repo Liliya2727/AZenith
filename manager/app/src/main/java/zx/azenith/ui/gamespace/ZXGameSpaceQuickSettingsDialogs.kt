@@ -26,11 +26,6 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +63,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,7 +81,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -271,15 +264,10 @@ private suspend fun readConnectedWifiSsid(): String? = withContext(Dispatchers.I
     }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
 }
 
-private suspend fun connectWifiEntry(entry: QuickWifiEntry, password: String? = null) =
+private suspend fun connectWifiEntry(entry: QuickWifiEntry) =
     withContext(Dispatchers.IO) {
         val quotedSsid = shellQuote(entry.ssid)
         when {
-            !password.isNullOrEmpty() -> {
-                val sec = if (entry.securityType == "wpa3") "wpa3" else "wpa2"
-                // Fire asynchronously so we don't block on DHCP verification after link is up.
-                Shell.cmd("cmd wifi connect-network $quotedSsid $sec ${shellQuote(password)} >/dev/null 2>&1").submit()
-            }
             entry.networkId != null -> {
                 val wpa = Shell.cmd(
                     "wpa_cli -i wlan0 enable_network ${entry.networkId} >/dev/null 2>&1; " +
@@ -410,15 +398,9 @@ internal fun QuickSettingsWifiDialog(
     var isLoading by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var busySsid by remember { mutableStateOf<String?>(null) }
-    var passwordTarget by remember { mutableStateOf<QuickWifiEntry?>(null) }
-    var passwordInput by remember { mutableStateOf("") }
 
     LaunchedEffect(visible, isWifiOn, connectedSsid, refreshTick) {
-        if (!visible) {
-            passwordTarget = null
-            passwordInput = ""
-            return@LaunchedEffect
-        }
+        if (!visible) return@LaunchedEffect
         if (!isWifiOn) {
             entries = emptyList()
             isLoading = false
@@ -437,10 +419,10 @@ internal fun QuickSettingsWifiDialog(
         }
     }
 
-    val startConnectWifi: (QuickWifiEntry, String?) -> Unit = { entry, pwd ->
+    val startConnectWifi: (QuickWifiEntry) -> Unit = { entry ->
         busySsid = entry.ssid
         scope.launch {
-            connectWifiEntry(entry, password = pwd)
+            connectWifiEntry(entry)
             // Poll briefly until Wi-Fi links up (exits immediately once connected).
             for (attempt in 0 until 15) {
                 delay(400L)
@@ -628,61 +610,25 @@ internal fun QuickSettingsWifiDialog(
                             color = scheme.onSurfaceVariant
                         )
                         availableList.forEach { entry ->
-                            val isPasswordExpanded = passwordTarget?.ssid == entry.ssid
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                WifiDeviceRow(
-                                    entry = entry,
-                                    isBusy = busySsid == entry.ssid,
-                                    onClick = {
-                                        if (busySsid != null) return@WifiDeviceRow
-                                        AudioUtil.playOk(context)
-                                        if (entry.networkId != null || !entry.isSecured) {
-                                            passwordTarget = null
-                                            startConnectWifi(entry, null)
-                                        } else {
-                                            passwordTarget = if (isPasswordExpanded) null else entry
-                                            passwordInput = ""
-                                        }
-                                    }
-                                )
-
-                                AnimatedVisibility(
-                                    visible = isPasswordExpanded,
-                                    enter = fadeIn() + expandVertically(),
-                                    exit = fadeOut() + shrinkVertically()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = passwordInput,
-                                            onValueChange = { passwordInput = it },
-                                            singleLine = true,
-                                            visualTransformation = PasswordVisualTransformation(),
-                                            placeholder = { Text(stringResource(R.string.quick_settings_wifi_password)) },
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Button(
-                                            onClick = {
-                                                if (passwordInput.length < 8) return@Button
-                                                AudioUtil.playOk(context)
-                                                val pwd = passwordInput
-                                                passwordTarget = null
-                                                passwordInput = ""
-                                                startConnectWifi(entry, pwd)
-                                            },
-                                            enabled = passwordInput.length >= 8
-                                        ) {
-                                            Text(stringResource(R.string.quick_settings_wifi_connect))
+                            WifiDeviceRow(
+                                entry = entry,
+                                isBusy = busySsid == entry.ssid,
+                                onClick = {
+                                    if (busySsid != null) return@WifiDeviceRow
+                                    AudioUtil.playOk(context)
+                                    if (entry.networkId != null || !entry.isSecured) {
+                                        startConnectWifi(entry)
+                                    } else {
+                                        onDismiss()
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_WIFI_SETTINGS)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
                                         }
                                     }
                                 }
-                            }
+                            )
                         }
                     }
                 }
