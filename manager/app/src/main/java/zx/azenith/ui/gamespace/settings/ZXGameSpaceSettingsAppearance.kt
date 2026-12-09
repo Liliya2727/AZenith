@@ -73,7 +73,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
@@ -1219,17 +1218,6 @@ private fun PaletteSection(
     onSelectPreset: (Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val initialVisibleCount = 6
-    val isSelectionInOverflow = remember(keyColorValue) {
-        GAMESPACE_PRESET_KEY_COLORS.drop(initialVisibleCount).any { it.first == keyColorValue }
-    }
-    var showAllPresets by remember { mutableStateOf(isSelectionInOverflow) }
-    val effectiveShowAll = showAllPresets || isSelectionInOverflow
-    val displayedPresets = if (effectiveShowAll) {
-        GAMESPACE_PRESET_KEY_COLORS
-    } else {
-        GAMESPACE_PRESET_KEY_COLORS.take(initialVisibleCount)
-    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -1341,7 +1329,7 @@ private fun PaletteSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(
-                    items = displayedPresets,
+                    items = GAMESPACE_PRESET_KEY_COLORS,
                     key = { it.first }
                 ) { (colorInt, name) ->
                     GameSpacePaletteSwatch(
@@ -1352,106 +1340,6 @@ private fun PaletteSection(
                         colorSpec = colorSpec,
                         onClick = { onSelectPreset(colorInt) }
                     )
-                }
-
-                if (!effectiveShowAll) {
-                    item(key = "load_more_presets") {
-                        val shape = RoundedCornerShape(percent = 24)
-                        Surface(
-                            shape = shape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier
-                                .width(84.dp)
-                                .height(112.dp)
-                                .gamepadFocusOutline(
-                                    shape = shape,
-                                    register = true,
-                                    onActivate = { showAllPresets = true }
-                                )
-                                .clip(shape)
-                                .focusProperties { canFocus = false }
-                                .clickable { showAllPresets = true }
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.primaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = "Load more presets",
-                                            tint = scheme.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "+${GAMESPACE_PRESET_KEY_COLORS.size - initialVisibleCount} More",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurface,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                } else if (!isSelectionInOverflow) {
-                    item(key = "show_less_presets") {
-                        val shape = RoundedCornerShape(percent = 24)
-                        Surface(
-                            shape = shape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier
-                                .width(84.dp)
-                                .height(112.dp)
-                                .gamepadFocusOutline(
-                                    shape = shape,
-                                    register = true,
-                                    onActivate = { showAllPresets = false }
-                                )
-                                .clip(shape)
-                                .focusProperties { canFocus = false }
-                                .clickable { showAllPresets = false }
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.surfaceContainerHigh,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ExpandLess,
-                                            contentDescription = "Show less presets",
-                                            tint = scheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Show Less",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
