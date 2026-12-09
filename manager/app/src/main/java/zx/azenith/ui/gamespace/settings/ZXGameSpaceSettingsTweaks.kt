@@ -2054,14 +2054,12 @@ private fun FpsGoSubPane(
 
     var fpsgoState by remember { mutableStateOf(false) }
     var fpsgedState by remember { mutableStateOf(false) }
-    var sflState by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val cfg = ConfigUtils.load()
             fpsgoState = cfg.useFpsgo
             fpsgedState = cfg.fpsged
-            sflState = cfg.sfl
         }
     }
 
@@ -2108,19 +2106,6 @@ private fun FpsGoSubPane(
                 onCheckedChange = { isChecked ->
                     fpsgedState = isChecked
                     ConfigUtils.setBool("fpsged", isChecked)
-                },
-                shape = blockMiddleShape
-            )
-
-            SettingsSwitchCard(
-                icon = Icons.Rounded.Layers,
-                title = stringResource(R.string.sfl_latency),
-                summary = stringResource(R.string.sfl_latency_desc),
-                checked = sflState,
-                onCheckedChange = { isChecked ->
-                    sflState = isChecked
-                    ConfigUtils.setBool("sfl", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
                 },
                 shape = blockBottomShape
             )
