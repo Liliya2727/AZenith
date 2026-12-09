@@ -95,6 +95,9 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -285,9 +288,18 @@ fun MediaBannerRenderer(
                 .build()
         }
 
+        val imageRequest = remember(uriString) {
+            ImageRequest.Builder(context)
+                .data(uri)
+                .size(1920, 1920)
+                .scale(Scale.FIT)
+                .precision(Precision.INEXACT)
+                .build()
+        }
+
         if (transform.isIdentity) {
             AsyncImage(
-                model = uri,
+                model = imageRequest,
                 imageLoader = imageLoader,
                 contentDescription = null,
                 modifier = modifier,
@@ -337,7 +349,7 @@ fun MediaBannerRenderer(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = uri,
+                    model = imageRequest,
                     imageLoader = imageLoader,
                     contentDescription = null,
                     contentScale = if (hasDims) ContentScale.FillBounds else ContentScale.Crop,
