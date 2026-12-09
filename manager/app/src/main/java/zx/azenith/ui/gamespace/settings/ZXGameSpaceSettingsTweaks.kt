@@ -1541,13 +1541,13 @@ private fun BypassChargingSubPane(
                     modifier = Modifier.size(24.dp)
                 )
                 Text(
-                    text = "Working Node Found",
+                    text = stringResource(R.string.gamespace_working_node_found_title),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = scheme.onSurface
                 )
             }
             Text(
-                text = "Automated diagnostics confirmed cutoff control using node [$lastFoundWorkingNode]. Apply this node as the active hardware standby charge target?",
+                text = stringResource(R.string.gamespace_working_node_found_desc, lastFoundWorkingNode),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant
             )
@@ -1564,7 +1564,7 @@ private fun BypassChargingSubPane(
                         onActivate = dismissNodeAction
                     )
                 ) {
-                    Text("Dismiss", color = scheme.outline)
+                    Text(stringResource(R.string.gamespace_dismiss), color = scheme.outline)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
@@ -1576,7 +1576,7 @@ private fun BypassChargingSubPane(
                             onActivate = applyNodeAction
                         )
                 ) {
-                    Text("Apply Node")
+                    Text(stringResource(R.string.gamespace_apply_node))
                 }
             }
         }

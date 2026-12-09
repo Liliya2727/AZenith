@@ -314,7 +314,7 @@ internal fun SettingsAudioPane(
                 try {
                     val count = BgmManager.addTracksFromUris(context, uris)
                     if (count > 0) {
-                        val message = "Added $count track(s)"
+                        val message = context.getString(R.string.bgm_added_tracks, count)
                         if (snackbarHostState != null) {
                             snackbarHostState.showSnackbar(message)
                         } else {
