@@ -264,34 +264,37 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
     )
 }
 
-private suspend fun connectWifiEntry(entry: QuickWifiEntry, password: String? = null): Boolean =
+private suspend fun readConnectedWifiSsid(): String? = withContext(Dispatchers.IO) {
+    val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+    statusOut.firstNotNullOfOrNull { line ->
+        Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
+    }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+}
+
+private suspend fun connectWifiEntry(entry: QuickWifiEntry, password: String? = null) =
     withContext(Dispatchers.IO) {
         val quotedSsid = shellQuote(entry.ssid)
-        val res = when {
+        when {
             !password.isNullOrEmpty() -> {
                 val sec = if (entry.securityType == "wpa3") "wpa3" else "wpa2"
-                Shell.cmd("cmd wifi connect-network $quotedSsid $sec ${shellQuote(password)} 2>&1").exec()
+                // Fire asynchronously so we don't block on DHCP verification after link is up.
+                Shell.cmd("cmd wifi connect-network $quotedSsid $sec ${shellQuote(password)} >/dev/null 2>&1").submit()
             }
             entry.networkId != null -> {
-                // Prefer wpa_cli for already-saved networks, fall back to cmd wifi for open networks.
                 val wpa = Shell.cmd(
                     "wpa_cli -i wlan0 enable_network ${entry.networkId} >/dev/null 2>&1; " +
                         "wpa_cli -i wlan0 select_network ${entry.networkId} 2>&1"
                 ).exec()
-                if (wpa.isSuccess && wpa.out.any { it.trim().equals("OK", ignoreCase = true) }) {
-                    wpa
-                } else if (!entry.isSecured) {
-                    Shell.cmd("cmd wifi connect-network $quotedSsid open 2>&1").exec()
-                } else {
-                    wpa
+                if (!wpa.isSuccess || wpa.out.none { it.trim().equals("OK", ignoreCase = true) }) {
+                    if (!entry.isSecured) {
+                        Shell.cmd("cmd wifi connect-network $quotedSsid open >/dev/null 2>&1").submit()
+                    }
                 }
             }
             !entry.isSecured -> {
-                Shell.cmd("cmd wifi connect-network $quotedSsid open 2>&1").exec()
+                Shell.cmd("cmd wifi connect-network $quotedSsid open >/dev/null 2>&1").submit()
             }
-            else -> return@withContext false
         }
-        res.isSuccess
     }
 
 private suspend fun loadPairedBluetoothEntries(audioEndpoints: List<QuickBluetoothEndpoint>): List<QuickBtDeviceEntry> =
@@ -424,6 +427,36 @@ internal fun QuickSettingsWifiDialog(
         isLoading = true
         entries = loadWifiEntries(connectedSsid)
         isLoading = false
+    }
+
+    // Clear connecting state immediately once the target SSID reports connected.
+    LaunchedEffect(connectedSsid, entries, busySsid) {
+        val target = busySsid ?: return@LaunchedEffect
+        if (connectedSsid == target || entries.any { it.ssid == target && it.isConnected }) {
+            busySsid = null
+        }
+    }
+
+    val startConnectWifi: (QuickWifiEntry, String?) -> Unit = { entry, pwd ->
+        busySsid = entry.ssid
+        scope.launch {
+            connectWifiEntry(entry, password = pwd)
+            // Poll briefly until Wi-Fi links up (exits immediately once connected).
+            for (attempt in 0 until 15) {
+                delay(400L)
+                if (busySsid != entry.ssid) break
+                val live = readConnectedWifiSsid()
+                if (live == entry.ssid) {
+                    entries = loadWifiEntries(live)
+                    busySsid = null
+                    break
+                }
+            }
+            if (busySsid == entry.ssid) {
+                busySsid = null
+                refreshTick++
+            }
+        }
     }
 
     // Trigger a fresh hardware scan when the dialog opens so nearby APs and RSSI are up to date.
@@ -605,13 +638,7 @@ internal fun QuickSettingsWifiDialog(
                                         AudioUtil.playOk(context)
                                         if (entry.networkId != null || !entry.isSecured) {
                                             passwordTarget = null
-                                            busySsid = entry.ssid
-                                            scope.launch {
-                                                connectWifiEntry(entry)
-                                                delay(1200L)
-                                                busySsid = null
-                                                refreshTick++
-                                            }
+                                            startConnectWifi(entry, null)
                                         } else {
                                             passwordTarget = if (isPasswordExpanded) null else entry
                                             passwordInput = ""
@@ -647,13 +674,7 @@ internal fun QuickSettingsWifiDialog(
                                                 val pwd = passwordInput
                                                 passwordTarget = null
                                                 passwordInput = ""
-                                                busySsid = entry.ssid
-                                                scope.launch {
-                                                    connectWifiEntry(entry, password = pwd)
-                                                    delay(1500L)
-                                                    busySsid = null
-                                                    refreshTick++
-                                                }
+                                                startConnectWifi(entry, pwd)
                                             },
                                             enabled = passwordInput.length >= 8
                                         ) {
@@ -717,6 +738,7 @@ private fun WifiDeviceRow(
         else -> Icons.Rounded.SignalWifi0Bar
     }
 
+    val showBusy = isBusy && !entry.isConnected
     Surface(
         shape = shape,
         color = if (entry.isConnected) scheme.primaryContainer else scheme.surfaceContainerHighest,
@@ -730,7 +752,7 @@ private fun WifiDeviceRow(
             )
             .clip(shape)
             .focusProperties { canFocus = false }
-            .clickable(enabled = !entry.isConnected && !isBusy, onClick = onClick)
+            .clickable(enabled = !entry.isConnected && !showBusy, onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -784,7 +806,7 @@ private fun WifiDeviceRow(
                     }
                 }
                 val subtitle = when {
-                    isBusy -> stringResource(R.string.quick_settings_connecting)
+                    showBusy -> stringResource(R.string.quick_settings_connecting)
                     entry.isConnected -> stringResource(R.string.quick_settings_connected_section)
                     entry.networkId != null -> stringResource(R.string.quick_settings_saved_label)
                     else -> null
@@ -803,7 +825,7 @@ private fun WifiDeviceRow(
                 }
             }
             when {
-                isBusy -> CircularWavyProgressIndicator(
+                showBusy -> CircularWavyProgressIndicator(
                     modifier = Modifier.size(20.dp),
                     color = scheme.primary
                 )

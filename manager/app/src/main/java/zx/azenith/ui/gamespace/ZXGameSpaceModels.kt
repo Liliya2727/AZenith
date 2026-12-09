@@ -477,12 +477,19 @@ internal fun rememberQuickBluetoothEndpoints(
 }
 
 @Composable
-internal fun rememberQuickWifiEnabled(context: Context): Boolean {
+internal fun rememberQuickWifiEnabled(
+    context: Context,
+    refreshKey: Boolean = true
+): Boolean {
     val wifiManager = remember(context) {
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     }
     var enabled by remember(wifiManager) {
         mutableStateOf(runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false))
+    }
+
+    LaunchedEffect(refreshKey, wifiManager) {
+        enabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
     }
 
     DisposableEffect(context, wifiManager) {

@@ -169,10 +169,10 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
 
     // Hardware status monitoring
     val network = rememberQuickNetworkState(connectivityManager)
-    val systemWifiEnabled = rememberQuickWifiEnabled(context)
+    val systemWifiEnabled = rememberQuickWifiEnabled(context, refreshKey = visible)
     val resolvedWifiSsid = rememberQuickWifiSsid(
         active = visible,
-        isWifiConnected = network.isWifi,
+        isWifiConnected = systemWifiEnabled && network.isWifi,
         apiLabel = network.label
     )
     val bluetoothEndpoints = rememberQuickBluetoothEndpoints(audioManager, bluetoothManager)
@@ -202,7 +202,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         }
     }
 
-    val isWifiOn = wifiOverride ?: (systemWifiEnabled || network.isWifi)
+    val isWifiOn = wifiOverride ?: systemWifiEnabled
     val isBtOn = btOverride ?: (systemBtEnabled || bluetoothEndpoints.isNotEmpty())
     val connectedBtNames = rememberQuickConnectedBluetoothNames(
         active = visible,
