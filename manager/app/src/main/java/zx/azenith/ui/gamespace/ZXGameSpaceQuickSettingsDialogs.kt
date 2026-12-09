@@ -27,6 +27,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.provider.Settings
+import android.util.Xml
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +87,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFileInputStream
 import java.util.Locale
+import org.xmlpull.v1.XmlPullParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -265,23 +268,102 @@ private suspend fun readConnectedWifiSsid(): String? = withContext(Dispatchers.I
     }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
 }
 
+private data class SavedWifiCred(
+    val security: String,
+    val psk: String?
+)
+
+private val WIFI_CONFIG_STORE_PATHS = listOf(
+    "/data/misc/apexdata/com.android.wifi/WifiConfigStore.xml",
+    "/data/misc/wifi/WifiConfigStore.xml"
+)
+
+/**
+ * Looks up a saved network's security type and passphrase in memory from Android's
+ * WifiConfigStore.xml so `cmd wifi connect-network` can switch to it natively via WifiService.
+ * Never logs or persists the passphrase.
+ */
+private fun readSavedWifiCredentials(targetSsid: String): SavedWifiCred? {
+    for (path in WIFI_CONFIG_STORE_PATHS) {
+        val result = runCatching {
+            SuFileInputStream.open(path).use { stream ->
+                val parser = Xml.newPullParser()
+                parser.setInput(stream, "UTF-8")
+                var inWifiConfig = false
+                var curSsid: String? = null
+                var curPsk: String? = null
+                var curConfigKey: String? = null
+
+                var eventType = parser.eventType
+                while (eventType != XmlPullParser.END_DOCUMENT) {
+                    when (eventType) {
+                        XmlPullParser.START_TAG -> {
+                            when (parser.name) {
+                                "WifiConfiguration" -> {
+                                    inWifiConfig = true
+                                    curSsid = null
+                                    curPsk = null
+                                    curConfigKey = null
+                                }
+                                "string" -> if (inWifiConfig) {
+                                    when (parser.getAttributeValue(null, "name")) {
+                                        "SSID" -> curSsid = parser.nextText().trim().removeSurrounding("\"")
+                                        "PreSharedKey" -> curPsk = parser.nextText().trim().removeSurrounding("\"")
+                                        "ConfigKey" -> curConfigKey = parser.nextText().trim()
+                                    }
+                                }
+                            }
+                        }
+                        XmlPullParser.END_TAG -> {
+                            if (parser.name == "WifiConfiguration" && inWifiConfig) {
+                                inWifiConfig = false
+                                if (curSsid == targetSsid) {
+                                    val keyUpper = curConfigKey.orEmpty().uppercase(Locale.US)
+                                    val security = when {
+                                        keyUpper.endsWith("SAE") -> "wpa3"
+                                        keyUpper.endsWith("OWE") -> "owe"
+                                        keyUpper.endsWith("NONE") -> "open"
+                                        else -> "wpa2"
+                                    }
+                                    return@use SavedWifiCred(
+                                        security = security,
+                                        psk = curPsk?.takeIf { it.isNotEmpty() }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    eventType = parser.next()
+                }
+                null
+            }
+        }.getOrNull()
+        if (result != null) return result
+    }
+    return null
+}
+
 private suspend fun connectWifiEntry(entry: QuickWifiEntry) =
     withContext(Dispatchers.IO) {
         val quotedSsid = shellQuote(entry.ssid)
+        val saved = readSavedWifiCredentials(entry.ssid)
         when {
-            entry.networkId != null -> {
-                val wpa = Shell.cmd(
-                    "wpa_cli -i wlan0 enable_network ${entry.networkId} >/dev/null 2>&1; " +
-                        "wpa_cli -i wlan0 select_network ${entry.networkId} 2>&1"
-                ).exec()
-                if (!wpa.isSuccess || wpa.out.none { it.trim().equals("OK", ignoreCase = true) }) {
-                    if (!entry.isSecured) {
-                        Shell.cmd("cmd wifi connect-network $quotedSsid open >/dev/null 2>&1").submit()
-                    }
-                }
+            saved != null && (saved.security == "open" || saved.security == "owe") -> {
+                Shell.cmd("cmd wifi connect-network $quotedSsid ${saved.security} >/dev/null 2>&1").submit()
+            }
+            saved != null && !saved.psk.isNullOrEmpty() -> {
+                Shell.cmd(
+                    "cmd wifi connect-network $quotedSsid ${saved.security} ${shellQuote(saved.psk)} >/dev/null 2>&1"
+                ).submit()
             }
             !entry.isSecured -> {
                 Shell.cmd("cmd wifi connect-network $quotedSsid open >/dev/null 2>&1").submit()
+            }
+            entry.networkId != null -> {
+                Shell.cmd(
+                    "wpa_cli -i wlan0 enable_network ${entry.networkId} >/dev/null 2>&1; " +
+                        "wpa_cli -i wlan0 select_network ${entry.networkId} >/dev/null 2>&1"
+                ).submit()
             }
         }
     }
