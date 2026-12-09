@@ -373,7 +373,10 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             val btHeadline = when {
                                 !isBtOn -> stringResource(R.string.quick_settings_value_none)
                                 connectedBtNames.size == 1 -> connectedBtNames[0]
-                                connectedBtNames.size > 1 -> "${connectedBtNames[0]} +${connectedBtNames.size - 1}"
+                                connectedBtNames.size > 1 -> stringResource(
+                                    R.string.quick_settings_bt_connected_count,
+                                    connectedBtNames.size
+                                )
                                 else -> stringResource(R.string.quick_settings_value_active)
                             }
                             val toggleBluetooth = {
