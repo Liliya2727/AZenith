@@ -25,6 +25,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
+import android.net.wifi.WifiManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -394,21 +395,69 @@ internal fun QuickSettingsWifiDialog(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val wifiManager = remember(context) {
+        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    }
     var entries by remember { mutableStateOf<List<QuickWifiEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var isSettlingWifi by remember { mutableStateOf(false) }
+    var wasWifiOn by remember { mutableStateOf(isWifiOn) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var busySsid by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(visible, isWifiOn, connectedSsid, refreshTick) {
+    LaunchedEffect(visible, isWifiOn, refreshTick) {
         if (!visible) return@LaunchedEffect
         if (!isWifiOn) {
+            wasWifiOn = false
+            isSettlingWifi = false
             entries = emptyList()
             isLoading = false
             return@LaunchedEffect
         }
-        isLoading = true
-        entries = loadWifiEntries(connectedSsid)
-        isLoading = false
+        val justTurnedOn = !wasWifiOn
+        wasWifiOn = true
+        val radioNotReady = runCatching {
+            wifiManager?.wifiState != WifiManager.WIFI_STATE_ENABLED
+        }.getOrDefault(false)
+
+        if (justTurnedOn || radioNotReady) {
+            // Keep loading spinner visible and hide Available Networks while Wi-Fi radio settles.
+            isSettlingWifi = true
+            isLoading = true
+            entries = emptyList()
+
+            for (attempt in 0 until 20) {
+                val ready = runCatching {
+                    wifiManager?.wifiState == WifiManager.WIFI_STATE_ENABLED
+                }.getOrDefault(true)
+                if (ready) break
+                delay(300L)
+            }
+
+            withContext(Dispatchers.IO) {
+                Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+            }
+            delay(1800L)
+            var loaded = loadWifiEntries(connectedSsid)
+            if (loaded.isEmpty()) {
+                delay(1200L)
+                loaded = loadWifiEntries(connectedSsid)
+            }
+            entries = loaded
+            isSettlingWifi = false
+            isLoading = false
+        } else {
+            isLoading = entries.isEmpty()
+            entries = loadWifiEntries(connectedSsid)
+            isLoading = false
+        }
+    }
+
+    // Quietly refresh list when connected SSID changes after Wi-Fi has settled.
+    LaunchedEffect(connectedSsid) {
+        if (visible && isWifiOn && !isSettlingWifi) {
+            entries = loadWifiEntries(connectedSsid)
+        }
     }
 
     // Clear connecting state immediately once the target SSID reports connected.
@@ -441,14 +490,14 @@ internal fun QuickSettingsWifiDialog(
         }
     }
 
-    // Trigger a fresh hardware scan when the dialog opens so nearby APs and RSSI are up to date.
-    LaunchedEffect(visible, isWifiOn) {
-        if (!visible || !isWifiOn) return@LaunchedEffect
+    // Trigger a fresh hardware scan when opening while Wi-Fi is already enabled & settled.
+    LaunchedEffect(visible, isWifiOn, isSettlingWifi) {
+        if (!visible || !isWifiOn || isSettlingWifi) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
         }
         delay(1500L)
-        if (visible && isWifiOn) {
+        if (visible && isWifiOn && !isSettlingWifi) {
             entries = loadWifiEntries(connectedSsid)
         }
     }
@@ -545,7 +594,7 @@ internal fun QuickSettingsWifiDialog(
                         color = scheme.onSurfaceVariant
                     )
                 }
-            } else if (isLoading && entries.isEmpty()) {
+            } else if (isSettlingWifi || (isLoading && entries.isEmpty())) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
