@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import zx.azenith.ui.component.AZenithDialog
 import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
@@ -48,6 +51,7 @@ internal fun GameSpaceDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val context = LocalContext.current
+    val currentDensity by rememberUpdatedState(LocalDensity.current)
     val overlayToken = remember { Any() }
 
     DisposableEffect(visible, overlayToken) {
@@ -69,7 +73,10 @@ internal fun GameSpaceDialog(
     }
 
     RootAppDialog {
-        CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
+        CompositionLocalProvider(
+            LocalDensity provides currentDensity,
+            LocalGamepadFocusEnabled provides true
+        ) {
             AZenithDialog(
                 visible = visible,
                 onDismiss = handleDismiss,
