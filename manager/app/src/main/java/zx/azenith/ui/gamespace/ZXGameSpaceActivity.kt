@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.gamespace
 
+import zx.azenith.ui.sidepanel.ZXSidePanelService
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
