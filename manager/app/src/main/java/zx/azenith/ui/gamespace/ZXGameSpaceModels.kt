@@ -333,7 +333,8 @@ internal data class QuickNetworkState(
     val isCellular: Boolean,
     val isConnected: Boolean,
     val label: String,
-    val ip: String?
+    val ip: String?,
+    val revision: Int = 0
 )
 
 @Composable
@@ -344,22 +345,16 @@ internal fun rememberQuickNetworkState(connectivityManager: ConnectivityManager?
     DisposableEffect(connectivityManager) {
         if (connectivityManager == null) return@DisposableEffect onDispose {}
 
+        fun refresh() {
+            val nextRev = state.revision + 1
+            state = quickNetworkState(context, connectivityManager).copy(revision = nextRev)
+        }
+
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                state = quickNetworkState(context, connectivityManager)
-            }
-
-            override fun onLost(network: Network) {
-                state = quickNetworkState(context, connectivityManager)
-            }
-
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                state = quickNetworkState(context, connectivityManager)
-            }
-
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                state = quickNetworkState(context, connectivityManager)
-            }
+            override fun onAvailable(network: Network) = refresh()
+            override fun onLost(network: Network) = refresh()
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refresh()
         }
 
         runCatching { connectivityManager.registerDefaultNetworkCallback(callback) }
@@ -526,11 +521,12 @@ internal fun rememberQuickWifiEnabled(
 internal fun rememberQuickWifiSsid(
     active: Boolean,
     isWifiConnected: Boolean,
-    apiLabel: String
+    apiLabel: String,
+    refreshKey: Int = 0
 ): String? {
     var rootSsid by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(active, isWifiConnected, apiLabel) {
+    LaunchedEffect(active, isWifiConnected, apiLabel, refreshKey) {
         if (!active || !isWifiConnected) {
             if (!isWifiConnected) rootSsid = null
             return@LaunchedEffect

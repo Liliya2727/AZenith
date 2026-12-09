@@ -98,6 +98,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -170,11 +171,22 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     // Hardware status monitoring
     val network = rememberQuickNetworkState(connectivityManager)
     val systemWifiEnabled = rememberQuickWifiEnabled(context, refreshKey = visible)
+    var wifiSsidRefreshTick by remember { mutableIntStateOf(0) }
+    var wifiSsidOverride by remember { mutableStateOf<String?>(null) }
     val resolvedWifiSsid = rememberQuickWifiSsid(
         active = visible,
         isWifiConnected = systemWifiEnabled && network.isWifi,
-        apiLabel = network.label
+        apiLabel = network.label,
+        refreshKey = network.revision + wifiSsidRefreshTick
     )
+    LaunchedEffect(resolvedWifiSsid, systemWifiEnabled) {
+        if (!systemWifiEnabled) {
+            wifiSsidOverride = null
+        } else if (resolvedWifiSsid != null && resolvedWifiSsid == wifiSsidOverride) {
+            wifiSsidOverride = null
+        }
+    }
+    val activeWifiSsid = wifiSsidOverride ?: resolvedWifiSsid
     val bluetoothEndpoints = rememberQuickBluetoothEndpoints(audioManager, bluetoothManager)
     val systemBtEnabled = rememberQuickBluetoothEnabled(context, bluetoothManager)
     val inputDevices = rememberQuickInputDevices(inputManager)
@@ -377,7 +389,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 else -> stringResource(R.string.quick_settings_net_wifi)
                             }
                             val netHeadline = when {
-                                network.isWifi && isWifiOn -> resolvedWifiSsid ?: network.label
+                                network.isWifi && isWifiOn -> activeWifiSsid ?: network.label
                                 isWifiOn -> stringResource(R.string.quick_settings_value_active)
                                 network.isCellular -> network.label
                                 else -> stringResource(R.string.quick_settings_offline)
@@ -556,8 +568,12 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     QuickSettingsWifiDialog(
         visible = showWifiDialog,
         isWifiOn = isWifiOn,
-        connectedSsid = if (network.isWifi) (resolvedWifiSsid ?: network.label) else null,
+        connectedSsid = if (isWifiOn && network.isWifi) (activeWifiSsid ?: network.label) else null,
         onToggleWifi = setWifiEnabled,
+        onWifiConnected = { ssid ->
+            wifiSsidOverride = ssid
+            wifiSsidRefreshTick++
+        },
         onDismiss = { showWifiDialog = false },
         sharedKey = wifiDialogSharedKey
     )

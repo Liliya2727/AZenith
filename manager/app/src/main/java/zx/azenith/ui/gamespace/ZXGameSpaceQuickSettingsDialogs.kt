@@ -146,9 +146,10 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
         }
     }
 
-    // 2. Read live connected SSID + RSSI + Frequency directly from `cmd wifi status`.
+    // 2. Read live connected SSID + RSSI + Frequency directly from `cmd wifi status` FIRST
+    // so a stale `connectedSsid` parameter can never shadow a freshly switched network.
     val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
-    var liveConnectedSsid = connectedSsid?.takeIf { it.isNotBlank() && it != "Wi-Fi" && it != "<unknown ssid>" }
+    var liveConnectedSsid: String? = null
     var liveConnectedRssi: Int? = null
     var liveConnectedFreq: Int? = null
     for (line in statusOut) {
@@ -167,6 +168,9 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
                 ?.takeIf { it in 2400..7200 }
                 ?.let { liveConnectedFreq = it }
         }
+    }
+    if (liveConnectedSsid == null) {
+        liveConnectedSsid = connectedSsid?.takeIf { it.isNotBlank() && it != "Wi-Fi" && it != "<unknown ssid>" }
     }
 
     // 3. Parse ONLY actually nearby / in-range networks from live scan results.
@@ -471,6 +475,7 @@ internal fun QuickSettingsWifiDialog(
     isWifiOn: Boolean,
     connectedSsid: String?,
     onToggleWifi: (Boolean) -> Unit,
+    onWifiConnected: (String) -> Unit = {},
     onDismiss: () -> Unit,
     sharedKey: String
 ) {
@@ -526,11 +531,14 @@ internal fun QuickSettingsWifiDialog(
                 loaded = loadWifiEntries(connectedSsid)
             }
             entries = loaded
+            loaded.firstOrNull { it.isConnected }?.let { onWifiConnected(it.ssid) }
             isSettlingWifi = false
             isLoading = false
         } else {
             isLoading = entries.isEmpty()
-            entries = loadWifiEntries(connectedSsid)
+            val loaded = loadWifiEntries(connectedSsid)
+            entries = loaded
+            loaded.firstOrNull { it.isConnected }?.let { onWifiConnected(it.ssid) }
             isLoading = false
         }
     }
@@ -561,6 +569,7 @@ internal fun QuickSettingsWifiDialog(
                 val live = readConnectedWifiSsid()
                 if (live == entry.ssid) {
                     entries = loadWifiEntries(live)
+                    onWifiConnected(live)
                     busySsid = null
                     break
                 }
