@@ -255,10 +255,10 @@ class MainActivity : ComponentActivity() {
 
         val shouldAutoLaunchGameSpace = false
 
-        if (zx.azenith.ui.gamespace.ZXSidePanelService.isForceSidepanelEnabled() &&
-            !zx.azenith.ui.gamespace.ZXSidePanelService.isServiceActive
+        if (zx.azenith.ui.sidepanel.ZXSidePanelService.isForceSidepanelEnabled() &&
+            !zx.azenith.ui.sidepanel.ZXSidePanelService.isServiceActive
         ) {
-            zx.azenith.ui.gamespace.ZXSidePanelService.show(this)
+            zx.azenith.ui.sidepanel.ZXSidePanelService.show(this)
         }
 
         setContent {
@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
         // GameSpace is a separate Activity that rebinds sendKey to its own window;
         // take it back when the manager comes to the foreground again.
         wireGamepadDirectionRepeat()
-        zx.azenith.ui.gamespace.ZXSidePanelService.hide(this)
+        zx.azenith.ui.sidepanel.ZXSidePanelService.hide(this)
         if (isStandingByForGameSpace) {
             isStandingByForGameSpace = false
         }
