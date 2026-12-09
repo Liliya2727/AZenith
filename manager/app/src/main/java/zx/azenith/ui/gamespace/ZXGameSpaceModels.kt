@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.SwapVerticalCircle
 import androidx.compose.material.icons.rounded.ThermostatAuto
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.WebStories
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -129,6 +130,7 @@ internal enum class SettingsSidebarTab(
 ) {
     General(R.string.gamespace_settings_general, Icons.Rounded.Tune),
     Tweaks(R.string.nav_tweaks, Icons.Rounded.Bolt),
+    Sidepanel(R.string.sidepanels_title, Icons.Rounded.ViewSidebar),
     Appearance(R.string.appearance, Icons.Rounded.Palette),
     Audio(R.string.section_audio, Icons.AutoMirrored.Rounded.VolumeUp),
     About(R.string.section_about, Icons.Rounded.Info)
@@ -259,6 +261,14 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
         summaryText = "HWUI graphics compositing backend",
         tab = SettingsSidebarTab.Tweaks,
         icon = Icons.Rounded.SettingsSuggest
+    ),
+
+    // Sidepanel
+    SettingsSearchItem(
+        titleRes = R.string.sidepanels_title,
+        summaryText = "Customize Side Panel dock position, swipe sensitivity, and edge bar length",
+        tab = SettingsSidebarTab.Sidepanel,
+        icon = Icons.Rounded.ViewSidebar
     ),
 
     // Appearance

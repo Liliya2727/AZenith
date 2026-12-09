@@ -127,6 +127,7 @@ import zx.azenith.ui.gamespace.settings.SettingsAboutPane
 import zx.azenith.ui.gamespace.settings.SettingsAppearancePane
 import zx.azenith.ui.gamespace.settings.SettingsAudioPane
 import zx.azenith.ui.gamespace.settings.SettingsGeneralPane
+import zx.azenith.ui.gamespace.settings.SettingsSidepanelPane
 import zx.azenith.ui.gamespace.settings.SettingsTweaksPane
 import zx.azenith.ui.util.AudioUtil
 
@@ -686,6 +687,7 @@ internal fun ZXGameSpaceSettingsStage(
                                 refreshHz = refreshHz,
                                 onApplyProfile = onApplyProfile
                             )
+                            SettingsSidebarTab.Sidepanel -> SettingsSidepanelPane()
                             SettingsSidebarTab.Appearance -> SettingsAppearancePane()
                             SettingsSidebarTab.Audio -> SettingsAudioPane()
                             SettingsSidebarTab.About -> SettingsAboutPane(
