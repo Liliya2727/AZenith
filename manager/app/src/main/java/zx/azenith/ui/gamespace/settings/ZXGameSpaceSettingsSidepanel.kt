@@ -121,7 +121,7 @@ internal fun SettingsSidepanelPane(
                 color = scheme.onSurface
             )
             Text(
-                text = "Customize Side Panel dock position, swipe sensitivity, and edge bar length",
+                text = stringResource(R.string.sidepanel_settings_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
@@ -148,7 +148,7 @@ internal fun SettingsSidepanelPane(
 }
 
 @Composable
-private fun CustomizeSidePanelSection(
+internal fun CustomizeSidePanelSection(
     sidePanelSide: String,
     initialSensitivity: Int,
     initialLength: Int,
@@ -194,12 +194,12 @@ private fun CustomizeSidePanelSection(
                     }
                     Column {
                         Text(
-                            text = "Customize Side Panel",
+                            text = stringResource(R.string.sidepanel_customize_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Floating pull-out bar pinned to screen edge when launching an app",
+                            text = stringResource(R.string.sidepanel_customize_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -227,7 +227,7 @@ private fun CustomizeSidePanelSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Pinned Edge Position",
+                            text = stringResource(R.string.sidepanel_edge_position),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
@@ -239,8 +239,8 @@ private fun CustomizeSidePanelSection(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         val sideOptions = listOf(
-                            "left" to "Left Side",
-                            "right" to "Right Side"
+                            "left" to stringResource(R.string.sidepanel_side_left),
+                            "right" to stringResource(R.string.sidepanel_side_right)
                         )
                         sideOptions.forEach { (sideKey, title) ->
                             val selected = sidePanelSide == sideKey
@@ -348,7 +348,7 @@ private fun CustomizeSidePanelSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Swipe-In Sensitivity",
+                            text = stringResource(R.string.sidepanel_sensitivity),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
@@ -377,9 +377,9 @@ private fun CustomizeSidePanelSection(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val presets = listOf(
-                                    "Less Sensitive" to 35,
-                                    "Balanced" to 65,
-                                    "More Sensitive" to 90
+                                    stringResource(R.string.sidepanel_sens_less) to 35,
+                                    stringResource(R.string.sidepanel_sens_balanced) to 65,
+                                    stringResource(R.string.sidepanel_sens_more) to 90
                                 )
                                 presets.forEach { (label, targetVal) ->
                                     val selected = when (targetVal) {
@@ -467,7 +467,7 @@ private fun CustomizeSidePanelSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Edge Bar Length",
+                        text = stringResource(R.string.sidepanel_edge_length),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -494,9 +494,9 @@ private fun CustomizeSidePanelSection(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             val lengthPresets = listOf(
-                                "Compact" to 30,
-                                "Balanced" to 50,
-                                "Long" to 80
+                                stringResource(R.string.sidepanel_length_compact) to 30,
+                                stringResource(R.string.sidepanel_length_balanced) to 50,
+                                stringResource(R.string.sidepanel_length_long) to 80
                             )
                             lengthPresets.forEach { (label, targetVal) ->
                                 val selected = when (targetVal) {
