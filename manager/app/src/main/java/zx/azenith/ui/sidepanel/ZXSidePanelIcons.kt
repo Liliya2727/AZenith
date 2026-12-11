@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package zx.azenith.ui.gamespace
+package zx.azenith.ui.sidepanel
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType

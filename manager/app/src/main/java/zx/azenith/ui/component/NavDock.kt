@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -225,14 +228,20 @@ fun NavDock(
     // not be shoved upward by a keyboard.
     val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
+    val endInset = safeInsets.asPaddingValues()
+        .calculateEndPadding(LocalLayoutDirection.current)
     // The panel animates its own width, and the value is deliberately kept as a State
     // rather than read here: it is read in the layout block below, so a frame of the
     // animation invalidates layout alone. Reading it in this body would recompose the
     // panel's whole subtree -- rows, labels, actions -- sixty times a second.
     //
+    // Adding endInset lets the dock's surface/blur extend edge-to-edge behind a
+    // transparent 3-button navigation bar (or end cutout) while the inner content
+    // padded by windowInsetsPadding(safeInsets) keeps its full usable width.
+    //
     // M3 expressive's spatial spec is the bouncy one; the effects spec is for colour.
     val panelWidth = animateDpAsState(
-        targetValue = if (expanded) NAV_DOCK_WIDTH * scale else NAV_DOCK_HANDLE_WIDTH,
+        targetValue = (if (expanded) NAV_DOCK_WIDTH * scale else NAV_DOCK_HANDLE_WIDTH) + endInset,
         animationSpec = MotionScheme.expressive().defaultSpatialSpec(),
         label = "dockWidth"
     )

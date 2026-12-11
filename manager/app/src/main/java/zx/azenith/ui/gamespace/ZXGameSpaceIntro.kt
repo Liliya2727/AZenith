@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -18,788 +18,535 @@
 
 package zx.azenith.ui.gamespace
 
-import androidx.compose.animation.AnimatedContent
+import android.content.Context
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.toPath
-import androidx.graphics.shapes.Morph
-import androidx.graphics.shapes.RoundedPolygon
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.R
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import zx.azenith.ui.util.SoundEffectsState
 
-/** Total length of the Game Space expressive intro animation (5000ms). */
-const val GAME_SPACE_INTRO_MS = 5000
+/** Total pre-morph intro duration (7000ms). */
+const val GAME_SPACE_INTRO_MS = 7000
 
-/** How long 'Ready' is held after a skip before the exit fade starts. */
-private const val GAME_SPACE_SKIP_HOLD_MS = 650L
-
-private const val GAME_SPACE_SKIP_BURST_MS = 520
-
-/** Past the burst expansion curve (0.22) but short of the particle fade-out at 0.85. */
-private const val GAME_SPACE_SKIP_BURST_PROGRESS = 0.62f
-
-private val BOOT_STAGES = listOf(
-    R.string.gamespace_boot_link,
-    R.string.gamespace_boot_scan,
-    R.string.gamespace_boot_tune,
-    R.string.gamespace_boot_ready,
+/** Bundled Roboto Bold font so the AZenith wordmark looks identical across all ROMs and devices. */
+internal val WordmarkRobotoBold = FontFamily(
+    Font(R.font.roboto_bold, FontWeight.Bold)
 )
 
+internal const val WAVE_RESTING_OPACITY = 0.72f
+private const val INITIAL_BLACK_HOLD_MS = 700L
+private const val WAVE_FADE_IN_MS = 500
+private const val WAVE_MAX_OPACITY = 0.85f
+private const val WAVE_FADE_OUT_MS = 420
+private const val DARK_VEIL_START_DELAY_MS = 2000L
+private const val DARK_VEIL_FADE_END_MS = 6500L
+private const val DARK_VEIL_FADE_MS = (DARK_VEIL_FADE_END_MS - DARK_VEIL_START_DELAY_MS).toInt()
+private const val DARK_VEIL_HOLD_OPACITY = 0.30f
+private const val SCRIM_REVEAL_START_MS = 6800L
+private const val SCRIM_REVEAL_MS = 880
+private const val DARK_VEIL_HANDOFF_MS = 400
+private const val WORDMARK_START_DELAY_MS = 2000L
+private const val WORDMARK_REVEAL_MS = 2200
+private const val WORDMARK_FOCUS_BLUR_DP = 7f
+private const val WORDMARK_BLOOM_BLUR_DP = 12f
+private val WordmarkFluidEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+private const val WORDMARK_MORPH_MS = 520
+private const val BACKDROP_REVEAL_MS = 680
+private const val PARTICLE_SCATTER_MS = 760
+private const val RIBBON_DELAY_MS = 120L
+private const val CHROME_DELAY_MS = 340L
+private const val CHROME_REVEAL_MS = 380
+
 /**
- * Material 3 Expressive Intro Screen:
- * - 5-second choreographed sequence displaying each boot stage clearly.
- * - Mascot silhouette drops and settles in at the start.
- * - Dynamic RNG explosion triggers exclusively upon reaching the final 'Ready' stage.
- * - Particles burst with high visibility, random morphing, continuous spin, and outline shapes.
- * - Lingers for 1s at 'Ready' before cleanly fading and transitioning off screen.
+ * Shared choreography state between [ZXGameSpaceIntro] and the Hub underneath.
+ *
+ * All animated channels are [Animatable]s read inside `graphicsLayer` lambdas so the
+ * layered reveal runs at full frame rate with zero per-frame recomposition.
+ */
+@Stable
+internal class IntroRevealState {
+    /** Exact window bounds of `HomeWordmark`'s "AZenith" text for pixel-accurate morphing. */
+    var homeWordmarkBounds: Rect? by mutableStateOf(null)
+
+    /** Hides `HomeWordmark`'s text while the intro overlay owns the morphing wordmark. */
+    var hideHomeWordmarkText: Boolean by mutableStateOf(true)
+
+    /** 0f = full-bright intro wallpaper (UI scrim hidden), 1f = Hub UI dimming scrim active. */
+    val scrimProgress = Animatable(0f)
+
+    /** 1f = full-black intro veil over Dynamic Waves Only gradient, 0f = clear. */
+    val darkVeilAlpha = Animatable(1f)
+
+    /** Opacity of the continuous backdrop wave in Dynamic Waves Only mode (0f -> 0.85f -> 0.72f). */
+    val sharedWaveAlpha = Animatable(0f)
+
+    /** 0f = zoomed 1.03x + subtly blurred (or wave close in Dynamic Waves Only), 1f = resting. */
+    val backdropProgress = Animatable(0f)
+
+    /** 0f = hidden at screen center (scaled down), 1f = settled at normal resting ribbon position. */
+    val ribbonProgress = Animatable(0f)
+
+    /** 0f = hidden (scale 0.9, alpha 0), 1f = fully visible (scale 1.0, alpha 1.0). */
+    val chromeProgress = Animatable(0f)
+
+    suspend fun snapCompleted() {
+        hideHomeWordmarkText = false
+        scrimProgress.snapTo(1f)
+        darkVeilAlpha.snapTo(0f)
+        sharedWaveAlpha.snapTo(WAVE_RESTING_OPACITY)
+        backdropProgress.snapTo(1f)
+        ribbonProgress.snapTo(1f)
+        chromeProgress.snapTo(1f)
+    }
+}
+
+internal val LocalIntroRevealState = staticCompositionLocalOf<IntroRevealState?> { null }
+
+/**
+ * Revamped PS3-XMB-inspired Game Space Intro:
+ * 1. `0s..3s`: "AZenith" wordmark fades in slowly at center on a pitch-black screen while
+ *    `R.raw.startup` plays.
+ * 2. `0s..5s`: Silky PS3 XMB wave ribbon fades in slowly up to 85% opacity with gentle drifting
+ *    particles, while the dark backdrop slowly eases from 100% down to 85% opacity.
+ * 3. `5s`: The wordmark morphs directly into `HomeWordmark`'s exact position/size, the dark
+ *    backdrop & wave fade out quickly, the particles scatter outward, the wallpaper un-zooms
+ *    from blur (`1.03x -> 1.00x`), the Game Ribbon rises from center, and the Hub UI spawns.
  */
 @Composable
 fun ZXGameSpaceIntro(
     onTransitionStart: () -> Unit = {},
     onFinished: () -> Unit
 ) {
+    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
-    var stageIndex by remember { mutableIntStateOf(0) }
-    var handedOff by remember { mutableStateOf(false) }
-    var skipRequested by remember { mutableStateOf(false) }
+    val reveal = LocalIntroRevealState.current
+    val dynamicWavesOnly = remember {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
+    }
 
-    val progress = remember { Animatable(0f) }
-    val exitProgress = remember { Animatable(0f) }
+    var introWordmarkBounds by remember { mutableStateOf<Rect?>(null) }
+    val introCompletedNormally = remember { BooleanArray(1) }
 
-    // Silhouette spring physics: initially collapsed, springs and bounces in place at 'Ready'
-    val logoScale = remember { Animatable(0.2f) }
-    val logoAlpha = remember { Animatable(0f) }
+    // Start startup.ogg immediately at 0ms and let it play through its full 9s duration
+    // even after ZXGameSpaceIntro unmounts at ~5.76s; onDispose only stops it on early exit.
+    val startupPlayer = remember {
+        if (SoundEffectsState.enabled.value) {
+            runCatching {
+                val vol = (SoundEffectsState.volume.intValue / 100f).coerceIn(0f, 1f)
+                if (vol <= 0f) return@runCatching null
+                val afd = context.resources.openRawResourceFd(R.raw.startup)
+                MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    afd.close()
+                    setVolume(vol, vol)
+                    setOnCompletionListener { mp ->
+                        runCatching { mp.release() }
+                    }
+                    setOnErrorListener { mp, _, _ ->
+                        runCatching { mp.release() }
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
 
-    // Exploding Material 3 shapes burst
-    val explosionProgress = remember { Animatable(0f) }
-
-    val startExit = {
-        if (!handedOff) {
-            handedOff = true
-            onTransitionStart()
-            scope.launch {
-                exitProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-                )
-                onFinished()
+    DisposableEffect(startupPlayer) {
+        onDispose {
+            val player = startupPlayer ?: return@onDispose
+            if (!introCompletedNormally[0] || !runCatching { player.isPlaying }.getOrDefault(false)) {
+                runCatching {
+                    if (player.isPlaying) player.stop()
+                    player.release()
+                }
             }
         }
     }
 
-    LaunchedEffect(skipRequested) {
-        // Skipping lands on 'Ready' first: the loader morphs into the logo and bursts,
-        // instead of the whole screen fading out mid-load.
-        if (skipRequested) {
-            val fresh = stageIndex < BOOT_STAGES.lastIndex
-            stageIndex = BOOT_STAGES.lastIndex
-            runCatching { progress.snapTo(1f) }
+    val wordmark = stringResource(R.string.app_name)
 
-            if (fresh) {
+    val wordmarkAlpha = remember { Animatable(1f) }
+    val wordmarkReveal = remember { Animatable(0f) }
+    val waveAlpha = remember { Animatable(0f) }
+    val waveTime = remember { Animatable(0f) }
+    val particleScatter = remember { Animatable(0f) }
+
+    val darkBgAlpha = remember { Animatable(1f) }
+    val morphProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        val activeDarkVeil = if (dynamicWavesOnly && reveal != null) reveal.darkVeilAlpha else darkBgAlpha
+        val activeWaveAlpha = if (dynamicWavesOnly && reveal != null) reveal.sharedWaveAlpha else waveAlpha
+
+        // Schedule the UI scrim fade-in + final veil handoff at t = 4800ms so it begins
+        // smoothly 200ms before Phase 2 without delaying Phase 2's 5000ms start.
+        launch {
+            delay(SCRIM_REVEAL_START_MS)
+            launch {
+                activeDarkVeil.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = DARK_VEIL_HANDOFF_MS, easing = FastOutSlowInEasing)
+                )
+            }
+            if (reveal != null) {
                 launch {
-                    logoAlpha.animateTo(1f, tween(200, easing = LinearEasing))
+                    reveal.scrimProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = SCRIM_REVEAL_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        }
+
+        // Phase 1 (0ms..5000ms):
+        // - 0..700ms: full pitch-black hold before any animation starts
+        // - 700..1200ms: wave fades in smoothly (500ms) while black screen holds at 100% until 1100ms
+        // - 1100ms: dark veil begins fading 100% -> 30% (until 4500ms) and wordmark starts
+        //   overlapping staggered typewriter reveal (next char begins at 50% of previous fade)
+        // - 4800ms: UI scrim starts fading in smoothly (scheduled above)
+        coroutineScope {
+            launch {
+                delay(INITIAL_BLACK_HOLD_MS)
+                launch {
+                    activeWaveAlpha.animateTo(
+                        targetValue = WAVE_MAX_OPACITY,
+                        animationSpec = tween(durationMillis = WAVE_FADE_IN_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                if (!dynamicWavesOnly) {
+                    launch {
+                        val activeMs = (GAME_SPACE_INTRO_MS - INITIAL_BLACK_HOLD_MS).toInt()
+                        waveTime.animateTo(
+                            targetValue = activeMs / 1000f,
+                            animationSpec = tween(durationMillis = activeMs, easing = LinearEasing)
+                        )
+                    }
+                }
+            }
+            launch {
+                delay(DARK_VEIL_START_DELAY_MS)
+                activeDarkVeil.animateTo(
+                    targetValue = DARK_VEIL_HOLD_OPACITY,
+                    animationSpec = tween(durationMillis = DARK_VEIL_FADE_MS, easing = LinearEasing)
+                )
+            }
+            // Single fluid wordmark reveal (2000..4200ms): unified light-glide, focus-pull,
+            // and sine-bell bloom halo moving together as one continuous breath.
+            launch {
+                delay(WORDMARK_START_DELAY_MS)
+                wordmarkReveal.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = WORDMARK_REVEAL_MS, easing = WordmarkFluidEasing)
+                )
+            }
+            if (dynamicWavesOnly) {
+                // Keep Phase 1 anchored to exactly GAME_SPACE_INTRO_MS when backdrop drives waveTime
+                launch { delay(GAME_SPACE_INTRO_MS.toLong()) }
+            }
+        }
+
+        // Phase 2 (t = 5s):
+        // - Normal mode: morph wordmark + scatter particles + fade wave out + un-zoom/un-blur wallpaper
+        // - Dynamic Waves Only mode: keep the single continuous wave alive and gently pull it back
+        //   via backdropProgress while settling its opacity from 0.85 -> 0.72.
+        onTransitionStart()
+        coroutineScope {
+            if (dynamicWavesOnly) {
+                launch {
+                    activeWaveAlpha.animateTo(
+                        targetValue = WAVE_RESTING_OPACITY,
+                        animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            } else {
+                launch {
+                    waveTime.animateTo(
+                        targetValue = waveTime.value + 0.8f,
+                        animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = LinearEasing)
+                    )
                 }
                 launch {
-                    logoScale.snapTo(0.25f)
-                    logoScale.animateTo(
+                    activeWaveAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = WAVE_FADE_OUT_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    particleScatter.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = PARTICLE_SCATTER_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+            launch {
+                morphProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = WORDMARK_MORPH_MS, easing = FastOutSlowInEasing)
+                )
+                reveal?.hideHomeWordmarkText = false
+                wordmarkAlpha.snapTo(0f)
+            }
+            if (reveal != null) {
+                launch {
+                    reveal.backdropProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = BACKDROP_REVEAL_MS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launch {
+                    delay(RIBBON_DELAY_MS)
+                    reveal.ribbonProgress.animateTo(
                         targetValue = 1f,
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                            dampingRatio = 0.78f,
+                            stiffness = 240f
                         )
                     )
                 }
                 launch {
-                    explosionProgress.animateTo(
-                        targetValue = GAME_SPACE_SKIP_BURST_PROGRESS,
-                        animationSpec = tween(GAME_SPACE_SKIP_BURST_MS, easing = LinearEasing)
+                    delay(CHROME_DELAY_MS)
+                    reveal.chromeProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = CHROME_REVEAL_MS, easing = FastOutSlowInEasing)
                     )
                 }
-
-                delay(GAME_SPACE_SKIP_HOLD_MS)
             }
-
-            startExit()
-            return@LaunchedEffect
         }
 
-        // Linear overall progress progression (0 to 1 over 5s)
-        launch {
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = GAME_SPACE_INTRO_MS, easing = LinearEasing)
-            )
-        }
-
-        // 4 Boot Stages across 5s timeline:
-        // Stage 0: 0ms -> 1000ms (Link)
-        // Stage 1: 1000ms -> 2100ms (Scan)
-        // Stage 2: 2100ms -> 3200ms (Tune)
-        // Stage 3: 3200ms -> 5000ms (Ready) -> morphs from loader to bouncing silhouette + explosion
-        delay(1000)
-        stageIndex = 1
-        delay(1100)
-        stageIndex = 2
-        delay(1100)
-        stageIndex = 3
-
-        // Upon reaching 'Ready': spring bounce animation in place for app silhouette
-        launch {
-            logoAlpha.animateTo(1f, tween(200, easing = LinearEasing))
-        }
-        launch {
-            logoScale.snapTo(0.25f)
-            logoScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-
-        // Explode Material 3 shapes only upon reaching the 'Ready' stage
-        launch {
-            explosionProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 1800, easing = LinearEasing)
-            )
-        }
-
-        // Linger on 'Ready' for 1 second before starting clean exit transition
-        delay(1000)
-        startExit()
+        reveal?.snapCompleted()
+        introCompletedNormally[0] = true
+        onFinished()
     }
 
-    val exitVal = exitProgress.value
-    val exitAlpha = (1f - exitVal * 1.3f).coerceIn(0f, 1f)
-    val exitTranslationDown = 32f * exitVal
-    val exitScale = 1f + 0.26f * exitVal
+    val primaryGlow = scheme.primary
+    val tertiaryGlow = scheme.tertiary
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(scheme.surface.copy(alpha = (1f - exitVal).coerceIn(0f, 1f)))
             .pointerInput(Unit) {
-                detectTapGestures { skipRequested = true }
+                // Consume all touches while the intro runs so tapping cannot skip or leak through.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    }
+                }
             },
         contentAlignment = Alignment.Center
     ) {
-        // Exploding Material 3 shapes burst from the center impact point
-        if (explosionProgress.value > 0f) {
-            Material3ImpactExplosion(
-                progress = explosionProgress.value,
-                exitAlpha = exitAlpha
+        if (!dynamicWavesOnly) {
+            // Dark veil: eases from 100% down to 30% during intro, then hands off to UI scrim at 4800ms.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = darkBgAlpha.value }
+                    .background(Color.Black)
+            )
+
+            // PS3 XMB silky wave ribbon (`coldboot1` preset) + additive sparkle particles that scatter at 7s.
+            ZXGameSpaceWaves(
+                waveTime = { waveTime.value },
+                modifier = Modifier.fillMaxSize(),
+                primaryColor = primaryGlow,
+                tertiaryColor = tertiaryGlow,
+                waveAlpha = { waveAlpha.value },
+                particleScatter = { particleScatter.value },
+                hubMorph = { 0f },
+                maxWaveOpacity = WAVE_MAX_OPACITY
             )
         }
 
-        Column(
+        // Centered "AZenith" wordmark: single continuous fluid reveal (2000..4200ms) combining
+        // soft focus-pull (1.06x -> 1.00x, 7dp -> 0dp blur, +6dp -> 0dp drift), wide left-to-right
+        // light glide, and gentle sine-bell bloom halo; then morphs at 7s into HomeWordmark.
+        val m = morphProgress.value
+        val textColor = lerp(Color.White, scheme.onSurface, m)
+        val wordmarkStyle = MaterialTheme.typography.displayLarge.copy(
+            fontFamily = WordmarkRobotoBold,
+            fontSize = 46.sp,
+            lineHeight = 48.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-1.0).sp
+        )
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 48.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .onGloballyPositioned { coords ->
+                    if (morphProgress.value < 0.001f) {
+                        introWordmarkBounds = coords.boundsInWindow()
+                    }
+                }
+                .graphicsLayer {
+                    val rev = wordmarkReveal.value
+                    val progress = morphProgress.value
+                    val start = introWordmarkBounds
+                    val target = reveal?.homeWordmarkBounds
+                    var tx = 0f
+                    var ty = 0f
+                    var morphScale = 1f
+                    if (start != null && target != null && start.width > 1f && start.height > 1f) {
+                        val scaleXRatio = target.width / start.width
+                        val scaleYRatio = target.height / start.height
+                        val targetScale = ((scaleXRatio + scaleYRatio) * 0.5f).coerceIn(0.35f, 1.5f)
+                        morphScale = 1f + (targetScale - 1f) * progress
+                        tx = (target.center.x - start.center.x) * progress
+                        ty = (target.center.y - start.center.y) * progress
+                    } else if (progress > 0f) {
+                        // Graceful fallback if target bounds aren't measured yet.
+                        morphScale = 1f - 0.22f * progress
+                        alpha = wordmarkAlpha.value * (1f - progress)
+                    }
+                    // Organic focus-pull settle (1.06x -> 1.00x) + gentle 6dp upward float
+                    val focusScale = 1f + 0.06f * (1f - rev)
+                    val driftY = 6.dp.toPx() * (1f - rev) * (1f - progress)
+                    val totalScale = morphScale * focusScale
+                    scaleX = totalScale
+                    scaleY = totalScale
+                    translationX = tx
+                    translationY = ty + driftY
+                    if (start != null && target != null) {
+                        alpha = wordmarkAlpha.value
+                    }
+                }
         ) {
-            Spacer(Modifier.height(8.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                // Morphing Material 3 loading animation during stages 0..2;
-                // Morphs and springs the app silhouette into place on stage 3 (Ready)
-                Box(
-                    modifier = Modifier.size(92.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedContent(
-                        targetState = stageIndex >= 3,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = tween(220)) + scaleIn(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                initialScale = 0.25f
-                            )).togetherWith(
-                                fadeOut(animationSpec = tween(160)) + scaleOut(
-                                    animationSpec = tween(160, easing = FastOutSlowInEasing),
-                                    targetScale = 1.3f
-                                )
-                            )
-                        },
-                        label = "LoaderToSilhouetteMorph"
-                    ) { isReady ->
-                        if (!isReady) {
-                            Material3ExpressiveLoader(
-                                stageIndex = stageIndex,
-                                exitAlpha = exitAlpha
-                            )
+            // Primary wordmark: focus-pull blur (7dp -> 0dp) + wide smooth left-to-right light glide
+            Text(
+                text = wordmark,
+                style = wordmarkStyle,
+                color = textColor,
+                maxLines = 1,
+                modifier = Modifier
+                    .graphicsLayer {
+                        val rev = wordmarkReveal.value
+                        compositingStrategy = if (rev < 0.999f) {
+                            CompositingStrategy.Offscreen
                         } else {
-                            Image(
-                                painter = painterResource(R.drawable.ic_launcher_monochrome),
-                                contentDescription = null,
-                                colorFilter = ColorFilter.tint(scheme.primary),
-                                modifier = Modifier
-                                    .size(92.dp)
-                                    .graphicsLayer {
-                                        val totalScale = logoScale.value * exitScale
-                                        scaleX = totalScale
-                                        scaleY = totalScale
-                                        alpha = logoAlpha.value * exitAlpha
-                                    }
+                            CompositingStrategy.Auto
+                        }
+                        val focusBlurDp = (1f - rev) * (1f - rev) * WORDMARK_FOCUS_BLUR_DP
+                        renderEffect = if (focusBlurDp > 0.1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = focusBlurDp * density
+                            AndroidRenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                Shader.TileMode.DECAL
+                            ).asComposeRenderEffect()
+                        } else {
+                            null
+                        }
+                    }
+                    .drawWithContent {
+                        val rev = wordmarkReveal.value
+                        if (rev <= 0.001f) return@drawWithContent
+                        drawContent()
+                        if (rev < 0.999f) {
+                            val cx = size.width * (-0.20f + 0.75f * rev)
+                            val cy = size.height * 0.45f
+                            val radius = (size.width * (0.45f + 1.45f * rev)).coerceAtLeast(1f)
+                            val peakAlpha = (rev * 1.35f).coerceIn(0f, 1f)
+                            val midAlpha = (rev * rev * 1.15f).coerceIn(0f, 1f)
+                            val edgeAlpha = (rev * rev * rev).coerceIn(0f, 1f)
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.00f to Color.Black.copy(alpha = peakAlpha),
+                                        0.52f to Color.Black.copy(alpha = midAlpha),
+                                        1.00f to Color.Black.copy(alpha = edgeAlpha)
+                                    ),
+                                    center = Offset(cx, cy),
+                                    radius = radius
+                                ),
+                                blendMode = BlendMode.DstIn
                             )
                         }
                     }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                ExpressiveWordmark(
-                    stageIndex = stageIndex,
-                    exitTranslationY = exitTranslationDown,
-                    exitAlpha = exitAlpha
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                ExpressiveModeBadge(
-                    stageIndex = stageIndex,
-                    exitTranslationY = exitTranslationDown,
-                    exitAlpha = exitAlpha
-                )
-            }
-
-            ExpressiveStageTracker(
-                stageIndex = stageIndex,
-                progress = progress.value,
-                exitTranslationY = exitTranslationDown * 1.2f,
-                exitAlpha = exitAlpha
-            )
-        }
-    }
-}
-
-/**
- * Material 3 Expressive loading animation shown on boot stages prior to 'Ready':
- * - Dynamic stage-responsive morphing between Material 3 RoundedPolygons.
- * - Continuous dual-phase rotation: forward morph shape + reverse orbital dashed ring.
- * - Gentle breathing scale pulse.
- * - Clean Material 3 tinted styling matching active system color scheme.
- */
-@Composable
-private fun Material3ExpressiveLoader(
-    stageIndex: Int,
-    exitAlpha: Float = 1f,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    val infiniteTransition = rememberInfiniteTransition(label = "M3LoaderInfinite")
-
-    val rotationZ by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "M3LoaderShapeRotation"
-    )
-
-    val morphFraction by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "M3LoaderShapeMorph"
-    )
-
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "M3LoaderShapePulse"
-    )
-
-    val (shapeA, shapeB) = remember(stageIndex) {
-        when (stageIndex) {
-            0 -> BentoShapes.Circle to BentoShapes.Cookie4
-            1 -> BentoShapes.Cookie4 to BentoShapes.Clover4
-            else -> BentoShapes.Clover4 to BentoShapes.SoftBurst
-        }
-    }
-
-    val morph = remember(shapeA, shapeB) { Morph(shapeA, shapeB) }
-    val path = remember { Path() }
-    val matrix = remember { Matrix() }
-
-    Box(
-        modifier = modifier
-            .size(92.dp)
-            .graphicsLayer { alpha = exitAlpha },
-        contentAlignment = Alignment.Center
-    ) {
-        // Orbital dashed ring rotating in counter-direction
-        Canvas(
-            modifier = Modifier
-                .size(88.dp)
-                .graphicsLayer { this.rotationZ = -rotationZ * 0.75f }
-        ) {
-            drawCircle(
-                color = scheme.primary.copy(alpha = 0.28f),
-                radius = size.minDimension / 2f - 3.dp.toPx(),
-                style = Stroke(
-                    width = 2.4.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(14.dp.toPx(), 10.dp.toPx())
-                    )
-                )
-            )
-        }
-
-        // Inner expressive morphing polygon
-        Canvas(
-            modifier = Modifier
-                .size(66.dp)
-                .graphicsLayer {
-                    this.rotationZ = rotationZ
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                }
-        ) {
-            path.reset()
-            morph.toPath(progress = morphFraction, path = path)
-
-            val bounds = path.getBounds()
-            val maxDim = maxOf(bounds.width, bounds.height).coerceAtLeast(1f)
-            val targetSize = size.minDimension * 0.88f
-            val scale = targetSize / maxDim
-
-            matrix.reset()
-            matrix.translate(size.width / 2f, size.height / 2f)
-            matrix.scale(scale, scale)
-            matrix.translate(-bounds.center.x, -bounds.center.y)
-            path.transform(matrix)
-
-            // Primary solid container fill
-            drawPath(
-                path = path,
-                color = scheme.primary.copy(alpha = 0.88f)
             )
 
-            // Crisp highlight border stroke
-            drawPath(
-                path = path,
-                color = scheme.onPrimary.copy(alpha = 0.40f),
-                style = Stroke(
-                    width = 2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            )
-        }
-    }
-}
-
-private data class ExplosionParticle(
-    val baseAngleDeg: Float,
-    val radialMultiplier: Float,
-    val shapeA: RoundedPolygon,
-    val shapeB: RoundedPolygon,
-    val isOutlined: Boolean,
-    val strokeWidthDp: Float,
-    val baseScaleDp: Float,
-    val initialSpinDeg: Float,
-    val spinSpeedDegPerSec: Float,
-    val colorIndex: Int
-)
-
-/**
- * Exploding Material 3 shapes bursting outward from the impact center:
- * - Dynamic RNG generation per intro invocation for unique burst patterns.
- * - Solid filled and outline-only Material 3 shapes (circles, bursts, clovers, suns, cookies).
- * - Continuous spin rotation accelerating from impact and drifting gently.
- * - Smooth morphological transformation between shapes while lingering.
- */
-@Composable
-private fun Material3ImpactExplosion(
-    progress: Float,
-    exitAlpha: Float = 1f
-) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = remember(scheme) {
-        listOf(
-            scheme.primary,
-            scheme.secondary,
-            scheme.tertiary,
-            scheme.primaryContainer,
-            scheme.secondaryContainer,
-            scheme.tertiaryContainer
-        )
-    }
-
-    val availableShapes = remember {
-        listOf(
-            BentoShapes.Circle,
-            BentoShapes.Cookie4,
-            BentoShapes.Cookie6,
-            BentoShapes.Cookie9,
-            BentoShapes.Clover4,
-            BentoShapes.Clover8,
-            BentoShapes.Sunny,
-            BentoShapes.VerySunny,
-            BentoShapes.Puffy,
-            BentoShapes.SoftBurst,
-            BentoShapes.Flower
-        )
-    }
-
-    val particles = remember {
-        val count = 26
-        val rng = kotlin.random.Random(System.currentTimeMillis())
-        List(count) { i ->
-            val angleDeg = (i * (360f / count) + rng.nextFloat() * 20f - 10f) % 360f
-            val shape1 = availableShapes[rng.nextInt(availableShapes.size)]
-            var shape2 = availableShapes[rng.nextInt(availableShapes.size)]
-            if (shape1 === shape2) {
-                shape2 = availableShapes[(availableShapes.indexOf(shape1) + 1) % availableShapes.size]
-            }
-            ExplosionParticle(
-                baseAngleDeg = angleDeg,
-                radialMultiplier = 0.70f + rng.nextFloat() * 0.60f,
-                shapeA = shape1,
-                shapeB = shape2,
-                isOutlined = rng.nextFloat() < 0.35f,
-                strokeWidthDp = 2.4f + rng.nextFloat() * 1.6f,
-                baseScaleDp = 22f + rng.nextFloat() * 18f,
-                initialSpinDeg = rng.nextFloat() * 360f,
-                spinSpeedDegPerSec = (if (rng.nextBoolean()) 1f else -1f) * (80f + rng.nextFloat() * 200f),
-                colorIndex = rng.nextInt(6)
-            )
-        }
-    }
-
-    val morphs = remember(particles) {
-        particles.map { Morph(it.shapeA, it.shapeB) }
-    }
-
-    val path = remember { Path() }
-    val matrix = remember { Matrix() }
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = exitAlpha }
-    ) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f - 40.dp.toPx()
-        val baseBurstRadius = 175.dp.toPx()
-        val driftDistance = 110.dp.toPx()
-
-        // Fast initial explosive curve (0..0.22) followed by gentle lingering drift
-        val burstFraction = (progress / 0.22f).coerceIn(0f, 1f)
-        val burstDistance = 1f - (1f - burstFraction) * (1f - burstFraction) * (1f - burstFraction)
-        val driftFraction = ((progress - 0.22f) / 0.78f).coerceIn(0f, 1f)
-
-        // Particle scale punch
-        val particleScale = when {
-            progress < 0.08f -> (progress / 0.08f) * 1.15f
-            progress < 0.18f -> 1.15f - ((progress - 0.08f) / 0.10f) * 0.15f
-            progress > 0.85f -> ((1f - progress) / 0.15f).coerceIn(0f, 1f)
-            else -> 1f
-        }
-
-        // Particle alpha stays crisp and lingers smoothly
-        val particleAlpha = when {
-            progress > 0.85f -> (((1f - progress) / 0.15f) * 0.98f).coerceIn(0f, 0.98f)
-            else -> 0.98f
-        }
-
-        val totalTimeSec = progress * 1.8f
-
-        particles.forEachIndexed { index, particle ->
-            val angleRad = particle.baseAngleDeg * (PI / 180f).toFloat()
-            val totalDistance = (baseBurstRadius * burstDistance + driftDistance * driftFraction) * particle.radialMultiplier
-
-            val px = cx + cos(angleRad) * totalDistance
-            val py = cy + sin(angleRad) * totalDistance
-
-            val color = palette[particle.colorIndex % palette.size].copy(alpha = particleAlpha)
-            val currentRotation = particle.initialSpinDeg + (particle.spinSpeedDegPerSec * totalTimeSec)
-
-            // Morph between shapeA and shapeB across the lingering lifecycle
-            val morphFraction = (sin((progress * PI * 1.5f).coerceIn(0.0, PI * 1.5f)).toFloat()).coerceIn(0f, 1f)
-
-            val sizePx = particle.baseScaleDp.dp.toPx() * particleScale
-
-            path.rewind()
-            val outline = morphs[index].toPath(morphFraction, path)
-            matrix.reset()
-            matrix.scale(sizePx, sizePx)
-            outline.transform(matrix)
-
-            rotate(currentRotation, pivot = Offset(px, py)) {
-                translate(left = px - sizePx / 2f, top = py - sizePx / 2f) {
-                    if (particle.isOutlined) {
-                        drawPath(
-                            path = outline,
-                            color = color,
-                            style = Stroke(
-                                width = particle.strokeWidthDp.dp.toPx() * particleScale,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
+            // Gentle sine-bell bloom halo rising & dissolving smoothly with the focus-pull
+            Text(
+                text = wordmark,
+                style = wordmarkStyle,
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier.graphicsLayer {
+                    val rev = wordmarkReveal.value
+                    val bell = if (rev in 0.001f..0.999f) sin(rev * PI.toFloat()).coerceAtLeast(0f) else 0f
+                    alpha = bell * 0.38f
+                    if (bell > 0.005f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val blurPx = WORDMARK_BLOOM_BLUR_DP * density
+                        renderEffect = AndroidRenderEffect.createBlurEffect(
+                            blurPx,
+                            blurPx,
+                            Shader.TileMode.DECAL
+                        ).asComposeRenderEffect()
                     } else {
-                        drawPath(
-                            path = outline,
-                            color = color
-                        )
+                        renderEffect = null
                     }
                 }
-            }
-        }
-    }
-}
-
-/** Typography reveal with snappy spring physics and exit translation. */
-@Composable
-private fun ExpressiveWordmark(
-    stageIndex: Int,
-    exitTranslationY: Float = 0f,
-    exitAlpha: Float = 1f
-) {
-    val scheme = MaterialTheme.colorScheme
-    val enterAnim by animateFloatAsState(
-        targetValue = if (stageIndex >= 0) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
-        label = "WordmarkEnter"
-    )
-
-    Text(
-        text = stringResource(R.string.app_name).uppercase(),
-        style = MaterialTheme.typography.headlineLarge.copy(
-            fontWeight = FontWeight.Black,
-            letterSpacing = (8f - 4f * enterAnim).sp
-        ),
-        color = scheme.onSurface,
-        modifier = Modifier.graphicsLayer {
-            alpha = enterAnim * exitAlpha
-            translationY = 18f * (1f - enterAnim) + exitTranslationY
-        }
-    )
-}
-
-/** Playful Game Space pill badge with controller icon and exit translation. */
-@Composable
-private fun ExpressiveModeBadge(
-    stageIndex: Int,
-    exitTranslationY: Float = 0f,
-    exitAlpha: Float = 1f
-) {
-    val scheme = MaterialTheme.colorScheme
-    val enterAnim by animateFloatAsState(
-        targetValue = if (stageIndex >= 0) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "BadgeEnter"
-    )
-
-    Surface(
-        shape = CircleShape,
-        color = scheme.surfaceContainerHighest,
-        modifier = Modifier.graphicsLayer {
-            alpha = enterAnim * exitAlpha
-            scaleX = enterAnim
-            scaleY = enterAnim
-            translationY = exitTranslationY
-        }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SportsEsports,
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(16.dp)
             )
-            Text(
-                text = stringResource(R.string.gamespace_mode_name).uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                ),
-                color = scheme.onSurface
-            )
-        }
-    }
-}
-
-/**
- * Bottom Expressive Stage Tracker:
- * - Dynamic stage text with smooth animated swap.
- * - Connected morphing pill indicators with animated width and colors.
- * - Graceful exit downward translation.
- */
-@Composable
-private fun ExpressiveStageTracker(
-    stageIndex: Int,
-    progress: Float,
-    exitTranslationY: Float = 0f,
-    exitAlpha: Float = 1f
-) {
-    val scheme = MaterialTheme.colorScheme
-    val safeStage = stageIndex.coerceIn(0, BOOT_STAGES.lastIndex)
-    val isReady = safeStage == BOOT_STAGES.lastIndex
-
-    Column(
-        modifier = Modifier
-            .padding(bottom = 6.dp)
-            .graphicsLayer {
-                alpha = exitAlpha
-                translationY = exitTranslationY
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        AnimatedContent(
-            targetState = safeStage,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.92f))
-                    .togetherWith(fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 1.05f))
-            },
-            label = "StageText"
-        ) { index ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (isReady) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Text(
-                    text = stringResource(BOOT_STAGES[index]),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (isReady) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = if (isReady) scheme.primary else scheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // 4 Connected Morphing Stage Pills
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BOOT_STAGES.indices.forEach { index ->
-                val active = index == safeStage
-                val completed = index < safeStage
-                val pillWidth by animateDpAsState(
-                    targetValue = if (active) 28.dp else 8.dp,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                    label = "PillWidth"
-                )
-                val pillColor = when {
-                    active -> scheme.primary
-                    completed -> scheme.primary.copy(alpha = 0.5f)
-                    else -> scheme.surfaceContainerHighest
-                }
-
-                Box(
-                    modifier = Modifier
-                        .height(8.dp)
-                        .width(pillWidth)
-                        .clip(CircleShape)
-                        .background(pillColor)
-                )
-            }
         }
     }
 }

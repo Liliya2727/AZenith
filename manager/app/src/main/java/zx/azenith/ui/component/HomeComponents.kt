@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -94,10 +95,12 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zx.azenith.R
@@ -111,8 +114,6 @@ import zx.azenith.ui.util.getMediaTransform
 import zx.azenith.ui.util.getRealDeviceName
 import zx.azenith.ui.util.getSELinuxStatus
 import zx.azenith.ui.theme.currentPersonalization
-import zx.azenith.ui.theme.ACCENT_TINT_BLUR
-import zx.azenith.ui.theme.accentTint
 
 
 @Composable
@@ -287,9 +288,18 @@ fun MediaBannerRenderer(
                 .build()
         }
 
+        val imageRequest = remember(uriString) {
+            ImageRequest.Builder(context)
+                .data(uri)
+                .size(1920, 1920)
+                .scale(Scale.FIT)
+                .precision(Precision.INEXACT)
+                .build()
+        }
+
         if (transform.isIdentity) {
             AsyncImage(
-                model = uri,
+                model = imageRequest,
                 imageLoader = imageLoader,
                 contentDescription = null,
                 modifier = modifier,
@@ -339,7 +349,7 @@ fun MediaBannerRenderer(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = uri,
+                    model = imageRequest,
                     imageLoader = imageLoader,
                     contentDescription = null,
                     contentScale = if (hasDims) ContentScale.FillBounds else ContentScale.Crop,
@@ -418,6 +428,8 @@ fun BannerCard(
     modifier: Modifier = Modifier,
     clickable: Boolean = true,
     tone: BannerTone = BannerTone.Neutral,
+    shape: androidx.compose.ui.graphics.Shape = currentPersonalization().bannerCorner(),
+    trailingPill: (@Composable (HazeState) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -429,7 +441,7 @@ fun BannerCard(
     // The banner's own dial, not a fraction of its height: the 20:9 image
     // layout is taller than the 100dp status row, and a height fraction made
     // the default corner grow with it while the cards stayed at 26dp.
-    val bannerShape = currentPersonalization().bannerCorner()
+    val bannerShape = shape
 
     val statusBgColor = when (tone) {
         BannerTone.Good -> colorScheme.primaryContainer
@@ -472,6 +484,20 @@ fun BannerCard(
                     )
                 }
 
+                val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.40f)
+                val frostedStatusTint = when (tone) {
+                    BannerTone.Bad -> colorScheme.errorContainer.copy(alpha = 0.48f)
+                    else -> cardFrostedTint
+                }
+                val bannerStatusTextColor = if (isBlurEnabled) {
+                    when (tone) {
+                        BannerTone.Bad -> colorScheme.onErrorContainer
+                        else -> colorScheme.onSurface
+                    }
+                } else {
+                    statusTextColor
+                }
+
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -482,14 +508,14 @@ fun BannerCard(
                     Surface(
                         color = if (isBlurEnabled) Color.Transparent else statusBgColor,
                         shape = CircleShape,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .then(if (isBlurEnabled) Modifier.hazeBlur(
-                                input = HazeInput.Sources(bannerHazeState),
-                                style = HazeBlurStyle.Material3(
-                                    containerColor = statusBgColor.accentTint(ACCENT_TINT_BLUR)
-                                ) { blurRadius(14.dp) }
-                            ) else Modifier)
+                        modifier = if (isBlurEnabled) {
+                            Modifier.bannerFrostedGlass(
+                                hazeState = bannerHazeState,
+                                tintColor = frostedStatusTint
+                            )
+                        } else {
+                            Modifier.clip(CircleShape)
+                        }
                     ) {
                         AnimatedContent(
                             targetState = status,
@@ -502,26 +528,25 @@ fun BannerCard(
                                 text = targetStatus, 
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), 
                                 fontWeight = FontWeight.Bold,
-                                color = statusTextColor
+                                color = bannerStatusTextColor
                             )
                         }
                     }
 
 
                     if (pid.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(if (isBlurEnabled) 6.dp else 4.dp))
                         Surface(
-                            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer, 
+                            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer,
                             shape = CircleShape,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .then(if (isBlurEnabled) Modifier.hazeBlur(
-                                input = HazeInput.Sources(bannerHazeState),
-                                style = HazeBlurStyle.Material3(
-                                    containerColor = colorScheme.primaryContainer
-                                        .accentTint(ACCENT_TINT_BLUR)
-                                ) { blurRadius(14.dp) }
-                            ) else Modifier)
+                            modifier = if (isBlurEnabled) {
+                                Modifier.bannerFrostedGlass(
+                                    hazeState = bannerHazeState,
+                                    tintColor = cardFrostedTint
+                                )
+                            } else {
+                                Modifier.clip(CircleShape)
+                            }
                         ) {
                             AnimatedContent(
                                 targetState = pid,
@@ -535,10 +560,20 @@ fun BannerCard(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold, 
-                                    color = colorScheme.onPrimaryContainer
+                                    color = if (isBlurEnabled) colorScheme.onSurface.copy(alpha = 0.88f) else colorScheme.onPrimaryContainer
                                 )
                             }
                         }
+                    }
+                }
+
+                if (trailingPill != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 24.dp, bottom = 20.dp)
+                    ) {
+                        trailingPill(bannerHazeState)
                     }
                 }
             }
@@ -548,7 +583,6 @@ fun BannerCard(
         // The banner carries its own corner control, so the widget ramp does not
         // touch it. Using the same dial in both layouts keeps the corner steady
         // when the banner image is toggled on or off.
-        val bannerShape = currentPersonalization().bannerCorner()
         Surface(
             modifier = modifier
                 .clip(bannerShape)
@@ -581,7 +615,11 @@ fun BannerCard(
                 
                 Box(modifier = Modifier.height(42.dp).width(1.5.dp).background(statusTextColor.copy(alpha = 0.3f)))
                 
-                Column(verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.Start) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.Start
+                ) {
                     AnimatedContent(
                         targetState = status,
                         transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
@@ -605,6 +643,10 @@ fun BannerCard(
                         }
                     }
                 }
+
+                if (trailingPill != null) {
+                    trailingPill(bannerHazeState)
+                }
             }
         }
     }
@@ -613,6 +655,33 @@ fun BannerCard(
 
 /** Status semantics for [InfoTile]; Neutral keeps the pre-existing highlight behaviour. */
 enum class InfoTileTone { Neutral, Good, Bad }
+
+/**
+ * Frosted glass treatment for pills floating over the banner media: live backdrop
+ * blur, card-colored translucent tint for theme-matched contrast across bright or
+ * dark artwork, and a subtle top specular sheen.
+ */
+fun Modifier.bannerFrostedGlass(
+    hazeState: HazeState,
+    tintColor: Color,
+    shape: Shape = CircleShape
+): Modifier = this
+    .clip(shape)
+    .hazeBlur(
+        input = HazeInput.Sources(hazeState),
+        style = HazeBlurStyle {
+            blurRadius(20.dp)
+        }
+    )
+    .background(tintColor, shape)
+    .background(
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.10f),
+            0.5f to Color.White.copy(alpha = 0.02f),
+            1f to Color.Transparent
+        ),
+        shape
+    )
 
 /** Banner status semantics: Good reads as alive, Bad as a failure, Neutral as work in progress. */
 enum class BannerTone { Neutral, Good, Bad }
@@ -652,6 +721,7 @@ fun InfoTile(
     tone: InfoTileTone = InfoTileTone.Neutral,
     iconOverride: ImageVector? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
+    expandIconBox: Boolean = false,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -699,18 +769,22 @@ fun InfoTile(
                 register = true,
                 horizontalNav = horizontalNav
             )
-            .clickable { onClick() }
-            .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis)),
+            .clickable { onClick() },
         color = cardBgColor,
         shape = cardShape
     ) {
         Column(
-            modifier = Modifier.padding(14.dp) 
+            modifier = Modifier
+                .then(if (expandIconBox) Modifier.fillMaxHeight() else Modifier)
+                .padding(14.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
+                    .then(
+                        if (expandIconBox) Modifier.weight(1f).heightIn(min = 82.dp)
+                        else Modifier.height(82.dp)
+                    )
                     .clip(pers.widgetCorner(18.dp, 82.dp))
                     .background(iconBoxBgColor),
                 contentAlignment = Alignment.Center
@@ -842,7 +916,7 @@ fun DeviceInfoCard() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SmallLeadingIcon(Icons.Outlined.Info)
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(16.dp))
                 Text(
                     text = stringResource(R.string.device_info), 
                     modifier = Modifier.weight(1f), 

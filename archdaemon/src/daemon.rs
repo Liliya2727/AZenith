@@ -293,8 +293,6 @@ pub fn main_daemon() -> c_int {
         ctx.last_freqoffset[..n].copy_from_slice(&bytes[..n]);
         ctx.last_freqoffset[n] = 0;
 
-        handle_dynamic_bypass(&mut ctx);
-
         // Manual mode (AIenabled == "0" / current_modes == "0"): keep the
         // loop running so games are still detected and gameinfo stays
         // current, but skip automatic profile application below.
@@ -339,7 +337,6 @@ pub fn main_daemon() -> c_int {
                     ctx.render.has_applied_renderer = false;
                     ctx.render.manual_sidepanel_shown = false;
                     ctx.need_profile_checkup = true;
-                    handle_dynamic_bypass(&mut ctx);
                     update_game_info(&ctx);
                 }
             } else if in_prelaunch_grace {
@@ -362,7 +359,9 @@ pub fn main_daemon() -> c_int {
                 if real_screen_state { "on" } else { "off" }
             );
             if !real_screen_state {
-                if ctx.profile.cur_mode == ProfileMode::PerformanceProfile {
+                if ctx.profile.cur_mode == ProfileMode::PerformanceProfile
+                    || ctx.game.gamestart.is_some()
+                {
                     ctx.power.screen_off_timer = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap_or_default()
@@ -372,10 +371,18 @@ pub fn main_daemon() -> c_int {
                 }
             } else {
                 if ctx.power.grace_period_active {
-                    log_info!("power", "grace period aborted action=keep_performance");
+                    log_info!("power", "grace period aborted action=keep_state");
                     ctx.power.grace_period_active = false;
                 }
                 ctx.power.screen_off_timer = 0;
+                if ctx.power.manual_screen_off_dropped_perf {
+                    ctx.power.manual_screen_off_dropped_perf = false;
+                    if is_manual_mode && ctx.profile.cur_mode == ProfileMode::BalancedProfile {
+                        log_info!("power", "screen on action=manual_restore_performance");
+                        ctx.profile.cur_mode = ProfileMode::PerformanceProfile;
+                        run_profiler(1, &ctx);
+                    }
+                }
             }
             ctx.display.prev_screen_state = if real_screen_state { 1 } else { 0 };
         }
@@ -388,61 +395,76 @@ pub fn main_daemon() -> c_int {
             if now - ctx.power.screen_off_timer < 10 {
                 effective_screen_state = 1;
             } else {
-                log_info!("power", "grace period expired action={}",
-                    if is_manual_mode { "released_active_game" } else { "drop_performance" });
                 ctx.power.grace_period_active = false;
                 ctx.power.screen_off_timer = 0;
                 effective_screen_state = 0;
-                ctx.need_profile_checkup = true;
+                if is_manual_mode {
+                    if ctx.profile.cur_mode == ProfileMode::PerformanceProfile {
+                        log_info!("power", "grace period expired action=manual_drop_to_balanced");
+                        ctx.profile.cur_mode = ProfileMode::BalancedProfile;
+                        ctx.power.manual_screen_off_dropped_perf = true;
+                        run_profiler(2, &ctx);
+                    } else {
+                        log_info!(
+                            "power",
+                            "grace period expired action=keep_manual_profile mode={}",
+                            profile_mode_name(ctx.profile.cur_mode)
+                        );
+                    }
+                } else {
+                    log_info!("power", "grace period expired action=drop_performance");
+                    ctx.need_profile_checkup = true;
+                }
             }
         }
+        ctx.power.effective_screen_on = effective_screen_state != 0;
 
         let gs_clone = ctx.game.gamestart.clone();
         if let Some(gs) = gs_clone.as_deref() {
-            if ctx.profile.cur_mode == ProfileMode::PerformanceProfile {
-                let dropforeground_enabled = ctx.config.drop_foreground;
+            let dropforeground_enabled = ctx.config.drop_foreground;
 
-                if dropforeground_enabled {
-                    let is_focused = ctx.current_system_cache.focused_app_str() == gs;
-                    if !is_focused {
-                        if !ctx.power.fg_away_active {
-                            ctx.power.fg_away_timer = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_secs() as i64;
-                            ctx.power.fg_away_active = true;
-                            log_debug!("profile", "game left foreground pkg={} action=grace_start timeout=30s", gs);
-                        } else {
-                            let now = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_secs() as i64;
-                            if now - ctx.power.fg_away_timer >= 30 {
-                                log_info!("profile", "foreground grace expired pkg={} action={}",
-                                    ctx.game.active_app_name.as_deref().unwrap_or(gs),
-                                    if is_manual_mode { "released_active_game" } else { "drop_to_balanced" });
-                                ctx.power.fg_away_active = false;
-                                ctx.power.fg_away_timer = 0;
-                                ctx.render.manual_sidepanel_shown = false;
-                                restore_resolution_target(&mut ctx, gs);
-                                ctx.game.gamestart = None;
-                                ctx.game.active_app_name = None;
-                                ctx.game.prelaunched_pkg = None;
-                                ctx.game.prelaunch_until_ms = 0;
-                                ctx.need_profile_checkup = true;
-                                update_game_info(&ctx);
-                            }
+            if dropforeground_enabled {
+                let is_focused = ctx.current_system_cache.focused_app_str() == gs;
+                if !is_focused {
+                    if !ctx.power.fg_away_active {
+                        ctx.power.fg_away_timer = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
+                        ctx.power.fg_away_active = true;
+                        log_debug!("profile", "game left foreground pkg={} action=app_timeout_start timeout=30s", gs);
+                    } else {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
+                        if now - ctx.power.fg_away_timer >= 30 {
+                            log_info!("profile", "app timeout expired pkg={} action={}",
+                                ctx.game.active_app_name.as_deref().unwrap_or(gs),
+                                if is_manual_mode { "clear_active_app" } else { "clear_active_app_drop_to_balanced" });
+                            ctx.power.fg_away_active = false;
+                            ctx.power.fg_away_timer = 0;
+                            ctx.render.manual_sidepanel_shown = false;
+                            restore_resolution_target(&mut ctx, gs);
+                            ctx.game.gamestart = None;
+                            ctx.game.active_app_name = None;
+                            ctx.game.prelaunched_pkg = None;
+                            ctx.game.prelaunch_until_ms = 0;
+                            ctx.need_profile_checkup = true;
+                            update_game_info(&ctx);
                         }
-                    } else if ctx.power.fg_away_active {
-                        ctx.power.fg_away_active = false;
-                        ctx.power.fg_away_timer = 0;
                     }
                 } else if ctx.power.fg_away_active {
                     ctx.power.fg_away_active = false;
                     ctx.power.fg_away_timer = 0;
                 }
+            } else if ctx.power.fg_away_active {
+                ctx.power.fg_away_active = false;
+                ctx.power.fg_away_timer = 0;
             }
         }
+
+        handle_dynamic_bypass(&mut ctx);
 
         if ctx.is_initialize_complete
             && !is_manual_mode

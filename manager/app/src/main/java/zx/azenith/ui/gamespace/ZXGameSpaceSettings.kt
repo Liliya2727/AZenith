@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -116,6 +117,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import zx.azenith.R
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadFocusNav
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
@@ -125,6 +127,7 @@ import zx.azenith.ui.gamespace.settings.SettingsAboutPane
 import zx.azenith.ui.gamespace.settings.SettingsAppearancePane
 import zx.azenith.ui.gamespace.settings.SettingsAudioPane
 import zx.azenith.ui.gamespace.settings.SettingsGeneralPane
+import zx.azenith.ui.gamespace.settings.SettingsSidepanelPane
 import zx.azenith.ui.gamespace.settings.SettingsTweaksPane
 import zx.azenith.ui.util.AudioUtil
 
@@ -684,6 +687,7 @@ internal fun ZXGameSpaceSettingsStage(
                                 refreshHz = refreshHz,
                                 onApplyProfile = onApplyProfile
                             )
+                            SettingsSidebarTab.Sidepanel -> SettingsSidepanelPane()
                             SettingsSidebarTab.Appearance -> SettingsAppearancePane()
                             SettingsSidebarTab.Audio -> SettingsAudioPane()
                             SettingsSidebarTab.About -> SettingsAboutPane(
@@ -734,11 +738,7 @@ internal fun SettingsSwitchCard(
 
     val toggleCard = {
         val newVal = !checked
-        if (newVal) {
-            AudioUtil.playOk(context)
-        } else {
-            AudioUtil.playCancel(context)
-        }
+        playGameSpaceToggleSfx(context, newVal)
         onCheckedChange(newVal)
     }
 
@@ -823,6 +823,15 @@ internal fun SettingsSwitchCard(
     }
 }
 
+/** Plays consistent GameSpace toggle SFX for both direct switch taps and row taps. */
+internal fun playGameSpaceToggleSfx(context: android.content.Context, checked: Boolean) {
+    if (checked) {
+        AudioUtil.playOk(context)
+    } else {
+        AudioUtil.playCancel(context)
+    }
+}
+
 /** Material 3 Switch with checkmark and X icon spring morphing in the thumb for GameSpace. */
 @Composable
 internal fun GameSpaceSwitch(
@@ -835,11 +844,7 @@ internal fun GameSpaceSwitch(
     val scheme = MaterialTheme.colorScheme
     val handleCheckedChange: ((Boolean) -> Unit)? = if (onCheckedChange != null) {
         { newVal ->
-            if (newVal) {
-                AudioUtil.playOk(context)
-            } else {
-                AudioUtil.playCancel(context)
-            }
+            playGameSpaceToggleSfx(context, newVal)
             onCheckedChange(newVal)
         }
     } else null
@@ -975,16 +980,20 @@ internal fun SettingsActionCard(
             if (!trailingBadge.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (enabled) scheme.primaryContainer else scheme.surfaceContainerHighest
+                    color = if (enabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                    modifier = Modifier.animateContentSize()
                 ) {
-                    Text(
+                    BlurCrossfadeText(
                         text = trailingBadge,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
                         color = if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        maxLines = 1,
+                        blurRadius = 3.dp,
+                        durationMillis = 320
                     )
                 }
             } else if (enabled) {

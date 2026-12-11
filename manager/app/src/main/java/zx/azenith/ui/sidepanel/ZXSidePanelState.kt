@@ -14,7 +14,11 @@
  * limitations under the License.
  */
 
-package zx.azenith.ui.gamespace
+package zx.azenith.ui.sidepanel
+
+import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
+import zx.azenith.ui.livemonitor.loadLiveMonitorState
+import zx.azenith.ui.livemonitor.saveLiveMonitorState
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.Stable
@@ -74,21 +78,6 @@ data class SidePanelCrosshairState(
             else -> Color(0xFFD0BCFF)
         }
 }
-
-data class SidePanelLiveMonitorState(
-    val enabled: Boolean = false,
-    val layoutStyle: String = "line",
-    val showFps: Boolean = true,
-    val showCpu: Boolean = true,
-    val showGpu: Boolean = true,
-    val showTemp: Boolean = false,
-    val showPing: Boolean = false,
-    val showBattery: Boolean = false,
-    val showProfile: Boolean = false,
-    val opacity: Int = 92,
-    val scalePercent: Int = 100,
-    val tempSource: String = "soc"
-)
 
 data class SidePanelAppItem(
     val packageName: String,
@@ -597,20 +586,7 @@ class ZXSidePanelStateHolder {
             gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 28f)
         )
 
-        liveMonitor = SidePanelLiveMonitorState(
-            enabled = prefs.getBoolean("${p}lm_enabled", false),
-            layoutStyle = prefs.getString("${p}lm_style", "line") ?: "line",
-            showFps = prefs.getBoolean("${p}lm_fps", true),
-            showCpu = prefs.getBoolean("${p}lm_cpu", true),
-            showGpu = prefs.getBoolean("${p}lm_gpu", true),
-            showTemp = prefs.getBoolean("${p}lm_temp", false),
-            showPing = prefs.getBoolean("${p}lm_ping", false),
-            showBattery = prefs.getBoolean("${p}lm_battery", false),
-            showProfile = prefs.getBoolean("${p}lm_profile", false),
-            opacity = prefs.getInt("${p}lm_opacity", 92).coerceIn(40, 100),
-            scalePercent = prefs.getInt("${p}lm_scale", 100).coerceIn(75, 140),
-            tempSource = prefs.getString("${p}lm_temp_src", "soc") ?: "soc"
-        )
+        liveMonitor = loadLiveMonitorState(prefs, p)
 
         visualFilter = prefs.getString("${p}disp_filter", "standard") ?: "standard"
         rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(50, 150)
@@ -653,18 +629,7 @@ class ZXSidePanelStateHolder {
         editor.putFloat("${p}ch_thick", crosshair.thickness)
         editor.putFloat("${p}ch_gap", crosshair.gap)
 
-        editor.putBoolean("${p}lm_enabled", liveMonitor.enabled)
-        editor.putString("${p}lm_style", liveMonitor.layoutStyle)
-        editor.putBoolean("${p}lm_fps", liveMonitor.showFps)
-        editor.putBoolean("${p}lm_cpu", liveMonitor.showCpu)
-        editor.putBoolean("${p}lm_gpu", liveMonitor.showGpu)
-        editor.putBoolean("${p}lm_temp", liveMonitor.showTemp)
-        editor.putBoolean("${p}lm_ping", liveMonitor.showPing)
-        editor.putBoolean("${p}lm_battery", liveMonitor.showBattery)
-        editor.putBoolean("${p}lm_profile", liveMonitor.showProfile)
-        editor.putInt("${p}lm_opacity", liveMonitor.opacity)
-        editor.putInt("${p}lm_scale", liveMonitor.scalePercent)
-        editor.putString("${p}lm_temp_src", liveMonitor.tempSource)
+        saveLiveMonitorState(editor, p, liveMonitor)
 
         editor.putString("${p}disp_filter", visualFilter)
         editor.putInt("${p}disp_r", rgbRed)

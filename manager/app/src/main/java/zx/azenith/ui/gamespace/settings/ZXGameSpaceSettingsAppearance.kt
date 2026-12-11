@@ -73,7 +73,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
@@ -84,6 +83,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -135,6 +135,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
+import zx.azenith.ui.gamespace.DYNAMIC_WAVES_ONLY_PREF
+import zx.azenith.ui.gamespace.ZXGameSpaceWaves
+import zx.azenith.ui.gamespace.ZXGameSpaceWavesGradientBackground
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.MediaBannerEditorDialog
@@ -149,6 +152,7 @@ import zx.azenith.ui.gamespace.GAMESPACE_PRESET_KEY_COLORS
 import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.GameSpaceSwitch
+import zx.azenith.ui.gamespace.playGameSpaceToggleSfx
 import zx.azenith.ui.theme.ColorEngine
 import zx.azenith.ui.theme.ColorMode
 import zx.azenith.ui.util.batchResetGameWallpapers
@@ -210,22 +214,13 @@ internal fun SettingsAppearancePane(
         )
     }
 
-    var sidePanelSide by remember {
-        mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
-    }
-    var sidePanelSensitivity by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100))
-    }
-    var sidePanelLength by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100))
-    }
     var colorModeValue by remember { mutableIntStateOf(prefs.getInt("color_mode", ColorMode.SYSTEM.value)) }
     var keyColorValue by remember { mutableIntStateOf(prefs.getInt("key_color", 0)) }
     var appScalePercent by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150))
+        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100))
     }
     var confirmedScale by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150))
+        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100))
     }
     var pendingScaleConfirm by remember { mutableStateOf<Int?>(null) }
     var lastScaleOriginRequester by remember { mutableStateOf<FocusRequester?>(null) }
@@ -251,14 +246,14 @@ internal fun SettingsAppearancePane(
     var wallpaperDimmingIntensity by remember {
         mutableIntStateOf(prefs.getInt("gamespace_wallpaper_dimming_intensity", 75).coerceIn(15, 100))
     }
-    var isWallpaperEnabled by remember {
-        mutableStateOf(context.isHomeWallpaperEnabled())
-    }
     var wallpaperBlur by remember {
         mutableIntStateOf(context.getHomeWallpaperBlur())
     }
     var floatingShapesEnabled by remember {
         mutableStateOf(prefs.getBoolean("gamespace_floating_shapes_enabled", true))
+    }
+    var dynamicWavesOnly by remember {
+        mutableStateOf(prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false))
     }
 
     var colorSpec by remember {
@@ -271,26 +266,17 @@ internal fun SettingsAppearancePane(
                 "gamespace_home_wallpaper_uri" -> {
                     customWallpaperUri = context.getGameSpaceHomeWallpaper()
                 }
-                "gamespace_sidepanel_side" -> {
-                    sidePanelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-                }
-                "gamespace_sidepanel_sensitivity" -> {
-                    sidePanelSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
-                }
-                "gamespace_sidepanel_length" -> {
-                    sidePanelLength = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
-                }
                 "gamespace_wallpaper_dimming_intensity" -> {
                     wallpaperDimmingIntensity = prefs.getInt("gamespace_wallpaper_dimming_intensity", 75).coerceIn(15, 100)
-                }
-                "gamespace_wallpaper_enabled" -> {
-                    isWallpaperEnabled = context.isHomeWallpaperEnabled()
                 }
                 "gamespace_wallpaper_blur" -> {
                     wallpaperBlur = context.getHomeWallpaperBlur()
                 }
                 "gamespace_floating_shapes_enabled" -> {
                     floatingShapesEnabled = prefs.getBoolean("gamespace_floating_shapes_enabled", true)
+                }
+                DYNAMIC_WAVES_ONLY_PREF -> {
+                    dynamicWavesOnly = prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
                 }
                 "color_mode" -> {
                     colorModeValue = prefs.getInt("color_mode", ColorMode.SYSTEM.value)
@@ -302,7 +288,7 @@ internal fun SettingsAppearancePane(
                     keyColorValue = prefs.getInt("key_color", 0)
                 }
                 "gamespace_app_scale" -> {
-                    val updated = prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150)
+                    val updated = prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100)
                     appScalePercent = updated
                     if (pendingScaleConfirm == null) {
                         confirmedScale = updated
@@ -339,36 +325,18 @@ internal fun SettingsAppearancePane(
                 color = scheme.onSurface
             )
             Text(
-                text = "Customize Side Panel dock & sensitivity, theme mode, interface scaling, and color palettes",
+                text = "Customize wallpaper, theme mode, interface scaling, and color palettes",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
         }
 
-        CustomizeSidePanelSection(
-            sidePanelSide = sidePanelSide,
-            initialSensitivity = sidePanelSensitivity,
-            initialLength = sidePanelLength,
-            onSideChanged = {
-                sidePanelSide = it
-                prefs.edit().putString("gamespace_sidepanel_side", it).apply()
-            },
-            onSensitivityCommitted = {
-                sidePanelSensitivity = it
-                prefs.edit().putInt("gamespace_sidepanel_sensitivity", it).apply()
-            },
-            onLengthCommitted = {
-                sidePanelLength = it
-                prefs.edit().putInt("gamespace_sidepanel_length", it).apply()
-            }
-        )
-
-        HomeWallpaperSection(
+        WallpaperSection(
             customWallpaperUri = customWallpaperUri,
             initialDimming = wallpaperDimmingIntensity,
             initialBlur = wallpaperBlur,
-            isWallpaperEnabled = isWallpaperEnabled,
             floatingShapesEnabled = floatingShapesEnabled,
+            dynamicWavesOnly = dynamicWavesOnly,
             colorModeValue = colorModeValue,
             onChooseWallpaper = {
                 imagePicker.launch(
@@ -387,18 +355,15 @@ internal fun SettingsAppearancePane(
                 wallpaperBlur = it
                 context.setHomeWallpaperBlur(it)
             },
-            onWallpaperEnabledChanged = {
-                isWallpaperEnabled = it
-                context.setHomeWallpaperEnabled(it)
-            },
             onFloatingShapesToggled = {
+                playGameSpaceToggleSfx(context, it)
                 floatingShapesEnabled = it
                 prefs.edit().putBoolean("gamespace_floating_shapes_enabled", it).apply()
+            },
+            onDynamicWavesOnlyToggled = {
+                dynamicWavesOnly = it
+                prefs.edit().putBoolean(DYNAMIC_WAVES_ONLY_PREF, it).apply()
             }
-        )
-
-        GameWallpaperSection(
-            colorModeValue = colorModeValue
         )
 
         ThemeModeSection(
@@ -454,450 +419,25 @@ internal fun SettingsAppearancePane(
 }
 
 @Composable
-private fun CustomizeSidePanelSection(
-    sidePanelSide: String,
-    initialSensitivity: Int,
-    initialLength: Int,
-    onSideChanged: (String) -> Unit,
-    onSensitivityCommitted: (Int) -> Unit,
-    onLengthCommitted: (Int) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    var sliderSensitivity by remember(initialSensitivity) { mutableIntStateOf(initialSensitivity) }
-    var sliderLength by remember(initialLength) { mutableIntStateOf(initialLength) }
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.primaryContainer,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.GridView,
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "Customize Side Panel",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = "Floating pull-out bar pinned to screen edge when launching an app",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Left Column: Pinned Edge Position
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(24.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Pinned Edge Position",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val sideOptions = listOf(
-                            "left" to "Left Side",
-                            "right" to "Right Side"
-                        )
-                        sideOptions.forEach { (sideKey, title) ->
-                            val selected = sidePanelSide == sideKey
-                            val cornerPercent by animateIntAsState(
-                                targetValue = if (selected) 28 else 18,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                label = "SidePanelEdgeCorner"
-                            )
-                            val cardShape = RoundedCornerShape(percent = cornerPercent)
-                            Surface(
-                                shape = cardShape,
-                                color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .gamepadFocusOutline(
-                                        shape = cardShape,
-                                        register = true,
-                                        onActivate = { onSideChanged(sideKey) }
-                                    )
-                                    .clip(cardShape)
-                                    .focusProperties { canFocus = false }
-                                    .clickable { onSideChanged(sideKey) }
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = scheme.surfaceContainerLow,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(40.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(
-                                                        if (sideKey == "left") Alignment.CenterStart
-                                                        else Alignment.CenterEnd
-                                                    )
-                                                    .width(5.dp)
-                                                    .height((11f + (sliderLength / 100f) * 16f).dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) scheme.primary else scheme.onSurfaceVariant
-                                                    )
-                                            )
-                                            Icon(
-                                                imageVector = if (sideKey == "left") {
-                                                    Icons.Rounded.ChevronRight
-                                                } else {
-                                                    Icons.AutoMirrored.Rounded.ArrowBack
-                                                },
-                                                contentDescription = null,
-                                                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .align(
-                                                        if (sideKey == "left") Alignment.CenterStart
-                                                        else Alignment.CenterEnd
-                                                    )
-                                                    .padding(
-                                                        start = if (sideKey == "left") 8.dp else 0.dp,
-                                                        end = if (sideKey == "right") 8.dp else 0.dp
-                                                    )
-                                                    .size(16.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Right Column: Swipe-In Sensitivity
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(24.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Swipe-In Sensitivity",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = "${sliderSensitivity}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.primary
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = scheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val presets = listOf(
-                                    "Less Sensitive" to 35,
-                                    "Balanced" to 65,
-                                    "More Sensitive" to 90
-                                )
-                                presets.forEach { (label, targetVal) ->
-                                    val selected = when (targetVal) {
-                                        35 -> sliderSensitivity <= 45
-                                        90 -> sliderSensitivity >= 80
-                                        else -> sliderSensitivity in 46..79
-                                    }
-                                    val pillRadius by animateIntAsState(
-                                        targetValue = if (selected) 50 else 26,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        ),
-                                        label = "SensPresetRadius"
-                                    )
-                                    val pillShape = RoundedCornerShape(percent = pillRadius)
-                                    val selectSensPreset = {
-                                        sliderSensitivity = targetVal
-                                        onSensitivityCommitted(targetVal)
-                                    }
-                                    Surface(
-                                        shape = pillShape,
-                                        color = if (selected) scheme.primary else scheme.surfaceContainerLow,
-                                        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .gamepadFocusOutline(
-                                                shape = pillShape,
-                                                register = true,
-                                                onActivate = selectSensPreset
-                                            )
-                                            .clip(pillShape)
-                                            .focusProperties { canFocus = false }
-                                            .clickable(onClick = selectSensPreset)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            ZenithSlider(
-                                value = sliderSensitivity.toFloat(),
-                                onValueChange = { raw ->
-                                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                    if (snapped != sliderSensitivity) {
-                                        sliderSensitivity = snapped
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    onSensitivityCommitted(sliderSensitivity)
-                                },
-                                valueRange = 20f..100f,
-                                steps = 15,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(28.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Bottom Row: Edge Bar Length (Dynamically scaled to screen size)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Edge Bar Length",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "${sliderLength}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.primary
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = scheme.surfaceContainerHighest,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val lengthPresets = listOf(
-                                "Compact" to 30,
-                                "Balanced" to 50,
-                                "Long" to 80
-                            )
-                            lengthPresets.forEach { (label, targetVal) ->
-                                val selected = when (targetVal) {
-                                    30 -> sliderLength <= 38
-                                    80 -> sliderLength >= 68
-                                    else -> sliderLength in 39..67
-                                }
-                                val pillRadius by animateIntAsState(
-                                    targetValue = if (selected) 50 else 26,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    ),
-                                    label = "LengthPresetRadius"
-                                )
-                                val pillShape = RoundedCornerShape(percent = pillRadius)
-                                val selectLengthPreset = {
-                                    sliderLength = targetVal
-                                    onLengthCommitted(targetVal)
-                                }
-                                Surface(
-                                    shape = pillShape,
-                                    color = if (selected) scheme.primary else scheme.surfaceContainerLow,
-                                    contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .gamepadFocusOutline(
-                                            shape = pillShape,
-                                            register = true,
-                                            onActivate = selectLengthPreset
-                                        )
-                                        .clip(pillShape)
-                                        .focusProperties { canFocus = false }
-                                        .clickable(onClick = selectLengthPreset)
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        ZenithSlider(
-                            value = sliderLength.toFloat(),
-                            onValueChange = { raw ->
-                                val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                if (snapped != sliderLength) {
-                                    sliderLength = snapped
-                                }
-                            },
-                            onValueChangeFinished = {
-                                onLengthCommitted(sliderLength)
-                            },
-                            valueRange = 20f..100f,
-                            steps = 15,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(28.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeWallpaperSection(
+private fun WallpaperSection(
     customWallpaperUri: String?,
     initialDimming: Int,
     initialBlur: Int,
-    isWallpaperEnabled: Boolean,
     floatingShapesEnabled: Boolean,
+    dynamicWavesOnly: Boolean,
     colorModeValue: Int,
     onChooseWallpaper: () -> Unit,
     onResetWallpaper: () -> Unit,
     onDimmingCommitted: (Int) -> Unit,
     onBlurCommitted: (Int) -> Unit,
-    onWallpaperEnabledChanged: (Boolean) -> Unit,
-    onFloatingShapesToggled: (Boolean) -> Unit
+    onFloatingShapesToggled: (Boolean) -> Unit,
+    onDynamicWavesOnlyToggled: (Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     var sliderDimming by remember(initialDimming) { mutableIntStateOf(initialDimming) }
     var sliderBlur by remember(initialBlur) { mutableIntStateOf(initialBlur) }
+    val isAmoled = colorModeValue == ColorMode.DARKAMOLED.value
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -909,97 +449,95 @@ private fun HomeWallpaperSection(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.primaryContainer,
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.primaryContainer,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Wallpaper,
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "Home Wallpaper",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = "Customize stage and hub background wallpaper",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wallpaper,
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = { onWallpaperEnabledChanged(!isWallpaperEnabled) }
-                        )
-                        .clip(CircleShape)
-                        .focusProperties { canFocus = false }
-                        .clickable { onWallpaperEnabledChanged(!isWallpaperEnabled) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
+                Column {
                     Text(
-                        text = if (isWallpaperEnabled) "Enabled" else "Off",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isWallpaperEnabled) scheme.primary else scheme.onSurfaceVariant
+                        text = "Wallpaper",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
                     )
-                    GameSpaceSwitch(
-                        checked = isWallpaperEnabled,
-                        onCheckedChange = null
+                    Text(
+                        text = "Choose between Standard wallpaper or Dynamic Waves",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Visual Preview Box
+            // 2 Unified Wallpaper Modes: Standard & Dynamic Waves
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GameWallpaperOptionRow(
+                    title = "Standard",
+                    subtitle = "Default or custom home image, dynamic icon & per-app game wallpaper",
+                    icon = Icons.Rounded.Image,
+                    isSelected = !dynamicWavesOnly,
+                    onClick = { onDynamicWavesOnlyToggled(false) }
+                )
+                GameWallpaperOptionRow(
+                    title = "Dynamic Waves",
+                    subtitle = "PS3 XMB silk waves over Material color gradient",
+                    icon = Icons.Rounded.Waves,
+                    isSelected = dynamicWavesOnly,
+                    onClick = { onDynamicWavesOnlyToggled(true) }
+                )
+            }
+
+            if (dynamicWavesOnly) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = scheme.surfaceContainerLowest,
                     modifier = Modifier
-                        .weight(0.48f)
+                        .fillMaxWidth()
                         .height(110.dp)
                         .clip(RoundedCornerShape(16.dp))
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (!isWallpaperEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(scheme.surfaceContainerLowest),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "No Wallpaper",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            }
-                        } else {
+                        ZXGameSpaceWavesGradientBackground(
+                            modifier = Modifier.fillMaxSize(),
+                            isAmoled = isAmoled
+                        )
+                        ZXGameSpaceWaves(
+                            waveTime = { 2.4f },
+                            modifier = Modifier.fillMaxSize(),
+                            primaryColor = scheme.primary,
+                            tertiaryColor = scheme.tertiary,
+                            waveAlpha = { 0.85f },
+                            particleCount = 48
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Visual Preview Box
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = scheme.surfaceContainerLowest,
+                        modifier = Modifier
+                            .weight(0.48f)
+                            .height(110.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             if (customWallpaperUri != null) {
                                 MediaBannerRenderer(
                                     uriString = customWallpaperUri,
@@ -1018,10 +556,8 @@ private fun HomeWallpaperSection(
                                 )
                             }
                             val previewDimScale = (sliderDimming / 75f).coerceIn(0.15f, 1.45f)
-                            val isAmoled = colorModeValue == ColorMode.DARKAMOLED.value
                             val previewBaseDim = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
 
-                            // GameSpace horizontal gradient dimming
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1036,7 +572,6 @@ private fun HomeWallpaperSection(
                                         )
                                     )
                             )
-                            // GameSpace vertical vignette
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1052,74 +587,30 @@ private fun HomeWallpaperSection(
                             )
                         }
                     }
-                }
 
-                // Action Buttons Column (Symmetrical 110.dp matching the preview height)
-                Column(
-                    modifier = Modifier
-                        .weight(0.52f)
-                        .height(110.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val chooseShape = RoundedCornerShape(16.dp)
-                    Surface(
-                        shape = chooseShape,
-                        color = scheme.primary,
-                        contentColor = scheme.onPrimary,
+                    // Action Buttons Column (Symmetrical 110.dp matching the preview height)
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .gamepadFocusOutline(
-                                shape = chooseShape,
-                                register = true,
-                                onActivate = onChooseWallpaper
-                            )
-                            .clip(chooseShape)
-                            .focusProperties { canFocus = false }
-                            .clickable(onClick = onChooseWallpaper)
+                            .weight(0.52f)
+                            .height(110.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Image,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (customWallpaperUri != null) "Change Wallpaper" else "Choose Wallpaper",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = customWallpaperUri != null,
-                        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-                        exit = fadeOut(motion.defaultEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
-                    ) {
-                        val resetShape = RoundedCornerShape(16.dp)
+                        val chooseShape = RoundedCornerShape(16.dp)
                         Surface(
-                            shape = resetShape,
-                            color = scheme.surfaceContainerHighest,
-                            contentColor = scheme.error,
+                            shape = chooseShape,
+                            color = scheme.primary,
+                            contentColor = scheme.onPrimary,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .weight(1f)
                                 .gamepadFocusOutline(
-                                    shape = resetShape,
+                                    shape = chooseShape,
                                     register = true,
-                                    onActivate = onResetWallpaper
+                                    onActivate = onChooseWallpaper
                                 )
-                                .clip(resetShape)
+                                .clip(chooseShape)
                                 .focusProperties { canFocus = false }
-                                .clickable(onClick = onResetWallpaper)
+                                .clickable(onClick = onChooseWallpaper)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1129,18 +620,62 @@ private fun HomeWallpaperSection(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
+                                    imageVector = Icons.Rounded.Image,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = scheme.error
+                                    modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Reset to Default",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.error,
+                                    text = if (customWallpaperUri != null) "Change Wallpaper" else "Choose Wallpaper",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     maxLines = 1
                                 )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = customWallpaperUri != null,
+                            enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                            exit = fadeOut(motion.defaultEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
+                        ) {
+                            val resetShape = RoundedCornerShape(16.dp)
+                            Surface(
+                                shape = resetShape,
+                                color = scheme.surfaceContainerHighest,
+                                contentColor = scheme.error,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .gamepadFocusOutline(
+                                        shape = resetShape,
+                                        register = true,
+                                        onActivate = onResetWallpaper
+                                    )
+                                    .clip(resetShape)
+                                    .focusProperties { canFocus = false }
+                                    .clickable(onClick = onResetWallpaper)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = scheme.error
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Reset to Default",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = scheme.error,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -1195,408 +730,123 @@ private fun HomeWallpaperSection(
                 )
             }
 
-            // Wallpaper Blur Slider
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Wallpaper Blur",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = "Adjust background depth-of-field blur",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = if (sliderBlur == 0) "Sharp (0 dp)" else "$sliderBlur dp",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.primary
-                    )
-                }
-
-                ZenithSlider(
-                    value = sliderBlur.toFloat(),
-                    onValueChange = { raw ->
-                        val snapped = raw.roundToInt().coerceIn(0, 25)
-                        if (snapped != sliderBlur) {
-                            sliderBlur = snapped
-                        }
-                    },
-                    onValueChangeFinished = {
-                        onBlurCommitted(sliderBlur)
-                    },
-                    valueRange = 0f..25f,
-                    steps = 24,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(28.dp)
-                )
-            }
-
-            // Floating Shapes Toggle Card
-            val shapesToggleShape = RoundedCornerShape(18.dp)
-            Surface(
-                shape = shapesToggleShape,
-                color = if (floatingShapesEnabled) scheme.surfaceContainerHighest.copy(alpha = 0.65f) else scheme.surfaceContainerHighest.copy(alpha = 0.35f),
-                contentColor = scheme.onSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .gamepadFocusOutline(
-                        shape = shapesToggleShape,
-                        register = true,
-                        onActivate = { onFloatingShapesToggled(!floatingShapesEnabled) }
-                    )
-                    .clip(shapesToggleShape)
-                    .focusProperties { canFocus = false }
-                    .clickable { onFloatingShapesToggled(!floatingShapesEnabled) }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (floatingShapesEnabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = if (floatingShapesEnabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Show Floating Shapes",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = scheme.onSurface,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "Material 3 shapes hovering & morphing on homescreen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            maxLines = 1
-                        )
-                    }
-                    GameSpaceSwitch(
-                        checked = floatingShapesEnabled,
-                        onCheckedChange = null
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GameWallpaperSection(
-    colorModeValue: Int
-) {
-    val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
-    val coroutineScope = rememberCoroutineScope()
-    val motion = MaterialTheme.motionScheme
-    val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-
-    LaunchedEffect(Unit) {
-        if (ApplistViewmodel.apps.isEmpty()) {
-            ApplistViewmodel().loadApps(context)
-        }
-    }
-
-    val installed = ApplistViewmodel.apps
-    val targetGames = remember(installed) {
-        val configured = installed.filter { it.isEnabledInConfig || it.isRecommended }
-        if (configured.isNotEmpty()) configured else installed.filter { !it.isSystem }
-    }
-
-    var selectedMode by remember(targetGames) {
-        mutableStateOf(context.resolveGlobalGameWallpaperMode(targetGames.map { it.packageName }))
-    }
-
-    DisposableEffect(prefs, targetGames) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "gamespace_global_game_wallpaper_mode" || key?.startsWith("game_wallpaper_") == true) {
-                selectedMode = context.resolveGlobalGameWallpaperMode(targetGames.map { it.packageName })
-            }
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-
-    var showBatchDialog by remember { mutableStateOf(false) }
-    var pendingBatchUri by remember { mutableStateOf<String?>(null) }
-    val batchChooseRequester = remember { FocusRequester() }
-    var wasBatchDialogOpen by remember { mutableStateOf(false) }
-
-    LaunchedEffect(showBatchDialog) {
-        if (showBatchDialog) {
-            wasBatchDialogOpen = true
-        } else if (wasBatchDialogOpen) {
-            wasBatchDialogOpen = false
-            if (GameSpaceInputSource.isGamepadLast) {
-                var restored = false
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    restored = runCatching { batchChooseRequester.requestFocus() }.getOrDefault(false)
-                    if (restored) break
-                }
-                Log.d("PAD", "gs appearance restoreOrigin batchWallpaperDialog restored=$restored")
-            }
-        }
-    }
-
-    var pendingBatchEditorUri by remember { mutableStateOf<Uri?>(null) }
-
-    val batchImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
-        uri?.let { sourceUri ->
-            pendingBatchEditorUri = sourceUri
-        }
-    }
-
-    pendingBatchEditorUri?.let { editUri ->
-        MediaBannerEditorDialog(
-            sourceUri = editUri,
-            onDismiss = { pendingBatchEditorUri = null },
-            onSaved = { savedUri ->
-                pendingBatchEditorUri = null
-                pendingBatchUri = savedUri
-                showBatchDialog = true
-            }
-        )
-    }
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.primaryContainer,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.SportsEsports,
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Game Wallpaper",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Default background wallpaper mode and batch artwork across games",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            GameWallpaperOptionRow(
-                title = "Default",
-                subtitle = "Dynamic artwork generated from each game's icon",
-                icon = Icons.Rounded.AutoAwesome,
-                isSelected = selectedMode == "default",
-                onClick = {
-                    selectedMode = "default"
-                    context.setGlobalGameWallpaperMode("default")
-                    val pkgs = targetGames.map { it.packageName }
-                    if (pkgs.isNotEmpty()) {
-                        context.batchSetGameWallpaperMode(pkgs, "default")
-                    }
-                }
-            )
-
-            GameWallpaperOptionRow(
-                title = "Follow Home Wallpaper",
-                subtitle = "All games mirror the current Home tab wallpaper",
-                icon = Icons.Rounded.Sync,
-                isSelected = selectedMode == "follow_home",
-                onClick = {
-                    selectedMode = "follow_home"
-                    context.setGlobalGameWallpaperMode("follow_home")
-                    val pkgs = targetGames.map { it.packageName }
-                    if (pkgs.isNotEmpty()) {
-                        context.batchSetGameWallpaperMode(pkgs, "follow_home")
-                    }
-                }
-            )
-
-            GameWallpaperOptionRow(
-                title = "Custom",
-                subtitle = "Configure wallpaper individually per games",
-                icon = Icons.Rounded.Palette,
-                isSelected = selectedMode == "custom",
-                onClick = {
-                    selectedMode = "custom"
-                    context.setGlobalGameWallpaperMode("custom")
-                }
-            )
-
+            // Standard-only controls: Wallpaper Blur + Floating Shapes
             AnimatedVisibility(
-                visible = selectedMode == "custom",
+                visible = !dynamicWavesOnly,
                 enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
                 exit = fadeOut(motion.defaultEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec())
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
+                    // Wallpaper Blur Slider
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val batchShape = RoundedCornerShape(16.dp)
-                        val launchBatchPicker = {
-                            batchImagePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Wallpaper Blur",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onSurface
+                                )
+                                Text(
+                                    text = "Adjust background depth-of-field blur",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = if (sliderBlur == 0) "Sharp (0 dp)" else "$sliderBlur dp",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.primary
                             )
                         }
-                        Surface(
-                            shape = batchShape,
-                            color = scheme.primary,
-                            contentColor = scheme.onPrimary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(batchChooseRequester)
-                                .gamepadFocusOutline(
-                                    shape = batchShape,
-                                    register = true,
-                                    onActivate = launchBatchPicker
-                                )
-                                .clip(batchShape)
-                                .focusProperties { canFocus = false }
-                                .clickable(onClick = launchBatchPicker)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddPhotoAlternate,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Choose Wallpaper",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1
-                                )
-                            }
-                        }
 
-                        val resetShape = RoundedCornerShape(16.dp)
-                        val resetAllBatchAction = {
-                            val pkgs = targetGames.map { it.packageName }
-                            if (pkgs.isNotEmpty()) {
-                                context.batchResetGameWallpapers(pkgs)
-                                Toast.makeText(context, "Reset all game wallpapers to default", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        Surface(
-                            shape = resetShape,
-                            color = scheme.surfaceContainerHighest,
-                            contentColor = scheme.error,
+                        ZenithSlider(
+                            value = sliderBlur.toFloat(),
+                            onValueChange = { raw ->
+                                val snapped = raw.roundToInt().coerceIn(0, 25)
+                                if (snapped != sliderBlur) {
+                                    sliderBlur = snapped
+                                }
+                            },
+                            onValueChangeFinished = {
+                                onBlurCommitted(sliderBlur)
+                            },
+                            valueRange = 0f..25f,
+                            steps = 24,
                             modifier = Modifier
-                                .gamepadFocusOutline(
-                                    shape = resetShape,
-                                    register = true,
-                                    onActivate = resetAllBatchAction
-                                )
-                                .clip(resetShape)
-                                .focusProperties { canFocus = false }
-                                .clickable(onClick = resetAllBatchAction)
+                                .fillMaxWidth()
+                                .height(28.dp)
+                        )
+                    }
+
+                    // Floating Shapes Toggle Card
+                    val shapesToggleShape = RoundedCornerShape(18.dp)
+                    Surface(
+                        shape = shapesToggleShape,
+                        color = if (floatingShapesEnabled) scheme.surfaceContainerHighest.copy(alpha = 0.65f) else scheme.surfaceContainerHighest.copy(alpha = 0.35f),
+                        contentColor = scheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .gamepadFocusOutline(
+                                shape = shapesToggleShape,
+                                register = true,
+                                onActivate = { onFloatingShapesToggled(!floatingShapesEnabled) }
+                            )
+                            .clip(shapesToggleShape)
+                            .focusProperties { canFocus = false }
+                            .clickable { onFloatingShapesToggled(!floatingShapesEnabled) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (floatingShapesEnabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                modifier = Modifier.size(38.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Refresh,
+                                        imageVector = Icons.Rounded.AutoAwesome,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = scheme.error
-                                    )
-                                    Text(
-                                        text = "Reset All",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = scheme.error,
-                                        maxLines = 1
+                                        modifier = Modifier.size(20.dp),
+                                        tint = if (floatingShapesEnabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant
                                     )
                                 }
                             }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Show Floating Shapes",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Material 3 shapes hovering & morphing on homescreen",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    maxLines = 1
+                                )
+                            }
+                            GameSpaceSwitch(
+                                checked = floatingShapesEnabled,
+                                onCheckedChange = null
+                            )
                         }
                     }
                 }
             }
         }
-    }
-
-    if (showBatchDialog && pendingBatchUri != null) {
-        ApplyGameWallpaperDialog(
-            uri = pendingBatchUri!!,
-            games = targetGames,
-            onDismiss = {
-                showBatchDialog = false
-                pendingBatchUri = null
-            },
-            onApply = { selectedPackages ->
-                if (selectedPackages.isNotEmpty()) {
-                    context.batchSetGameWallpaper(selectedPackages, pendingBatchUri!!)
-                    Toast.makeText(
-                        context,
-                        "Applied wallpaper to ${selectedPackages.size} game${if (selectedPackages.size > 1) "s" else ""}",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                showBatchDialog = false
-                pendingBatchUri = null
-            }
-        )
     }
 }
 
@@ -1663,654 +913,6 @@ private fun GameWallpaperOptionRow(
                 tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.size(20.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun ApplyGameWallpaperDialog(
-    uri: String,
-    games: List<ApplistViewmodel.AppInfo>,
-    onDismiss: () -> Unit,
-    onApply: (List<String>) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    var applyToAll by remember { mutableStateOf(true) }
-    var selectedSet by remember { mutableStateOf(games.map { it.packageName }.toSet()) }
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        BindGameSpaceDialogGamepad()
-        val dialogToken = remember { Any() }
-        val allGamesRequester = remember { FocusRequester() }
-        val gameListState = rememberLazyListState()
-        DisposableEffect(Unit) {
-            GameSpaceOverlayState.acquire(dialogToken, "ApplyGameWallpaperDialog")
-            onDispose {
-                GameSpaceOverlayState.release(dialogToken)
-            }
-        }
-        LaunchedEffect(Unit) {
-            if (GameSpaceInputSource.isGamepadLast) {
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    if (runCatching { allGamesRequester.requestFocus() }.getOrDefault(false)) break
-                }
-            }
-        }
-        RegisterGamepadActions(scrollState = gameListState)
-        CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-            color = scheme.surfaceContainerHigh,
-            contentColor = scheme.onSurface,
-            modifier = (if (isLandscape) {
-                Modifier
-                    .fillMaxWidth(0.92f)
-                    .fillMaxHeight(0.96f)
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            } else {
-                Modifier
-                    .fillMaxWidth(0.92f)
-                    .fillMaxHeight(0.88f)
-                    .padding(12.dp)
-            })
-                .tapHaptic()
-                .gamepadKeyWatch()
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
-                         event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE)
-                    ) {
-                        onDismiss()
-                        true
-                    } else {
-                        false
-                    }
-                }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = if (isLandscape) 10.dp else 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.primaryContainer,
-                            contentColor = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Wallpaper,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = "Apply Wallpaper",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onSurface
-                            )
-                            Text(
-                                text = "Choose either for all games or selected",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .focusProperties { canFocus = false }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = scheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Middle Content Area
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                ) {
-                    if (isLandscape) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            // Left Pane: preview & option toggles
-                            Column(
-                                modifier = Modifier
-                                    .width(220.dp)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = scheme.surfaceContainerLowest,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(60.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                ) {
-                                    MediaBannerRenderer(
-                                        uriString = uri,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-
-                                val allShape = RoundedCornerShape(12.dp)
-                                Surface(
-                                    shape = allShape,
-                                    color = if (applyToAll) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                                    contentColor = if (applyToAll) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(allGamesRequester)
-                                        .gamepadFocusOutline(
-                                            shape = allShape,
-                                            register = true,
-                                            onActivate = { applyToAll = true }
-                                        )
-                                        .clip(allShape)
-                                        .focusProperties { canFocus = false }
-                                        .clickable { applyToAll = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (applyToAll) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = if (applyToAll) scheme.primary else scheme.onSurfaceVariant
-                                        )
-                                        Column {
-                                            Text(
-                                                text = "All Games (${games.size})",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                            )
-                                            Text(
-                                                text = "Apply to all library games",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (applyToAll) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-
-                                val selectShape = RoundedCornerShape(12.dp)
-                                Surface(
-                                    shape = selectShape,
-                                    color = if (!applyToAll) scheme.primaryContainer else scheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                                    contentColor = if (!applyToAll) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .gamepadFocusOutline(
-                                            shape = selectShape,
-                                            register = true,
-                                            onActivate = { applyToAll = false }
-                                        )
-                                        .clip(selectShape)
-                                        .focusProperties { canFocus = false }
-                                        .clickable { applyToAll = false }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (!applyToAll) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = if (!applyToAll) scheme.primary else scheme.onSurfaceVariant
-                                        )
-                                        Column {
-                                            Text(
-                                                text = "Select Games (${selectedSet.size})",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                            )
-                                            Text(
-                                                text = "Choose specific games",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (!applyToAll) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Right Pane: Game list or All Games confirmation
-                            if (applyToAll) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = scheme.surfaceContainerLow,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                            .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = scheme.primaryContainer,
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.AutoAwesome,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp),
-                                                    tint = scheme.primary
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = "All ${games.size} games will receive this artwork",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = scheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Every game stage will showcase this wallpaper",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = scheme.onSurfaceVariant
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        LazyRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            contentPadding = PaddingValues(horizontal = 4.dp)
-                                        ) {
-                                            items(games) { game ->
-                                                AppIconImage(app = game, size = 26.dp)
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${selectedSet.size} of ${games.size} selected",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = scheme.onSurfaceVariant
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            TextButton(
-                                                onClick = { selectedSet = games.map { it.packageName }.toSet() },
-                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                                modifier = Modifier.gamepadFocusOutline(
-                                                    shape = CircleShape,
-                                                    onActivate = { selectedSet = games.map { it.packageName }.toSet() }
-                                                )
-                                            ) {
-                                                Text("Select All", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                            TextButton(
-                                                onClick = { selectedSet = emptySet() },
-                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                                modifier = Modifier.gamepadFocusOutline(
-                                                    shape = CircleShape,
-                                                    onActivate = { selectedSet = emptySet() }
-                                                )
-                                            ) {
-                                                Text("Deselect All", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-                                    }
-
-                                    LazyColumn(
-                                        state = gameListState,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        items(games) { game ->
-                                            val isChecked = selectedSet.contains(game.packageName)
-                                            val toggleGame = {
-                                                selectedSet = if (isChecked) {
-                                                    selectedSet - game.packageName
-                                                } else {
-                                                    selectedSet + game.packageName
-                                                }
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (isChecked) scheme.primaryContainer.copy(alpha = 0.35f) else scheme.surfaceContainerLow,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .gamepadFocusOutline(
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        register = true,
-                                                        onActivate = toggleGame
-                                                    )
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .focusProperties { canFocus = false }
-                                                    .clickable(onClick = toggleGame)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    AppIconImage(app = game, size = 26.dp)
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = game.label,
-                                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                            color = scheme.onSurface,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = game.packageName,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = scheme.onSurfaceVariant,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    Checkbox(
-                                                        checked = isChecked,
-                                                        onCheckedChange = null
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // Portrait layout
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = scheme.surfaceContainerLowest,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(64.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                            ) {
-                                MediaBannerRenderer(
-                                    uriString = uri,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val allShape = RoundedCornerShape(12.dp)
-                                Surface(
-                                    shape = allShape,
-                                    color = if (applyToAll) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                    contentColor = if (applyToAll) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusRequester(allGamesRequester)
-                                        .gamepadFocusOutline(
-                                            shape = allShape,
-                                            register = true,
-                                            onActivate = { applyToAll = true }
-                                        )
-                                        .clip(allShape)
-                                        .focusProperties { canFocus = false }
-                                        .clickable { applyToAll = true }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (applyToAll) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = if (applyToAll) scheme.primary else scheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = "All Games (${games.size})",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                }
-
-                                val selectShape = RoundedCornerShape(12.dp)
-                                Surface(
-                                    shape = selectShape,
-                                    color = if (!applyToAll) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                    contentColor = if (!applyToAll) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .gamepadFocusOutline(
-                                            shape = selectShape,
-                                            register = true,
-                                            onActivate = { applyToAll = false }
-                                        )
-                                        .clip(selectShape)
-                                        .focusProperties { canFocus = false }
-                                        .clickable { applyToAll = false }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (!applyToAll) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = if (!applyToAll) scheme.primary else scheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = "Select Games",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (!applyToAll) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${selectedSet.size} of ${games.size} selected",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = scheme.onSurfaceVariant
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        TextButton(
-                                            onClick = { selectedSet = games.map { it.packageName }.toSet() },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.gamepadFocusOutline(
-                                                shape = CircleShape,
-                                                onActivate = { selectedSet = games.map { it.packageName }.toSet() }
-                                            )
-                                        ) {
-                                            Text("Select All", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        TextButton(
-                                            onClick = { selectedSet = emptySet() },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.gamepadFocusOutline(
-                                                shape = CircleShape,
-                                                onActivate = { selectedSet = emptySet() }
-                                            )
-                                        ) {
-                                            Text("Deselect All", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                }
-
-                                LazyColumn(
-                                    state = gameListState,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    items(games) { game ->
-                                        val isChecked = selectedSet.contains(game.packageName)
-                                        val toggleGame = {
-                                            selectedSet = if (isChecked) {
-                                                selectedSet - game.packageName
-                                            } else {
-                                                selectedSet + game.packageName
-                                            }
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (isChecked) scheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .gamepadFocusOutline(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    register = true,
-                                                    onActivate = toggleGame
-                                                )
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .focusProperties { canFocus = false }
-                                                .clickable(onClick = toggleGame)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                AppIconImage(app = game, size = 32.dp)
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = game.label,
-                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = scheme.onSurface,
-                                                        maxLines = 1
-                                                    )
-                                                    Text(
-                                                        text = game.packageName,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = scheme.onSurfaceVariant,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                                Checkbox(
-                                                    checked = isChecked,
-                                                    onCheckedChange = null
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "All ${games.size} games will receive this artwork",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Footer Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.gamepadFocusOutline(
-                            shape = CircleShape,
-                            onActivate = onDismiss
-                        )
-                    ) {
-                        Text("Cancel")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val targetCount = if (applyToAll) games.size else selectedSet.size
-                    val applySelection = {
-                        if (targetCount > 0) {
-                            val targetList = if (applyToAll) games.map { it.packageName } else selectedSet.toList()
-                            onApply(targetList)
-                        }
-                    }
-                    Button(
-                        onClick = applySelection,
-                        enabled = targetCount > 0,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.gamepadFocusOutline(
-                            shape = RoundedCornerShape(14.dp),
-                            onActivate = applySelection
-                        )
-                    ) {
-                        Text("Apply ($targetCount)")
-                    }
-                }
-            }
-        }
         }
     }
 }
@@ -2482,7 +1084,7 @@ private fun AppScaleSection(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "60% downscale to 150% upscale",
+                            text = "60% downscale to 100% native scale",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -2496,7 +1098,7 @@ private fun AppScaleSection(
                     val stepBtnShape = RoundedCornerShape(12.dp)
                     val decreaseScaleAction = {
                         if (sliderScalePercent > 60) {
-                            val next = (sliderScalePercent - 5).coerceIn(60, 150)
+                            val next = (sliderScalePercent - 5).coerceIn(60, 100)
                             sliderScalePercent = next
                             onScaleCommitted(next, decreaseRequester)
                         }
@@ -2527,13 +1129,13 @@ private fun AppScaleSection(
                     }
 
                     val resetScaleAction = {
-                        sliderScalePercent = 85
-                        onScaleCommitted(85, resetRequester)
+                        sliderScalePercent = 75
+                        onScaleCommitted(75, resetRequester)
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (sliderScalePercent == 85) scheme.primaryContainer else scheme.primary,
-                        contentColor = if (sliderScalePercent == 85) scheme.onPrimaryContainer else scheme.onPrimary,
+                        color = if (sliderScalePercent == 75) scheme.primaryContainer else scheme.primary,
+                        contentColor = if (sliderScalePercent == 75) scheme.onPrimaryContainer else scheme.onPrimary,
                         modifier = Modifier
                             .focusRequester(resetRequester)
                             .gamepadFocusOutline(
@@ -2553,8 +1155,8 @@ private fun AppScaleSection(
                     }
 
                     val increaseScaleAction = {
-                        if (sliderScalePercent < 150) {
-                            val next = (sliderScalePercent + 5).coerceIn(60, 150)
+                        if (sliderScalePercent < 100) {
+                            val next = (sliderScalePercent + 5).coerceIn(60, 100)
                             sliderScalePercent = next
                             onScaleCommitted(next, increaseRequester)
                         }
@@ -2573,7 +1175,7 @@ private fun AppScaleSection(
                             )
                             .clip(stepBtnShape)
                             .focusProperties { canFocus = false }
-                            .clickable(enabled = sliderScalePercent < 150, onClick = increaseScaleAction)
+                            .clickable(enabled = sliderScalePercent < 100, onClick = increaseScaleAction)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -2589,14 +1191,14 @@ private fun AppScaleSection(
             ZenithSlider(
                 value = sliderScalePercent.toFloat(),
                 onValueChange = { raw ->
-                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(60, 150)
+                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(60, 100)
                     sliderScalePercent = snapped
                 },
                 onValueChangeFinished = {
                     onScaleCommitted(sliderScalePercent, sliderRequester)
                 },
-                valueRange = 60f..150f,
-                steps = 17,
+                valueRange = 60f..100f,
+                steps = 7,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)
@@ -2616,17 +1218,6 @@ private fun PaletteSection(
     onSelectPreset: (Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val initialVisibleCount = 6
-    val isSelectionInOverflow = remember(keyColorValue) {
-        GAMESPACE_PRESET_KEY_COLORS.drop(initialVisibleCount).any { it.first == keyColorValue }
-    }
-    var showAllPresets by remember { mutableStateOf(isSelectionInOverflow) }
-    val effectiveShowAll = showAllPresets || isSelectionInOverflow
-    val displayedPresets = if (effectiveShowAll) {
-        GAMESPACE_PRESET_KEY_COLORS
-    } else {
-        GAMESPACE_PRESET_KEY_COLORS.take(initialVisibleCount)
-    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -2738,7 +1329,7 @@ private fun PaletteSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(
-                    items = displayedPresets,
+                    items = GAMESPACE_PRESET_KEY_COLORS,
                     key = { it.first }
                 ) { (colorInt, name) ->
                     GameSpacePaletteSwatch(
@@ -2749,106 +1340,6 @@ private fun PaletteSection(
                         colorSpec = colorSpec,
                         onClick = { onSelectPreset(colorInt) }
                     )
-                }
-
-                if (!effectiveShowAll) {
-                    item(key = "load_more_presets") {
-                        val shape = RoundedCornerShape(percent = 24)
-                        Surface(
-                            shape = shape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier
-                                .width(84.dp)
-                                .height(112.dp)
-                                .gamepadFocusOutline(
-                                    shape = shape,
-                                    register = true,
-                                    onActivate = { showAllPresets = true }
-                                )
-                                .clip(shape)
-                                .focusProperties { canFocus = false }
-                                .clickable { showAllPresets = true }
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.primaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = "Load more presets",
-                                            tint = scheme.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "+${GAMESPACE_PRESET_KEY_COLORS.size - initialVisibleCount} More",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurface,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                } else if (!isSelectionInOverflow) {
-                    item(key = "show_less_presets") {
-                        val shape = RoundedCornerShape(percent = 24)
-                        Surface(
-                            shape = shape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier
-                                .width(84.dp)
-                                .height(112.dp)
-                                .gamepadFocusOutline(
-                                    shape = shape,
-                                    register = true,
-                                    onActivate = { showAllPresets = false }
-                                )
-                                .clip(shape)
-                                .focusProperties { canFocus = false }
-                                .clickable { showAllPresets = false }
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.surfaceContainerHigh,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ExpandLess,
-                                            contentDescription = "Show less presets",
-                                            tint = scheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Show Less",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

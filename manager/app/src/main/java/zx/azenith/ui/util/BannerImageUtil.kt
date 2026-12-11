@@ -18,9 +18,18 @@ package zx.azenith.ui.util
 
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import com.materialkolor.ktx.themeColorOrNull
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import zx.azenith.R
 
 
 private const val PREFS_NAME = "settings"
@@ -29,6 +38,75 @@ private const val KEY_GAMESPACE_HOME_WALLPAPER = "gamespace_home_wallpaper_uri"
 private const val KEY_ENABLE_BANNER = "enable_banner_image"
 private const val KEY_BANNER_GRADIENT_ALPHA = "banner_gradient_alpha"
 private const val KEY_MEDIA_TRANSFORM_PREFIX = "media_transform_"
+private const val KEY_BANNER_SEED_PREFIX = "banner_seed_"
+private const val KEY_DEFAULT_BANNER_SEED = "banner_seed_default_v1"
+
+private fun bannerSeedKey(uriString: String?): String {
+    if (uriString.isNullOrBlank()) return KEY_DEFAULT_BANNER_SEED
+    val fileName = Uri.parse(uriString).lastPathSegment?.takeIf { it.isNotBlank() }
+        ?: uriString.hashCode().toString()
+    return KEY_BANNER_SEED_PREFIX + fileName
+}
+
+fun Context.getCachedBannerSeedColor(uriString: String?): Color? {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val key = bannerSeedKey(uriString)
+    return if (prefs.contains(key)) Color(prefs.getInt(key, 0)) else null
+}
+
+/**
+ * Resolves the dominant Material You seed [Color] for [uriString] (or the default
+ * `R.drawable.banner_bg` when null) using `material-kolor`'s [themeColorOrNull].
+ *
+ * For video and GIF banners, the initial frame is extracted once and saved on disk by
+ * [MediaBannerProcessor.extractAndSavePaletteFrame], and the resulting seed colour is
+ * cached in SharedPreferences so subsequent compositions are instant.
+ */
+suspend fun Context.resolveBannerSeedColor(uriString: String?): Color? = withContext(Dispatchers.IO) {
+    getCachedBannerSeedColor(uriString)?.let { return@withContext it }
+
+    val bitmap: Bitmap? = try {
+        if (uriString.isNullOrBlank()) {
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = 8
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeResource(resources, R.drawable.banner_bg, opts)
+        } else {
+            val frameFile = MediaBannerProcessor.paletteFrameFile(this@resolveBannerSeedColor, uriString)
+            if (frameFile.exists() && frameFile.length() > 0L) {
+                BitmapFactory.decodeFile(frameFile.absolutePath)
+            } else {
+                val transform = getMediaTransform(uriString)
+                MediaBannerProcessor.extractAndSavePaletteFrame(
+                    context = this@resolveBannerSeedColor,
+                    targetUriString = uriString,
+                    trimStartMs = transform.trimStartMs
+                )
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    val seedColor = bitmap?.let { bmp ->
+        try {
+            bmp.asImageBitmap().themeColorOrNull()
+        } catch (_: Exception) {
+            null
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    if (seedColor != null) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(bannerSeedKey(uriString), seedColor.toArgb())
+            .apply()
+    }
+    seedColor
+}
 
 private fun mediaTransformKey(uriString: String): String {
     val fileName = Uri.parse(uriString).lastPathSegment?.takeIf { it.isNotBlank() }
@@ -97,6 +175,11 @@ private fun Context.deleteOldBannerFile(uriString: String?, excludingKey: String
         if (file.exists() && file.absolutePath.startsWith(filesDir.absolutePath)) {
             file.delete()
         }
+        val paletteFile = MediaBannerProcessor.paletteFrameFile(this, uriString)
+        if (paletteFile.exists()) {
+            paletteFile.delete()
+        }
+        prefs.edit().remove(bannerSeedKey(uriString)).apply()
         clearMediaTransform(uriString)
     } catch (e: Exception) {
         e.printStackTrace()

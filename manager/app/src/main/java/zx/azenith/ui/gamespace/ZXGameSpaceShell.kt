@@ -18,35 +18,78 @@
 
 package zx.azenith.ui.gamespace
 
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ui.component.LocalAppHazeState
+import zx.azenith.ui.component.ZenithSnackbarHost
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.viewmodel.ApplistViewmodel
+
+val LocalGameSpaceSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
+
+/**
+ * Lets non-Composable GameSpace helpers (e.g. [GameLauncher], [GameLaunchController])
+ * post messages to the active [ZenithSnackbarHost], falling back to [Toast] if the shell
+ * is not currently attached.
+ */
+internal object GameSpaceSnackbarBridge {
+    private var hostState: SnackbarHostState? = null
+    private var scope: CoroutineScope? = null
+
+    fun attach(hostState: SnackbarHostState, scope: CoroutineScope) {
+        this.hostState = hostState
+        this.scope = scope
+    }
+
+    fun detach(hostState: SnackbarHostState) {
+        if (this.hostState === hostState) {
+            this.hostState = null
+            this.scope = null
+        }
+    }
+
+    fun show(context: Context, message: String) {
+        val activeHost = hostState
+        val activeScope = scope
+        if (activeHost != null && activeScope != null) {
+            activeScope.launch {
+                activeHost.showSnackbar(message)
+            }
+        } else {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
 
 /**
  * Game Space in one place: the boot intro hands off to the hub, and both sit on the same scheme
@@ -58,17 +101,26 @@ import zx.azenith.ui.viewmodel.ApplistViewmodel
 @Composable
 fun ZXGameSpaceShell(
     onExit: () -> Unit,
-    onExitApp: () -> Unit = {}
+    onExitApp: () -> Unit = {},
+    onIntroFinished: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = LocalGameSpaceSnackbarHostState.current ?: remember { SnackbarHostState() }
 ) {
     val context = LocalContext.current
     val motion = MaterialTheme.motionScheme
     val applist: ApplistViewmodel = viewModel()
     val scope = rememberCoroutineScope()
+    val rootHazeState = LocalAppHazeState.current
+
+    DisposableEffect(snackbarHostState, scope) {
+        GameSpaceSnackbarBridge.attach(snackbarHostState, scope)
+        onDispose {
+            GameSpaceSnackbarBridge.detach(snackbarHostState)
+        }
+    }
 
     var introActive by remember { mutableStateOf(true) }
     var leaving by remember { mutableStateOf(false) }
-    val hubFade = remember { Animatable(0f) }
-    val hubScale = remember { Animatable(0.95f) }
+    val introReveal = remember { IntroRevealState() }
     val exitFade = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) { applist.loadApps(context) }
@@ -107,77 +159,60 @@ fun ZXGameSpaceShell(
     BackHandler(enabled = introActive) {
         introActive = false
         scope.launch {
-            hubFade.snapTo(1f)
-            hubScale.snapTo(1f)
+            introReveal.snapCompleted()
         }
+        onIntroFinished()
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        // The Hub sits underneath, smoothly scaling and fading into view as the Intro blooms and dissolves.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = hubFade.value
-                    scaleX = hubScale.value
-                    scaleY = hubScale.value
-                }
-        ) {
-            ZXGameSpaceHub(
-                introActive = introActive,
-                profile = profile,
-                profileValue = profileValue,
-                games = games,
-                allApps = userApps,
-                onApplyProfile = { id ->
-                    com.topjohnwu.superuser.Shell.cmd(
-                        "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
-                    ).submit()
-                },
-                onLaunch = { app -> GameLauncher.launchAsync(scope, context, app.packageName, app.label) },
-                onExit = { leaving = true },
-                onExitApp = onExitApp,
-                loading = applist.isRefreshing
+    CompositionLocalProvider(LocalIntroRevealState provides introReveal) {
+        val shellModifier = Modifier
+            .fillMaxSize()
+            .let { if (rootHazeState != null) it.hazeSource(rootHazeState) else it }
+            .background(MaterialTheme.colorScheme.surface)
+        Box(modifier = shellModifier) {
+            // The Hub sits at full layout scale underneath so HomeWordmark reports its
+            // exact final window bounds for the wordmark morph, while the ribbon and UI
+            // chrome animate in sequentially via LocalIntroRevealState.
+            Box(modifier = Modifier.fillMaxSize()) {
+                ZXGameSpaceHub(
+                    introActive = introActive,
+                    profile = profile,
+                    profileValue = profileValue,
+                    games = games,
+                    allApps = userApps,
+                    onApplyProfile = { id ->
+                        com.topjohnwu.superuser.Shell.cmd(
+                            "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
+                        ).submit()
+                    },
+                    onLaunch = { app -> GameLauncher.launchAsync(scope, context, app.packageName, app.label) },
+                    onExit = { leaving = true },
+                    onExitApp = onExitApp,
+                    loading = applist.isRefreshing
+                )
+            }
+
+            if (introActive) {
+                ZXGameSpaceIntro(
+                    onFinished = {
+                        introActive = false
+                        onIntroFinished()
+                    }
+                )
+            }
+
+            ZenithSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = exitFade.value }
+                    .background(MaterialTheme.colorScheme.surface)
             )
         }
-
-        if (introActive) {
-            ZXGameSpaceIntro(
-                onTransitionStart = {
-                    scope.launch {
-                        launch {
-                            hubFade.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-                            )
-                        }
-                        launch {
-                            hubScale.animateTo(
-                                targetValue = 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
-                    }
-                },
-                onFinished = {
-                    introActive = false
-                    scope.launch {
-                        hubFade.snapTo(1f)
-                        hubScale.snapTo(1f)
-                    }
-                }
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = exitFade.value }
-                .background(MaterialTheme.colorScheme.surface)
-        )
     }
 }
 

@@ -61,7 +61,7 @@
                 
         <service
             android:name=".TileService.ProfileTileService"
-            android:icon="@drawable/ic_profile_icon" android:label="@string/current_profile"
+            android:icon="@drawable/ic_launcher_monochrome" android:label="@string/current_profile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
             <intent-filter>
@@ -70,7 +70,7 @@
         </service>
 
         <service
-            android:name=".ui.gamespace.ZXSidePanelService"
+            android:name=".ui.sidepanel.ZXSidePanelService"
             android:foregroundServiceType="specialUse"
             android:exported="false">
             <property

@@ -1,50 +1,53 @@
-# AZenith Service Documentations
+# AZenith System Monitor Documentation (`sysdaemon`)
 
-Complete service documentation for `sysdaemon`, the app-monitor
-daemon of AZenith for Magisk/KernelSU modules on Android.
+Complete service documentation for `sysdaemon`, the app-monitor and FPS
+supervisor daemon of AZenith for Magisk/KernelSU modules on Android.
 
 This document describes the **Cargo (Rust) service binary** under
-`sysdaemon/` — what it does, how it is built, what it observes, what
-files it publishes, and how its FPS client supervisor and frametime
-publisher work.
+`sysdaemon/` — its pure-Binder observation architecture, native VDEX/DEX
+transaction-code resolver, FPS/frametime publisher, runtime files, and
+self-tests.
 
 > Companion project notes: this repo also ships `archdaemon` (the core
-> performance daemon that consumes `app_status`, `current_fps` and
-> `current_frametime`), `thermalcore` (thermal telemetry),
-> `binprofiles` / `binutils` (profile & tweak helpers),
-> `preloadbin`, the `manager` app (sidepanel UI), and the
-> `binder_resolver` APK embedded into this binary. Those are referenced
-> where relevant but are not part of this crate.
+> performance daemon that consumes `app_status`, `background_apps`,
+> `current_fps`, and `current_frametime`), `thermalcore` (thermal
+> telemetry), `binprofiles` (`sys.azenith-profilesettings`), `archconfig`
+> (shared JSON config crate), and the `manager` app (Manager UI, AZenith
+> Space, and Sidepanel). Those are referenced where relevant but are not
+> part of this crate.
 
 ---
 
 ## 1. Overview
 
-sysdaemon is a single, self-contained daemon binary
+`sysdaemon` is a single, self-contained daemon binary
 (`/data/adb/modules/AZenith/system/bin/sys.azenith-appmonitoring`)
 launched by the module's `service.sh`. It runs as root, daemonizes,
+resolves Android framework Binder transaction codes natively from
+`boot-framework.vdex` / `framework.jar` (zero JVM / `app_process`),
 registers an `IProcessObserver` with ActivityManager, polls
-`IPowerManager` / `INotificationManager` /
-`IBatteryPropertiesRegistrar` over binder every 500 ms, reads the task
-manager's recents list, and atomically publishes `app_status` /
-`background_apps` whenever something actually changes. An idle daemon
-does not touch the disk.
+`IPowerManager` / `INotificationManager` / `IBatteryPropertiesRegistrar`
+/ `IDisplayManager` over Binder, reads task recents and focused root task
+info, and atomically publishes `app_status`, `background_apps`, and
+`rr_modes.json` (plus app mirrors under `/data/data/zx.azenith/API/`).
+An idle daemon does not touch the disk.
 
 It is **observation only**: it applies no CPU governors, kills no
 background apps, and changes no refresh rates. `archdaemon` and the
 manager app consume the published files to make decisions.
 
 It also supervises the FPS client for the focused task. All sources
-publish `<fps> <epoch_ms>` to `<cfg>/API/current_fps` (format frozen —
-the manager and `archdaemon` parse it), and cumulative per-frame
+publish `<fps> <epoch_ms>` to `<cfg>/API/current_fps` (and mirror to
+`/data/data/zx.azenith/API/current_fps`), plus cumulative per-frame
 intervals to `<cfg>/API/current_frametime` for `archdaemon`'s FPS
-Recorder (low1 / low01 / jank).
+Recorder (`low1` / `low01` / `jank`).
 
 | Capability | Detail |
 |---|---|
-| **Focus tracking** | `IProcessObserver` + `getFocusedRootTaskInfo` poll (corrects missed AMS callbacks) |
-| **Recents** | `getTasks` / `getRecentTasks` every 2 s |
-| **FPS sources** | `uprobe` → `surfaceflinger` → `windowmanager` (automatic, frametime-capable first) |
+| **Transaction resolver** | Native `mmap` VDEX/DEX/ZIP parser (`src/dex.rs`, no `app_process`/APK) |
+| **Focus tracking** | `IProcessObserver` + 1 s `getFocusedRootTaskInfo` (`getFocusedStackInfo` on API < 31) |
+| **Recents** | `IActivityTaskManager.getTasks` / `IActivityManager.getRecentTasks` every 2 s |
+| **FPS sources** | `uprobe` (64-bit) → `surfaceflinger` → `windowmanager` (pure Binder, no `app_process`) |
 | **Logcat tag** | `daemon` (mirrored from `sysmon.log`) |
 | **Target** | `aarch64-linux-android`, `armv7-linux-androideabi` (Android 10+) |
 | **Root required** | Yes (`getuid() == 0`), single instance via `java.lock` |
@@ -57,45 +60,48 @@ Recorder (low1 / low01 / jank).
 sysdaemon/
 ├── Cargo.toml              # crate manifest: azenith-appmonitoring 1.0.0, edition 2024
 ├── Cargo.lock
-├── binder_resolver.apk     # embedded resolver APK (staged by CI from binder_resolver/)
+├── LICENSE                 # GNU GPL v3.0
+├── README.md
 ├── assets/
-│   ├── fps_probe.bpf.c     # eBPF source for the uprobe FPS source
-│   └── fps_probe.bpf.o     # prebuilt object (committed, consumers need no clang)
+│   ├── fps_probe.bpf.c     # eBPF uprobe source (arm64 Surface::queueBuffer ringbuf)
+│   └── fps_probe.bpf.o     # prebuilt object embedded via include_bytes_aligned!
 └── src/
-    ├── main.rs             # daemon entry point + self-test dispatch
-    ├── observer.rs         # IProcessObserver -> event channel -> worker
-    ├── procs.rs            # /proc scan (process table + foreground guess)
-    ├── status.rs           # screen/battery saver/zen/refresh-rate polling
-    ├── recent.rs           # task-manager recents parcel parsing
-    ├── focused.rs          # getFocusedRootTaskInfo poll correction
-    ├── state.rs            # monitor state + atomic publishing
-    ├── pkg.rs / label.rs   # uid -> package, APK label parsing (AXML + resources.arsc)
-    ├── ndk.rs              # libbinder_ndk via dlopen
-    ├── codes.rs            # transaction-code resolver (embedded APK + cache)
-    ├── fps.rs              # FPS supervisor + frametime publisher
-    ├── inotify.rs          # gated-poll wakeup for gameinfo/always-on
-    ├── lock.rs             # java.lock single-instance lock
-    └── log.rs              # sysmon.log writer + logcat mirror
+    ├── main.rs             # root check, self-tests, daemonize, startup, recents/signal threads
+    ├── dex.rs              # native mmap VDEX/DEX/CDEX & framework.jar ZIP field resolver
+    ├── codes.rs            # transaction-code registry + FNV-1a hashed cache
+    ├── ndk.rs              # libbinder_ndk.so dlopen wrapper + AIBinder_dump pipe reader
+    ├── observer.rs         # IProcessObserver -> mpsc channel -> worker + AMS death recipient
+    ├── procs.rs            # /proc process table scanner (pid, pkg, uid, oom_score_adj, main)
+    ├── focused.rs          # 1 s focused root-task poll + taskId extractor + --focused test
+    ├── recent.rs           # UTF-16 parcel scanner for getTasks / getRecentTasks
+    ├── state.rs            # Mutex<St> state, 2 s main-death grace, atomic publish + app mirror
+    ├── status.rs           # Power/Zen/Battery/Display polling + startup rr_modes.json dump
+    ├── pkg.rs / label.rs   # UID -> package, APK AXML + resources.arsc label parser (libz.so)
+    ├── fps.rs              # FPS supervisor, frametime histogram, uprobe/sf/wm sources
+    ├── inotify.rs          # parent-dir inotify watcher for gameinfo / always-on gate
+    ├── lock.rs             # java.lock POSIX fcntl record lock (shared with archdaemon)
+    └── log.rs              # sysmon.log (128 KB, keep 2) + logcat mirror + panic hook
 ```
 
 ### Module map
 
 | Crate module | Responsibility |
 |---|---|
-| `main` | Root check, daemonize, startup orchestration, self-tests |
-| `observer` | `IProcessObserver` callbacks → channel → worker |
-| `procs` | `/proc` process table scan (`pid`, `pkg`, `uid`, `oom_score_adj`) |
-| `status` | `IPowerManager` / `INotificationManager` / battery / display polling |
-| `recent` | Recents parcel parsing (`getTasks` / `getRecentTasks`) |
-| `focused` | Focused-root-task poll (corrects missed AMS focus events) |
-| `state` | Focused app, recent list, process table, `SysStat`; atomic publish |
-| `pkg` / `label` | UID → package (`IPackageManager`), package → label (APK resources) |
-| `ndk` | `libbinder_ndk.so` via `dlsym` (raw binder transactions) |
-| `codes` | Resolves binder transaction codes from the embedded resolver APK; caches per `(SDK, incremental)` |
-| `fps` | FPS supervisor (game gate, source fallback) + frametime histogram publisher |
-| `inotify` | Watches `API/gameinfo` + `debug/fps_counter_alwayson` to wake the supervisor |
-| `lock` | `java.lock` POSIX record lock (shared with `archdaemon`) |
-| `log` | `sysmon.log` (128 KB, keep 2) + logcat mirror, panic hook |
+| `main` | Root check, CLI self-tests, stdio redirect, `daemon(0, 1)`, `API/current_modes` seed, thread orchestration |
+| `dex` | Zero-JVM read-only `mmap` parser for `/system/framework/boot-framework.vdex` (DEX/CDEX) and `framework.jar` (Stored DEX) |
+| `codes` | Resolves 18 base + 2 conditional `TRANSACTION_*` codes via `dex::resolve_queries`; caches under `debug/codes.<sdk>.<inc>` |
+| `ndk` | `dlopen`/`dlsym` for 24 API-29-safe `libbinder_ndk.so` symbols, `parcel_words()` (10 MB cap), `dump_service()` (`AIBinder_dump`) |
+| `observer` | `IProcessObserver` callbacks → `mpsc` channel → worker thread; `AIBinder_DeathRecipient` exits(1) if AMS dies |
+| `procs` | `/proc` process table scan (`pid`, `pkg`, `uid`, `oom_score_adj`, `main`), `:suffix` stripping |
+| `focused` | 1 s `getFocusedRootTaskInfo` / `getFocusedStackInfo` correction poll + `focused_task_id()` for `windowmanager` FPS |
+| `recent` | SDK-aware `getTasks` (API 29–30 / 31–33 / 34+) and `getRecentTasks` fallback parcel scanner (max 30 tasks) |
+| `state` | Central `Mutex<St>` (focus, recents, `main_pids`, 2 s `MAIN_DEATH_GRACE`, 15 min `PROC_TTL`), atomic writes + `/data/data/zx.azenith/API/` mirror |
+| `status` | 500 ms Power/Zen/Battery poll, `IDisplayManagerCallback` + 5 s `getDisplayInfo` Hz scan, startup `SurfaceFlinger` dump → `rr_modes.json` |
+| `pkg` / `label` | `IPackageManager.getNameForUid` (cache 512), `getApplicationLabel` (SDK < 36) with direct APK `AndroidManifest.xml` + `resources.arsc` fallback (cache 128) |
+| `fps` | Event-driven gate, source supervisor, 5001-bucket 100 µs frametime accumulator, `uprobe` / `surfaceflinger` / `windowmanager` |
+| `inotify` | Parent-directory `inotify` watcher (`poll` + 30 s resync, 1 s fallback poll on error, auto re-arm) |
+| `lock` | POSIX `fcntl(F_SETLK/F_GETLK)` lock on `java.lock` (20 × 100 ms retries) |
+| `log` | `flock`-serialized `sysmon.log` (128 KB, keep 2), logcat `daemon` mirror, panic hook, `--clearlogs` |
 
 ---
 
@@ -106,16 +112,14 @@ sysdaemon/
 * Rust stable toolchain with targets `aarch64-linux-android` and
   `armv7-linux-androideabi`.
 * `cargo-ndk` and the Android NDK.
-* `binder_resolver.apk` present at `sysdaemon/binder_resolver.apk`
-  before `cargo` runs (embedded via `include_bytes!`). CI builds it
-  from `binder_resolver/` and copies it there.
+* No external APK or `clang` is required at build time: `assets/fps_probe.bpf.o`
+  is prebuilt and committed, and transaction codes are resolved natively
+  by `src/dex.rs`.
 
-### 3.2 Configure before building
+### 3.2 Version injection
 
-Version is injected at build time by `.github/scripts/verify.sh`
-(see `archdaemon/DAEMON.md` §3.2). The checked-in `Cargo.toml`
-version is the placeholder `1.0.0`; CI rewrites it to the semver from
-`./version` (e.g. `5.6.0`) for every binary except `thermalcore`.
+`Cargo.toml`'s checked-in `version = "1.0.0"` is a placeholder rewritten
+at CI build time by `.github/scripts/verify.sh` to match `./version`.
 
 ### 3.3 Compile
 
@@ -123,7 +127,7 @@ version is the placeholder `1.0.0`; CI rewrites it to the semver from
 cargo ndk -t arm64-v8a -t armeabi-v7a build --release
 ```
 
-The release profile is optimised for size:
+Release profile (`Cargo.toml`):
 
 ```toml
 [profile.release]
@@ -134,55 +138,62 @@ panic = 'abort'
 strip = true
 ```
 
-Output: `target/aarch64-linux-android/release/azenith-appmonitoring`
-(and the `armv7` counterpart) — copied by
-`.github/scripts/compile_zip.sh` into the module zip as
-`sys.azenith-appmonitoring`.
+Output: `target/<triple>/release/azenith-appmonitoring` — packaged by
+`.github/scripts/compile_zip.sh` as
+`/data/adb/modules/AZenith/system/bin/sys.azenith-appmonitoring`.
 
 ### 3.4 Dependencies
 
-`libc`, `signal-hook`, and — on 64-bit only —
-`aya = "0.13"` (eBPF uprobe; aya has no 32-bit Android support, so
-the uprobe source is `#[cfg(target_pointer_width = "64")]` gated).
-No async runtime; the hot observation path never forks a shell.
+`archconfig` (`../archconfig`), `libc`, `signal-hook`, and — on 64-bit
+only (`#[cfg(target_pointer_width = "64")]`) — `aya = "0.13"` for eBPF
+uprobes. Dynamically opens `libbinder_ndk.so` and `libz.so` at runtime.
+No async runtime and no shell forks on the observation path.
 
 ---
 
 ## 4. Startup sequence (`src/main.rs`)
 
-1. Root check — exits with `run as root` when `getuid() != 0`.
-2. Self-tests (`--label`, `--recents`, `--focused`, `--clearlogs`)
-   run before daemonizing and exit without starting the service.
-3. `log_init` / `redirect_stdio` — stdout/stderr go to `sysmon.log`.
-4. `daemon()` — fork + `setsid` + `chdir("/")`.
-5. Take `java.lock` (POSIX record lock, single instance).
-6. `capture_previous()` — remembers the last `focused_app` /
-   `refresh_rate` from the files so a restart keeps the on-screen app.
-7. `load_codes()` — runs the embedded resolver APK, caches codes
-   under `debug/codes.<sdk>.<incremental>`.
-8. Bind AMS + `IPackageManager` via `libbinder_ndk`; `linkToDeath` on
-   AMS (exit if `system_server` dies, so the module restarts us).
-9. `observer::start()` — `IProcessObserver` channel + worker.
-10. Recents poller (2 s), `fps::start()` (FPS supervisor thread),
-    `seed()` (/proc scan → initial foreground guess),
-    `focused::start()` (1 s RootTaskInfo correction poll).
-11. `ABinderProcess_joinThreadPool()` — blocks forever.
+1. Root check — exits if `getuid() != 0`.
+2. Self-tests (`--clearlogs`, `--label`, `--recents`, `--focused`) run in
+   the foreground and exit before daemonizing.
+3. `redirect_stdio()` + pre-fork `lock::held_by_other()` check.
+4. `libc::daemon(0, 1)` — background daemonization.
+5. `lock::acquire()` — takes exclusive POSIX lock on `java.lock`.
+6. `log::init()` + `log::install_panic_hook()`.
+7. `fps::start()` — starts the two `inotify` gate watchers and the FPS
+   supervisor thread.
+8. `state::capture_previous()` (preserves last focus/Hz across restarts)
+   and `ensure_current_modes()` (seeds `API/current_modes` from
+   `archconfig::load().auto_mode` if missing/empty).
+9. `codes::load()` — resolves transaction codes natively via `src/dex.rs`
+   (or loads valid FNV-1a-verified cache).
+10. Binds `activity` (AMS) and `package` (`IPackageManager`) via
+    `libbinder_ndk`, links AMS death recipient.
+11. Starts `observer::start()` (worker thread), recents / `cleanup_stale`
+    / `pending_close` 2 s poller thread, registers `IProcessObserver`,
+    spawns `SIGTERM`/`SIGINT` thread, calls
+    `ABinderProcess_startThreadPool()`.
+12. `status::init_status()` (dumps `rr_modes.json`, registers
+    `IDisplayManagerCallback`, starts 500 ms status poller),
+    `state::seed()` (`/proc` initial scan), `focused::start()` (1 s poll).
+13. `ABinderProcess_joinThreadPool()` — blocks for the lifetime of the
+    daemon.
 
 ---
 
-## 5. Observation sources
+## 5. Observation sources & published files
 
-| Source | Binder service / mechanism | What it gives |
+| Source | Binder service / mechanism | Output |
 |---|---|---|
-| Process lifecycle | `IProcessObserver.registerProcessObserver` | `onForegroundActivitiesChanged`, `onProcessStarted`, `onProcessDied` |
-| Screen on/off | `IPowerManager.isInteractive()` (poll + `IDisplayManagerCallback`) | `screen_awake` |
-| Battery saver | `IPowerManager.isPowerSaveMode()` (poll) | `battery_saver` |
-| Zen mode | `INotificationManager.getZenMode()` (poll) | `zen_mode` (0=off, 1=priority, 2=none, 3=alarms) |
-| Battery level | `IBatteryPropertiesRegistrar.getProperty()` (poll) | `battery_level` (0–100), `is_charging` |
-| Refresh rate | `IDisplayManager.getDisplayInfo()` parcel scan (5 s cycle + display events) | `refresh_rate` (Hz) |
-| Recents | `IActivityTaskManager.getTasks()` / `IActivityManager.getRecentTasks()` (2 s poll) | `background_apps` package order |
-| Focused task | `IActivityTaskManager.getFocusedRootTaskInfo()` (1 s poll) | Corrects focus on missed AMS callbacks |
-| /proc | Direct scan | Process table, `oom_score_adj`, initial foreground guess |
+| Process lifecycle | `IProcessObserver` (`onForegroundActivitiesChanged`, `onProcessStarted`, `onProcessDied`, `onForegroundServicesChanged`) | Focus + process table |
+| Screen on/off | `IPowerManager.isInteractive()` (500 ms poll + `IDisplayManagerCallback`) | `screen_awake` |
+| Battery saver | `IPowerManager.isPowerSaveMode()` (500 ms poll) | `battery_saver` |
+| Zen mode | `INotificationManager.getZenMode()` (500 ms poll) | `zen_mode` (`0`–`3`) |
+| Battery | `IBatteryPropertiesRegistrar.getProperty()` (500 ms poll) | `battery_level`, `is_charging` |
+| Refresh rate & modes | `IDisplayManager.getDisplayInfo()` (5 s + display events) + startup `AIBinder_dump("SurfaceFlinger")` | `refresh_rate`, `rr_modes.json` |
+| Recents | `IActivityTaskManager.getTasks()` / `IActivityManager.getRecentTasks()` (2 s poll) | `background_apps` |
+| Focused task | `IActivityTaskManager.getFocusedRootTaskInfo()` (`getFocusedStackInfo` on API < 31, 1 s poll) | Focus correction + `taskId` |
+| `/proc` | Direct scan | Process table, `oom_score_adj`, initial seed |
 
 ### 5.1 `app_status`
 
@@ -197,11 +208,8 @@ app_name <label>
 refresh_rate <Hz>
 ```
 
-Published atomically (tmp + rename) to `<cfg>/app_status`, only when
-content changed. `focused_app none 0 0` when nothing is in the
-foreground. The label lookup calls `system_server` (~50 ms) and is
-snapshot-validated: if focus changed meanwhile, the publish is
-skipped so name and pid always belong to the same app.
+Published atomically to `<cfg>/app_status` and mirrored to
+`/data/data/zx.azenith/API/app_status` only when content changes.
 
 ### 5.2 `background_apps`
 
@@ -210,85 +218,77 @@ skipped so name and pid always belong to the same app.
 ...
 ```
 
-One line per recently used user app, focused first. For an app that is not
-focused, only its **main** process (the one without a ":suffix") is
-published: a surviving `:UnityKillsMe` / `:service` helper must never keep
-a game in this file, because archdaemon uses the pid to latch the
-performance profile. When the main process dies, the last known pid is
-kept for the short renderer-restart grace, then the line disappears even
-if helpers are still alive. Entries leave the list when the task leaves
-recents or its last process dies. On Android 16 / several ROMs the task
-parsers return only the focused task — a focused-only reply is then
-ignored instead of wiping the list.
+One line per recently used user app, focused first. For unfocused apps,
+only the **main** process (without `:suffix`) is published; a 2 s
+`MAIN_DEATH_GRACE` keeps the last known PID briefly during renderer
+restarts before dropping the entry. Focused-only recents replies on
+Android 16 / OEM ROMs preserve previously tracked apps whose main PID is
+still alive rather than wiping the list.
+
+### 5.3 `rr_modes.json`
+
+Dumped once at startup via `AIBinder_dump("SurfaceFlinger")` to
+`<cfg>/rr_modes.json` and mirrored to
+`/data/data/zx.azenith/API/rr_modes.json`.
 
 ---
 
-## 6. Transaction codes (`src/codes.rs`)
+## 6. Native transaction-code resolver (`src/dex.rs`, `src/codes.rs`)
 
-Binder transaction numbers change between Android versions and OEM
-ROMs, so the daemon resolves them at runtime:
+Binder transaction numbers vary across Android releases and OEM ROMs.
+`sysdaemon` resolves them **entirely in native Rust** with zero JVM or
+`app_process` spawns:
 
-1. Writes the embedded `binder_resolver.apk` to
-   `/data/local/tmp/zenith_resolver.apk`.
-2. Runs it via `/system/bin/app_process` with `zx.binder.MainKt`
-   (fallback `com.rem01gaming.binderresolver.MainKt`), feeding the
-   query list on stdin.
-3. Parses `Class::TRANSACTION_name <code>` lines into `Codes`.
-4. Caches the raw output in
-   `<cfg>/debug/codes.<sdk>.<incremental>` with a marker hash of the
-   query list; a valid cache skips the resolver run.
-5. Removes the temp APK.
-
-`apply_boot_cp_env()` seeds `BOOTCLASSPATH` / `DEX2OATBOOTCLASSPATH`
-for child `app_process` spawns when the daemon itself did not inherit
-them — without them ART aborts in `JNI_CreateJavaVM`
-(`BOOTCLASSPATH and DEX2OATBOOTCLASSPATH must not be empty`).
+1. Reads `ro.build.version.sdk` and `ro.build.version.incremental` via
+   bionic `__system_property_get`.
+2. Checks `<cfg>/debug/codes.<sdk>.<incremental>` against the FNV-1a
+   64-bit hash of the query table (18 base + 2 conditional queries:
+   `getApplicationLabel` on SDK < 36, `getFocusedStackInfo` on SDK < 31).
+3. On cache miss, `dex::resolve_queries()` read-only `mmap`s
+   `/system/framework/boot-framework.vdex` (scanning embedded DEX/CDEX)
+   and falls back to `/system/framework/framework.jar` (scanning Stored
+   `.dex` entries in the ZIP central directory), reading `static final
+   int TRANSACTION_*` values directly from `class_defs` → `class_data_off`
+   → `static_values_off`.
+4. Persists the resolved table to `<cfg>/debug/codes.<sdk>.<incremental>`.
 
 ---
 
-## 7. FPS client (`src/fps.rs`)
+## 7. FPS supervisor & frametime publisher (`src/fps.rs`)
 
-### 7.1 Supervisor
+### 7.1 Gate & source selection
 
-The supervisor thread keeps one FPS source alive while the **gate** is
-open: `API/gameinfo` names a game, or
-`debug/fps_counter_alwayson == "true"`. Both files are watched with
-`inotify` and mirrored into a condvar-guarded `GATE`, so every check
-is a mutex read and sleeping code wakes immediately when the answer
-changes. While the gate is closed the source is stopped and both
-`current_fps` and `current_frametime` hold the single line
-`NO_ACTIVE_GAME` (same pattern for both files).
+The supervisor keeps one FPS source active while the inotify-backed
+`GATE` is open: `API/gameinfo` names an active game (`!= NULL 0 0`), or
+`debug/fps_counter_alwayson == "true"` (case-insensitive). While closed,
+both `current_fps` and `current_frametime` hold `NO_ACTIVE_GAME`.
 
-Source selection (`debug/explicit_fps_mthd`):
+Source pin (`debug/explicit_fps_mthd`, re-read every 5 s):
 
 | Flag | Behaviour |
 |---|---|
-| missing / empty | Automatic (below) |
-| `use_windmanager` | Windowmanager only, even when it keeps failing |
-| `use_uprobe` / `use_ebpf` | Uprobe only (64-bit) |
+| missing / empty | Automatic: `uprobe` (64-bit) → `surfaceflinger` → `windowmanager` → cycles |
+| `use_uprobe` / `use_ebpf` | Uprobe only (64-bit builds) |
 | `use_sf` | SurfaceFlinger only |
+| `use_windmanager` | WindowManager only |
 
-Automatic order is **uprobe → surfaceflinger → windowmanager** so
-frametime-capable sources win; windowmanager is the last resort
-(rate only). The flag is re-read every 5 s, so pin changes take effect
-without a daemon restart. `CLIENT_STARTUP_TIMEOUT` (15 s) and
-`RETRY_DELAY` (5 s) bound startup and restart behaviour; the pinned
-source is retried as-is.
+`CLIENT_STARTUP_TIMEOUT = 15 s`, `RETRY_DELAY = 5 s`,
+`PUBLISH_INTERVAL = 800 ms`, and a monotonic publish-gap warning triggers
+if a publish stalls past `1500 ms` (30 s cooldown).
 
 ### 7.2 Sources
 
 | Source | Mechanism | Frametime |
 |---|---|---|
-| `uprobe` | eBPF uprobe (aya) on `libgui`'s `Surface::queueBuffer` family, attached to the focused app's processes; ring-buffer `ktime_ns` per frame | 100 µs intervals, per-surface stream key (`Surface*` from arm64 x0, busiest surface selected; first frame of any stream yields no interval) |
-| `surfaceflinger` | `dumpsys SurfaceFlinger --timestats -dump` 1/s: `totalFrames` diff for fps + `presentToPresent` histogram diff for intervals | 1 ms global bins (`ms*1000+500` µs) when `--latency` is period-only on the ROM |
-| `windowmanager` | Root `app_process` running `zx.binder.MainKt --fps` → `WindowManager.registerTaskFpsCallback` (~2 Hz) | **None** — publishes `none 0 0 -`; intervals are never fabricated from the fps number |
+| `uprobe` (64-bit) | `aya` eBPF uprobe (`assets/fps_probe.bpf.o`) on `libgui.so` `Surface::queueBuffer` symbols across up to 8 PIDs of the focused app (supports both 64-bit and 32-bit mapped `libgui.so` + dynamic symbol scan); normalizes `Surface*`/`ANativeWindow*` pointers and collapses `< 1 ms` duplicates | 100 µs intervals from the busiest surface per 800 ms window |
+| `surfaceflinger` | Pure-Binder `AIBinder_dump("SurfaceFlinger", ...)` every 800 ms (`--timestats -enable` / `--timestats -dump` for FPS) | Tries `--list` + `--latency [layer]` (`SfLatReducer`) first, falling back to `presentToPresent` histogram diff (`SfHistDiffer`, 1 ms bins) |
+| `windowmanager` | Pure-Binder `IWindowManager.registerTaskFpsCallback(taskId, ITaskFpsCallback)` using `focused::focused_task_id()` (stale > 5 s → `0`) | **None** — publishes `none 0 0 -` every 800 ms |
 
-`current_fps` format is frozen: `"<fps> <epoch_ms>"`. The manager,
-`archdaemon` and this daemon all parse it.
+### 7.3 Contracts
 
-### 7.3 Frametime contract (`API/current_frametime`)
-
-One line, rewritten atomically about once per second:
+* `API/current_fps` (mirrored to `/data/data/zx.azenith/API/current_fps`):
+  `"<fps> <epoch_ms>"` (frozen format).
+* `API/current_frametime` (rewritten atomically every ~800 ms):
 
 ```
 <epoch_ms> <gen> <source> <frames> <sum_us> <hist>
@@ -297,83 +297,79 @@ One line, rewritten atomically about once per second:
 | Field | Meaning |
 |---|---|
 | `epoch_ms` | Wall-clock ms at publish time (stale > 3 s = dead source) |
-| `gen` | Monotonic per daemon lifetime (seeded from `epoch_ms` at start); bumps on every source (re)start / switch / failure / gate reopen |
+| `gen` | Monotonic per daemon lifetime (seeded from `epoch_ms`); bumps on source start/switch/failure/gate reopen |
 | `source` | `uprobe` \| `sf` \| `none` |
-| `frames` / `sum_us` | Cumulative intervals / microseconds within this gen |
-| `hist` | Sparse cumulative histogram `idx:count,…` ascending, `-` when empty; 100 µs buckets, idx 5000 = overflow (≥ 500 ms) |
-
-Invariants: `sum(hist) == frames` in every line; counters never
-decrease within a gen (a decrease rebases: next snapshot is the new
-baseline, no delta). Publishing keeps the line fresh every ~1 s even
-with zero new frames, and holds `NO_ACTIVE_GAME` when the gate is
-closed.
+| `frames` / `sum_us` | Cumulative intervals / microseconds within this `gen` |
+| `hist` | Sparse cumulative histogram `idx:count,…` ascending (`-` when empty); 100 µs buckets, idx `5000` = ≥ 500 ms overflow |
 
 ---
 
 ## 8. Runtime paths
 
 Config base: `/data/adb/.config/AZenith` (`<cfg>`).
+App mirror base: `/data/data/zx.azenith/API` (`<app>`).
 
-| Path | Owner / purpose |
+| Path | Purpose |
 |---|---|
-| `<cfg>/app_status` | Written here (focused app + system state) |
-| `<cfg>/background_apps` | Written here (recent apps + pids) |
-| `<cfg>/java.lock` | Instance lock (shared with `archdaemon`) |
-| `<cfg>/sysmon.log` | Log + crash info (128 KB, keep 2) |
-| `<cfg>/fpsclient.apk` | Staged FPS-client dex (from embedded resolver APK) |
-| `<cfg>/fpsclient.log` | FPS-client stdout/stderr (append, survives retries) |
-| `<cfg>/debug/codes.<sdk>.<inc>` | Transaction-code cache |
-| `<cfg>/debug/fps_counter_alwayson` | `"true"` = FPS without a game |
-| `<cfg>/debug/explicit_fps_mthd` | Pin FPS source |
-| `<cfg>/API/current_fps` | `"<fps> <epoch_ms>"` (fps client) |
-| `<cfg>/API/current_frametime` | Frametime histogram line (this daemon) |
-| `<cfg>/API/gameinfo` | Active game (written by `archdaemon`, read as gate) |
-| `<cfg>/API/current_modes` | Auto/manual mirror of `persist.sys.azenithconf.AIenabled` |
+| `<cfg>/app_status` (+ `<app>/app_status`) | Focused app + system state |
+| `<cfg>/background_apps` | Recent user apps + live main PIDs |
+| `<cfg>/rr_modes.json` (+ `<app>/rr_modes.json`) | Supported display refresh-rate modes |
+| `<cfg>/java.lock` | Exclusive POSIX instance lock (shared with `archdaemon`) |
+| `<cfg>/sysmon.log` (+ `.1`, `.2`) | Daemon log + panic traces (128 KB, keep 2) |
+| `<cfg>/debug/codes.<sdk>.<inc>` | FNV-1a-verified native transaction-code cache |
+| `<cfg>/debug/fps_counter_alwayson` | `"true"` keeps FPS gate open without a game |
+| `<cfg>/debug/explicit_fps_mthd` | Optional FPS source pin |
+| `<cfg>/API/current_fps` (+ `<app>/current_fps`) | `"<fps> <epoch_ms>"` |
+| `<cfg>/API/current_frametime` | Cumulative frametime histogram line |
+| `<cfg>/API/gameinfo` | Active game written by `archdaemon` (FPS gate input) |
+| `<cfg>/API/current_modes` (+ `<app>/current_modes`) | Auto/manual mode seeded from `config.json` (`auto_mode`) |
 
 ---
 
-## 9. System properties
+## 9. System properties & environment variables
 
-| Property | Used for |
-|---|---|
-| `persist.sys.azenithconf.AIenabled` | Read at startup to seed `API/current_modes` |
-| `persist.sys.locale` | Optional label read fallback (`label.rs`) |
+All system properties are read via bionic `__system_property_get` (never
+by shelling out to `getprop`):
 
-`getprop` is used only for the integer increment check in
-`codes.rs` (`ro.build.version.sdk/incremental`); everything else is
-read over binder, never by shelling out.
+| Name | Kind | Used for |
+|---|---|---|
+| `ro.build.version.sdk`, `ro.build.version.incremental` | System prop | Cache key & SDK-branch selection (`codes.rs`) |
+| `persist.sys.locale`, `ro.product.locale` | System prop | Preferred locale for APK label resolution (`label.rs`) |
+| `LIBBINDING_LOG` | Env var | Log level (`debug` / `info` / `warn` / `error`) |
+| `AZ_DEBUG_RECENTS` | Env var | Prints `getTasks` parcel debug info to stderr (`recent.rs`) |
 
 ---
 
 ## 10. Logging
 
-* File: `<cfg>/sysmon.log` (128 KB rotated, keep 2 generations).
+* File: `<cfg>/sysmon.log` (128 KB rotated, keep 2 generations,
+  `flock`-serialized).
 * Tag: `daemon` (mirrored to logcat: `adb logcat -s daemon`).
-* Levels: `debug` / `info` / `warn` / `error` via
-  `crate::log::{debug,info,warn,error}!` macros; controlled by the
-  `LIBBINDING_LOG` env var.
-* Panic hook writes the panic location to the log before exit.
+* Panic hook records panic location/message to `sysmon.log` before exit.
 
 ---
 
-## 11. Self tests
+## 11. Self-tests (CLI)
 
 | Flag | What it does |
 |---|---|
-| `--label <pkg>` | Prints the app label (APK resource parsing) |
-| `--recents` | Prints the task-manager recents package list |
-| `--focused` | Prints the focused root task package + live pid |
+| `--label <pkg>` | Prints resolved APK label + elapsed ms |
+| `--recents` | Resolves codes, scans `/proc`, prints task-manager recents list |
+| `--focused` | Prints focused root task `<pkg> <pid> <uid>` |
 | `--clearlogs` | Removes `sysmon.log` generations |
 
 ---
 
-## 13. Related documents in this repo
+## 12. Related documents & license
+
+* Licensed under the **GNU General Public License v3.0** — see `LICENSE`.
 
 | Document | Purpose |
 |---|---|
-| `README.md` | Quick start + daemon summary |
-| `../archdaemon/DAEMON.md` | Core daemon (consumes `app_status` / `current_fps` / `current_frametime`) |
-| `../thermalcore/README.md` | Thermal telemetry collector |
+| `../README.md` | Project overview & installation |
+| `../archdaemon/README.md` | Core daemon (`sys.azenith-service`) |
+| `../thermalcore/README.md` | Thermal telemetry collector (`sys.azenith-rianixiathermalcore`) |
+| `../DAEMONWORKFLOWS.md` | Cross-daemon interaction & IPC flows |
 | `../.github/workflows/build.yml` | CI build (Cargo NDK for all Rust binaries) |
-| `../.github/scripts/verify.sh` | Version injection (Cargo semver for all binaries except `thermalcore`) |
-| `../.github/scripts/compile_zip.sh` | Module packaging (copies Rust binaries into `mainfiles/libs/`) |
+| `../.github/scripts/verify.sh` | Build-time version injection |
+| `../.github/scripts/compile_zip.sh` | Module zip packaging |

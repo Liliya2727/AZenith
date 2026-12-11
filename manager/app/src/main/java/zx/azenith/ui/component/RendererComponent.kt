@@ -54,18 +54,51 @@ private data class RendererOption(
     val icon: ImageVector
 )
 
+private fun formatSingleRendererToken(context: Context, token: String): String =
+    when (token.trim().lowercase()) {
+        "", "default" -> context.getString(R.string.Renderer_Default)
+        "skiavk", "vulkan" -> context.getString(R.string.renderer_skia_vk)
+        "skiavkthreaded" -> context.getString(R.string.renderer_skia_vk_threaded)
+        "skiagl", "gles", "opengl" -> context.getString(R.string.renderer_skiagl)
+        "skiaglthreaded", "openglthreaded" -> context.getString(R.string.renderer_skiagl_threaded)
+        else -> token.trim()
+    }
+
+/**
+ * Formats a renderer config value (or `"primary (system)"` pair) into a clean
+ * human-readable label (e.g. `"SkiaVK (Threaded)"`, `"Default (SkiaVK)"`).
+ */
+fun formatRendererLabel(context: Context, raw: String): String {
+    val trimmed = raw.trim()
+    val parenStart = trimmed.indexOf('(')
+    if (parenStart > 0 && trimmed.endsWith(')')) {
+        val primary = trimmed.substring(0, parenStart).trim()
+        val secondary = trimmed.substring(parenStart + 1, trimmed.length - 1).trim()
+        val primaryLabel = formatSingleRendererToken(context, primary)
+        val secondaryLabel = formatSingleRendererToken(context, secondary)
+        return if (primaryLabel.equals(secondaryLabel, ignoreCase = true)) {
+            primaryLabel
+        } else {
+            "$primaryLabel ($secondaryLabel)"
+        }
+    }
+    return formatSingleRendererToken(context, trimmed)
+}
+
 @Composable
 private fun getRendererOptions(context: Context): List<RendererOption> {
-    return listOf(
-        RendererOption(context.getString(R.string.Renderer_Default), "default", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.renderer_skia_vk), "skiavk", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.renderer_skia_vk_threaded), "skiavkthreaded", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.renderer_skiagl), "skiagl", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.renderer_skiagl_threaded), "skiaglthreaded", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.renderer_opengl_es), "opengl", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.renderer_opengl_es_threaded), "openglthreaded", Icons.Rounded.Layers),
-        RendererOption(context.getString(R.string.Renderer_Vulkan), "vulkan", Icons.Rounded.Layers),
-    )
+    val supportsThreaded = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    return buildList {
+        add(RendererOption(context.getString(R.string.Renderer_Default), "default", Icons.Rounded.Layers))
+        add(RendererOption(context.getString(R.string.renderer_skia_vk), "skiavk", Icons.Rounded.Layers))
+        if (supportsThreaded) {
+            add(RendererOption(context.getString(R.string.renderer_skia_vk_threaded), "skiavkthreaded", Icons.Rounded.Layers))
+        }
+        add(RendererOption(context.getString(R.string.renderer_skiagl), "skiagl", Icons.Rounded.Layers))
+        if (supportsThreaded) {
+            add(RendererOption(context.getString(R.string.renderer_skiagl_threaded), "skiaglthreaded", Icons.Rounded.Layers))
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

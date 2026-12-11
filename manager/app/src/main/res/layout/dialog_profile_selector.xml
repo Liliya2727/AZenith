@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dialog_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="20dp"
-    android:background="@drawable/bg_dialog_rounded"> 
+    android:padding="20dp">
 
     <TextView
         android:id="@+id/dialog_title"
@@ -13,7 +13,7 @@
         android:text="@string/Profile_Select"
         android:textSize="20sp"
         android:textStyle="bold"
-        android:textColor="?android:attr/textColorPrimary"
+        android:layout_marginStart="4dp"
         android:layout_marginBottom="16dp" />
 
     <LinearLayout
@@ -22,29 +22,39 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:background="@drawable/bg_item_rounded"
         android:clickable="true"
         android:focusable="true"
-        android:layout_marginBottom="10dp"
-        android:padding="14dp">
-    
+        android:layout_marginBottom="4dp"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp">
+
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:id="@+id/icon_performance"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_performance"
-            android:background="@drawable/bg_icon_rounded"
-            android:padding="8dp"
-            android:tint="?android:attr/colorAccent" />
-    
+            android:padding="7dp"
+            android:contentDescription="@null" />
+
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/title_performance"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
             android:text="@string/Profile_Performance"
             android:textSize="16sp"
-            android:textColor="?android:attr/textColorPrimary"
             android:maxLines="1"
-            android:ellipsize="end"
-            android:layout_marginStart="14dp" />
+            android:ellipsize="end" />
+
+        <ImageView
+            android:id="@+id/check_performance"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="10dp"
+            android:src="@drawable/ic_check_rounded"
+            android:visibility="gone"
+            android:contentDescription="@string/cd_selected" />
     </LinearLayout>
 
     <LinearLayout
@@ -53,29 +63,39 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:background="@drawable/bg_item_rounded"
         android:clickable="true"
         android:focusable="true"
-        android:layout_marginBottom="10dp"
-        android:padding="14dp">
-    
+        android:layout_marginBottom="4dp"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp">
+
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:id="@+id/icon_balanced"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_balanced"
-            android:background="@drawable/bg_icon_rounded"
-            android:padding="8dp"
-            android:tint="?android:attr/colorAccent" />
-    
+            android:padding="7dp"
+            android:contentDescription="@null" />
+
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/title_balanced"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
             android:text="@string/Profile_Balanced"
             android:textSize="16sp"
-            android:textColor="?android:attr/textColorPrimary"
             android:maxLines="1"
-            android:ellipsize="end"
-            android:layout_marginStart="14dp" />
+            android:ellipsize="end" />
+
+        <ImageView
+            android:id="@+id/check_balanced"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="10dp"
+            android:src="@drawable/ic_check_rounded"
+            android:visibility="gone"
+            android:contentDescription="@string/cd_selected" />
     </LinearLayout>
 
     <LinearLayout
@@ -84,29 +104,38 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:background="@drawable/bg_item_rounded"
         android:clickable="true"
         android:focusable="true"
-        android:layout_marginBottom="10dp"
-        android:padding="14dp">
-    
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp">
+
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:id="@+id/icon_eco"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_eco"
-            android:background="@drawable/bg_icon_rounded"
-            android:padding="8dp"
-            android:tint="?android:attr/colorAccent" />
-    
+            android:padding="7dp"
+            android:contentDescription="@null" />
+
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/title_eco"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
             android:text="@string/Profile_ECO_mode"
             android:textSize="16sp"
-            android:textColor="?android:attr/textColorPrimary"
             android:maxLines="1"
-            android:ellipsize="end"
-            android:layout_marginStart="14dp" />
+            android:ellipsize="end" />
+
+        <ImageView
+            android:id="@+id/check_eco"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="10dp"
+            android:src="@drawable/ic_check_rounded"
+            android:visibility="gone"
+            android:contentDescription="@string/cd_selected" />
     </LinearLayout>
 
 </LinearLayout>

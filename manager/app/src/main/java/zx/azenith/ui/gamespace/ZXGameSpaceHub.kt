@@ -97,6 +97,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -148,12 +149,12 @@ fun ZXGameSpaceHub(
 
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var appScalePercent by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150))
+        mutableIntStateOf(prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100))
     }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "gamespace_app_scale") {
-                appScalePercent = prefs.getInt("gamespace_app_scale", 85).coerceIn(60, 150)
+                appScalePercent = prefs.getInt("gamespace_app_scale", 75).coerceIn(60, 100)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -662,14 +663,35 @@ fun ZXGameSpaceHub(
                 }
             }
     ) {
+        val introReveal = LocalIntroRevealState.current
+        val hubPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+        var dynamicWavesOnly by remember {
+            mutableStateOf(hubPrefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false))
+        }
+        DisposableEffect(hubPrefs) {
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == DYNAMIC_WAVES_ONLY_PREF) {
+                    dynamicWavesOnly = hubPrefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
+                }
+            }
+            hubPrefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { hubPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+
         // Dynamic full-bleed atmospheric backdrop driven by the selected ribbon entry.
-        // The launch blur is a graphicsLayer renderEffect on this wrapper; its radius is read
-        // inside the lambda so the ramp never recomposes.
+        // Both the intro zoom-from-blur (1.03x -> 1.00x) and the game-launch blur are
+        // applied inside this single graphicsLayer so the ramp never recomposes.
+        // In Dynamic Waves Only mode, the wave performs its own subtle pull-back without intro blur.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val radiusDp = launchController.blurDpAnim.value
+                    val introBackdrop = introReveal?.backdropProgress?.value ?: 1f
+                    val introScale = if (dynamicWavesOnly) 1f else 1.03f - 0.03f * introBackdrop
+                    scaleX = introScale
+                    scaleY = introScale
+                    val introBlurDp = if (dynamicWavesOnly) 0f else (1f - introBackdrop) * 14f
+                    val radiusDp = maxOf(launchController.blurDpAnim.value, introBlurDp)
                     renderEffect = if (radiusDp > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         // Chain up to 4 passes of 25dp each: Skia/HWUI single-pass blur caps out
                         // around ~25-30dp, so chaining multiple passes makes high-dp blur truly
@@ -705,9 +727,14 @@ fun ZXGameSpaceHub(
                     .hazeSource(backdropHazeState)
                     .hazeSource(overlayHazeState, zIndex = 0f)
             ) {
+                val backdropCoveredByBlur = category == TopCategory.Settings ||
+                    (category == TopCategory.Games && activeEntry == RibbonEntry.Library) ||
+                    searchOpen ||
+                    homeExpanded
                 ZXGameSpaceStageBackdrop(
                     entry = activeEntry,
-                    launchShapesElapsedMs = { launchController.shapesElapsedMsAnim.value }
+                    launchShapesElapsedMs = { launchController.shapesElapsedMsAnim.value },
+                    wavesRunning = !backdropCoveredByBlur
                 )
             }
         }
@@ -799,6 +826,10 @@ fun ZXGameSpaceHub(
         val endSafePad = maxOf(32.dp, cutoutInsets.calculateEndPadding(layoutDirection))
         val topSafePad = maxOf(14.dp, cutoutInsets.calculateTopPadding())
 
+        val screenHeightPx = with(LocalDensity.current) {
+            LocalConfiguration.current.screenHeightDp.dp.toPx()
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -810,7 +841,16 @@ fun ZXGameSpaceHub(
                     bottom = 0.dp
                 )
         ) {
-            ZXGameSpaceTopBar(
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    val p = introReveal?.chromeProgress?.value ?: 1f
+                    alpha = p
+                    val s = 0.9f + 0.1f * p
+                    scaleX = s
+                    scaleY = s
+                }
+            ) {
+                ZXGameSpaceTopBar(
                 selectedCategory = category,
                 clock = clock,
                 battery = battery,
@@ -883,6 +923,7 @@ fun ZXGameSpaceHub(
                     exitPrompt = true
                 }
             )
+            }
 
             Spacer(Modifier.height(6.dp))
 
@@ -922,31 +963,42 @@ fun ZXGameSpaceHub(
                                     exit = fadeOut(effectsSpec) + shrinkVertically(spatialSpec)
                                 ) {
                                     Column {
-                                        ZXGameSpaceTileRibbon(
-                                            entries = ribbonEntries,
-                                            selectedIndex = safeIndex,
-                                            onSelect = {
-                                                selectedRibbonIndex = it
-                                                if (ribbonEntries.getOrNull(it) != RibbonEntry.Welcome) {
-                                                    homeExpanded = false
-                                                }
-                                            },
-                                            onActivate = { entry ->
-                                                when (entry) {
-                                                    is RibbonEntry.Game -> requestAppLaunch(entry.app)
-                                                    RibbonEntry.Welcome -> {
-                                                        enabledApps.firstOrNull()?.let { selectedRibbonIndex = 1 }
+                                        Box(
+                                            modifier = Modifier.graphicsLayer {
+                                                val p = introReveal?.ribbonProgress?.value ?: 1f
+                                                alpha = p.coerceIn(0f, 1f)
+                                                val s = 0.55f + 0.45f * p
+                                                scaleX = s
+                                                scaleY = s
+                                                translationY = (1f - p) * (screenHeightPx * 0.30f)
+                                            }
+                                        ) {
+                                            ZXGameSpaceTileRibbon(
+                                                entries = ribbonEntries,
+                                                selectedIndex = safeIndex,
+                                                onSelect = {
+                                                    selectedRibbonIndex = it
+                                                    if (ribbonEntries.getOrNull(it) != RibbonEntry.Welcome) {
+                                                        homeExpanded = false
                                                     }
-                                                    RibbonEntry.Library -> {
-                                                        selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
+                                                },
+                                                onActivate = { entry ->
+                                                    when (entry) {
+                                                        is RibbonEntry.Game -> requestAppLaunch(entry.app)
+                                                        RibbonEntry.Welcome -> {
+                                                            enabledApps.firstOrNull()?.let { selectedRibbonIndex = 1 }
+                                                        }
+                                                        RibbonEntry.Library -> {
+                                                            selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
+                                                        }
+                                                        RibbonEntry.WrapToFirst -> {
+                                                            selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.WrapToFirst)
+                                                        }
                                                     }
-                                                    RibbonEntry.WrapToFirst -> {
-                                                        selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.WrapToFirst)
-                                                    }
-                                                }
-                                            },
-                                            focusRequester = ribbonFocusRequester
-                                        )
+                                                },
+                                                focusRequester = ribbonFocusRequester
+                                            )
+                                        }
 
                                         Spacer(Modifier.height(10.dp))
                                     }
@@ -1209,19 +1261,18 @@ fun ZXGameSpaceHub(
             }
         )
 
-        if (exitPrompt) {
-            ZXGameSpaceExitDialog(
-                onDismiss = { exitPrompt = false },
-                onExitShell = {
-                    exitPrompt = false
-                    onExit()
-                },
-                onExitApp = {
-                    exitPrompt = false
-                    onExitApp()
-                }
-            )
-        }
+        ZXGameSpaceExitDialog(
+            visible = exitPrompt,
+            onDismiss = { exitPrompt = false },
+            onExitShell = {
+                exitPrompt = false
+                onExit()
+            },
+            onExitApp = {
+                exitPrompt = false
+                onExitApp()
+            }
+        )
 
         ZXGameSpaceAppSettingsOverlay(
             visible = tuningPkg != null,

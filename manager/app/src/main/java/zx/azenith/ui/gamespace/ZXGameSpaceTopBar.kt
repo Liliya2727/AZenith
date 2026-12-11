@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import zx.azenith.ui.component.BlurCrossfadeText
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.RegisterGamepadActions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -680,13 +682,16 @@ internal fun ZXGameSpaceTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
+                        BlurCrossfadeText(
                             text = clock,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.2.sp
                             ),
-                            color = scheme.onSurface
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            blurRadius = 3.dp,
+                            durationMillis = 320
                         )
 
                         Box(
@@ -728,12 +733,15 @@ internal fun ZXGameSpaceTopBar(
                                     tint = tempColor,
                                     modifier = Modifier.size(15.dp)
                                 )
-                                Text(
+                                BlurCrossfadeText(
                                     text = "${tempC.roundToInt()}°C",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = tempColor
+                                    color = tempColor,
+                                    maxLines = 1,
+                                    blurRadius = 3.dp,
+                                    durationMillis = 320
                                 )
                             }
                         }
@@ -849,6 +857,7 @@ internal fun TopBarIconButton(
  */
 @Composable
 internal fun ZXGameSpaceExitDialog(
+    visible: Boolean,
     onDismiss: () -> Unit,
     onExitShell: () -> Unit,
     onExitApp: () -> Unit
@@ -856,55 +865,29 @@ internal fun ZXGameSpaceExitDialog(
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val defaultRequester = remember { FocusRequester() }
-    val overlayToken = remember { Any() }
 
-    androidx.compose.runtime.DisposableEffect(overlayToken) {
-        GameSpaceOverlayState.acquire(overlayToken, "ExitDialog")
-        onDispose {
-            GameSpaceOverlayState.release(overlayToken)
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    GameSpaceDialog(
+        visible = visible,
+        overlayTag = "ExitDialog",
+        onDismiss = onDismiss,
+        spec = DialogSpec(
+            minWidth = 460.dp,
+            maxWidth = 520.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 24.dp
+        )
     ) {
-        BindGameSpaceDialogGamepad()
-        LaunchedEffect(Unit) {
+        LaunchedEffect(visible) {
+            if (!visible) return@LaunchedEffect
             for (attempt in 1..10) {
                 withFrameNanos { }
                 if (runCatching { defaultRequester.requestFocus() }.getOrDefault(false)) break
             }
         }
-        androidx.compose.runtime.CompositionLocalProvider(zx.azenith.ui.component.LocalGamepadFocusEnabled provides true) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = scheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 24.dp,
-            modifier = Modifier
-                .widthIn(min = 460.dp, max = 520.dp)
-                .padding(20.dp)
-                .tapHaptic()
-                .gamepadKeyWatch()
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
-                         event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE)
-                    ) {
-                        onDismiss()
-                        true
-                    } else {
-                        false
-                    }
-                }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
                 // Header Disc & Title
                 Surface(
                     shape = CircleShape,
@@ -1059,13 +1042,19 @@ internal fun ZXGameSpaceExitDialog(
 
                 // Cancel Pill Button
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = {
+                        AudioUtil.playCancel(context)
+                        onDismiss()
+                    },
                     shape = RoundedCornerShape(percent = 50),
                     modifier = Modifier
                         .gamepadFocusOutline(
                             shape = RoundedCornerShape(percent = 50),
                             register = true,
-                            onActivate = onDismiss
+                            onActivate = {
+                                AudioUtil.playCancel(context)
+                                onDismiss()
+                            }
                         )
                         .padding(horizontal = 16.dp)
                 ) {
@@ -1076,8 +1065,6 @@ internal fun ZXGameSpaceExitDialog(
                     )
                 }
             }
-        }
-        }
     }
 }
 

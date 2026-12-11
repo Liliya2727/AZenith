@@ -16,8 +16,12 @@
 
 package zx.azenith.ui.gamespace
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -37,6 +41,7 @@ import android.os.Build
 import android.view.InputDevice
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddHome
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BrightnessAuto
@@ -66,12 +71,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFileInputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -122,6 +132,7 @@ internal enum class SettingsSidebarTab(
 ) {
     General(R.string.gamespace_settings_general, Icons.Rounded.Tune),
     Tweaks(R.string.nav_tweaks, Icons.Rounded.Bolt),
+    Sidepanel(R.string.sidepanels_title, Icons.AutoMirrored.Rounded.ViewSidebar),
     Appearance(R.string.appearance, Icons.Rounded.Palette),
     Audio(R.string.section_audio, Icons.AutoMirrored.Rounded.VolumeUp),
     About(R.string.section_about, Icons.Rounded.Info)
@@ -254,6 +265,14 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
         icon = Icons.Rounded.SettingsSuggest
     ),
 
+    // Sidepanel
+    SettingsSearchItem(
+        titleRes = R.string.sidepanels_title,
+        summaryText = "Customize Side Panel dock position, swipe sensitivity, and edge bar length",
+        tab = SettingsSidebarTab.Sidepanel,
+        icon = Icons.AutoMirrored.Rounded.ViewSidebar
+    ),
+
     // Appearance
     SettingsSearchItem(
         titleRes = R.string.appearance,
@@ -263,7 +282,7 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
     ),
     SettingsSearchItem(
         titleRes = R.string.pers_text_scale,
-        summaryText = "App scale percent from 60% downscale to 150% upscale",
+        summaryText = "App scale percent from 60% downscale to 100% native scale",
         tab = SettingsSidebarTab.Appearance,
         icon = Icons.Rounded.ZoomIn
     ),
@@ -316,7 +335,8 @@ internal data class QuickNetworkState(
     val isCellular: Boolean,
     val isConnected: Boolean,
     val label: String,
-    val ip: String?
+    val ip: String?,
+    val revision: Int = 0
 )
 
 @Composable
@@ -327,22 +347,16 @@ internal fun rememberQuickNetworkState(connectivityManager: ConnectivityManager?
     DisposableEffect(connectivityManager) {
         if (connectivityManager == null) return@DisposableEffect onDispose {}
 
+        fun refresh() {
+            val nextRev = state.revision + 1
+            state = quickNetworkState(context, connectivityManager).copy(revision = nextRev)
+        }
+
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                state = quickNetworkState(context, connectivityManager)
-            }
-
-            override fun onLost(network: Network) {
-                state = quickNetworkState(context, connectivityManager)
-            }
-
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                state = quickNetworkState(context, connectivityManager)
-            }
-
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                state = quickNetworkState(context, connectivityManager)
-            }
+            override fun onAvailable(network: Network) = refresh()
+            override fun onLost(network: Network) = refresh()
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refresh()
         }
 
         runCatching { connectivityManager.registerDefaultNetworkCallback(callback) }
@@ -467,6 +481,360 @@ internal fun rememberQuickBluetoothEndpoints(
     }
 
     return endpoints
+}
+
+@Composable
+internal fun rememberQuickWifiEnabled(
+    context: Context,
+    refreshKey: Boolean = true
+): Boolean {
+    val wifiManager = remember(context) {
+        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    }
+    var enabled by remember(wifiManager) {
+        mutableStateOf(runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false))
+    }
+
+    LaunchedEffect(refreshKey, wifiManager) {
+        enabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
+    }
+
+    DisposableEffect(context, wifiManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val state = intent?.getIntExtra(WifiManager.EXTRA_WIFI_STATE, WifiManager.WIFI_STATE_UNKNOWN)
+                when (state) {
+                    WifiManager.WIFI_STATE_ENABLED, WifiManager.WIFI_STATE_ENABLING -> enabled = true
+                    WifiManager.WIFI_STATE_DISABLED, WifiManager.WIFI_STATE_DISABLING -> enabled = false
+                    else -> enabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(enabled)
+                }
+            }
+        }
+        val filter = IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION)
+        runCatching { context.registerReceiver(receiver, filter) }
+        enabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    return enabled
+}
+
+@Composable
+internal fun rememberQuickWifiSsid(
+    active: Boolean,
+    isWifiConnected: Boolean,
+    apiLabel: String,
+    refreshKey: Int = 0
+): String? {
+    var rootSsid by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(active, isWifiConnected, apiLabel, refreshKey) {
+        if (!active || !isWifiConnected) {
+            if (!isWifiConnected) rootSsid = null
+            return@LaunchedEffect
+        }
+        if (apiLabel.isNotBlank() && apiLabel != "Wi-Fi" && apiLabel != "<unknown ssid>") {
+            rootSsid = apiLabel
+            return@LaunchedEffect
+        }
+        val resolved = withContext(Dispatchers.IO) {
+            val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+            val fromCmd = statusOut.firstNotNullOfOrNull { line ->
+                Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
+            }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+            if (fromCmd != null) return@withContext fromCmd
+
+            val dumpOut = Shell.cmd("dumpsys wifi 2>/dev/null | grep -m1 'mWifiInfo SSID:'").exec().out
+            dumpOut.firstNotNullOfOrNull { line ->
+                Regex("SSID:\\s*\"?([^\",]+)\"?").find(line)?.groupValues?.getOrNull(1)?.trim()
+            }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        }
+        rootSsid = resolved
+    }
+
+    return rootSsid
+}
+
+@Composable
+internal fun rememberQuickBluetoothEnabled(
+    context: Context,
+    bluetoothManager: BluetoothManager?
+): Boolean {
+    var enabled by remember(bluetoothManager) {
+        mutableStateOf(runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(false))
+    }
+
+    DisposableEffect(context, bluetoothManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val state = intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                when (state) {
+                    BluetoothAdapter.STATE_ON, BluetoothAdapter.STATE_TURNING_ON -> enabled = true
+                    BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> enabled = false
+                    else -> enabled = runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(enabled)
+                }
+            }
+        }
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        runCatching { context.registerReceiver(receiver, filter) }
+        enabled = runCatching { bluetoothManager?.adapter?.isEnabled == true }.getOrDefault(false)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    return enabled
+}
+
+internal data class BondedBtDevice(
+    val mac: String,
+    val factoryName: String?,
+    val customAlias: String?
+) {
+    val displayName: String
+        get() = customAlias?.takeIf { it.isNotBlank() }
+            ?: factoryName?.takeIf { it.isNotBlank() }
+            ?: mac
+
+    fun matchesName(candidate: String): Boolean {
+        val norm = candidate.trim()
+        if (norm.isEmpty()) return false
+        return norm.equals(factoryName?.trim(), ignoreCase = true) ||
+            norm.equals(customAlias?.trim(), ignoreCase = true)
+    }
+}
+
+private val BT_CONFIG_PATHS = listOf(
+    "/data/misc/bluedroid/bt_config.conf",
+    "/data/misc/bluedroid/bt_config.bak"
+)
+
+private val BT_MAC_REGEX = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
+
+/**
+ * Reads all paired/bonded Bluetooth devices (Classic + BLE, online or offline) from Bluedroid's
+ * `bt_config.conf`, preferring user-defined `Alias` over factory `Name`. Never reads or logs keys.
+ */
+@SuppressLint("MissingPermission")
+internal suspend fun loadBondedBluetoothDevices(
+    bluetoothManager: BluetoothManager? = null
+): List<BondedBtDevice> = withContext(Dispatchers.IO) {
+    val byMac = LinkedHashMap<String, BondedBtDevice>()
+
+    // 1. Parse Bluedroid bt_config.conf (works without runtime BT permission; includes offline devices).
+    for (path in BT_CONFIG_PATHS) {
+        val parsed = runCatching {
+            SuFileInputStream.open(path).bufferedReader().useLines { lines ->
+                val list = mutableListOf<BondedBtDevice>()
+                var curMac: String? = null
+                var curName: String? = null
+                var curAlias: String? = null
+                var curBonded = false
+
+                fun flushSection() {
+                    val mac = curMac
+                    if (mac != null && curBonded) {
+                        list.add(BondedBtDevice(mac = mac, factoryName = curName, customAlias = curAlias))
+                    }
+                    curMac = null
+                    curName = null
+                    curAlias = null
+                    curBonded = false
+                }
+
+                for (raw in lines) {
+                    val line = raw.trim()
+                    if (line.isEmpty() || line.startsWith("#")) continue
+                    if (line.startsWith("[") && line.endsWith("]")) {
+                        flushSection()
+                        val section = line.substring(1, line.length - 1).trim()
+                        if (BT_MAC_REGEX.matches(section)) {
+                            curMac = section.uppercase(Locale.US)
+                        }
+                        continue
+                    }
+                    if (curMac == null) continue
+                    val eq = line.indexOf('=')
+                    if (eq <= 0) continue
+                    val key = line.substring(0, eq).trim()
+                    when (key) {
+                        "Name" -> curName = line.substring(eq + 1).trim().takeIf { it.isNotEmpty() }
+                        "Alias", "FriendlyName", "DevName" -> {
+                            val v = line.substring(eq + 1).trim().takeIf { it.isNotEmpty() }
+                            if (v != null) curAlias = v
+                        }
+                        "LinkKey", "LE_KEY_PENC", "LE_KEY_PID", "LE_KEY_LENC", "LE_KEY_LID", "LE_KEY_PCSRK" -> {
+                            curBonded = true
+                        }
+                    }
+                }
+                flushSection()
+                list
+            }
+        }.getOrNull()
+
+        if (!parsed.isNullOrEmpty()) {
+            for (d in parsed) {
+                byMac[d.mac] = d
+            }
+            break
+        }
+    }
+
+    // 2. Enrich custom aliases from Android BluetoothAdapter.bondedDevices (API 30+ device.alias).
+    runCatching {
+        bluetoothManager?.adapter?.bondedDevices?.forEach { dev ->
+            val mac = dev.address?.uppercase(Locale.US) ?: return@forEach
+            val apiName = dev.name?.trim()?.takeIf { it.isNotEmpty() }
+            val apiAlias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                dev.alias?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            val existing = byMac[mac]
+            val resolvedAlias = apiAlias?.takeIf { !it.equals(apiName, ignoreCase = true) }
+                ?: existing?.customAlias
+                ?: apiAlias
+            byMac[mac] = BondedBtDevice(
+                mac = mac,
+                factoryName = existing?.factoryName ?: apiName,
+                customAlias = resolvedAlias
+            )
+        }
+    }
+
+    // 3. Enrich / fallback from `dumpsys bluetooth_manager` (Bonded devices + Alias lines).
+    val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
+    val aliasLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}).*?(?:alias|Alias)\\s*[:=]\\s*\"?([^\",}\\]]+)\"?")
+    var inBonded = false
+    for (raw in out) {
+        val line = raw.trim()
+        aliasLineRegex.find(line)?.let { am ->
+            val mac = am.groupValues[1].uppercase(Locale.US)
+            val alias = am.groupValues[2].trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            if (alias != null) {
+                val existing = byMac[mac]
+                if (existing != null && existing.customAlias.isNullOrBlank()) {
+                    byMac[mac] = existing.copy(customAlias = alias)
+                }
+            }
+        }
+        if (line.startsWith("Bonded devices:")) {
+            inBonded = true
+            continue
+        }
+        if (inBonded) {
+            val m = bondedLineRegex.find(line)
+            if (m != null) {
+                val mac = m.groupValues[1].uppercase(Locale.US)
+                val name = m.groupValues[2].trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                if (name != null) {
+                    val existing = byMac[mac]
+                    if (existing == null) {
+                        byMac[mac] = BondedBtDevice(mac = mac, factoryName = name, customAlias = null)
+                    } else if (existing.customAlias.isNullOrBlank() && !name.equals(existing.factoryName, ignoreCase = true)) {
+                        byMac[mac] = existing.copy(customAlias = name)
+                    }
+                }
+            } else if (line.isEmpty() || !line.contains(":")) {
+                inBonded = false
+            }
+        }
+    }
+
+    byMac.values.toList()
+}
+
+internal suspend fun loadConnectedBluetoothMacs(): Set<String> = withContext(Dispatchers.IO) {
+    val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val connected = LinkedHashSet<String>()
+    for (raw in out) {
+        val line = raw.trim()
+        if (line.contains("STATE_CONNECTED", ignoreCase = true) ||
+            line.contains("CurState=Connected", ignoreCase = true) ||
+            line.contains("Connected: true", ignoreCase = true) ||
+            line.contains("connectionState: 2", ignoreCase = true) ||
+            line.contains("mCurrentState: Connected", ignoreCase = true) ||
+            (line.contains("ActiveDevice", ignoreCase = true) && !line.contains("null", ignoreCase = true))
+        ) {
+            BT_MAC_REGEX.findAll(line).forEach { m ->
+                connected.add(m.groupValues[1].uppercase(Locale.US))
+            }
+        }
+    }
+    connected
+}
+
+@Composable
+internal fun rememberQuickConnectedBluetoothNames(
+    active: Boolean,
+    isBtOn: Boolean,
+    audioEndpoints: List<QuickBluetoothEndpoint>,
+    inputDevices: List<QuickInputDevice> = emptyList()
+): List<String> {
+    val context = LocalContext.current
+    val btManager = remember(context) { context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager }
+    var aclTick by remember { mutableIntStateOf(0) }
+    var bondedDevices by remember { mutableStateOf<List<BondedBtDevice>>(emptyList()) }
+    var connectedMacs by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                aclTick++
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }
+        runCatching { context.registerReceiver(receiver, filter) }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    LaunchedEffect(active, isBtOn, aclTick) {
+        if (!isBtOn) {
+            connectedMacs = emptySet()
+            return@LaunchedEffect
+        }
+        if (!active) return@LaunchedEffect
+        bondedDevices = loadBondedBluetoothDevices(btManager)
+        connectedMacs = loadConnectedBluetoothMacs()
+    }
+
+    return remember(audioEndpoints, inputDevices, bondedDevices, connectedMacs, isBtOn) {
+        if (!isBtOn) return@remember emptyList()
+        val resolved = LinkedHashSet<String>()
+
+        // 1. Active Bluetooth audio endpoints first (Android API 30+ productName carries custom alias).
+        for (ep in audioEndpoints) {
+            val rawName = ep.name.trim()
+            if (rawName.isBlank() || rawName == "Bluetooth Audio") continue
+            val matched = bondedDevices.firstOrNull { it.matchesName(rawName) }
+            resolved.add(matched?.customAlias?.takeIf { it.isNotBlank() } ?: rawName)
+        }
+
+        // 2. Connected MACs from dumpsys -> prefer custom alias; avoid duplicating an audio endpoint.
+        for (dev in bondedDevices) {
+            if (connectedMacs.contains(dev.mac)) {
+                val alreadyAddedByAudio = audioEndpoints.any { dev.matchesName(it.name) }
+                if (!alreadyAddedByAudio) {
+                    resolved.add(dev.displayName)
+                }
+            }
+        }
+
+        // 3. Connected input devices (e.g. Bluetooth gamepads/keyboards/mice) that match a bonded BT device.
+        for (input in inputDevices) {
+            val matched = bondedDevices.firstOrNull { it.matchesName(input.name) }
+            if (matched != null) {
+                resolved.add(matched.displayName)
+            }
+        }
+
+        resolved.toList().ifEmpty {
+            audioEndpoints.map { it.name }.filter { it.isNotBlank() }.distinct()
+        }
+    }
 }
 
 internal enum class QuickInputKind {

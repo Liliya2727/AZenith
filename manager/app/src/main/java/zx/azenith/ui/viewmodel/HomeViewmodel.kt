@@ -24,10 +24,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.util.ConfigUtils
@@ -67,16 +69,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    private var profileApplyTimeoutJob: Job? = null
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "enable_banner_image") {
-            _uiState.value = _uiState.value.copy(isBannerEnabled = context.isBannerImageEnabled())
+            _uiState.update { it.copy(isBannerEnabled = context.isBannerImageEnabled()) }
         }
     }
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
-        _uiState.value = _uiState.value.copy(isBannerEnabled = context.isBannerImageEnabled())
+        _uiState.update { it.copy(isBannerEnabled = context.isBannerImageEnabled()) }
         
         observeRootUtils()
         fetchInitialSystemData()
@@ -85,46 +88,48 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun observeRootUtils() {
         viewModelScope.launch(Dispatchers.IO) {
             RootUtils.observeServiceStatusRes().collect { (statusRes, pid) ->
-                _uiState.value = _uiState.value.copy(serviceStatusRes = statusRes, servicePid = pid)
+                _uiState.update { it.copy(serviceStatusRes = statusRes, servicePid = pid) }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             RootUtils.observeProfileRes().collect { profileRes ->
-                _uiState.value = _uiState.value.copy(currentProfileRes = profileRes)
+                _uiState.update { it.copy(currentProfileRes = profileRes) }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             RootUtils.observeProfileValue().collect { value ->
-                _uiState.value = _uiState.value.copy(
-                    currentProfileValue = value,
-                    // The daemon has confirmed the switch, so the spinner has done its job.
-                    // Resolving on value rather than on the call returning is what keeps it
-                    // honest: applyProfile returns before the profile actually changes.
-                    isProfileApplying = if (_uiState.value.isProfileApplying && value == _uiState.value.pendingProfileValue) {
-                        false
-                    } else {
-                        _uiState.value.isProfileApplying
-                    }
-                )
+                _uiState.update { state ->
+                    val doneApplying = state.isProfileApplying && value == state.pendingProfileValue
+                    if (doneApplying) profileApplyTimeoutJob?.cancel()
+                    state.copy(
+                        currentProfileValue = value,
+                        // The daemon has confirmed the switch, so the spinner has done its job.
+                        // Resolving on value rather than on the call returning is what keeps it
+                        // honest: applyProfile returns before the profile actually changes.
+                        isProfileApplying = if (doneApplying) false else state.isProfileApplying
+                    )
+                }
             }
         }
 
         viewModelScope.launch(Dispatchers.IO) {
             AutoModeBus.changes.collect { mode ->
-                _uiState.value = _uiState.value.copy(autoMode = mode)
+                _uiState.update { it.copy(autoMode = mode) }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             RootUtils.observeAutoMode().collect { mode ->
-                _uiState.value = _uiState.value.copy(autoMode = mode)
+                _uiState.update { it.copy(autoMode = mode) }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             RootUtils.observeGameInfo().collect { info ->
-                _uiState.value = _uiState.value.copy(
-                    runningGamePkg = info.pkg,
-                    runningGameStartTime = info.startTime
-                )
+                _uiState.update {
+                    it.copy(
+                        runningGamePkg = info.pkg,
+                        runningGameStartTime = info.startTime
+                    )
+                }
             }
         }
     }
@@ -139,32 +144,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             delay(STARTUP_STAGE_DWELL_MS)
 
             if (!isRooted) {
-                _uiState.value = _uiState.value.copy(
-                    rootStatus = false,
-                    rootStatusState = RootStatusState.NotGranted,
-                    moduleInstalled = false,
-                    startupStage = StartupStage.RootUnavailable
-                )
+                _uiState.update {
+                    it.copy(
+                        rootStatus = false,
+                        rootStatusState = RootStatusState.NotGranted,
+                        moduleInstalled = false,
+                        startupStage = StartupStage.RootUnavailable
+                    )
+                }
                 return@launch
             }
 
-            _uiState.value = _uiState.value.copy(
-                rootStatus = true,
-                rootStatusState = RootStatusState.Granted,
-                startupStage = StartupStage.RootGranted
-            )
+            _uiState.update {
+                it.copy(
+                    rootStatus = true,
+                    rootStatusState = RootStatusState.Granted,
+                    startupStage = StartupStage.RootGranted
+                )
+            }
             delay(STARTUP_STAGE_DWELL_MS)
 
-            _uiState.value = _uiState.value.copy(startupStage = StartupStage.FetchingModule)
+            _uiState.update { it.copy(startupStage = StartupStage.FetchingModule) }
             val isModuleInstalled = RootUtils.isModuleInstalled()
             val mode = if (ConfigUtils.load().autoMode) "1" else "0"
             delay(STARTUP_STAGE_DWELL_MS)
 
-            _uiState.value = _uiState.value.copy(
-                moduleInstalled = isModuleInstalled,
-                autoMode = mode,
-                startupStage = StartupStage.Ready
-            )
+            _uiState.update {
+                it.copy(
+                    moduleInstalled = isModuleInstalled,
+                    autoMode = mode,
+                    startupStage = StartupStage.Ready
+                )
+            }
         }
     }
 
@@ -173,25 +184,41 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val isRooted = RootUtils.requestRootAccess()
             val isModuleInstalled = RootUtils.isModuleInstalled()
             val before = _uiState.value
-            val after = before.copy(
-                rootStatus = isRooted,
-                rootStatusState = if (isRooted) RootStatusState.Granted else RootStatusState.NotGranted,
-                moduleInstalled = isModuleInstalled
-            )
-            _uiState.value = after
+            val afterState = if (isRooted) RootStatusState.Granted else RootStatusState.NotGranted
+            _uiState.update {
+                it.copy(
+                    rootStatus = isRooted,
+                    rootStatusState = afterState,
+                    moduleInstalled = isModuleInstalled
+                )
+            }
             viewModelScope.launch(Dispatchers.Main) {
-                onResult(before.rootStatusState != after.rootStatusState ||
-                        before.moduleInstalled != after.moduleInstalled)
+                onResult(before.rootStatusState != afterState ||
+                        before.moduleInstalled != isModuleInstalled)
             }
         }
     }
 
     fun applyProfile(profileReason: String, onSuccess: () -> Unit) {
+        if (profileReason == _uiState.value.currentProfileValue) return
+        profileApplyTimeoutJob?.cancel()
         viewModelScope.launch(Dispatchers.IO) {
-            _uiState.value = _uiState.value.copy(
-                isProfileApplying = true,
-                pendingProfileValue = profileReason
-            )
+            _uiState.update {
+                it.copy(
+                    isProfileApplying = true,
+                    pendingProfileValue = profileReason
+                )
+            }
+            profileApplyTimeoutJob = viewModelScope.launch(Dispatchers.IO) {
+                delay(5_000L)
+                _uiState.update { state ->
+                    if (state.isProfileApplying && state.pendingProfileValue == profileReason) {
+                        state.copy(isProfileApplying = false)
+                    } else {
+                        state
+                    }
+                }
+            }
             Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $profileReason").submit()
             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
         }
@@ -219,7 +246,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshAiMode() {
         viewModelScope.launch(Dispatchers.IO) {
             val mode = if (ConfigUtils.load().autoMode) "1" else "0"
-            _uiState.value = _uiState.value.copy(autoMode = mode)
+            _uiState.update { it.copy(autoMode = mode) }
         }
     }
 

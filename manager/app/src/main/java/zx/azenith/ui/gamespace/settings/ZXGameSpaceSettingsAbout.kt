@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package zx.azenith.ui.gamespace.settings
 
 import android.util.Log
@@ -51,7 +53,8 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -107,18 +110,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import zx.azenith.BuildConfig
 import zx.azenith.R
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.GamepadInput
-import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.gamepadFocusOutline
-import zx.azenith.ui.component.gamepadKeyWatch
-import zx.azenith.ui.gamespace.BindGameSpaceDialogGamepad
+import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.gamespace.GameSpaceInputSource
-import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.springPressBounce
 import zx.azenith.ui.util.AudioUtil
-import zx.azenith.ui.util.tapHaptic
 
 @Composable
 internal fun ZXGameSpaceSettingsAbout(
@@ -726,105 +726,83 @@ internal fun SettingsAboutPane(
     val configuration = LocalConfiguration.current
     val isWideScreen = configuration.screenWidthDp >= 720
 
-    if (showLicensesDialog) {
-        val licensesToken = remember { Any() }
+    val dismissLicenses = {
+        Log.d("PAD", "gs about dismiss LicensesDialog")
+        AudioUtil.playCancel(context)
+        showLicensesDialog = false
+    }
+    GameSpaceDialog(
+        visible = showLicensesDialog,
+        overlayTag = "AboutLicensesDialog",
+        onDismiss = dismissLicenses,
+        playDismissSfx = false,
+        spec = DialogSpec(
+            minWidth = 400.dp,
+            maxWidth = if (isWideScreen) 640.dp else 540.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 0.dp
+        )
+    ) {
         val licensesFirstRequester = remember { FocusRequester() }
         val licensesScrollState = rememberScrollState()
-        DisposableEffect(licensesToken) {
-            GameSpaceOverlayState.acquire(licensesToken, "AboutLicensesDialog")
-            onDispose {
-                GameSpaceOverlayState.release(licensesToken)
+        val dialogScope = rememberCoroutineScope()
+        val dialogFocusManager = LocalFocusManager.current
+        val dialogDensity = LocalDensity.current
+        val stepPx = with(dialogDensity) { 120.dp.toPx() }
+        var firstAttached by remember { mutableStateOf(false) }
+
+        LaunchedEffect(showLicensesDialog) {
+            if (!showLicensesDialog) return@LaunchedEffect
+            if (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected) {
+                GamepadInput.onDpadKey()
             }
-        }
-        val dismissLicenses = {
-            Log.d("PAD", "gs about dismiss LicensesDialog")
-            AudioUtil.playCancel(context)
-            showLicensesDialog = false
-        }
-        Dialog(
-            onDismissRequest = dismissLicenses,
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BindGameSpaceDialogGamepad()
-            val dialogScope = rememberCoroutineScope()
-            val dialogFocusManager = LocalFocusManager.current
-            val dialogDensity = LocalDensity.current
-            val stepPx = with(dialogDensity) { 120.dp.toPx() }
-            var firstAttached by remember { mutableStateOf(false) }
-
-            BackHandler(enabled = true, onBack = dismissLicenses)
-
-            LaunchedEffect(Unit) {
-                if (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected) {
-                    GamepadInput.onDpadKey()
-                }
-                withTimeoutOrNull(600L) {
-                    snapshotFlow { firstAttached }.first { it }
-                }
-                var seeded = false
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    seeded = runCatching { licensesFirstRequester.requestFocus() }.getOrDefault(false)
-                    if (seeded) break
-                }
-                Log.d("PAD", "gs about seed LicensesDialog attached=$firstAttached seeded=$seeded")
+            withTimeoutOrNull(600L) {
+                snapshotFlow { firstAttached }.first { it }
             }
+            var seeded = false
+            for (attempt in 1..12) {
+                withFrameNanos { }
+                seeded = runCatching { licensesFirstRequester.requestFocus() }.getOrDefault(false)
+                if (seeded) break
+            }
+            Log.d("PAD", "gs about seed LicensesDialog attached=$firstAttached seeded=$seeded")
+        }
 
-            CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-                RegisterGamepadActions(
-                    enabled = true,
-                    columnScrollState = licensesScrollState,
-                    onCloseOverlay = {
-                        dismissLicenses()
-                        true
-                    }
-                )
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth(if (isWideScreen) 0.72f else 0.92f)
-                        .padding(16.dp)
-                        .tapHaptic()
-                        .gamepadKeyWatch()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (event.nativeKeyEvent.keyCode) {
-                                KeyEvent.KEYCODE_BUTTON_B,
-                                KeyEvent.KEYCODE_ESCAPE -> {
-                                    dismissLicenses()
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    val moved = dialogFocusManager.moveFocus(FocusDirection.Down)
-                                    if (!moved && licensesScrollState.value < licensesScrollState.maxValue) {
-                                        dialogScope.launch { licensesScrollState.animateScrollBy(stepPx) }
-                                    }
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_UP -> {
-                                    val moved = dialogFocusManager.moveFocus(FocusDirection.Up)
-                                    if (!moved && licensesScrollState.value > 0) {
-                                        dialogScope.launch { licensesScrollState.animateScrollBy(-stepPx) }
-                                    }
-                                    true
-                                }
-                                else -> false
+        RegisterGamepadActions(
+            enabled = showLicensesDialog,
+            columnScrollState = licensesScrollState,
+            onCloseOverlay = {
+                dismissLicenses()
+                true
+            }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val moved = dialogFocusManager.moveFocus(FocusDirection.Down)
+                            if (!moved && licensesScrollState.value < licensesScrollState.maxValue) {
+                                dialogScope.launch { licensesScrollState.animateScrollBy(stepPx) }
                             }
+                            true
                         }
-                        .focusProperties {
-                            canFocus = false
-                            onExit = { cancelFocusChange() }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            val moved = dialogFocusManager.moveFocus(FocusDirection.Up)
+                            if (!moved && licensesScrollState.value > 0) {
+                                dialogScope.launch { licensesScrollState.animateScrollBy(-stepPx) }
+                            }
+                            true
                         }
-                        .focusGroup()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .padding(22.dp)
-                            .verticalScroll(licensesScrollState),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
+                        else -> false
+                    }
+                }
+                .padding(22.dp)
+                .verticalScroll(licensesScrollState),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -953,104 +931,82 @@ internal fun SettingsAboutPane(
                                 showLibrariesDialog = true
                             }
                         )
-                    }
-                }
-            }
         }
     }
 
-    if (showLibrariesDialog) {
+    val dismissLibraries = {
+        Log.d("PAD", "gs about dismiss LibrariesDialog")
+        AudioUtil.playCancel(context)
+        showLibrariesDialog = false
+    }
+    GameSpaceDialog(
+        visible = showLibrariesDialog,
+        overlayTag = "AboutLibrariesDialog",
+        onDismiss = dismissLibraries,
+        playDismissSfx = false,
+        spec = DialogSpec(
+            minWidth = 440.dp,
+            maxWidth = if (isWideScreen) 740.dp else 560.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 0.dp
+        )
+    ) {
         val libraries by produceLibraries(R.raw.aboutlibraries)
-        val librariesToken = remember { Any() }
         val librariesBoxRequester = remember { FocusRequester() }
         val librariesLazyListState = rememberLazyListState()
-        DisposableEffect(librariesToken) {
-            GameSpaceOverlayState.acquire(librariesToken, "AboutLibrariesDialog")
-            onDispose {
-                GameSpaceOverlayState.release(librariesToken)
+        val dialogScope = rememberCoroutineScope()
+        val dialogDensity = LocalDensity.current
+        val stepPx = with(dialogDensity) { 180.dp.toPx() }
+        var boxAttached by remember { mutableStateOf(false) }
+
+        LaunchedEffect(showLibrariesDialog, libraries) {
+            if (!showLibrariesDialog) return@LaunchedEffect
+            if (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected) {
+                GamepadInput.onDpadKey()
             }
-        }
-        val dismissLibraries = {
-            Log.d("PAD", "gs about dismiss LibrariesDialog")
-            AudioUtil.playCancel(context)
-            showLibrariesDialog = false
-        }
-        Dialog(
-            onDismissRequest = dismissLibraries,
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BindGameSpaceDialogGamepad()
-            val dialogScope = rememberCoroutineScope()
-            val dialogDensity = LocalDensity.current
-            val stepPx = with(dialogDensity) { 180.dp.toPx() }
-            var boxAttached by remember { mutableStateOf(false) }
-
-            BackHandler(enabled = true, onBack = dismissLibraries)
-
-            LaunchedEffect(libraries) {
-                if (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected) {
-                    GamepadInput.onDpadKey()
-                }
-                withTimeoutOrNull(600L) {
-                    snapshotFlow { boxAttached }.first { it }
-                }
-                var seeded = false
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    seeded = runCatching { librariesBoxRequester.requestFocus() }.getOrDefault(false)
-                    if (seeded) break
-                }
-                Log.d("PAD", "gs about seed LibrariesDialog attached=$boxAttached seeded=$seeded")
+            withTimeoutOrNull(600L) {
+                snapshotFlow { boxAttached }.first { it }
             }
+            var seeded = false
+            for (attempt in 1..12) {
+                withFrameNanos { }
+                seeded = runCatching { librariesBoxRequester.requestFocus() }.getOrDefault(false)
+                if (seeded) break
+            }
+            Log.d("PAD", "gs about seed LibrariesDialog attached=$boxAttached seeded=$seeded")
+        }
 
-            CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-                RegisterGamepadActions(
-                    enabled = true,
-                    scrollState = librariesLazyListState,
-                    onCloseOverlay = {
-                        dismissLibraries()
-                        true
-                    }
-                )
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth(if (isWideScreen) 0.84f else 0.94f)
-                        .fillMaxHeight(0.86f)
-                        .tapHaptic()
-                        .gamepadKeyWatch()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (event.nativeKeyEvent.keyCode) {
-                                KeyEvent.KEYCODE_BUTTON_B,
-                                KeyEvent.KEYCODE_ESCAPE -> {
-                                    dismissLibraries()
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    dialogScope.launch {
-                                        runCatching { librariesLazyListState.animateScrollBy(stepPx) }
-                                    }
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_UP -> {
-                                    dialogScope.launch {
-                                        runCatching { librariesLazyListState.animateScrollBy(-stepPx) }
-                                    }
-                                    true
-                                }
-                                else -> false
+        RegisterGamepadActions(
+            enabled = showLibrariesDialog,
+            scrollState = librariesLazyListState,
+            onCloseOverlay = {
+                dismissLibraries()
+                true
+            }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.86f)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            dialogScope.launch {
+                                runCatching { librariesLazyListState.animateScrollBy(stepPx) }
                             }
+                            true
                         }
-                        .focusProperties {
-                            canFocus = false
-                            onExit = { cancelFocusChange() }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            dialogScope.launch {
+                                runCatching { librariesLazyListState.animateScrollBy(-stepPx) }
+                            }
+                            true
                         }
-                        .focusGroup()
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                        else -> false
+                    }
+                }
+        ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1119,7 +1075,7 @@ internal fun SettingsAboutPane(
                                 .focusProperties { canFocus = false }
                         ) {
                             if (libraries == null) {
-                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                             } else {
                                 LibrariesContainer(
                                     libraries = libraries,
@@ -1128,103 +1084,81 @@ internal fun SettingsAboutPane(
                                 )
                             }
                         }
-                    }
-                }
-            }
         }
     }
 
-    if (showChangelogDialog) {
-        val changelogToken = remember { Any() }
+    val dismissChangelog = {
+        Log.d("PAD", "gs about dismiss ChangelogDialog")
+        AudioUtil.playCancel(context)
+        showChangelogDialog = false
+    }
+    GameSpaceDialog(
+        visible = showChangelogDialog,
+        overlayTag = "AboutChangelogDialog",
+        onDismiss = dismissChangelog,
+        playDismissSfx = false,
+        spec = DialogSpec(
+            minWidth = 420.dp,
+            maxWidth = if (isWideScreen) 640.dp else 560.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 0.dp
+        )
+    ) {
         val changelogScrollState = rememberScrollState()
         val changelogBoxRequester = remember { FocusRequester() }
-        DisposableEffect(changelogToken) {
-            GameSpaceOverlayState.acquire(changelogToken, "AboutChangelogDialog")
-            onDispose {
-                GameSpaceOverlayState.release(changelogToken)
+        val dialogScope = rememberCoroutineScope()
+        val dialogDensity = LocalDensity.current
+        val stepPx = with(dialogDensity) { 180.dp.toPx() }
+        var boxAttached by remember { mutableStateOf(false) }
+
+        LaunchedEffect(showChangelogDialog) {
+            if (!showChangelogDialog) return@LaunchedEffect
+            if (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected) {
+                GamepadInput.onDpadKey()
             }
-        }
-        val dismissChangelog = {
-            Log.d("PAD", "gs about dismiss ChangelogDialog")
-            AudioUtil.playCancel(context)
-            showChangelogDialog = false
-        }
-        Dialog(
-            onDismissRequest = dismissChangelog,
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BindGameSpaceDialogGamepad()
-            val dialogScope = rememberCoroutineScope()
-            val dialogDensity = LocalDensity.current
-            val stepPx = with(dialogDensity) { 180.dp.toPx() }
-            var boxAttached by remember { mutableStateOf(false) }
-
-            BackHandler(enabled = true, onBack = dismissChangelog)
-
-            LaunchedEffect(Unit) {
-                if (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected) {
-                    GamepadInput.onDpadKey()
-                }
-                withTimeoutOrNull(600L) {
-                    snapshotFlow { boxAttached }.first { it }
-                }
-                var seeded = false
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    seeded = runCatching { changelogBoxRequester.requestFocus() }.getOrDefault(false)
-                    if (seeded) break
-                }
-                Log.d("PAD", "gs about seed ChangelogDialog attached=$boxAttached seeded=$seeded")
+            withTimeoutOrNull(600L) {
+                snapshotFlow { boxAttached }.first { it }
             }
+            var seeded = false
+            for (attempt in 1..12) {
+                withFrameNanos { }
+                seeded = runCatching { changelogBoxRequester.requestFocus() }.getOrDefault(false)
+                if (seeded) break
+            }
+            Log.d("PAD", "gs about seed ChangelogDialog attached=$boxAttached seeded=$seeded")
+        }
 
-            CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-                RegisterGamepadActions(
-                    enabled = true,
-                    columnScrollState = changelogScrollState,
-                    onCloseOverlay = {
-                        dismissChangelog()
-                        true
-                    }
-                )
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth(if (isWideScreen) 0.72f else 0.94f)
-                        .fillMaxHeight(0.86f)
-                        .tapHaptic()
-                        .gamepadKeyWatch()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (event.nativeKeyEvent.keyCode) {
-                                KeyEvent.KEYCODE_BUTTON_B,
-                                KeyEvent.KEYCODE_ESCAPE -> {
-                                    dismissChangelog()
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    dialogScope.launch {
-                                        runCatching { changelogScrollState.animateScrollBy(stepPx) }
-                                    }
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_UP -> {
-                                    dialogScope.launch {
-                                        runCatching { changelogScrollState.animateScrollBy(-stepPx) }
-                                    }
-                                    true
-                                }
-                                else -> false
+        RegisterGamepadActions(
+            enabled = showChangelogDialog,
+            columnScrollState = changelogScrollState,
+            onCloseOverlay = {
+                dismissChangelog()
+                true
+            }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.86f)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            dialogScope.launch {
+                                runCatching { changelogScrollState.animateScrollBy(stepPx) }
                             }
+                            true
                         }
-                        .focusProperties {
-                            canFocus = false
-                            onExit = { cancelFocusChange() }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            dialogScope.launch {
+                                runCatching { changelogScrollState.animateScrollBy(-stepPx) }
+                            }
+                            true
                         }
-                        .focusGroup()
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                        else -> false
+                    }
+                }
+        ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1299,7 +1233,7 @@ internal fun SettingsAboutPane(
                                 .focusProperties { canFocus = false }
                         ) {
                             if (changelogText.isBlank()) {
-                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                             } else {
                                 Column(
                                     modifier = Modifier
@@ -1318,9 +1252,6 @@ internal fun SettingsAboutPane(
                                 }
                             }
                         }
-                    }
-                }
-            }
         }
     }
 }

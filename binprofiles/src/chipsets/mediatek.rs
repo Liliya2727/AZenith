@@ -1,3 +1,17 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! MediaTek-specific tweaks.
 //!
 //! All three profiles deliberately share the same step order:
@@ -67,7 +81,6 @@ fn apply_dram_freq(pin_max: bool) {
 
 /// `1` = limits enforced (balanced/eco), `0` = limits lifted (performance).
 fn apply_ppm_policy_status(limit: &str) {
-    unhide_val("/proc/ppm/policy_status");
     if !Path::new("/proc/ppm/policy_status").exists() {
         return;
     }
@@ -76,18 +89,16 @@ fn apply_ppm_policy_status(limit: &str) {
     let content = fs::read_to_string("/proc/ppm/policy_status").unwrap_or_default();
 
     if limit == "0" {
-        let mut cmds = Vec::new();
         for line in content.lines() {
             let Some(idx_str) = line.split('[').nth(1).and_then(|s| s.split(']').next()) else {
                 continue;
             };
             if line.contains("HARD_USER_LIMIT") {
-                cmds.push(format!("{} 1", idx_str));
+                write_lock(&format!("{} 1", idx_str), "/proc/ppm/policy_status");
             } else if PPM_LIMIT_POLICIES.iter().any(|policy| line.contains(policy)) {
-                cmds.push(format!("{} 0", idx_str));
+                write_lock(&format!("{} 0", idx_str), "/proc/ppm/policy_status");
             }
         }
-        hide_write_multi(&cmds, "/proc/ppm/policy_status");
     } else {
         for line in content.lines() {
             let Some(idx_str) = line.split('[').nth(1).and_then(|s| s.split(']').next()) else {

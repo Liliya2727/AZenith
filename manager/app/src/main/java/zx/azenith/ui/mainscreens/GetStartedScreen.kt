@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assistant
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.rounded.AddHome
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -75,8 +76,13 @@ import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveSwitchItem
+import zx.azenith.ui.component.HorizontalNav
+import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.SkeletonSettingsList
+import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
+import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.ConfigUtils
 
@@ -235,6 +241,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
     val haptic = LocalHapticFeedback.current
     
     var isLauncherVisible by remember { mutableStateOf(isLauncherIconEnabled(context)) }
+    var isGameSpaceLauncherVisible by remember { mutableStateOf(isGameSpaceLauncherEnabled(context)) }
     var stateToast by remember { mutableStateOf(true) }
     var autoMode by remember { mutableStateOf(false) }
     var prefsLoaded by remember { mutableStateOf(false) }
@@ -287,7 +294,53 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
         label = "contentAlpha"
     )
 
+    val goBack: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (currentPage > 0) currentPage--
+    }
+
+    val goNext: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (currentPage < totalPages - 1) {
+            currentPage++
+        } else {
+            isFinalizing = true
+            coroutineScope.launch {
+                RootUtils.isModuleInstalled()
+                delay(2000)
+
+                val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                prefs.edit().putBoolean("has_completed_get_started", true).commit()
+
+                onCompleted()
+            }
+        }
+    }
+
+    val checkEnvironment: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        isCheckingRoot = true
+        coroutineScope.launch {
+            delay(500)
+            rootAccessGranted = RootUtils.requestRootAccess()
+            isCheckingRoot = false
+        }
+    }
+
+    RegisterGamepadActions(
+        enabled = !isFinalizing,
+        onBack = {
+            if (currentPage > 0) {
+                goBack()
+                true
+            } else {
+                false
+            }
+        }
+    )
+
     Scaffold(
+        modifier = Modifier.gamepadScreenEntry(scopeKey = "get_started:$currentPage"),
         bottomBar = {
             Box(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 24.dp)) {
                 AnimatedVisibility(
@@ -326,20 +379,25 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                 .padding(horizontal = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
+                            val buttonShape = azShape(20.dp)
                             if (currentPage > 0) {
                                 Button(
-                                    onClick = { 
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (currentPage > 0) currentPage-- 
-                                    },
+                                    onClick = goBack,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
-                                    shape = azShape(20.dp),
+                                    shape = buttonShape,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(56.dp)
+                                        .gamepadFocusOutline(
+                                            shape = buttonShape,
+                                            register = true,
+                                            horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                            focusKey = "get_started.back",
+                                            onActivate = goBack
+                                        )
                                 ) {
                                     Text(stringResource(R.string.cd_back), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                                 }
@@ -348,32 +406,22 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                             }
 
                             Button(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                                    if (currentPage < totalPages - 1) {
-                                        currentPage++
-                                    } else {
-                                        isFinalizing = true
-                                        coroutineScope.launch {
-                                            RootUtils.isModuleInstalled()
-                                            delay(2000)
-
-                                            val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                                            prefs.edit().putBoolean("has_completed_get_started", true).commit()
-
-                                            onCompleted()
-                                        }
-                                    }
-                                },
+                                onClick = goNext,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
-                                shape = azShape(20.dp),
+                                shape = buttonShape,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(56.dp)
+                                    .gamepadFocusOutline(
+                                        shape = buttonShape,
+                                        register = true,
+                                        horizontalNav = if (currentPage > 0) HorizontalNav.BLOCK_RIGHT else HorizontalNav.BLOCK_BOTH,
+                                        focusKey = "get_started.next",
+                                        onActivate = goNext
+                                    )
                             ) {
                                 Text(
                                     text = if (currentPage == totalPages - 1) stringResource(R.string.lets_go) else stringResource(R.string.next),
@@ -430,8 +478,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 32.dp)
-                        .gamepadScreenEntry(),
+                        .padding(horizontal = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -502,17 +549,10 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                             )
                             Spacer(modifier = Modifier.height(40.dp))
 
+                            val checkBtnShape = azShape(20.dp)
                             Button(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    isCheckingRoot = true
-                                    coroutineScope.launch {
-                                        delay(500)
-                                        rootAccessGranted = RootUtils.requestRootAccess()
-                                        isCheckingRoot = false
-                                    }
-                                },
-                                shape = azShape(20.dp),
+                                onClick = checkEnvironment,
+                                shape = checkBtnShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(64.dp)
@@ -521,6 +561,13 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                         alpha = btnProgress
                                         translationY = 40f * (1f - btnProgress)
                                     }
+                                    .gamepadFocusOutline(
+                                        shape = checkBtnShape,
+                                        register = true,
+                                        horizontalNav = HorizontalNav.BLOCK_BOTH,
+                                        focusKey = "get_started.check_root",
+                                        onActivate = checkEnvironment
+                                    )
                             ) {
                                 if (isCheckingRoot) {
                                     LoadingIndicator(
@@ -600,6 +647,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                                 icon = Icons.Rounded.AddHome,
                                                 title = stringResource(R.string.show_icon),
                                                 checked = isLauncherVisible,
+                                                focusKey = "get_started.show_icon",
                                                 onCheckedChange = { isChecked ->
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     isLauncherVisible = isChecked
@@ -611,6 +659,19 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                             )
                                         },
                                         {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.SportsEsports,
+                                                title = stringResource(R.string.gamespace_enable),
+                                                checked = isGameSpaceLauncherVisible,
+                                                focusKey = "get_started.gamespace_shortcut",
+                                                onCheckedChange = { isChecked ->
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    isGameSpaceLauncherVisible = isChecked
+                                                    setGameSpaceLauncherEnabled(context, isChecked)
+                                                }
+                                            )
+                                        },
+                                        {
                                             if (!prefsLoaded) {
                                                 SkeletonSettingsList(rowCount = 1)
                                             } else {
@@ -618,6 +679,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                                     icon = Icons.Filled.Notifications,
                                                     title = stringResource(R.string.show_toast),
                                                     checked = stateToast,
+                                                    focusKey = "get_started.show_toast",
                                                     onCheckedChange = { isChecked ->
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         stateToast = isChecked
@@ -634,6 +696,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                                     icon = Icons.Filled.Assistant,
                                                     title = stringResource(R.string.disable_auto_mode),
                                                     checked = autoMode,
+                                                    focusKey = "get_started.disable_auto_mode",
                                                     onCheckedChange = { isChecked ->
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         autoMode = isChecked

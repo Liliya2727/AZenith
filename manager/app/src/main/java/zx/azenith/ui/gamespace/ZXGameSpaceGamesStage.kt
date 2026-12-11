@@ -132,9 +132,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.util.getGameWallpaperMode
 import zx.azenith.ui.util.setGameWallpaperMode
 import zx.azenith.ui.util.getGameWallpaperUri
@@ -1004,35 +1007,46 @@ internal fun WelcomeHubStage(
                     Spacer(Modifier.height(wordmarkToBentoGap))
                 }
 
-                HubBentoGrid(
-                    expandProgress = expandProgress,
-                    compactHeight = dynamicCompactH,
-                    onExpandRequest = {
-                        notifyExpanded.value(true)
-                    },
-                    moduleInstalled = moduleInstalled,
-                    moduleValue = moduleValue,
-                    servicePid = service.second.takeIf { moduleInstalled == true && it.isNotBlank() },
-                    rootGranted = rootGranted,
-                    rootValue = rootValue,
-                    profile = profile,
-                    profileValue = profileValue,
-                    isManualMode = isManualMode,
-                    isProfileApplying = isProfileApplying,
-                    onProfileClick = if (isManualMode && !isProfileApplying) {
-                        { profileDropDown.show() }
-                    } else null,
-                    profileDropDownState = profileDropDown,
-                    deviceName = deviceName,
-                    chipsetName = chipsetName,
-                    refreshHz = refreshHz,
-                    gamesCount = games.size,
-                    allAppsCount = allAppsCount,
-                    onOpenSettings = onOpenSettings,
-                    onOpenLibrary = onOpenLibrary,
-                    onSupport = { uriHandler.openUri("https://t.me/ZeshArch") },
-                    onLearnMore = { uriHandler.openUri("https://github.com/Liliya2727/AZenith") }
-                )
+                val introReveal = LocalIntroRevealState.current
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        val p = introReveal?.chromeProgress?.value ?: 1f
+                        alpha = p
+                        val s = 0.9f + 0.1f * p
+                        scaleX = s
+                        scaleY = s
+                    }
+                ) {
+                    HubBentoGrid(
+                        expandProgress = expandProgress,
+                        compactHeight = dynamicCompactH,
+                        onExpandRequest = {
+                            notifyExpanded.value(true)
+                        },
+                        moduleInstalled = moduleInstalled,
+                        moduleValue = moduleValue,
+                        servicePid = service.second.takeIf { moduleInstalled == true && it.isNotBlank() },
+                        rootGranted = rootGranted,
+                        rootValue = rootValue,
+                        profile = profile,
+                        profileValue = profileValue,
+                        isManualMode = isManualMode,
+                        isProfileApplying = isProfileApplying,
+                        onProfileClick = if (isManualMode && !isProfileApplying) {
+                            { profileDropDown.show() }
+                        } else null,
+                        profileDropDownState = profileDropDown,
+                        deviceName = deviceName,
+                        chipsetName = chipsetName,
+                        refreshHz = refreshHz,
+                        gamesCount = games.size,
+                        allAppsCount = allAppsCount,
+                        onOpenSettings = onOpenSettings,
+                        onOpenLibrary = onOpenLibrary,
+                        onSupport = { uriHandler.openUri("https://t.me/ZeshArch") },
+                        onLearnMore = { uriHandler.openUri("https://github.com/Liliya2727/AZenith") }
+                    )
+                }
 
                 val bottomSpacer = lerp(restBottomSpacer, 32.dp, expandProgress.coerceIn(0f, 1f))
                 Spacer(Modifier.height(bottomSpacer))
@@ -1104,6 +1118,7 @@ internal fun HomeWordmark(
     onOpenHomeWallpaper: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
+    val introReveal = LocalIntroRevealState.current
     val hold by animateFloatAsState(
         targetValue = if (held) 1f else 0f,
         animationSpec = spring(
@@ -1147,18 +1162,34 @@ internal fun HomeWordmark(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = WordmarkRobotoBold,
                         fontSize = wordmarkFontSize,
                         lineHeight = wordmarkLineHeight,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = (-1.0).sp
                     ),
                     color = scheme.onSurface,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            introReveal?.homeWordmarkBounds = coords.boundsInWindow()
+                        }
+                        .graphicsLayer {
+                            alpha = if (introReveal?.hideHomeWordmarkText == true) 0f else 1f
+                        }
                 )
                 Surface(
                     shape = CircleShape,
                     color = scheme.primaryContainer,
-                    modifier = Modifier.padding(top = badgeTopPad)
+                    modifier = Modifier
+                        .padding(top = badgeTopPad)
+                        .graphicsLayer {
+                            val p = introReveal?.chromeProgress?.value ?: 1f
+                            alpha = p
+                            val s = 0.9f + 0.1f * p
+                            scaleX = s
+                            scaleY = s
+                        }
                 ) {
                     Text(
                         text = "GAME SPACE",
@@ -1180,7 +1211,15 @@ internal fun HomeWordmark(
                 color = scheme.onSurfaceVariant.copy(alpha = 0.82f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                modifier = Modifier
+                    .padding(start = 2.dp, top = 2.dp)
+                    .graphicsLayer {
+                        val p = introReveal?.chromeProgress?.value ?: 1f
+                        alpha = p
+                        val s = 0.9f + 0.1f * p
+                        scaleX = s
+                        scaleY = s
+                    }
             )
         }
 
@@ -1191,9 +1230,11 @@ internal fun HomeWordmark(
             contentColor = scheme.onSurfaceVariant,
             modifier = Modifier
                 .graphicsLayer {
-                    alpha = headerAlpha
-                    scaleX = headerScale
-                    scaleY = headerScale
+                    val p = introReveal?.chromeProgress?.value ?: 1f
+                    alpha = headerAlpha * p
+                    val s = headerScale * (0.9f + 0.1f * p)
+                    scaleX = s
+                    scaleY = s
                     translationY = headerTranslationY
                     transformOrigin = TransformOrigin(1f, 1f)
                 }
@@ -1310,12 +1351,14 @@ internal fun ActiveProfilesBentoCard(
                 )
             }
 
-            Text(
+            BlurCrossfadeText(
                 text = "$profile · $chipsetName\n$deviceName",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                 color = scheme.onSurfaceVariant,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                blurRadius = 4.dp,
+                durationMillis = 380
             )
         }
     }

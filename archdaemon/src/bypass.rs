@@ -15,7 +15,7 @@
 //! Bypass charging logic.
 
 use crate::config::resolution::restore_resolution_target;
-use crate::core::{BypassNode, ProfileMode, DaemonContext};
+use crate::core::{BypassNode, DaemonContext};
 use crate::proc::{get_pids_of_at, set_priority};
 use crate::profile::{is_manual_mode, restore_per_app_overrides, update_game_info};
 use crate::fileops;
@@ -1403,6 +1403,24 @@ pub fn print_bypass_path_list() {
     println!("\u{1b}[36m[SUMMARY]\u{1b}[0m Total Nodes: {} | Available on this device: \u{1b}[1;32m{}\u{1b}[0m\n", BYPASS_LIST.len(), found_count);
 }
 
+/// Returns true when `pid` is still alive in `/proc` and its argv[0] still
+/// belongs to `pkg` (or a `pkg:<proc>` subprocess). Used to avoid treating a
+/// partial `background_apps` snapshot (e.g. when a floating window opens and
+/// `getRecentTasks` temporarily omits the game) as a game exit.
+fn is_tracked_game_pid_alive(pid: i32, pkg: &str) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let proc_name = bytes.split(|&b| b == 0).next().unwrap_or(&[]);
+    let Ok(name) = std::str::from_utf8(proc_name) else {
+        return false;
+    };
+    name == pkg || name.starts_with(&format!("{pkg}:"))
+}
+
 // ---------------------------------------------------------------------------
 // handle_background_apps_event
 // ---------------------------------------------------------------------------
@@ -1429,7 +1447,20 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
                 }
                 ctx.game.game_pid_count
             } else {
-                0
+                // A floating window / freeform overlay can cause Android's
+                // recents snapshot to drop the game temporarily even though
+                // its process is still running. Keep any tracked PID that is
+                // still alive and matches the game package so we don't exit
+                // performance and immediately reapply it when focus returns.
+                let mut alive_count = 0i32;
+                for i in 0..ctx.game.game_pid_count as usize {
+                    let pid = ctx.game.game_pids[i];
+                    if is_tracked_game_pid_alive(pid, &gamestart) {
+                        new_pids[alive_count as usize] = pid;
+                        alive_count += 1;
+                    }
+                }
+                alive_count
             }
         } else {
             0
@@ -1502,6 +1533,7 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
                 ctx.power.fg_away_active = false;
                 ctx.render.manual_sidepanel_shown = false;
                 ctx.power.fg_away_timer = 0;
+                handle_dynamic_bypass(ctx);
             }
         }
 
@@ -1518,78 +1550,73 @@ pub const STANDBY_CHARGE_FLOOR_PCT: i32 = 20;
 /// before charging resumes.
 pub const STANDBY_CHARGE_HYSTERESIS_PCT: i32 = 2;
 
+fn standby_charge_allowed_for_session(ctx: &DaemonContext) -> bool {
+    if ctx.game.gamestart.is_none() || !ctx.power.effective_screen_on {
+        return false;
+    }
+    if IS_FALSE!(ctx.opts_bypass_charging()) {
+        false
+    } else if IS_TRUE!(ctx.opts_bypass_charging()) {
+        true
+    } else {
+        ctx.config.standby_chg
+    }
+}
+
 pub fn handle_dynamic_bypass(ctx: &mut DaemonContext) {
     let bypass_before = ctx.bypass.bypass_applied;
     let target_before = ctx.bypass.target_level;
 
     if ctx.config_bypasspath_str() != "UNSUPPORTED" && !ctx.config_bypasspath_str().is_empty() {
-        let bypass_active_session = ctx.profile.cur_mode == ProfileMode::PerformanceProfile
-            || (ctx.game.gamestart.is_some() && IS_TRUE!(ctx.opts_bypass_charging()));
-        if bypass_active_session {
-            let current_battery = ctx.current_system_cache.battery_level;
-            let is_device_charging = ctx.current_system_cache.is_charging != 0;
+        let current_battery = ctx.current_system_cache.battery_level;
+        let is_device_charging = ctx.current_system_cache.is_charging != 0;
 
-            let bypass_charging_allowed = if IS_FALSE!(ctx.opts_bypass_charging()) {
-                false
-            } else if IS_TRUE!(ctx.opts_bypass_charging()) {
-                true
-            } else {
-                ctx.config.standby_chg
-            };
+        if standby_charge_allowed_for_session(ctx) && current_battery >= 0 && is_device_charging {
+            if ctx.bypass.target_level < 0 {
+                ctx.bypass.target_level = current_battery.max(STANDBY_CHARGE_FLOOR_PCT);
+                log_info!(
+                    "bypass",
+                    "standby charge target locked battery={} target={} floor={}",
+                    current_battery,
+                    ctx.bypass.target_level,
+                    STANDBY_CHARGE_FLOOR_PCT
+                );
+            }
+            let target = ctx.bypass.target_level.max(STANDBY_CHARGE_FLOOR_PCT);
 
-            if current_battery >= 0 && bypass_charging_allowed && is_device_charging {
-                if ctx.bypass.target_level < 0 {
-                    ctx.bypass.target_level = current_battery.max(STANDBY_CHARGE_FLOOR_PCT);
-                    log_info!(
-                        "bypass",
-                        "standby charge target locked battery={} target={} floor={}",
-                        current_battery,
-                        ctx.bypass.target_level,
-                        STANDBY_CHARGE_FLOOR_PCT
-                    );
-                }
-                let target = ctx.bypass.target_level.max(STANDBY_CHARGE_FLOOR_PCT);
-
-                if current_battery < STANDBY_CHARGE_FLOOR_PCT {
-                    // Never pause charging below the hardcoded 20% safety floor.
-                    if ctx.bypass.bypass_applied {
-                        log_info!(
-                            "bypass",
-                            "standby charge resumed (below {}% floor) battery={} target={}",
-                            STANDBY_CHARGE_FLOOR_PCT,
-                            current_battery,
-                            target
-                        );
-                        disable_bypass(ctx);
-                        ctx.bypass.bypass_applied = false;
-                    }
-                } else if !ctx.bypass.bypass_applied {
-                    if current_battery >= target && read_current_ma() > 50 && enable_bypass(ctx) == 0 {
-                        log_info!(
-                            "bypass",
-                            "standby charge paused charging battery={} target={}",
-                            current_battery,
-                            target
-                        );
-                        ctx.bypass.bypass_applied = true;
-                    }
-                } else if current_battery <= target - STANDBY_CHARGE_HYSTERESIS_PCT {
-                    log_info!(
-                        "bypass",
-                        "standby charge resumed charging battery={} target={} resume_at={}",
-                        current_battery,
-                        target,
-                        target - STANDBY_CHARGE_HYSTERESIS_PCT
-                    );
-                    disable_bypass(ctx);
-                    ctx.bypass.bypass_applied = false;
-                }
-            } else {
+            if current_battery < STANDBY_CHARGE_FLOOR_PCT {
+                // Never pause charging below the hardcoded 20% safety floor.
                 if ctx.bypass.bypass_applied {
+                    log_info!(
+                        "bypass",
+                        "standby charge resumed (below {}% floor) battery={} target={}",
+                        STANDBY_CHARGE_FLOOR_PCT,
+                        current_battery,
+                        target
+                    );
                     disable_bypass(ctx);
                     ctx.bypass.bypass_applied = false;
                 }
-                ctx.bypass.target_level = -1;
+            } else if !ctx.bypass.bypass_applied {
+                if current_battery >= target && read_current_ma() > 50 && enable_bypass(ctx) == 0 {
+                    log_info!(
+                        "bypass",
+                        "standby charge paused charging battery={} target={}",
+                        current_battery,
+                        target
+                    );
+                    ctx.bypass.bypass_applied = true;
+                }
+            } else if current_battery <= target - STANDBY_CHARGE_HYSTERESIS_PCT {
+                log_info!(
+                    "bypass",
+                    "standby charge resumed charging battery={} target={} resume_at={}",
+                    current_battery,
+                    target,
+                    target - STANDBY_CHARGE_HYSTERESIS_PCT
+                );
+                disable_bypass(ctx);
+                ctx.bypass.bypass_applied = false;
             }
         } else {
             if ctx.bypass.bypass_applied {
@@ -1601,7 +1628,7 @@ pub fn handle_dynamic_bypass(ctx: &mut DaemonContext) {
     }
 
     if (bypass_before != ctx.bypass.bypass_applied || target_before != ctx.bypass.target_level)
-        && ctx.profile.cur_mode == ProfileMode::PerformanceProfile
+        && ctx.game.gamestart.is_some()
     {
         crate::config::state::save_daemon_state(ctx);
     }
@@ -1876,5 +1903,81 @@ mod tests {
         assert_eq!(ctx.game.game_pid_count, 1);
         assert_eq!(ctx.game.game_pids[0], pid);
         assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
+    }
+
+    // Floating window case: background_apps drops the game temporarily, but
+    // the tracked PID is still alive with matching cmdline -> do NOT exit.
+    #[test]
+    fn partial_background_preserves_live_game_pid() {
+        let pid = std::process::id() as i32;
+        let cmdline = std::fs::read("/proc/self/cmdline").unwrap_or_default();
+        let proc_name = std::str::from_utf8(cmdline.split(|&b| b == 0).next().unwrap_or(&[]))
+            .unwrap_or("")
+            .to_string();
+        assert!(!proc_name.is_empty());
+
+        let mut ctx = ctx_with_game();
+        ctx.game.gamestart = Some(proc_name.clone());
+        ctx.game.game_pids[0] = pid;
+        ctx.game.game_pid_count = 1;
+
+        let f = tmp_file("bgapps_float", "tw.nekomimi.nekogram 999999 10354\n");
+        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
+        assert_eq!(ctx.game.game_pid_count, 1);
+        assert_eq!(ctx.game.game_pids[0], pid);
+        assert_eq!(ctx.game.gamestart.as_deref(), Some(proc_name.as_str()));
+    }
+
+    // Real exit: background_apps drops the game and the tracked PID is gone ->
+    // gamestart is cleared.
+    #[test]
+    fn dead_game_pid_clears_gamestart() {
+        let mut ctx = ctx_with_game();
+        ctx.game.game_pids[0] = i32::MAX - 1;
+        ctx.game.game_pid_count = 1;
+
+        let f = tmp_file("bgapps_dead", "tw.nekomimi.nekogram 999999 10354\n");
+        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
+        assert_eq!(ctx.game.game_pid_count, 0);
+        assert!(ctx.game.gamestart.is_none());
+    }
+
+    #[test]
+    fn standby_charge_depends_on_active_app_not_performance_profile() {
+        use crate::core::{GameConfig, ProfileMode};
+
+        // Active app + global standby_chg=true works even in Balanced/Eco mode.
+        let mut ctx = ctx_with_game();
+        ctx.profile.cur_mode = ProfileMode::BalancedProfile;
+        ctx.config.standby_chg = true;
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "default");
+        assert!(standby_charge_allowed_for_session(&ctx));
+
+        ctx.profile.cur_mode = ProfileMode::EcoMode;
+        assert!(standby_charge_allowed_for_session(&ctx));
+
+        // Per-app false overrides global true.
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "false");
+        assert!(!standby_charge_allowed_for_session(&ctx));
+
+        // Per-app true overrides global false.
+        ctx.config.standby_chg = false;
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "true");
+        assert!(standby_charge_allowed_for_session(&ctx));
+
+        // Without an active AZenith app, PerformanceProfile alone does NOT enable it.
+        ctx.game.gamestart = None;
+        ctx.profile.cur_mode = ProfileMode::PerformanceProfile;
+        ctx.config.standby_chg = true;
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "true");
+        assert!(!standby_charge_allowed_for_session(&ctx));
+
+        // Screen off (after 10s grace) disables Standby Charge even with an active app.
+        let mut ctx = ctx_with_game();
+        ctx.config.standby_chg = true;
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "default");
+        assert!(standby_charge_allowed_for_session(&ctx));
+        ctx.power.effective_screen_on = false;
+        assert!(!standby_charge_allowed_for_session(&ctx));
     }
 }

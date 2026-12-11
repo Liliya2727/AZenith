@@ -18,6 +18,7 @@ package zx.azenith.ui.viewmodel
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
@@ -155,6 +156,32 @@ object SearchIndex {
     val entries: List<SearchEntry> = listOf(
         // --- Tweaks -------------------------------------------------------
         SearchEntry(
+            id = "tweaks.disable_tweak",
+            titleRes = R.string.disable_tweak,
+            summaryRes = R.string.disable_tweak_desc,
+            icon = Icons.Rounded.DeveloperBoardOff,
+            group = SearchGroup.Tweaks,
+            target = SearchTarget.Pager("tweaks"),
+            keywordsRes = listOf(R.string.master_switch)
+        ),
+        SearchEntry(
+            id = "tweaks.sidepanels",
+            titleRes = R.string.sidepanels_title,
+            summaryRes = R.string.sidepanel_enable_desc,
+            icon = Icons.AutoMirrored.Rounded.ViewSidebar,
+            group = SearchGroup.Tweaks,
+            target = SearchTarget.Route("sidepanelscreen"),
+            keywordsRes = listOf(R.string.sidepanel_enable_title)
+        ),
+        SearchEntry(
+            id = "tweaks.fps_telemetry",
+            titleRes = R.string.fps_telemetry_title,
+            summaryRes = R.string.fps_telemetry_subtitle,
+            icon = Icons.Rounded.QueryStats,
+            group = SearchGroup.Tweaks,
+            target = SearchTarget.Route("fpstelemetryscreen")
+        ),
+        SearchEntry(
             id = "tweaks.section_performance",
             titleRes = R.string.section_performance,
             icon = Icons.Rounded.Speed,
@@ -254,7 +281,7 @@ object SearchIndex {
             icon = Icons.Rounded.SettingsSuggest,
             group = SearchGroup.Tweaks,
             target = SearchTarget.Pager("tweaks"),
-            keywordsRes = listOf(R.string.Renderer_Default, R.string.renderer_opengl_es, R.string.renderer_skiagl, R.string.renderer_skia_vk)
+            keywordsRes = listOf(R.string.Renderer_Default, R.string.renderer_skiagl, R.string.renderer_skia_vk)
         ),
         SearchEntry(
             id = "tweaks.section_power_thermal",
@@ -318,15 +345,6 @@ object SearchIndex {
             icon = Icons.Rounded.Assistant,
             group = SearchGroup.Settings,
             target = SearchTarget.Pager("settings")
-        ),
-        SearchEntry(
-            id = "settings.disable_tweak",
-            titleRes = R.string.disable_tweak,
-            summaryRes = R.string.disable_tweak_desc,
-            icon = Icons.Rounded.DeveloperBoardOff,
-            group = SearchGroup.Settings,
-            target = SearchTarget.Pager("settings"),
-            keywordsRes = listOf(R.string.master_switch)
         ),
         SearchEntry(
             id = "settings.tap_haptic",
@@ -433,7 +451,7 @@ object SearchIndex {
             summaryRes = R.string.gamespace_enable_desc,
             icon = Icons.Rounded.SportsEsports,
             group = SearchGroup.Settings,
-            target = SearchTarget.Route("experimentalscreen"),
+            target = SearchTarget.Pager("settings"),
             keywordsRes = listOf(R.string.section_gamespace, R.string.gamespace_inside)
         ),
 

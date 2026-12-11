@@ -1,31 +1,24 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! CPU frequency reads/writes (plain sysfs and the MediaTek PPM path).
 
 use crate::utils::logging::log_debug;
 use crate::utils::props::{get_curprofile, get_limiter, get_litemode};
-use crate::utils::sysfs::{chmod, hide_val, hide_write_multi, unhide_val, write_lock, write_unlock};
+use crate::utils::sysfs::{chmod, write_lock, write_unlock};
 use std::fs;
 use std::path::Path;
-
-const PPM_SHIELD_NODES: [&str; 5] = [
-    "/proc/ppm/policy_status",
-    "/proc/ppm/policy/hard_userlimit_max_cpu_freq",
-    "/proc/ppm/policy/hard_userlimit_min_cpu_freq",
-    "/proc/ppm/policy/userlimit_max_cpu_freq",
-    "/proc/ppm/policy/userlimit_min_cpu_freq",
-];
-
-pub fn unshield_cpu_freq_nodes() {
-    for node in PPM_SHIELD_NODES {
-        unhide_val(node);
-    }
-    if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_*_freq") {
-        for path in paths.flatten() {
-            if let Some(p_str) = path.to_str() {
-                unhide_val(p_str);
-            }
-        }
-    }
-}
 
 pub fn read_freqs(path: &str) -> Vec<u64> {
     let mut freqs: Vec<u64> = fs::read_to_string(path)
@@ -98,8 +91,6 @@ pub fn setfreqppm() {
         return;
     }
 
-    unshield_cpu_freq_nodes();
-
     let limiter = get_limiter();
     let curprofile = get_curprofile();
     let lock_max = limiter < 100 || curprofile == "3";
@@ -147,8 +138,6 @@ pub fn setfreqppm() {
 }
 
 pub fn setfreq() {
-    unshield_cpu_freq_nodes();
-
     let limiter = get_limiter();
     let curprofile = get_curprofile();
     let lock_max = limiter < 100 || curprofile == "3";
@@ -206,12 +195,8 @@ pub fn setgamefreqppm() {
         return;
     }
 
-    unshield_cpu_freq_nodes();
-
     let litemode = get_litemode();
     let mut cluster = 0;
-    let mut max_cmds = Vec::new();
-    let mut min_cmds = Vec::new();
 
     if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpufreq/policy*") {
         for path in paths.flatten() {
@@ -229,26 +214,23 @@ pub fn setgamefreqppm() {
                 cpu_maxfreq
             };
 
-            max_cmds.push(format!("{} {}", cluster, cpu_maxfreq));
-            min_cmds.push(format!("{} {}", cluster, cpu_minfreq));
+            let max_cmd = format!("{} {}", cluster, cpu_maxfreq);
+            let min_cmd = format!("{} {}", cluster, cpu_minfreq);
 
-            hide_val(&cpu_maxfreq.to_string(), &format!("{}/scaling_max_freq", p_str));
-            hide_val(&cpu_minfreq.to_string(), &format!("{}/scaling_min_freq", p_str));
+            write_lock(&max_cmd, "/proc/ppm/policy/hard_userlimit_max_cpu_freq");
+            write_lock(&min_cmd, "/proc/ppm/policy/hard_userlimit_min_cpu_freq");
+            write_lock(&max_cmd, "/proc/ppm/policy/userlimit_max_cpu_freq");
+            write_lock(&min_cmd, "/proc/ppm/policy/userlimit_min_cpu_freq");
+            write_lock(&cpu_maxfreq.to_string(), &format!("{}/scaling_max_freq", p_str));
+            write_lock(&cpu_minfreq.to_string(), &format!("{}/scaling_min_freq", p_str));
 
             log_debug("cpu", &format!("set policy={} maxfreq={} minfreq={}", policy_name, cpu_maxfreq, cpu_minfreq));
             cluster += 1;
         }
     }
-
-    hide_write_multi(&max_cmds, "/proc/ppm/policy/hard_userlimit_max_cpu_freq");
-    hide_write_multi(&min_cmds, "/proc/ppm/policy/hard_userlimit_min_cpu_freq");
-    hide_write_multi(&max_cmds, "/proc/ppm/policy/userlimit_max_cpu_freq");
-    hide_write_multi(&min_cmds, "/proc/ppm/policy/userlimit_min_cpu_freq");
 }
 
 pub fn setgamefreq() {
-    unshield_cpu_freq_nodes();
-
     let litemode = get_litemode();
 
     if let Ok(paths) = glob::glob("/sys/devices/system/cpu/*/cpufreq") {
@@ -278,9 +260,7 @@ pub fn setgamefreq() {
 
     if let Ok(sc_paths) = glob::glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_*_freq") {
         for sp in sc_paths.flatten() {
-            let p_str = sp.to_str().unwrap();
-            let cur = fs::read_to_string(p_str).unwrap_or_default();
-            hide_val(cur.trim(), p_str);
+            chmod(sp.to_str().unwrap(), 0o444);
         }
     }
 }

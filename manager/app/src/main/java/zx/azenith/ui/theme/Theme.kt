@@ -22,6 +22,7 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.material3.ColorScheme
@@ -35,6 +36,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import zx.azenith.ExpressiveShapes
+import zx.azenith.ui.component.rememberBounceOverscrollFactory
 
 
 /**
@@ -294,10 +296,22 @@ fun AZenithTheme(
             .withAccentIntensity(pers.accentIntensity)
     )
     
-    LaunchedEffect(darkTheme) {
+    val orientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+    LaunchedEffect(darkTheme, orientation) {
+        (context as? zx.azenith.MainActivity)?.updateAppDarkTheme(darkTheme)
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowInsetsControllerCompat(window, view)
-        
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            @Suppress("DEPRECATION")
+            window.isStatusBarContrastEnforced = false
+        }
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+
         controller.isAppearanceLightStatusBars = !darkTheme
         controller.isAppearanceLightNavigationBars = !darkTheme
     }
@@ -306,7 +320,9 @@ fun AZenithTheme(
         LocalPersonalization provides pers,
         // Text scale is applied at the theme root so every descendant -- including
         // screens composed outside this composition -- inherits one multiplier.
-        LocalDensity provides Density(density.density, density.fontScale * pers.textScale)
+        LocalDensity provides Density(density.density, density.fontScale * pers.textScale),
+        // Replace Android's default stretch overscroll globally with rubber-band bounce.
+        LocalOverscrollFactory provides rememberBounceOverscrollFactory()
     ) {
         MaterialExpressiveTheme(
             colorScheme = animatedColorScheme,

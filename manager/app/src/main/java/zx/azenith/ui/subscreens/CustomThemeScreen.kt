@@ -74,15 +74,18 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -97,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.navigation.NavController
@@ -665,21 +669,65 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     )
                 },
                 accentSwatchContent = {
+                    val swatchListState = rememberLazyListState()
+                    val leftFadeAlpha by animateFloatAsState(
+                        targetValue = if (swatchListState.canScrollBackward) 1f else 0f,
+                        animationSpec = tween(180),
+                        label = "SwatchLeftFade"
+                    )
+                    val rightFadeAlpha by animateFloatAsState(
+                        targetValue = if (swatchListState.canScrollForward) 1f else 0f,
+                        animationSpec = tween(180),
+                        label = "SwatchRightFade"
+                    )
+                    val bleedPx = with(LocalDensity.current) { 16.dp.roundToPx() }
                     LazyRow(
+                        state = swatchListState,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer { alpha = 0.99f }
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(
+                                    constraints.offset(horizontal = bleedPx * 2)
+                                )
+                                layout(constraints.maxWidth, placeable.height) {
+                                    placeable.place(-bleedPx, 0)
+                                }
+                            }
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithContent {
                                 drawContent()
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        0.0f to Color.Transparent,
-                                        0.08f to Color.Black,
-                                        0.92f to Color.Black,
-                                        1.0f to Color.Transparent
-                                    ),
-                                    blendMode = BlendMode.DstIn
-                                )
+                                val fadePx = 24.dp.toPx()
+                                if (leftFadeAlpha > 0f && size.width > 0f) {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Black.copy(alpha = 1f - leftFadeAlpha),
+                                                Color.Black
+                                            ),
+                                            startX = 0f,
+                                            endX = fadePx
+                                        ),
+                                        topLeft = Offset.Zero,
+                                        size = Size(fadePx, size.height),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                                if (rightFadeAlpha > 0f && size.width > 0f) {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Black,
+                                                Color.Black.copy(alpha = 1f - rightFadeAlpha)
+                                            ),
+                                            startX = size.width - fadePx,
+                                            endX = size.width
+                                        ),
+                                        topLeft = Offset(size.width - fadePx, 0f),
+                                        size = Size(fadePx, size.height),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
                             },
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -1549,16 +1597,23 @@ private fun MockScreen(
                 shape = homeCardShape
             ) {}
 
-            NavBarMock(
-                navShape = personalization.navRadius,
-                labelMode = personalization.navLabels,
-                vibrantNav = personalization.vibrantNav,
-                navScale = personalization.navScale,
-                navSpacing = personalization.navSpacing,
-                isBlurEnabled = isBlurEnabled,
-                mockHaze = mockHaze
-            )
+            // Fixed clearance so the large preview card stops cleanly above the
+            // bottom-anchored NavBarMock without resizing when nav scale changes.
+            Spacer(modifier = Modifier.height(44.dp))
         }
+
+        NavBarMock(
+            navShape = personalization.navRadius,
+            labelMode = personalization.navLabels,
+            vibrantNav = personalization.vibrantNav,
+            navScale = personalization.navScale,
+            navSpacing = personalization.navSpacing,
+            isBlurEnabled = isBlurEnabled,
+            mockHaze = mockHaze,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
         }
     }
 }
@@ -1795,6 +1850,7 @@ private fun NavBarMock(
                 // The card under this bar is the tap target that zooms the mock, so
                 // a live tab would swallow it.
                 interactive = false,
+                applySystemNavInset = false,
                 isBlurEnabled = isBlurEnabled,
                 hazeState = mockHaze,
                 pagerState = null,

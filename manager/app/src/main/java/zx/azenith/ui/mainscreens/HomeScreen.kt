@@ -34,37 +34,53 @@ import zx.azenith.ui.util.RootUtils
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.*
+import zx.azenith.ui.gamespace.launchGameSpaceSeamless
+import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.theme.currentPersonalization
 import zx.azenith.ui.viewmodel.HomeViewModel
 import zx.azenith.ui.viewmodel.RootStatusState
 import zx.azenith.ui.viewmodel.StartupStage
 
+
+private const val LAUNCH_SPACE_SHARED_KEY = "home_launch_azenith_space_shared"
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
@@ -83,10 +99,10 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     var showRebootSheet by remember { mutableStateOf(false) }
     var requestHideRebootSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var enteringGameSpace by remember { mutableStateOf(false) }
     val profileDialogOrigin = rememberDialogOrigin()
     val profileTileModifier = profileDialogOrigin.trackedModifier()
     val sharedScope = LocalSharedTransitionScope.current
-    val profileSharedKey = "home_profile_dialog"
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -113,6 +129,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         onTopAction = { showRebootSheet = !showRebootSheet },
         onCloseOverlay = {
             when {
+                enteringGameSpace -> { enteringGameSpace = false; true }
                 showRebootSheet && !requestHideRebootSheet -> { requestHideRebootSheet = true; true }
                 showProfileDialog -> { showProfileDialog = false; true }
                 else -> false
@@ -132,8 +149,18 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         if (uiState.autoMode != "0") showProfileDialog = false
     }
 
-    Scaffold(
-        modifier = if (!isLandscapeNav()) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
+    LaunchedEffect(enteringGameSpace) {
+        if (!enteringGameSpace) return@LaunchedEffect
+        // Let the sharedBounds morph expand the row into the pitch-black full screen first.
+        delay(270)
+        launchGameSpaceSeamless(context)
+        delay(380)
+        enteringGameSpace = false
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = if (!isLandscapeNav()) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         topBar = {
             // Landscape drops the bar: the dock names the page and carries the reboot
             // action at its bottom, and the height goes to the page.
@@ -231,7 +258,17 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     isBlurEnabled = isBlurEnabled,
                                     modifier = Modifier.fillMaxSize(),
                                     tone = bannerTone,
-                                    horizontalNav = HorizontalNav.PASS_BOTH
+                                    horizontalNav = HorizontalNav.PASS_BOTH,
+                                    trailingPill = if (uiState.isBannerEnabled) {
+                                        { bannerHazeState ->
+                                            LaunchAZenithSpacePill(
+                                                isBlurEnabled = isBlurEnabled,
+                                                bannerHazeState = bannerHazeState,
+                                                isEntering = enteringGameSpace,
+                                                onClick = { enteringGameSpace = true }
+                                            )
+                                        }
+                                    } else null
                                 ) { }
                             }
 
@@ -239,45 +276,20 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(
+                                InfoTile(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .then(profileTileModifier)
-                                ) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = !showProfileDialog,
-                                        enter = fadeIn(animationSpec = tween(180)),
-                                        exit = fadeOut(animationSpec = tween(120)),
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        val tileShape = currentPersonalization().widgetCorner(26.dp)
-                                        val sharedTileModifier = if (sharedScope != null) {
-                                            with(sharedScope) {
-                                                Modifier.sharedBounds(
-                                                    sharedContentState = rememberSharedContentState(key = profileSharedKey),
-                                                    animatedVisibilityScope = this@AnimatedVisibility,
-                                                    enter = fadeIn(animationSpec = tween(180)),
-                                                    exit = fadeOut(animationSpec = tween(120)),
-                                                    zIndexInOverlay = if (showProfileDialog) 2f else 0f,
-                                                    clipInOverlayDuringTransition = OverlayClip(tileShape)
-                                                )
-                                            }
-                                        } else {
-                                            Modifier
-                                        }
-                                        InfoTile(
-                                            modifier = Modifier.fillMaxSize().then(sharedTileModifier),
-                                            icon = Icons.Rounded.Token,
-                                            label = stringResource(R.string.current_profile),
-                                            value = stringResource(uiState.currentProfileRes),
-                                            highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                            showArrow = uiState.autoMode == "0",
-                                            isLoading = uiState.isProfileApplying,
-                                            horizontalNav = HorizontalNav.PASS_BOTH
-                                        ) { if (uiState.autoMode == "0") showProfileDialog = true }
-                                    }
-                                }
+                                        .then(profileTileModifier),
+                                    icon = Icons.Rounded.Token,
+                                    label = stringResource(R.string.current_profile),
+                                    value = stringResource(uiState.currentProfileRes),
+                                    highlight = (uiState.currentProfileRes != R.string.status_initializing),
+                                    showArrow = uiState.autoMode == "0",
+                                    isLoading = uiState.isProfileApplying,
+                                    horizontalNav = HorizontalNav.PASS_BOTH,
+                                    expandIconBox = true
+                                ) { if (uiState.autoMode == "0") showProfileDialog = true }
 
                                 InfoTile(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -287,7 +299,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     value = stringResource(rootValueRes(uiState.rootStatusState)),
                                     tone = rootTone(uiState.rootStatusState),
                                     highlight = false,
-                                    horizontalNav = HorizontalNav.BLOCK_RIGHT
+                                    horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                                    expandIconBox = true
                                 ) {
                                     viewModel.refreshRootStatus { changed ->
                                         if (changed) {
@@ -318,6 +331,15 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 }
                             }
                         }
+
+                        if (!uiState.isBannerEnabled) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            LaunchAZenithSpaceCard(
+                                tone = bannerTone,
+                                isEntering = enteringGameSpace,
+                                onClick = { enteringGameSpace = true }
+                            )
+                        }
                     }
                 } else {
 
@@ -328,7 +350,17 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             isBannerEnabled = uiState.isBannerEnabled,
                             isBlurEnabled = isBlurEnabled,
                             modifier = if (uiState.isBannerEnabled) Modifier.fillMaxWidth().aspectRatio(20 / 9f) else Modifier.fillMaxWidth().height(100.dp),
-                            tone = bannerTone
+                            tone = bannerTone,
+                            trailingPill = if (uiState.isBannerEnabled) {
+                                { bannerHazeState ->
+                                    LaunchAZenithSpacePill(
+                                        isBlurEnabled = isBlurEnabled,
+                                        bannerHazeState = bannerHazeState,
+                                        isEntering = enteringGameSpace,
+                                        onClick = { enteringGameSpace = true }
+                                    )
+                                }
+                            } else null
                         ) { }
 
                         AnimatedVisibility(
@@ -348,6 +380,15 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             }
                         }
 
+                        if (!uiState.isBannerEnabled) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            LaunchAZenithSpaceCard(
+                                tone = bannerTone,
+                                isEntering = enteringGameSpace,
+                                onClick = { enteringGameSpace = true }
+                            )
+                        }
+
 
                         Spacer(modifier = Modifier.height(16.dp))
 
@@ -357,45 +398,19 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 .height(IntrinsicSize.Max),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
+                            InfoTile(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .then(profileTileModifier)
-                            ) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = !showProfileDialog,
-                                    enter = fadeIn(animationSpec = tween(180)),
-                                    exit = fadeOut(animationSpec = tween(120)),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    val tileShape = currentPersonalization().widgetCorner(26.dp)
-                                    val sharedTileModifier = if (sharedScope != null) {
-                                        with(sharedScope) {
-                                            Modifier.sharedBounds(
-                                                sharedContentState = rememberSharedContentState(key = profileSharedKey),
-                                                animatedVisibilityScope = this@AnimatedVisibility,
-                                                enter = fadeIn(animationSpec = tween(180)),
-                                                exit = fadeOut(animationSpec = tween(120)),
-                                                zIndexInOverlay = if (showProfileDialog) 2f else 0f,
-                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
-                                            )
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                    InfoTile(
-                                        modifier = Modifier.fillMaxSize().then(sharedTileModifier),
-                                        icon = Icons.Rounded.Token,
-                                        label = stringResource(R.string.current_profile),
-                                        value = stringResource(uiState.currentProfileRes),
-                                        highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                        showArrow = uiState.autoMode == "0",
-                                        isLoading = uiState.isProfileApplying,
-                                        horizontalNav = HorizontalNav.BLOCK_LEFT
-                                    ) { if (uiState.autoMode == "0") showProfileDialog = true }
-                                }
-                            }
+                                    .then(profileTileModifier),
+                                icon = Icons.Rounded.Token,
+                                label = stringResource(R.string.current_profile),
+                                value = stringResource(uiState.currentProfileRes),
+                                highlight = (uiState.currentProfileRes != R.string.status_initializing),
+                                showArrow = uiState.autoMode == "0",
+                                isLoading = uiState.isProfileApplying,
+                                horizontalNav = HorizontalNav.BLOCK_LEFT
+                            ) { if (uiState.autoMode == "0") showProfileDialog = true }
 
                             InfoTile(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -427,6 +442,37 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             item { LinkCard(Icons.Rounded.Favorite, R.string.support_us, R.string.support_us_desc) { uriHandler.openUri("https://t.me/ZeshArch") } }
             item { LinkCard(Icons.Rounded.Info, R.string.learn_more, R.string.learn_more_desc) { uriHandler.openUri("https://github.com/Liliya2727/AZenith") } }
         }
+        }
+    }
+
+    RootAppDialog {
+        AnimatedVisibility(
+            visible = enteringGameSpace,
+            enter = fadeIn(animationSpec = tween(260)),
+            exit = fadeOut(animationSpec = tween(200)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val sharedOverlayModifier = if (sharedScope != null) {
+                with(sharedScope) {
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        enter = fadeIn(animationSpec = tween(260)),
+                        exit = fadeOut(animationSpec = tween(200)),
+                        resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                        zIndexInOverlay = 3f
+                    )
+                }
+            } else {
+                Modifier
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(sharedOverlayModifier)
+                    .background(Color.Black)
+            )
+        }
     }
 
     RootAppDialog {
@@ -448,7 +494,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             show = showProfileDialog,
             onDismiss = { showProfileDialog = false },
             origin = profileDialogOrigin.origin,
-            sharedKey = profileSharedKey,
             currentProfile = uiState.currentProfileValue,
             onProfile = { profileReason ->
                 viewModel.applyProfile(profileReason) {
@@ -477,5 +522,210 @@ private fun rootTone(state: RootStatusState) = when (state) {
     RootStatusState.Checking -> InfoTileTone.Neutral
     RootStatusState.Granted -> InfoTileTone.Good
     RootStatusState.NotGranted -> InfoTileTone.Bad
+}
+
+@Composable
+private fun LaunchAZenithSpacePill(
+    isBlurEnabled: Boolean,
+    bannerHazeState: HazeState,
+    isEntering: Boolean,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val sharedScope = LocalSharedTransitionScope.current
+    val pillContentColor = if (isBlurEnabled) colorScheme.onSurface else colorScheme.onPrimaryContainer
+    val cardFrostedTint = colorScheme.surfaceContainerLow.copy(alpha = 0.40f)
+
+    AnimatedVisibility(
+        visible = !isEntering,
+        enter = fadeIn(animationSpec = tween(180)),
+        exit = fadeOut(animationSpec = tween(140))
+    ) {
+        val sharedPillModifier = if (sharedScope != null) {
+            with(sharedScope) {
+                Modifier.sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                    animatedVisibilityScope = this@AnimatedVisibility,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(140)),
+                    resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                    clipInOverlayDuringTransition = OverlayClip(CircleShape),
+                    zIndexInOverlay = if (isEntering) 0f else 2f
+                )
+            }
+        } else {
+            Modifier
+        }
+
+        Surface(
+            color = if (isBlurEnabled) Color.Transparent else colorScheme.primaryContainer,
+            shape = CircleShape,
+            modifier = sharedPillModifier
+                .then(
+                    if (isBlurEnabled) {
+                        Modifier.bannerFrostedGlass(
+                            hazeState = bannerHazeState,
+                            tintColor = cardFrostedTint
+                        )
+                    } else {
+                        Modifier.clip(CircleShape)
+                    }
+                )
+                .gamepadFocusOutline(
+                    shape = CircleShape,
+                    focusKey = "home.launch_azenith_space",
+                    onActivate = onClick
+                )
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
+                        contentDescription = stringResource(R.string.launch_azenith_space),
+                        modifier = Modifier.requiredSize(38.dp),
+                        tint = pillContentColor
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = pillContentColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LaunchAZenithSpaceCard(
+    tone: BannerTone,
+    isEntering: Boolean,
+    modifier: Modifier = Modifier,
+    horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val sharedScope = LocalSharedTransitionScope.current
+    val shape = currentPersonalization().widgetCorner(26.dp)
+
+    val targetBgColor = when (tone) {
+        BannerTone.Good -> colorScheme.primaryContainer
+        BannerTone.Bad -> colorScheme.errorContainer
+        BannerTone.Neutral -> colorScheme.surfaceContainerLow
+    }
+    val targetContentColor = when (tone) {
+        BannerTone.Good -> colorScheme.onPrimaryContainer
+        BannerTone.Bad -> colorScheme.onErrorContainer
+        BannerTone.Neutral -> colorScheme.onSurfaceVariant
+    }
+
+    val cardBgColor by animateColorAsState(
+        targetValue = targetBgColor,
+        animationSpec = tween(200),
+        label = "LaunchSpaceCardBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContentColor,
+        animationSpec = tween(200),
+        label = "LaunchSpaceCardContent"
+    )
+
+    AnimatedVisibility(
+        visible = !isEntering,
+        enter = fadeIn(animationSpec = tween(180)),
+        exit = fadeOut(animationSpec = tween(140)),
+        modifier = modifier
+    ) {
+        val sharedCardModifier = if (sharedScope != null) {
+            with(sharedScope) {
+                Modifier.sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = LAUNCH_SPACE_SHARED_KEY),
+                    animatedVisibilityScope = this@AnimatedVisibility,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(140)),
+                    resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                    clipInOverlayDuringTransition = OverlayClip(shape),
+                    zIndexInOverlay = if (isEntering) 0f else 2f
+                )
+            }
+        } else {
+            Modifier
+        }
+
+        Surface(
+            shape = shape,
+            color = cardBgColor,
+            modifier = sharedCardModifier
+                .fillMaxWidth()
+                .clip(shape)
+                .gamepadFocusOutline(
+                    shape = shape,
+                    focusKey = "home.launch_azenith_space",
+                    onActivate = onClick,
+                    register = true,
+                    horizontalNav = horizontalNav
+                )
+                .clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = azShape(12.dp),
+                    color = contentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_launcher_gamespace_monochrome),
+                            contentDescription = null,
+                            modifier = Modifier.requiredSize(44.dp),
+                            tint = contentColor
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(16.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.zx_gamespace_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = stringResource(R.string.launch_azenith_space_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor.copy(alpha = 0.8f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.launch_azenith_space),
+                    modifier = Modifier.size(22.dp),
+                    tint = contentColor.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
 }
 

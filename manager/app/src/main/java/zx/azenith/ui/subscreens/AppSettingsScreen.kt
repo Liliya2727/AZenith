@@ -145,27 +145,28 @@ fun AppSettingsScreen(
         stringResource(R.string.off_label)
     )
 
-    val rendererModes = listOf(
-        stringResource(R.string.Renderer_Default),
-        stringResource(R.string.renderer_skia_vk),
-        stringResource(R.string.renderer_skia_vk_threaded),
-        stringResource(R.string.renderer_skiagl),
-        stringResource(R.string.renderer_skiagl_threaded),
-        stringResource(R.string.renderer_opengl_es),
-        stringResource(R.string.renderer_opengl_es_threaded),
-        stringResource(R.string.Renderer_Vulkan)
-    )
+    val supportsThreadedRenderer = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val rendererDefaultLabel = stringResource(R.string.Renderer_Default)
+    val rendererSkiaVkLabel = stringResource(R.string.renderer_skia_vk)
+    val rendererSkiaVkThreadedLabel = stringResource(R.string.renderer_skia_vk_threaded)
+    val rendererSkiaGlLabel = stringResource(R.string.renderer_skiagl)
+    val rendererSkiaGlThreadedLabel = stringResource(R.string.renderer_skiagl_threaded)
 
-    val rendererValues = listOf(
-        "default", 
-        "skiavk",
-        "skiavkthreaded", 
-        "skiagl",
-        "skiaglthreaded", 
-        "opengl",
-        "openglthreaded", 
-        "vulkan"
-    )
+    val rendererModes = buildList {
+        add(rendererDefaultLabel)
+        add(rendererSkiaVkLabel)
+        if (supportsThreadedRenderer) add(rendererSkiaVkThreadedLabel)
+        add(rendererSkiaGlLabel)
+        if (supportsThreadedRenderer) add(rendererSkiaGlThreadedLabel)
+    }
+
+    val rendererValues = buildList {
+        add("default")
+        add("skiavk")
+        if (supportsThreadedRenderer) add("skiavkthreaded")
+        add("skiagl")
+        if (supportsThreadedRenderer) add("skiaglthreaded")
+    }
 
     val defaultLabel = stringResource(R.string.default_label)
     
@@ -503,8 +504,8 @@ fun AppSettingsScreen(
                         packageName?.let { pkg ->
                             val intent = context.packageManager.getLaunchIntentForPackage(pkg)
                             if (intent != null) {
-                                zx.azenith.ui.gamespace.ZXSidePanelService.registerAppOpenedFromAzenith(pkg)
-                                zx.azenith.ui.gamespace.ZXSidePanelService.show(context, pkg)
+                                zx.azenith.ui.sidepanel.ZXSidePanelService.registerAppOpenedFromAzenith(pkg)
+                                zx.azenith.ui.sidepanel.ZXSidePanelService.show(context, pkg)
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(intent)
                             } else {

@@ -56,6 +56,7 @@ class TweakViewModel : ViewModel() {
         private set
 
 
+    var disableTweakState by mutableStateOf<Boolean?>(null)
     var liteState by mutableStateOf<Boolean?>(null)
     var availableGovernors by mutableStateOf<List<String>?>(null)
     var defaultGovIndex by mutableStateOf<Int?>(null)
@@ -261,11 +262,17 @@ class TweakViewModel : ViewModel() {
             rawRenderer.isEmpty() -> if (azenithRenderer.equals("default", ignoreCase = true)) "Default" else azenithRenderer
 
             else -> {
-                val isSameValue = rawRenderer.equals(azenithRenderer, ignoreCase = true)
+                val expectedHwui = when (azenithRenderer.lowercase()) {
+                    "skiavk", "skiavkthreaded", "vulkan" -> "skiavk"
+                    "skiagl", "skiaglthreaded", "gles", "opengl", "openglthreaded" -> "skiagl"
+                    else -> azenithRenderer.lowercase()
+                }
+                val isSameValue = rawRenderer.equals(azenithRenderer, ignoreCase = true) ||
+                    rawRenderer.equals(expectedHwui, ignoreCase = true)
                 val isAzenithDefault = azenithRenderer.equals("default", ignoreCase = true)
 
                 when {
-                    isSameValue -> if (rawRenderer.equals("default", ignoreCase = true)) "Default" else rawRenderer
+                    isSameValue -> if (azenithRenderer.equals("default", ignoreCase = true)) "Default" else azenithRenderer
                     isAzenithDefault -> "Default ($rawRenderer)"
                     else -> "$azenithRenderer ($rawRenderer)"
                 }
@@ -288,6 +295,7 @@ class TweakViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             val cfg = ConfigUtils.load()
             launch {
+                disableTweakState = cfg.disableTweak
                 liteState = cfg.cpuLimit
                 
                 val savedOffset = cfg.freqOffset.ifEmpty { "Disabled" }
@@ -412,6 +420,13 @@ class TweakViewModel : ViewModel() {
     }
 
     
+
+    fun updateDisableTweak(checked: Boolean) {
+        disableTweakState = checked
+        viewModelScope.launch(Dispatchers.IO) {
+            ConfigUtils.setBool("disable_tweak", checked)
+        }
+    }
 
     fun updateLiteMode(checked: Boolean) {
         liteState = checked

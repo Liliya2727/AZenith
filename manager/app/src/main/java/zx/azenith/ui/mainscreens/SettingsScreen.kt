@@ -72,6 +72,8 @@ import kotlinx.coroutines.withContext
 import zx.azenith.BuildConfig
 import zx.azenith.R
 import zx.azenith.ui.component.*
+import zx.azenith.ui.gamespace.isGameSpaceLauncherEnabled
+import zx.azenith.ui.gamespace.setGameSpaceLauncherEnabled
 import zx.azenith.ui.util.*
 import zx.azenith.ui.viewmodel.*
 
@@ -91,8 +93,8 @@ fun isLauncherIconEnabled(context: Context): Boolean {
 private val SETTINGS_ROW_ITEMS: Map<String, Int> = mapOf(
     "settings.about" to 6,
     "settings.disable_auto_mode" to 2,
-    "settings.disable_tweak" to 2,
     "settings.experimental" to 3,
+    "settings.gamespace_mode" to 4,
     "settings.profile_notifications" to 2,
     "settings.profile_timeout" to 2,
     "settings.restart_service" to 4,
@@ -132,6 +134,9 @@ fun SettingsScreen(
     var isLauncherVisible by rememberSaveable { 
         mutableStateOf(isLauncherIconEnabled(context)) 
     }
+    var isGameSpaceLauncherVisible by rememberSaveable {
+        mutableStateOf(isGameSpaceLauncherEnabled(context))
+    }
     var showChangelogSheet by remember { mutableStateOf(false) }
     var requestHideChangelogSheet by remember { mutableStateOf(false) }
     var changelogText by remember { mutableStateOf("") }
@@ -158,16 +163,6 @@ fun SettingsScreen(
         onDismiss = {}
     )
 
-    // --- Reboot confirm dialog plumbing ---
-    var pendingToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val rebootDialog = rememberConfirmDialog(
-        onConfirm = {
-            pendingToggle?.invoke()
-            pendingToggle = null
-        },
-        onDismiss = { pendingToggle = null }
-    )
-
     // Gamepad shortcuts: Square opens Settings search, Triangle toggles the
     // changelog sheet.
     val isCurrentPage = LocalIsCurrentPagerPage.current
@@ -187,7 +182,6 @@ fun SettingsScreen(
             if (showLogBottomSheet && !requestHideLogSheet) { requestHideLogSheet = true; closed = true }
             if (loadingDialog.isShown) { loadingDialog.hide(); closed = true }
             if (uninstallDialog.isShown) { uninstallDialog.cancel(); closed = true }
-            if (rebootDialog.isShown) { rebootDialog.cancel(); closed = true }
             closed
         },
         scrollState = listState,
@@ -198,27 +192,6 @@ fun SettingsScreen(
         }
     )
 
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingToggle = apply
-            rebootDialog.showConfirm(
-                title = context.getString(R.string.dialog_reboot_required_title),
-                content = context.getString(R.string.reboot_required_content),
-                confirm = context.getString(R.string.yes),
-                dismiss = context.getString(R.string.no)
-            )
-        } else {
-            apply()
-        }
-    }
-    // ---------------------------------------
-    
-    LaunchedEffect(uiState.isLoaded) {
-        if (uiState.isLoaded) {
-            RebootManager.captureBaselineOnce("disable_tweak", uiState.disableTweak)
-        }
-    }
-    
     val createLogLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
         uri?.let { destinationUri ->
             coroutineScope.launch {
@@ -391,24 +364,6 @@ fun SettingsScreen(
                                     }
                                 },
                                 {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.disable_tweak") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.DeveloperBoardOff,
-                                                                                title = stringResource(R.string.disable_tweak),
-                                                                                summary = stringResource(R.string.disable_tweak_desc),
-                                                                                checked = uiState.disableTweak,
-                                                                                onCheckedChange = { isChecked ->
-                                                                                    toggleWithRebootCheck("disable_tweak", isChecked) {
-                                                                                        settingsViewModel.setDisableTweak(isChecked)
-                                                                                        RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
-                                                                                    }
-                                                                                },
-                                                                                focusKey = "settings.disable_tweak",
-                                                                                focusIndex = 2
-                                                                            )
-                                    }
-                                },
-                                {
                                     JumpRow(activeId = jumpPulse, entryId = "settings.profile_timeout") {
                                         ExpressiveSwitchItem(
                                                                                 icon = Icons.Filled.Timer,
@@ -455,6 +410,22 @@ fun SettingsScreen(
                                                                                 focusKey = "settings.show_icon",
                                                                                 focusIndex = 4
                                                                             )
+                                    }
+                                },
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "settings.gamespace_mode") {
+                                        ExpressiveSwitchItem(
+                                            icon = Icons.Rounded.SportsEsports,
+                                            title = stringResource(R.string.gamespace_enable),
+                                            summary = stringResource(R.string.gamespace_enable_desc),
+                                            checked = isGameSpaceLauncherVisible,
+                                            onCheckedChange = { isChecked ->
+                                                isGameSpaceLauncherVisible = isChecked
+                                                setGameSpaceLauncherEnabled(context, isChecked)
+                                            },
+                                            focusKey = "settings.gamespace_mode",
+                                            focusIndex = 4
+                                        )
                                     }
                                 },
                                 {
@@ -568,7 +539,6 @@ fun SettingsScreen(
 
         LoadingDialogHost(handle = loadingDialog)
         ConfirmDialogHost(handle = uninstallDialog)
-        ConfirmDialogHost(handle = rebootDialog)
 
         RootAppDialog {
             AZenithSheet(

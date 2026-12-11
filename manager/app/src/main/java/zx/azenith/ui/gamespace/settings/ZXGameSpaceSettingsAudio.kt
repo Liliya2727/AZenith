@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package zx.azenith.ui.gamespace.settings
 
 import android.graphics.Bitmap
@@ -88,7 +90,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapVerticalCircle
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -138,11 +141,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import zx.azenith.R
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.ZenithSlider
 import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
+import zx.azenith.ui.gamespace.LocalGameSpaceSnackbarHostState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.util.AudioUtil
@@ -297,6 +303,7 @@ internal fun SettingsAudioPane(
     val currentAlbumArt by BgmManager.currentAlbumArt.collectAsStateWithLifecycle()
 
     var isImportingMusic by remember { mutableStateOf(false) }
+    val snackbarHostState = LocalGameSpaceSnackbarHostState.current
 
     val audioPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -307,7 +314,12 @@ internal fun SettingsAudioPane(
                 try {
                     val count = BgmManager.addTracksFromUris(context, uris)
                     if (count > 0) {
-                        Toast.makeText(context, "Added $count track(s)", Toast.LENGTH_SHORT).show()
+                        val message = context.getString(R.string.bgm_added_tracks, count)
+                        if (snackbarHostState != null) {
+                            snackbarHostState.showSnackbar(message)
+                        } else {
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 } finally {
                     isImportingMusic = false
@@ -417,49 +429,41 @@ internal fun SettingsAudioPane(
         }
     }
 
-    if (isImportingMusic) {
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false
-            )
+    GameSpaceDialog(
+        visible = isImportingMusic,
+        overlayTag = "AudioImportingDialog",
+        onDismiss = {},
+        playDismissSfx = false,
+        spec = DialogSpec(
+            minWidth = 320.dp,
+            maxWidth = 440.dp,
+            cornerRadius = 24.dp,
+            contentPadding = 20.dp,
+            dismissible = false
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHigh,
-                contentColor = scheme.onSurface,
-                tonalElevation = 6.dp,
-                modifier = Modifier
-                    .fillMaxWidth(0.55f)
-                    .clip(RoundedCornerShape(24.dp))
+            CircularWavyProgressIndicator(
+                modifier = Modifier.size(36.dp),
+                color = scheme.primary
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        strokeWidth = 3.5.dp,
-                        color = scheme.primary
-                    )
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bgm_importing_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.bgm_importing_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                }
+                Text(
+                    text = stringResource(R.string.bgm_importing_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.bgm_importing_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -2250,8 +2254,7 @@ private fun BgmPlaylistStagingSection(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                stagingCard(Modifier.width(halfWidth))
-                Spacer(Modifier.width(gap))
+                stagingCard(Modifier.padding(end = gap).width(halfWidth))
                 playlistCard(Modifier.weight(1f))
             }
         }

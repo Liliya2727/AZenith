@@ -90,10 +90,12 @@ import zx.azenith.ui.util.getGameSpaceHomeWallpaper
 @Composable
 internal fun ZXGameSpaceStageBackdrop(
     entry: RibbonEntry,
-    launchShapesElapsedMs: () -> Float = { 0f }
+    launchShapesElapsedMs: () -> Float = { 0f },
+    wavesRunning: Boolean = true
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val introReveal = LocalIntroRevealState.current
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val isAmoled = remember { prefs.getInt("color_mode", ColorMode.SYSTEM.value) == ColorMode.DARKAMOLED.value }
 
@@ -105,6 +107,9 @@ internal fun ZXGameSpaceStageBackdrop(
     var floatingShapesEnabled by remember {
         mutableStateOf(prefs.getBoolean("gamespace_floating_shapes_enabled", true))
     }
+    var dynamicWavesOnly by remember {
+        mutableStateOf(prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false))
+    }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "gamespace_home_wallpaper_uri") {
@@ -113,6 +118,8 @@ internal fun ZXGameSpaceStageBackdrop(
                 dimmingIntensity = prefs.getInt("gamespace_wallpaper_dimming_intensity", 75)
             } else if (key == "gamespace_floating_shapes_enabled") {
                 floatingShapesEnabled = prefs.getBoolean("gamespace_floating_shapes_enabled", true)
+            } else if (key == DYNAMIC_WAVES_ONLY_PREF) {
+                dynamicWavesOnly = prefs.getBoolean(DYNAMIC_WAVES_ONLY_PREF, false)
             } else if (key == "gamespace_wallpaper_blur" || key == "gamespace_wallpaper_enabled" || key == "gamespace_global_game_wallpaper_mode" || key?.startsWith("game_wallpaper_") == true) {
                 gameWallpaperTrigger++
             }
@@ -122,6 +129,74 @@ internal fun ZXGameSpaceStageBackdrop(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        if (dynamicWavesOnly) {
+            // Dynamic Waves Only mode: PS3 XMB smoothstep Material color gradient + continuous
+            // silk waves & particles. On intro -> UI transition, the wave gently pulls back
+            // (1.12x -> 1.00x, +14dp Y) so it always stays edge-to-edge with zero side gaps.
+            ZXGameSpaceWavesGradientBackground(
+                modifier = Modifier.fillMaxSize(),
+                isAmoled = isAmoled
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = introReveal?.darkVeilAlpha?.value ?: 0f
+                    }
+                    .background(Color.Black)
+            )
+            ZXGameSpaceWavesWallpaper(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val revealProgress = introReveal?.backdropProgress?.value ?: 1f
+                        val pullScale = 1.12f - 0.12f * revealProgress
+                        scaleX = pullScale
+                        scaleY = pullScale
+                        translationY = 14.dp.toPx() * revealProgress
+                    },
+                primaryColor = scheme.primary,
+                tertiaryColor = scheme.tertiary,
+                opacity = { introReveal?.sharedWaveAlpha?.value ?: WAVE_RESTING_OPACITY },
+                hubMorph = { introReveal?.backdropProgress?.value ?: 1f },
+                maxWaveOpacity = 0.85f,
+                running = wavesRunning
+            )
+            val baseDimColor = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
+            val dimScale = ((dimmingIntensity / 75f) * 0.55f).coerceIn(0.10f, 0.80f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = introReveal?.scrimProgress?.value ?: 1f
+                    }
+                    .background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to baseDimColor.copy(alpha = (0.72f * dimScale).coerceIn(0f, 0.85f)),
+                                0.42f to baseDimColor.copy(alpha = (0.36f * dimScale).coerceIn(0f, 0.85f)),
+                                1.00f to Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = introReveal?.scrimProgress?.value ?: 1f
+                    }
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to baseDimColor.copy(alpha = (0.24f * dimScale).coerceIn(0f, 0.75f)),
+                                0.48f to Color.Transparent,
+                                1.00f to baseDimColor.copy(alpha = (0.36f * dimScale).coerceIn(0f, 0.75f))
+                            )
+                        )
+                    )
+            )
+        } else {
         Crossfade(
             targetState = entry,
             animationSpec = tween(300),
@@ -131,116 +206,72 @@ internal fun ZXGameSpaceStageBackdrop(
             val _trigger = gameWallpaperTrigger
             val isHomescreen = current == RibbonEntry.Welcome
 
-            val (isWallpaperEnabled, effectiveDim, effectiveBlur) = when (current) {
+            val (effectiveDim, effectiveBlur) = when (current) {
                 is RibbonEntry.Game -> {
                     val pkg = current.app.packageName
-                    val enabled = prefs.getBoolean("game_wallpaper_enabled_$pkg", true)
                     val gameDim = prefs.getInt("game_wallpaper_dim_$pkg", -1)
                     val dim = if (gameDim >= 0) gameDim else dimmingIntensity
                     val blur = prefs.getInt("game_wallpaper_blur_$pkg", 0)
-                    Triple(enabled, dim, blur)
+                    dim to blur
                 }
                 else -> {
-                    val enabled = prefs.getBoolean("gamespace_wallpaper_enabled", true)
                     val dim = dimmingIntensity
                     val blur = prefs.getInt("gamespace_wallpaper_blur", 0)
-                    Triple(enabled, dim, blur)
+                    dim to blur
                 }
             }
 
-            if (isWallpaperEnabled) {
-                when (current) {
-                    is RibbonEntry.Game -> {
-                        val pkg = current.app.packageName
-                        val mode = context.getGameWallpaperMode(pkg)
-                        val customGameUri = context.getGameWallpaperUri(pkg)
-                        val effectiveUri = when (mode) {
-                            "follow_home" -> customWallpaperUri
-                            "custom" -> customGameUri
-                            else -> null
-                        }
+            when (current) {
+                is RibbonEntry.Game -> {
+                    val pkg = current.app.packageName
+                    val mode = context.getGameWallpaperMode(pkg)
+                    val customGameUri = context.getGameWallpaperUri(pkg)
+                    val effectiveUri = if (mode == "custom") customGameUri else null
 
-                        if (effectiveUri != null) {
+                    if (effectiveUri != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                .alpha(if (isAmoled) 0.60f else 0.75f)
+                        ) {
+                            MediaBannerRenderer(
+                                uriString = effectiveUri,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    } else {
+                        val bitmap = AppIconCache.get(current.app.packageName)
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.75f)
+                                    .align(Alignment.CenterEnd)
+                                    .blur(36.dp, BlurredEdgeTreatment.Unbounded)
+                                    .alpha(if (isAmoled) 0.50f else 0.65f)
+                            )
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(340.dp)
+                                    .align(Alignment.CenterEnd)
+                                    .offset(x = (-64).dp, y = (-12).dp)
+                                    .clip(MaterialTheme.shapes.extraLarge)
+                                    .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                    .alpha(if (isAmoled) 0.60f else 0.72f)
+                            )
+                        } else if (customWallpaperUri != null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
                                     .alpha(if (isAmoled) 0.60f else 0.75f)
-                            ) {
-                                MediaBannerRenderer(
-                                    uriString = effectiveUri,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        } else if (mode == "follow_home") {
-                            Image(
-                                painter = painterResource(R.drawable.banner_bg),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                    .alpha(if (isAmoled) 0.45f else 0.60f)
-                            )
-                        } else {
-                            val bitmap = AppIconCache.get(current.app.packageName)
-                            if (bitmap != null) {
-                                Image(
-                                    bitmap = bitmap,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(0.75f)
-                                        .align(Alignment.CenterEnd)
-                                        .blur(36.dp, BlurredEdgeTreatment.Unbounded)
-                                        .alpha(if (isAmoled) 0.50f else 0.65f)
-                                )
-                                Image(
-                                    bitmap = bitmap,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(340.dp)
-                                        .align(Alignment.CenterEnd)
-                                        .offset(x = (-64).dp, y = (-12).dp)
-                                        .clip(MaterialTheme.shapes.extraLarge)
-                                        .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                        .alpha(if (isAmoled) 0.60f else 0.72f)
-                                )
-                            } else if (customWallpaperUri != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                        .alpha(if (isAmoled) 0.60f else 0.75f)
-                                ) {
-                                    MediaBannerRenderer(
-                                        uriString = customWallpaperUri,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            } else {
-                                Image(
-                                    painter = painterResource(R.drawable.banner_bg),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                        .alpha(if (isAmoled) 0.45f else 0.60f)
-                                )
-                            }
-                        }
-                    }
-
-                    else -> {
-                        if (customWallpaperUri != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                    .alpha(if (isAmoled) 0.65f else 0.80f)
                             ) {
                                 MediaBannerRenderer(
                                     uriString = customWallpaperUri,
@@ -255,11 +286,54 @@ internal fun ZXGameSpaceStageBackdrop(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                                    .alpha(if (isAmoled) 0.48f else 0.62f)
+                                    .alpha(if (isAmoled) 0.45f else 0.60f)
                             )
-                            ZXGameSpaceContourCanvas(
-                                outlineColor = scheme.outlineVariant
+                        }
+                    }
+                }
+
+                    else -> {
+                        if (customWallpaperUri != null) {
+                            val restingAlpha = if (isAmoled) 0.65f else 0.80f
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                    .graphicsLayer {
+                                        val scrim = introReveal?.scrimProgress?.value ?: 1f
+                                        alpha = 1f + (restingAlpha - 1f) * scrim
+                                    }
+                            ) {
+                                MediaBannerRenderer(
+                                    uriString = customWallpaperUri,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        } else {
+                            val restingAlpha = if (isAmoled) 0.48f else 0.62f
+                            Image(
+                                painter = painterResource(R.drawable.banner_bg),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (effectiveBlur > 0) Modifier.blur(effectiveBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                    .graphicsLayer {
+                                        val scrim = introReveal?.scrimProgress?.value ?: 1f
+                                        alpha = 1f + (restingAlpha - 1f) * scrim
+                                    }
                             )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = introReveal?.backdropProgress?.value ?: 1f
+                                    }
+                            ) {
+                                ZXGameSpaceContourCanvas(
+                                    outlineColor = scheme.outlineVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -267,10 +341,14 @@ internal fun ZXGameSpaceStageBackdrop(
                 val baseDimColor = if (isAmoled) Color.Black else scheme.surfaceContainerLowest
                 val dimScale = (effectiveDim / 75f).coerceIn(0.15f, 1.45f)
 
-                // Left-to-right dimming gradient
+                // Left-to-right dimming gradient: hidden during intro so the wallpaper stays
+                // full-bright, then fades in smoothly starting at 4800ms (scrimProgress 0 -> 1).
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = introReveal?.scrimProgress?.value ?: 1f
+                        }
                         .background(
                             if (isHomescreen) {
                                 Brush.horizontalGradient(
@@ -295,6 +373,9 @@ internal fun ZXGameSpaceStageBackdrop(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = introReveal?.scrimProgress?.value ?: 1f
+                        }
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
@@ -305,13 +386,13 @@ internal fun ZXGameSpaceStageBackdrop(
                             )
                         )
                 )
-            }
+        }
         }
         }
 
         // Keep floating shapes outside Crossfade so scrolling across ribbon entries never
         // duplicates or interrupts their idle drift.
-        val showFloatingShapes = floatingShapesEnabled &&
+        val showFloatingShapes = !dynamicWavesOnly && floatingShapesEnabled &&
             (entry == RibbonEntry.Welcome || entry is RibbonEntry.Game)
         val shapesLayerAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (showFloatingShapes) 1f else 0f,
@@ -322,7 +403,9 @@ internal fun ZXGameSpaceStageBackdrop(
             ZXGameSpaceFloatingShapes(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = shapesLayerAlpha },
+                    .graphicsLayer {
+                        alpha = shapesLayerAlpha * (introReveal?.backdropProgress?.value ?: 1f)
+                    },
                 launchShapesElapsedMs = launchShapesElapsedMs
             )
         }

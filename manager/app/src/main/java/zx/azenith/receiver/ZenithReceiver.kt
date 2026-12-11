@@ -58,7 +58,7 @@ class ZenithReceiver : BroadcastReceiver() {
             ACTION_SHOW_SIDEPANEL -> {
                 val appLabel = intent.getStringExtra("sidepanel_pkg") ?: ""
                 if (appLabel.isNotBlank()) {
-                    zx.azenith.ui.gamespace.ZXSidePanelService.show(context, null, appLabel)
+                    zx.azenith.ui.sidepanel.ZXSidePanelService.show(context, null, appLabel)
                 }
             }
             ACTION_MANAGE -> {
@@ -69,7 +69,7 @@ class ZenithReceiver : BroadcastReceiver() {
                     // posted (profile cards, system logs) is safe to drop.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         manager.activeNotifications
-                            .filter { it.id != zx.azenith.ui.gamespace.ZXSidePanelService.NOTIFICATION_ID }
+                            .filter { it.id != zx.azenith.ui.sidepanel.ZXSidePanelService.NOTIFICATION_ID }
                             .forEach { manager.cancel(it.tag, it.id) }
                     } else {
                         manager.cancelAll()
@@ -87,19 +87,19 @@ class ZenithReceiver : BroadcastReceiver() {
                     notifyMessage.startsWith("Running at ", ignoreCase = true)
                 ) {
                     val appName = notifyMessage.removePrefix("Running at ").trim()
-                    zx.azenith.ui.gamespace.ZXSidePanelService.show(context, null, appName)
+                    zx.azenith.ui.sidepanel.ZXSidePanelService.show(context, null, appName)
                 } else if (notifyTitle.contains("ECO Mode", ignoreCase = true) ||
                     notifyTitle.contains("Balanced Profile", ignoreCase = true) ||
                     notifyMessage.contains("Manual", ignoreCase = true)
                 ) {
-                    zx.azenith.ui.gamespace.ZXSidePanelService.stop(context)
+                    zx.azenith.ui.sidepanel.ZXSidePanelService.stop(context)
                 }
 
                 val openFloatingPkg = intent.getStringExtra("open_floating_app")
                 if (!openFloatingPkg.isNullOrBlank()) {
-                    val floatIntent = Intent(context, zx.azenith.ui.gamespace.ZXSidePanelService::class.java).apply {
-                        this.action = zx.azenith.ui.gamespace.ZXSidePanelService.ACTION_OPEN_FLOATING_APP
-                        putExtra(zx.azenith.ui.gamespace.ZXSidePanelService.EXTRA_PACKAGE_NAME, openFloatingPkg)
+                    val floatIntent = Intent(context, zx.azenith.ui.sidepanel.ZXSidePanelService::class.java).apply {
+                        this.action = zx.azenith.ui.sidepanel.ZXSidePanelService.ACTION_OPEN_FLOATING_APP
+                        putExtra(zx.azenith.ui.sidepanel.ZXSidePanelService.EXTRA_PACKAGE_NAME, openFloatingPkg)
                     }
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                         androidx.core.content.ContextCompat.startForegroundService(context, floatIntent)

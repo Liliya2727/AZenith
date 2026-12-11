@@ -18,14 +18,27 @@ package zx.azenith.TileService
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.util.ConfigUtils
 
 class BypassChgTileService : TileService() {
 
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     override fun onStartListening() {
         super.onStartListening()
         updateTileState()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        serviceScope.cancel()
     }
 
     override fun onClick() {
@@ -34,38 +47,34 @@ class BypassChgTileService : TileService() {
 
         if (tile.state == Tile.STATE_UNAVAILABLE) return
 
-        if (tile.state == Tile.STATE_ACTIVE) {
-            setBypassChg(false)
-            tile.state = Tile.STATE_INACTIVE
-            updateSubtitle(tile, getString(R.string.status_inactive))
-        } else {
-            setBypassChg(true)
-            tile.state = Tile.STATE_ACTIVE
-            updateSubtitle(tile, getString(R.string.status_active))
-        }
-
+        val nextEnabled = tile.state != Tile.STATE_ACTIVE
+        tile.state = if (nextEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        updateSubtitle(tile, getString(if (nextEnabled) R.string.status_active else R.string.status_inactive))
         tile.updateTile()
-    }
 
-    private fun setBypassChg(enabled: Boolean) {
-        ConfigUtils.setBool("standby_chg", enabled)
+        serviceScope.launch {
+            ConfigUtils.setBool("standby_chg", nextEnabled)
+        }
     }
 
     private fun updateTileState() {
         val tile = qsTile ?: return
-        val cfg = ConfigUtils.load()
-        val bypassPath = cfg.standbyPath
-
-        if (bypassPath == "UNSUPPORTED") {
-            tile.state = Tile.STATE_UNAVAILABLE
-            updateSubtitle(tile, getString(R.string.status_not_supported))
-        } else {
+        serviceScope.launch {
+            val cfg = ConfigUtils.load()
+            val bypassPath = cfg.standbyPath
             val isEnabled = cfg.standbyChg
-            tile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            updateSubtitle(tile, getString(if (isEnabled) R.string.status_active else R.string.status_inactive))
-        }
 
-        tile.updateTile()
+            withContext(Dispatchers.Main) {
+                if (bypassPath == "UNSUPPORTED") {
+                    tile.state = Tile.STATE_UNAVAILABLE
+                    updateSubtitle(tile, getString(R.string.status_not_supported))
+                } else {
+                    tile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                    updateSubtitle(tile, getString(if (isEnabled) R.string.status_active else R.string.status_inactive))
+                }
+                tile.updateTile()
+            }
+        }
     }
 
     private fun updateSubtitle(tile: Tile, text: String) {

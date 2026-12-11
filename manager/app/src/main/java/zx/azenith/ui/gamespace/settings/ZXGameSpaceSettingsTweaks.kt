@@ -159,14 +159,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import zx.azenith.R
 import androidx.compose.material3.HorizontalDivider
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.LocalGamepadFocusEnabled
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ZenithSlider
+import zx.azenith.ui.component.formatRendererLabel
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadKeyWatch
 import zx.azenith.ui.gamespace.AdaptiveSettingsGrid
-import zx.azenith.ui.gamespace.BindGameSpaceDialogGamepad
+import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
@@ -175,8 +177,13 @@ import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.rememberZXDropDownState
 import zx.azenith.ui.gamespace.springPressBounce
 import zx.azenith.ui.component.zxDropDownAnchor
+import zx.azenith.ui.subscreens.BypassTelemetryCard
+import zx.azenith.ui.subscreens.BypassTelemetryState
 import zx.azenith.ui.subscreens.ColorPreset
 import zx.azenith.ui.subscreens.ColorSliderItem
+import zx.azenith.ui.subscreens.TelemetryPhase
+import zx.azenith.ui.subscreens.reduceTelemetry
+import zx.azenith.ui.subscreens.rememberLiveBypassBatteryStats
 import zx.azenith.ui.util.AudioUtil
 import zx.azenith.ui.util.DebugUtils
 import zx.azenith.ui.util.ConfigUtils
@@ -851,6 +858,15 @@ private fun TweaksMainSubPane(
                 spacing = 10.dp
             )
 
+            SettingsActionCard(
+                icon = Icons.Rounded.Tune,
+                title = stringResource(R.string.gov_settings),
+                summary = stringResource(R.string.gov_settingsdesc),
+                onClick = { onNavigateToSubTab(TweaksSubTab.Governors) },
+                focusRequester = subTabCardRequesters[TweaksSubTab.Governors],
+                onPositioned = { onCardPositioned(TweaksSubTab.Governors) }
+            )
+
             // --- 3. Display & Rendering Subsystems ---
             TweaksSectionHeader("Display & Rendering")
 
@@ -874,7 +890,7 @@ private fun TweaksMainSubPane(
                     icon = Icons.Rounded.SettingsSuggest,
                     title = stringResource(R.string.renderengine),
                     summary = "HWUI 2D graphics hardware compositing pipeline",
-                    trailingBadge = (tweakViewModel.currentRenderer ?: "Default").uppercase(),
+                    trailingBadge = formatRendererLabel(context, tweakViewModel.currentRenderer ?: "default"),
                     onClick = { rendererDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(rendererDropDown),
                     shape = blockMiddleShape
@@ -913,16 +929,6 @@ private fun TweaksMainSubPane(
                 )
 
                 SettingsActionCard(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.gov_settings),
-                    summary = stringResource(R.string.gov_settingsdesc),
-                    onClick = { onNavigateToSubTab(TweaksSubTab.Governors) },
-                    focusRequester = subTabCardRequesters[TweaksSubTab.Governors],
-                    onPositioned = { onCardPositioned(TweaksSubTab.Governors) },
-                    shape = blockMiddleShape
-                )
-
-                SettingsActionCard(
                     icon = Icons.Rounded.Layers,
                     title = stringResource(R.string.prefs),
                     summary = stringResource(R.string.prefsdesc),
@@ -958,16 +964,18 @@ private fun TweaksMainSubPane(
         )
 
         val rendererOptions = remember(context) {
-            listOf(
-                context.getString(R.string.Renderer_Default) to "default",
-                context.getString(R.string.renderer_skia_vk) to "skiavk",
-                context.getString(R.string.renderer_skia_vk_threaded) to "skiavkthreaded",
-                context.getString(R.string.renderer_skiagl) to "skiagl",
-                context.getString(R.string.renderer_skiagl_threaded) to "skiaglthreaded",
-                context.getString(R.string.renderer_opengl_es) to "opengl",
-                context.getString(R.string.renderer_opengl_es_threaded) to "openglthreaded",
-                context.getString(R.string.Renderer_Vulkan) to "vulkan"
-            )
+            val supportsThreaded = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            buildList {
+                add(context.getString(R.string.Renderer_Default) to "default")
+                add(context.getString(R.string.renderer_skia_vk) to "skiavk")
+                if (supportsThreaded) {
+                    add(context.getString(R.string.renderer_skia_vk_threaded) to "skiavkthreaded")
+                }
+                add(context.getString(R.string.renderer_skiagl) to "skiagl")
+                if (supportsThreaded) {
+                    add(context.getString(R.string.renderer_skiagl_threaded) to "skiaglthreaded")
+                }
+            }
         }
         val currentRenderer = tweakViewModel.currentRenderer ?: "default"
         ZXDropDownMenu(
@@ -1014,6 +1022,8 @@ private fun BypassChargingSubPane(
     var batteryCapacity by remember { mutableIntStateOf(0) }
     var batteryTempC by remember { mutableFloatStateOf(0f) }
     var isCharging by remember { mutableStateOf(false) }
+    val liveBatteryStats = rememberLiveBypassBatteryStats(context)
+    var telemetry by remember { mutableStateOf(BypassTelemetryState()) }
 
     fun refreshNodes() {
         isLoadingNodes = true
@@ -1104,14 +1114,19 @@ private fun BypassChargingSubPane(
         val firstNewLog = diagnosticLogs.size
 
         isRunningDiagnostic = true
-        showConsole = true
+        showConsole = false
         foundWorkingNode = null
+        telemetry = BypassTelemetryState(
+            phase = TelemetryPhase.Initializing,
+            totalNodes = availableNodes.size
+        )
 
         scope.launch(Dispatchers.IO) {
             val callbackList = object : CallbackList<String>() {
                 override fun onAddElement(line: String) {
                     scope.launch(Dispatchers.Main.immediate) {
                         diagnosticLogs.add(line)
+                        telemetry = reduceTelemetry(telemetry, line)
                     }
                 }
             }
@@ -1127,6 +1142,11 @@ private fun BypassChargingSubPane(
                 val detected = cleanLogs.firstNotNullOfOrNull { successRegex.find(it)?.groupValues?.get(1) }
                 if (detected != null) {
                     foundWorkingNode = detected
+                    if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                        telemetry = telemetry.copy(phase = TelemetryPhase.Compatible, bestNodeName = detected)
+                    }
+                } else if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                    telemetry = telemetry.copy(phase = TelemetryPhase.NoCompatible)
                 }
             }
         }
@@ -1379,15 +1399,37 @@ private fun BypassChargingSubPane(
                         onClick = {
                             isTestingActiveNode = true
                             activeNodeTestFeedback = "Testing cutoff on $bypassPath for 10s..."
-                            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -tb $bypassPath 2>&1").submit { res ->
-                                isTestingActiveNode = false
-                                val success = res.out.any { it.contains("[SUCCESS]") }
-                                activeNodeTestFeedback = if (success) {
-                                    "Cutoff verified on $bypassPath (0 mA achieved)"
-                                } else {
-                                    "Cutoff test failed or current didn't stop"
+                            telemetry = BypassTelemetryState(
+                                phase = TelemetryPhase.Initializing,
+                                currentNodeName = bypassPath,
+                                currentNodeIndex = 1,
+                                totalNodes = 1
+                            )
+                            val nodeCallback = object : CallbackList<String>() {
+                                override fun onAddElement(line: String) {
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        diagnosticLogs.add(line)
+                                        telemetry = reduceTelemetry(telemetry, line)
+                                    }
                                 }
                             }
+                            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -tb $bypassPath 2>&1")
+                                .to(nodeCallback)
+                                .submit { res ->
+                                    isTestingActiveNode = false
+                                    val success = res.out.any { it.contains("[SUCCESS]") }
+                                    activeNodeTestFeedback = if (success) {
+                                        "Cutoff verified on $bypassPath (0 mA achieved)"
+                                    } else {
+                                        "Cutoff test failed or current didn't stop"
+                                    }
+                                    if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                                        telemetry = telemetry.copy(
+                                            phase = if (success) TelemetryPhase.Compatible else TelemetryPhase.NoCompatible,
+                                            bestNodeName = if (success) bypassPath else telemetry.bestNodeName
+                                        )
+                                    }
+                                }
                         },
                         shape = blockBottomShape
                     )
@@ -1473,6 +1515,22 @@ private fun BypassChargingSubPane(
                     }
                 }
             }
+
+            BypassTelemetryCard(
+                telemetry = telemetry,
+                batteryVoltageMv = liveBatteryStats.batteryVoltageMv,
+                liveCurrentMa = liveBatteryStats.liveCurrentMa,
+                liveSamples = liveBatteryStats.liveSamples,
+                liveBatteryStatus = liveBatteryStats.liveBatteryStatus,
+                isRunning = isRunningDiagnostic || isTestingActiveNode,
+                isChargerConnected = liveBatteryStats.isChargerConnected || isCharging,
+                hasRawLogs = diagnosticLogs.isNotEmpty(),
+                fillHeight = false,
+                onOpenRawLogs = { showConsole = !showConsole },
+                cardShape = RoundedCornerShape(22.dp),
+                containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         ZXDropDownMenu(
@@ -1490,106 +1548,89 @@ private fun BypassChargingSubPane(
         )
 
     // Found Working Node Confirmation Dialog
-    foundWorkingNode?.let { node ->
-        Dialog(onDismissRequest = { foundWorkingNode = null }) {
-            BindGameSpaceDialogGamepad()
-            val dialogToken = remember { Any() }
-            val applyRequester = remember { FocusRequester() }
-            DisposableEffect(Unit) {
-                GameSpaceOverlayState.acquire(dialogToken, "FoundWorkingNodeDialog")
-                onDispose {
-                    GameSpaceOverlayState.release(dialogToken)
+    var lastFoundWorkingNode by remember { mutableStateOf("") }
+    foundWorkingNode?.let { lastFoundWorkingNode = it }
+    val applyRequester = remember { FocusRequester() }
+    val applyNodeAction = {
+        AudioUtil.playOk(context)
+        bypassPath = lastFoundWorkingNode
+        ConfigUtils.set("standby_path", lastFoundWorkingNode)
+        foundWorkingNode = null
+    }
+    val dismissNodeAction = {
+        AudioUtil.playCancel(context)
+        foundWorkingNode = null
+    }
+
+    GameSpaceDialog(
+        visible = foundWorkingNode != null,
+        overlayTag = "FoundWorkingNodeDialog",
+        onDismiss = { foundWorkingNode = null },
+        spec = DialogSpec(
+            minWidth = 360.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 24.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        LaunchedEffect(foundWorkingNode) {
+            if (foundWorkingNode != null && GameSpaceInputSource.isGamepadLast) {
+                for (attempt in 1..12) {
+                    withFrameNanos { }
+                    if (runCatching { applyRequester.requestFocus() }.getOrDefault(false)) break
                 }
             }
-            LaunchedEffect(Unit) {
-                if (GameSpaceInputSource.isGamepadLast) {
-                    for (attempt in 1..12) {
-                        withFrameNanos { }
-                        if (runCatching { applyRequester.requestFocus() }.getOrDefault(false)) break
-                    }
-                }
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = stringResource(R.string.gamespace_working_node_found_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
             }
-            val applyNodeAction = {
-                bypassPath = node
-                ConfigUtils.set("standby_path", node)
-                foundWorkingNode = null
-            }
-            CompositionLocalProvider(LocalGamepadFocusEnabled provides true) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurface,
-                    tonalElevation = 6.dp,
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(24.dp))
-                        .gamepadKeyWatch()
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_B ||
-                                 event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE)
-                            ) {
-                                foundWorkingNode = null
-                                true
-                            } else {
-                                false
-                            }
-                        }
+            Text(
+                text = stringResource(R.string.gamespace_working_node_found_desc, lastFoundWorkingNode),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = dismissNodeAction,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        onActivate = dismissNodeAction
+                    )
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = "Working Node Found",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = "Automated diagnostics confirmed cutoff control using node [$node]. Apply this node as the active hardware standby charge target?",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant
+                    Text(stringResource(R.string.gamespace_dismiss), color = scheme.outline)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = applyNodeAction,
+                    modifier = Modifier
+                        .focusRequester(applyRequester)
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            onActivate = applyNodeAction
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = { foundWorkingNode = null },
-                                colors = ButtonDefaults.textButtonColors(),
-                                modifier = Modifier.gamepadFocusOutline(
-                                    shape = CircleShape,
-                                    onActivate = { foundWorkingNode = null }
-                                )
-                            ) {
-                                Text("Dismiss", color = scheme.outline)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = applyNodeAction,
-                                modifier = Modifier
-                                    .focusRequester(applyRequester)
-                                    .gamepadFocusOutline(
-                                        shape = CircleShape,
-                                        onActivate = applyNodeAction
-                                    )
-                            ) {
-                                Text("Apply Node")
-                            }
-                        }
-                    }
+                ) {
+                    Text(stringResource(R.string.gamespace_apply_node))
                 }
             }
         }
@@ -1840,6 +1881,7 @@ private fun PreferencedTweaksSubPane(
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     RegisterGamepadActions(columnScrollState = scrollState)
 
@@ -1856,6 +1898,15 @@ private fun PreferencedTweaksSubPane(
     var disableLogd by remember { mutableStateOf(false) }
     var maliSched by remember { mutableStateOf(false) }
     var disableThermal by remember { mutableStateOf(false) }
+    var pendingRebootAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
+        if (RebootManager.wouldRequireReboot(key, isChecked)) {
+            pendingRebootAction = apply
+        } else {
+            apply()
+        }
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -1892,13 +1943,15 @@ private fun PreferencedTweaksSubPane(
             focusRequester = firstFocusRequester,
             onPositioned = onFirstPositioned,
             onCheckedChange = { isChecked ->
-                schedTunes = isChecked
-                ConfigUtils.setBool("schedtunes", isChecked)
-                RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
-                if (isChecked && waltTunes) {
-                    waltTunes = false
-                    ConfigUtils.setBool("walttunes", false)
-                    RebootManager.checkAgainstBaseline("pref_walttunes", false)
+                toggleWithRebootCheck("pref_schedtunes", isChecked) {
+                    schedTunes = isChecked
+                    ConfigUtils.setBool("schedtunes", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
+                    if (isChecked && waltTunes) {
+                        waltTunes = false
+                        ConfigUtils.setBool("walttunes", false)
+                        RebootManager.checkAgainstBaseline("pref_walttunes", false)
+                    }
                 }
             },
             shape = shape
@@ -1913,13 +1966,15 @@ private fun PreferencedTweaksSubPane(
             checked = waltTunes,
             enabled = isSnapdragon,
             onCheckedChange = { isChecked ->
-                waltTunes = isChecked
-                ConfigUtils.setBool("walttunes", isChecked)
-                RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
-                if (isChecked && schedTunes) {
-                    schedTunes = false
-                    ConfigUtils.setBool("schedtunes", false)
-                    RebootManager.checkAgainstBaseline("pref_schedtunes", false)
+                toggleWithRebootCheck("pref_walttunes", isChecked) {
+                    waltTunes = isChecked
+                    ConfigUtils.setBool("walttunes", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
+                    if (isChecked && schedTunes) {
+                        schedTunes = false
+                        ConfigUtils.setBool("schedtunes", false)
+                        RebootManager.checkAgainstBaseline("pref_schedtunes", false)
+                    }
                 }
             },
             shape = shape
@@ -1933,9 +1988,11 @@ private fun PreferencedTweaksSubPane(
             summary = stringResource(R.string.sfl_latency_desc),
             checked = sflState,
             onCheckedChange = { isChecked ->
-                sflState = isChecked
-                ConfigUtils.setBool("sfl", isChecked)
-                RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
+                toggleWithRebootCheck("pref_SFL", isChecked) {
+                    sflState = isChecked
+                    ConfigUtils.setBool("sfl", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
+                }
             },
             shape = shape
         )
@@ -1949,9 +2006,11 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.jit_compilation_desc),
                 checked = jitState,
                 onCheckedChange = { isChecked ->
-                    jitState = isChecked
-                    ConfigUtils.setBool("justintime", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
+                    toggleWithRebootCheck("pref_justintime", isChecked) {
+                        jitState = isChecked
+                        ConfigUtils.setBool("justintime", isChecked)
+                        RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
+                    }
                 },
                 shape = shape
             )
@@ -1964,9 +2023,11 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_trace_desc),
                 checked = disableTrace,
                 onCheckedChange = { isChecked ->
-                    disableTrace = isChecked
-                    ConfigUtils.setBool("disable_trace", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
+                    toggleWithRebootCheck("pref_disabletrace", isChecked) {
+                        disableTrace = isChecked
+                        ConfigUtils.setBool("disable_trace", isChecked)
+                        RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
+                    }
                 },
                 shape = shape
             )
@@ -1979,9 +2040,11 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_logging_desc),
                 checked = disableLogd,
                 onCheckedChange = { isChecked ->
-                    disableLogd = isChecked
-                    ConfigUtils.setBool("kill_logd", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_logd", isChecked)
+                    toggleWithRebootCheck("pref_logd", isChecked) {
+                        disableLogd = isChecked
+                        ConfigUtils.setBool("kill_logd", isChecked)
+                        RebootManager.checkAgainstBaseline("pref_logd", isChecked)
+                    }
                 },
                 shape = shape
             )
@@ -1996,9 +2059,11 @@ private fun PreferencedTweaksSubPane(
             checked = maliSched,
             enabled = isMediaTek,
             onCheckedChange = { isChecked ->
-                maliSched = isChecked
-                ConfigUtils.setBool("mali_sched", isChecked)
-                RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
+                toggleWithRebootCheck("pref_malisched", isChecked) {
+                    maliSched = isChecked
+                    ConfigUtils.setBool("mali_sched", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
+                }
             },
             shape = shape
         )
@@ -2011,9 +2076,11 @@ private fun PreferencedTweaksSubPane(
             summary = stringResource(R.string.disable_thermals_desc),
             checked = disableThermal,
             onCheckedChange = { isChecked ->
-                disableThermal = isChecked
-                ConfigUtils.setBool("disable_thermal", isChecked)
-                RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
+                toggleWithRebootCheck("pref_DThermal", isChecked) {
+                    disableThermal = isChecked
+                    ConfigUtils.setBool("disable_thermal", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
+                }
             },
             shape = shape
         )
@@ -2051,6 +2118,100 @@ private fun PreferencedTweaksSubPane(
             }
         }
     }
+
+    val noRequester = remember { FocusRequester() }
+    val confirmRequester = remember { FocusRequester() }
+    val confirmRebootAction = {
+        AudioUtil.playOk(context)
+        pendingRebootAction?.invoke()
+        pendingRebootAction = null
+    }
+    val dismissRebootAction = {
+        AudioUtil.playCancel(context)
+        pendingRebootAction = null
+    }
+
+    GameSpaceDialog(
+        visible = pendingRebootAction != null,
+        overlayTag = "PrefTweaksRebootDialog",
+        onDismiss = { pendingRebootAction = null },
+        spec = DialogSpec(
+            minWidth = 360.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 24.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        LaunchedEffect(pendingRebootAction) {
+            if (pendingRebootAction != null &&
+                (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected)
+            ) {
+                for (attempt in 1..12) {
+                    withFrameNanos { }
+                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = stringResource(R.string.dialog_reboot_required_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
+            }
+            Text(
+                text = stringResource(R.string.reboot_required_content),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = dismissRebootAction,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier
+                        .focusRequester(noRequester)
+                        .focusProperties { right = confirmRequester }
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            onActivate = dismissRebootAction
+                        )
+                        .focusProperties { canFocus = false }
+                ) {
+                    Text(stringResource(R.string.no), color = scheme.outline)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = confirmRebootAction,
+                    modifier = Modifier
+                        .focusRequester(confirmRequester)
+                        .focusProperties { left = noRequester }
+                        .gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            onActivate = confirmRebootAction
+                        )
+                        .focusProperties { canFocus = false }
+                ) {
+                    Text(stringResource(R.string.yes))
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2067,14 +2228,12 @@ private fun FpsGoSubPane(
 
     var fpsgoState by remember { mutableStateOf(false) }
     var fpsgedState by remember { mutableStateOf(false) }
-    var sflState by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val cfg = ConfigUtils.load()
             fpsgoState = cfg.useFpsgo
             fpsgedState = cfg.fpsged
-            sflState = cfg.sfl
         }
     }
 
@@ -2121,19 +2280,6 @@ private fun FpsGoSubPane(
                 onCheckedChange = { isChecked ->
                     fpsgedState = isChecked
                     ConfigUtils.setBool("fpsged", isChecked)
-                },
-                shape = blockMiddleShape
-            )
-
-            SettingsSwitchCard(
-                icon = Icons.Rounded.Layers,
-                title = stringResource(R.string.sfl_latency),
-                summary = stringResource(R.string.sfl_latency_desc),
-                checked = sflState,
-                onCheckedChange = { isChecked ->
-                    sflState = isChecked
-                    ConfigUtils.setBool("sfl", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
                 },
                 shape = blockBottomShape
             )

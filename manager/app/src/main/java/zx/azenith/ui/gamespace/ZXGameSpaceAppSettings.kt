@@ -316,26 +316,26 @@ internal fun ZXGameSpaceAppSettingsOverlay(
             stringResource(R.string.on_label),
             stringResource(R.string.off_label)
         )
-        val rendererModes = listOf(
-            stringResource(R.string.Renderer_Default),
-            stringResource(R.string.renderer_skia_vk),
-            stringResource(R.string.renderer_skia_vk_threaded),
-            stringResource(R.string.renderer_skiagl),
-            stringResource(R.string.renderer_skiagl_threaded),
-            stringResource(R.string.renderer_opengl_es),
-            stringResource(R.string.renderer_opengl_es_threaded),
-            stringResource(R.string.Renderer_Vulkan)
-        )
-        val rendererValues = listOf(
-            "default",
-            "skiavk",
-            "skiavkthreaded",
-            "skiagl",
-            "skiaglthreaded",
-            "opengl",
-            "openglthreaded",
-            "vulkan"
-        )
+        val supportsThreadedRenderer = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        val rendererDefaultLabel = stringResource(R.string.Renderer_Default)
+        val rendererSkiaVkLabel = stringResource(R.string.renderer_skia_vk)
+        val rendererSkiaVkThreadedLabel = stringResource(R.string.renderer_skia_vk_threaded)
+        val rendererSkiaGlLabel = stringResource(R.string.renderer_skiagl)
+        val rendererSkiaGlThreadedLabel = stringResource(R.string.renderer_skiagl_threaded)
+        val rendererModes = buildList {
+            add(rendererDefaultLabel)
+            add(rendererSkiaVkLabel)
+            if (supportsThreadedRenderer) add(rendererSkiaVkThreadedLabel)
+            add(rendererSkiaGlLabel)
+            if (supportsThreadedRenderer) add(rendererSkiaGlThreadedLabel)
+        }
+        val rendererValues = buildList {
+            add("default")
+            add("skiavk")
+            if (supportsThreadedRenderer) add("skiavkthreaded")
+            add("skiagl")
+            if (supportsThreadedRenderer) add("skiaglthreaded")
+        }
         val defaultLabel = stringResource(R.string.default_label)
         val rawRefreshModes = remember { getSupportedRefreshRates(context) }
         val rawDownscaleSteps = remember { getSupportedDownscaleFactors() }
@@ -615,6 +615,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 val masterShape = RoundedCornerShape(18.dp)
                                 val toggleMaster = {
                                     val next = !localMasterOn
+                                    playGameSpaceToggleSfx(context, next)
                                     localMasterOn = next
                                     viewModel.toggleMasterSwitch(pkg, next)
                                     ApplistViewmodel.apps = ApplistViewmodel.apps.map {
@@ -1309,9 +1310,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
         }
         val homeWallpaperUri = remember(pkg) { context.getGameSpaceHomeWallpaper() }
 
-        var isWallpaperEnabled by remember(pkg) {
-            mutableStateOf(if (isHome) context.isHomeWallpaperEnabled() else context.isGameWallpaperEnabled(pkg))
-        }
         var wallpaperDim by remember(pkg) {
             mutableIntStateOf(
                 if (isHome) {
@@ -1348,15 +1346,12 @@ internal fun ZXGameSpaceWallpaperOverlay(
                 onSaved = { savedUri ->
                     if (isHome) {
                         context.saveGameSpaceHomeWallpaper(savedUri)
-                        context.setHomeWallpaperEnabled(true)
                     } else {
                         context.setGameWallpaperUri(pkg, savedUri)
                         context.setGameWallpaperMode(pkg, "custom")
-                        context.setGameWallpaperEnabled(pkg, true)
                     }
                     customUri = savedUri
                     selectedMode = "custom"
-                    isWallpaperEnabled = true
                     pendingEditorUri = null
                 }
             )
@@ -1650,6 +1645,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     // Custom Stage Switch Card
                                     val masterShape = RoundedCornerShape(18.dp)
                                     val toggleCustomStage = {
+                                        val nextActive = !isOverrideActive
+                                        playGameSpaceToggleSfx(context, nextActive)
                                         val nextMode = if (isOverrideActive) {
                                             "default"
                                         } else if (customUri != null) {
@@ -1659,10 +1656,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                         }
                                         selectedMode = nextMode
                                         context.setGameWallpaperMode(pkg, nextMode)
-                                        if (nextMode != "default" && !isWallpaperEnabled) {
-                                            isWallpaperEnabled = true
-                                            context.setGameWallpaperEnabled(pkg, true)
-                                        }
                                     }
                                     Surface(
                                         shape = masterShape,
@@ -1727,71 +1720,6 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     }
                                 }
 
-                                // Show Wallpaper Switch Card (Supports pure pitch black / Monet surface when disabled)
-                                val wallpaperToggleShape = RoundedCornerShape(18.dp)
-                                val toggleShowWallpaper = {
-                                    val next = !isWallpaperEnabled
-                                    isWallpaperEnabled = next
-                                    if (isHome) {
-                                        context.setHomeWallpaperEnabled(next)
-                                    } else {
-                                        context.setGameWallpaperEnabled(pkg, next)
-                                        if (!next && isOverrideActive) {
-                                            selectedMode = "default"
-                                            context.setGameWallpaperMode(pkg, "default")
-                                        }
-                                    }
-                                }
-                                val showWpRequester = if (isHome) wpFirstRequester else wpSecondRequester
-                                Surface(
-                                    shape = wallpaperToggleShape,
-                                    color = if (isWallpaperEnabled) scheme.surfaceContainerHigh else scheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                                    contentColor = scheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(showWpRequester)
-                                        .onFocusChanged {
-                                            if (it.isFocused) {
-                                                lastWpLeftRequester = showWpRequester
-                                                android.util.Log.d("PAD", "gs wallpaper focusHolder=showWallpaperSwitch dpadMode=${GamepadInput.dpadMode}")
-                                            }
-                                        }
-                                        .gamepadFocusOutline(
-                                            shape = wallpaperToggleShape,
-                                            register = true,
-                                            onActivate = toggleShowWallpaper
-                                        )
-                                        .clip(wallpaperToggleShape)
-                                        .focusProperties { canFocus = false }
-                                        .clickable(onClick = toggleShowWallpaper)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Wallpaper,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                            tint = if (isWallpaperEnabled) scheme.primary else scheme.onSurfaceVariant
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Show Wallpaper",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                maxLines = 1
-                                            )
-                                        }
-                                        GameSpaceSwitch(
-                                            checked = isWallpaperEnabled,
-                                            onCheckedChange = null
-                                        )
-                                    }
-                                }
-
                                 if (isHome) {
                                     val shapesToggleShape = RoundedCornerShape(18.dp)
                                     var floatingShapesEnabled by remember {
@@ -1799,6 +1727,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     }
                                     val toggleFloatingShapes = {
                                         val next = !floatingShapesEnabled
+                                        playGameSpaceToggleSfx(context, next)
                                         floatingShapesEnabled = next
                                         prefs.edit().putBoolean("gamespace_floating_shapes_enabled", next).apply()
                                     }
@@ -1808,10 +1737,10 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                         contentColor = scheme.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .focusRequester(wpThirdRequester)
+                                            .focusRequester(wpFirstRequester)
                                             .onFocusChanged {
                                                 if (it.isFocused) {
-                                                    lastWpLeftRequester = wpThirdRequester
+                                                    lastWpLeftRequester = wpFirstRequester
                                                     android.util.Log.d("PAD", "gs wallpaper focusHolder=floatingShapesSwitch dpadMode=${GamepadInput.dpadMode}")
                                                 }
                                             }
@@ -2011,11 +1940,10 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                     )
                                                     Text(
                                                         text = when {
-                                                            !isWallpaperEnabled -> "Wallpaper is turned off (clean background)"
                                                             isHome -> if (customUri != null) "Custom wallpaper configured for Home Stage" else "Default atmospheric wallpaper active"
                                                             !isOverrideActive -> "Default game dynamic icon artwork"
                                                             customUri != null -> "Custom wallpaper active for this game"
-                                                            else -> "Synchronized with Home Stage wallpaper"
+                                                            else -> "Default game dynamic icon artwork"
                                                         },
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = scheme.onSurfaceVariant
@@ -2038,24 +1966,10 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                         .clip(RoundedCornerShape(16.dp))
                                                 ) {
                                                     Box(modifier = Modifier.fillMaxSize()) {
-                                                        if (!isWallpaperEnabled) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .fillMaxSize()
-                                                                    .background(scheme.surfaceContainerLowest),
-                                                                contentAlignment = Alignment.Center
-                                                            ) {
-                                                                Text(
-                                                                    text = "No Wallpaper",
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = scheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                                                )
-                                                            }
-                                                        } else {
+                                                        run {
                                                             val effectivePreviewUri = when {
                                                                 isHome -> customUri
                                                                 selectedMode == "custom" && customUri != null -> customUri
-                                                                selectedMode == "follow_home" -> homeWallpaperUri
                                                                 else -> null
                                                             }
                                                             if (effectivePreviewUri != null) {

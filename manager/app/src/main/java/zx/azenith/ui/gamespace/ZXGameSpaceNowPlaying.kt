@@ -101,7 +101,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -759,7 +759,11 @@ internal fun NowPlayingDot(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(30.dp)
             ) {
-                CircularProgressIndicator(
+                val ringStrokePx = with(LocalDensity.current) { 2.5.dp.toPx() }
+                val ringStroke = remember(ringStrokePx) {
+                    Stroke(width = ringStrokePx, cap = StrokeCap.Round)
+                }
+                CircularWavyProgressIndicator(
                     progress = {
                         val duration = track.durationMs.coerceAtLeast(1L)
                         (positionMsState.value.toFloat() / duration).coerceIn(0f, 1f)
@@ -767,8 +771,9 @@ internal fun NowPlayingDot(
                     modifier = Modifier.fillMaxSize(),
                     color = scheme.primary.copy(alpha = 0.85f),
                     trackColor = scheme.outlineVariant.copy(alpha = 0.3f),
-                    strokeWidth = 2.5.dp,
-                    strokeCap = StrokeCap.Round
+                    stroke = ringStroke,
+                    trackStroke = ringStroke,
+                    wavelength = 10.dp
                 )
 
                 AnimatedContent(
