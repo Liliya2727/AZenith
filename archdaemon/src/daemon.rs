@@ -33,9 +33,8 @@ use crate::profile::{
     apply_balanced_profile, apply_eco_profile, apply_performance_profile_inner,
     apply_per_app_overrides, get_low_power_state, get_screenstate,
     profile_mode_name, restore_per_app_overrides, run_profiler, show_sidepanel,
-    update_game_info,
 };
-use crate::proc::{get_pids_of, set_priority, setspid};
+use crate::proc::{set_priority, setspid};
 use crate::startup::{
     init_daemon_context, load_initial_config_files, validateprop, wait_for_binder_companion,
 };
@@ -164,7 +163,6 @@ pub fn main_daemon() -> c_int {
     let mut need_loop = true;
     runthermalcore();
     run_profiler(0, &ctx); // PERFCOMMON
-    update_game_info(&ctx);
     update_module_description(std::process::id() as i32);
     fileops::remove_file_best_effort("/dev/.azenithSingleInstance");
 
@@ -184,22 +182,7 @@ pub fn main_daemon() -> c_int {
             } else {
                 poll_timeout = 0;
             }
-        } else if ctx.power.fg_away_active && ctx.game.gamestart.is_some() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64();
-            let elapsed = now - ctx.power.fg_away_timer as f64;
-            if elapsed < 30.0 {
-                poll_timeout = ((30.0 - elapsed) * 1000.0) as i32;
-            } else {
-                poll_timeout = 0;
-            }
-        } else if ctx.power.fg_away_active && ctx.game.gamestart.is_none() {
-            ctx.power.fg_away_active = false;
-            ctx.power.fg_away_timer = 0;
         }
-
         // Recorder sampling: wake exactly at the next sample deadline. A
         // fixed 1000 ms poll plus loop work drifts ~10 ms/tick and every
         // ~95 ticks tick() has to write two rows from one snapshot.
@@ -304,18 +287,37 @@ pub fn main_daemon() -> c_int {
                 .unwrap_or(0);
             let in_prelaunch_grace = now_ms < ctx.game.prelaunch_until_ms;
             let prelaunched_pkg = ctx.game.prelaunched_pkg.clone();
-            let opts = &mut ctx.opts;
-            let cache = &ctx.current_system_cache;
-            if let Some(current_focused_game) = crate::profile::get_gamestart_with_prelaunch(
-                opts,
-                cache,
-                prelaunched_pkg.as_deref(),
-            ) {
+            // The session is owned by sysdaemon (single active pid,
+            // Encore-style): gameinfo names it, we only consume it.
+            // Prelaunch stays the local fallback until the game window
+            // focuses and sysdaemon latches the session.
+            let session = crate::profile::read_gameinfo_session();
+            let current_game: Option<(String, i32)> = match &session {
+                Some((pkg, pid, _uid)) => {
+                    crate::profile::load_game_config_for_pkg(pkg, &mut ctx.opts);
+                    Some((pkg.clone(), *pid))
+                }
+                None if in_prelaunch_grace => prelaunched_pkg.clone().map(|p| (p, 0)),
+                None => None,
+            };
+            if let Some((current_focused_game, session_pid)) = current_game {
                 if ctx.game.gamestart.as_deref() == Some(&current_focused_game) {
                     if !ctx.current_system_cache.app_name_str().is_empty() {
                         ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
                     }
-                    ctx.need_profile_checkup = false;
+                    if session_pid > 0 && ctx.game.session_pid != session_pid {
+                        // Foreground switched to another process of the
+                        // same game: follow the new pid and let the
+                        // apply block below re-run for it.
+                        ctx.game.session_pid = session_pid;
+                        ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
+                        ctx.game.game_pids[0] = session_pid;
+                        ctx.game.game_pid_count = 1;
+                        ctx.render.has_applied_renderer = false;
+                        ctx.need_profile_checkup = true;
+                    } else {
+                        ctx.need_profile_checkup = false;
+                    }
                 } else {
                     let old_gs = ctx.game.gamestart.clone();
                     if let Some(gs) = old_gs.as_deref() {
@@ -324,6 +326,7 @@ pub fn main_daemon() -> c_int {
                         }
                     }
                     ctx.game.gamestart = Some(current_focused_game.clone());
+                    ctx.game.session_pid = session_pid;
                     ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
                     ctx.game.prelaunch_until_ms = 0;
                     log_info!("profile", "game detected pkg={} name={}",
@@ -336,12 +339,34 @@ pub fn main_daemon() -> c_int {
                     ctx.render.has_applied_renderer = false;
                     ctx.render.manual_sidepanel_shown = false;
                     ctx.need_profile_checkup = true;
-                    update_game_info(&ctx);
                 }
             } else if in_prelaunch_grace {
                 // GameSpace prelaunch is still transitioning into `am start`; keep
-                // the pre-applied game state intact until the game window focuses.
+                // the pre-applied game state intact until the game focuses.
                 ctx.need_profile_checkup = false;
+            } else if ctx.game.gamestart.is_some() {
+                // Session ended in sysdaemon (its pid died, or the
+                // drop_foreground timeout expired there): close locally
+                // and let the idle branch below re-apply the profile.
+                let gs = ctx.game.gamestart.clone().unwrap();
+                log_info!("profile", "game session ended pkg={} action={}",
+                    gs,
+                    if is_manual_mode { "manual_close" } else { "exit_performance" });
+                if ctx.render.resolution_applied {
+                    restore_resolution_target(&mut ctx, &gs);
+                }
+                if is_manual_mode {
+                    restore_per_app_overrides(&mut ctx);
+                }
+                ctx.game.gamestart = None;
+                ctx.game.active_app_name = None;
+                ctx.game.session_pid = 0;
+                ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
+                ctx.game.game_pid_count = 0;
+                ctx.power.fg_away_active = false;
+                ctx.power.fg_away_timer = 0;
+                ctx.render.manual_sidepanel_shown = false;
+                ctx.need_profile_checkup = true;
             } else if is_manual_mode || (ctx.profile.cur_mode != ProfileMode::BalancedProfile && ctx.profile.cur_mode != ProfileMode::EcoMode) {
                 ctx.need_profile_checkup = false;
             }
@@ -418,83 +443,6 @@ pub fn main_daemon() -> c_int {
         }
         ctx.power.effective_screen_on = effective_screen_state != 0;
 
-        let gs_clone = ctx.game.gamestart.clone();
-        if let Some(gs) = gs_clone.as_deref() {
-            let dropforeground_enabled = ctx.config.drop_foreground;
-
-            // Track how long the game has been out of the foreground
-            // unconditionally: the pid tracker in bypass/events.rs uses
-            // the same window as its grace period for resurrecting alive
-            // tracked pids (floating-window flap protection). Only the
-            // expiry action stays gated on the drop_foreground pref.
-            let is_focused = ctx.current_system_cache.focused_app_str() == gs;
-            if !is_focused {
-                if !ctx.power.fg_away_active {
-                    ctx.power.fg_away_timer = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs() as i64;
-                    ctx.power.fg_away_active = true;
-                    if dropforeground_enabled {
-                        log_debug!("profile", "game left foreground pkg={} action=app_timeout_start timeout=30s", gs);
-                    }
-                } else if !dropforeground_enabled {
-                    // The pid tracker's grace window (bypass/events.rs)
-                    // is only evaluated when background_apps changes —
-                    // which may not happen for minutes while the user
-                    // sits in one app. Re-run the check from the loop
-                    // once past grace, then re-arm 5s later if the game
-                    // is still in the snapshot (truly not clear yet).
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs() as i64;
-                    if now - ctx.power.fg_away_timer >= 30 {
-                        crate::bypass::handle_background_apps_event(&mut ctx);
-                        if ctx.game.gamestart.is_none() {
-                            ctx.need_profile_checkup = true;
-                        } else {
-                            ctx.power.fg_away_timer = now - 25;
-                        }
-                    }
-                } else {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs() as i64;
-                    // Recents-clear must close promptly even with the
-                    // pref on: the 30s timeout is only the maximum
-                    // background allowance. The inotify path on
-                    // background_apps is primary; this loop recheck
-                    // (from 5s away, timer untouched so expiry math
-                    // stays exact) covers a missed event.
-                    if now - ctx.power.fg_away_timer >= 5 && now - ctx.power.fg_away_timer < 30 {
-                        crate::bypass::handle_background_apps_event(&mut ctx);
-                        if ctx.game.gamestart.is_none() {
-                            ctx.need_profile_checkup = true;
-                        }
-                    }
-                    if now - ctx.power.fg_away_timer >= 30 {
-                        log_info!("profile", "app timeout expired pkg={} action={}",
-                            ctx.game.active_app_name.as_deref().unwrap_or(gs),
-                            if is_manual_mode { "clear_active_app" } else { "clear_active_app_drop_to_balanced" });
-                        ctx.power.fg_away_active = false;
-                        ctx.power.fg_away_timer = 0;
-                        ctx.render.manual_sidepanel_shown = false;
-                        restore_resolution_target(&mut ctx, gs);
-                        ctx.game.gamestart = None;
-                        ctx.game.active_app_name = None;
-                        ctx.game.prelaunched_pkg = None;
-                        ctx.game.prelaunch_until_ms = 0;
-                        ctx.need_profile_checkup = true;
-                        update_game_info(&ctx);
-                    }
-                }
-            } else if ctx.power.fg_away_active {
-                ctx.power.fg_away_active = false;
-                ctx.power.fg_away_timer = 0;
-            }
-        }
         handle_dynamic_bypass(&mut ctx);
 
         if ctx.is_initialize_complete
@@ -566,22 +514,34 @@ pub fn main_daemon() -> c_int {
             }
 
             if ctx.game.game_pid_count == 0 {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0);
-                if ctx.current_system_cache.focused_app_str() == &gs {
+                // The tracked pid is the session pid from gameinfo
+                // (single-pid Encore model); during prelaunch there is
+                // no session yet, so fall back to the focused pid.
+                let pid = if ctx.game.session_pid > 0 {
+                    ctx.game.session_pid
+                } else if ctx.current_system_cache.focused_app_str() == &gs {
                     ctx.game.prelaunch_until_ms = 0;
                     if !ctx.current_system_cache.app_name_str().is_empty() {
                         ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
                     }
-                    ctx.game.game_pid_count = get_pids_of(&gs, &mut ctx.game.game_pids, crate::core::MAX_GAME_PIDS as i32);
-                } else if now_ms < ctx.game.prelaunch_until_ms {
-                    // Still waiting for GameSpace `am start` to bring the prelaunched
-                    // game into focus; do not consume pid_retries yet.
-                    continue;
+                    ctx.current_system_cache.focused_pid
+                } else {
+                    0
+                };
+                if pid > 0 {
+                    ctx.game.game_pids[0] = pid;
+                    ctx.game.game_pid_count = 1;
                 }
                 if ctx.game.game_pid_count == 0 {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    if now_ms < ctx.game.prelaunch_until_ms {
+                        // Still waiting for GameSpace `am start` to bring the prelaunched
+                        // game into focus; do not consume pid_retries yet.
+                        continue;
+                    }
                     if ctx.pid_retries < 5 {
                         ctx.pid_retries += 1;
                         log_warn!("profile", "game app={} not spawned yet retry={}/5",
@@ -594,17 +554,16 @@ pub fn main_daemon() -> c_int {
                             ctx.game.active_app_name.as_deref().unwrap_or(&gs));
                         ctx.game.gamestart = None;
                         ctx.game.active_app_name = None;
+                        ctx.game.session_pid = 0;
                         ctx.game.prelaunched_pkg = None;
                         ctx.game.prelaunch_until_ms = 0;
                         ctx.pid_retries = 0;
                         ctx.render.manual_sidepanel_shown = false;
                         ctx.need_profile_checkup = true;
-                        update_game_info(&ctx);
                         continue;
                     }
                 }
                 ctx.pid_retries = 0;
-                update_game_info(&ctx);
                 for i in 0..ctx.game.game_pid_count {
                     if IS_TRUE!(ctx.opts_app_priority()) {
                         set_priority(ctx.game.game_pids[i as usize]);

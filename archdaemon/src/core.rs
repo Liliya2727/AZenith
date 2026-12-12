@@ -318,6 +318,9 @@ pub struct GameState {
     pub active_app_name: Option<String>,
     pub game_pids: [i32; MAX_GAME_PIDS],
     pub game_pid_count: i32,
+    /// pid of the sysdaemon-owned session (the pid that triggered
+    /// gameinfo); 0 when no session / prelaunch only.
+    pub session_pid: i32,
     pub prelaunch_until_ms: u64,
     pub prelaunched_pkg: Option<String>,
 }

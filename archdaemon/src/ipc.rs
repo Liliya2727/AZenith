@@ -24,7 +24,7 @@ use crate::core::{
 };
 use crate::log_info;
 use crate::monitor::{read_app_status, reload_gamelist_cache};
-use crate::profile::{apply_balanced_profile, update_game_info};
+use crate::profile::apply_balanced_profile;
 use crate::recorder::{Recorder, RECORD_CMD_PATH};
 use crate::sysprop::set;
 use crate::fileops;
@@ -351,7 +351,7 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                             ctx.game.active_app_name = None;
                             ctx.game.game_pids = [0; super::core::MAX_GAME_PIDS];
                             ctx.game.game_pid_count = 0;
-                            update_game_info(ctx);
+                            ctx.game.session_pid = 0;
                             ctx.need_profile_checkup = true;
                         } else {
                             ctx.need_profile_checkup = true;
@@ -443,10 +443,8 @@ fn process_event(
             ctx.need_profile_checkup = true;
         }
         "background_apps" => {
-            super::bypass::handle_background_apps_event(ctx);
-            if ctx.game.gamestart.is_none() {
-                ctx.need_profile_checkup = true;
-            }
+            // Session close is owned by sysdaemon via gameinfo; the
+            // app_status event (written after gameinfo) drives checkup.
         }
         "current_profile" => {
             if let Ok(fp) = std::fs::File::open(PROFILE_MODE) {
@@ -499,7 +497,7 @@ fn process_event(
                                 ctx.game.prelaunch_until_ms = 0;
                                 ctx.game.game_pids = [0; super::core::MAX_GAME_PIDS];
                                 ctx.game.game_pid_count = 0;
-                                update_game_info(ctx);
+                                ctx.game.session_pid = 0;
                                 ctx.need_profile_checkup = true;
                             } else {
                                 // Manual mode: keep current game state but
@@ -601,7 +599,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
                 ctx.game.prelaunch_until_ms = 0;
                 ctx.game.game_pids = [0; super::core::MAX_GAME_PIDS];
                 ctx.game.game_pid_count = 0;
-                update_game_info(ctx);
+                ctx.game.session_pid = 0;
                 ctx.need_profile_checkup = true;
             } else {
                 ctx.need_profile_checkup = true;

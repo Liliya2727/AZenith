@@ -19,7 +19,7 @@ use crate::fileops;
 use crate::config::refresh_rate::{apply_dynamic_refresh_rate, get_current_refresh_rate};
 use crate::core::{
     DaemonContext, GameConfig, ProfileMode,
-    SystemStateCache, GAME_INFO, GAME_INFO_APP, DAEMON_STATE_FILE, PROFILE_MODE, PROFILE_MODE_APP,
+    SystemStateCache, GAME_INFO, DAEMON_STATE_FILE, PROFILE_MODE, PROFILE_MODE_APP,
 };
 use crate::{IS_DEFAULT, IS_FALSE, IS_TRUE};
 use crate::config::state::save_daemon_state;
@@ -27,7 +27,6 @@ use crate::io::write2file;
 use crate::log_info;
 use crate::monitor::get_visible_package;
 use crate::preload::GamePreload;
-use crate::proc::uidof;
 use crate::util::{notify, toast};
 
 use std::ffi::CString;
@@ -81,43 +80,25 @@ pub fn run_profiler(profile: i32, _ctx: &DaemonContext) {
 }
 
 // ---------------------------------------------------------------------------
-// update_game_info (writes gameinfo independent of profile / manual mode)
+// gameinfo session (owned by sysdaemon, consumed here)
 // ---------------------------------------------------------------------------
-pub fn update_game_info(ctx: &DaemonContext) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let secs = now.as_secs() as libc::time_t;
-    let time_str = unsafe {
-        let mut tm = std::mem::zeroed::<libc::tm>();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
-            String::from("00:00:00")
-        } else {
-            let mut buf = [0u8; 16];
-            let fmt = CString::new("%H:%M:%S").unwrap();
-            libc::strftime(
-                buf.as_mut_ptr(),
-                buf.len(),
-                fmt.as_ptr(),
-                &mut tm as *mut libc::tm,
-            );
-            std::ffi::CStr::from_ptr(buf.as_ptr())
-                .to_string_lossy()
-                .into_owned()
-        }
-    };
-
-    let gamestart = ctx.game.gamestart.as_deref().unwrap_or("");
-    let main_pid = if ctx.game.game_pid_count > 0 { ctx.game.game_pids[0] } else { 0 };
-    let uid = uidof(main_pid);
-
-    if !gamestart.is_empty() {
-        let _ = write2file(GAME_INFO, false, false, &format!("{} {} {}\nTime: {}\n", gamestart, main_pid, uid, time_str));
-        let _ = write2file(GAME_INFO_APP, false, false, &format!("{} {} {}\nTime: {}\n", gamestart, main_pid, uid, time_str));
-    } else {
-        let _ = write2file(GAME_INFO, false, false, &format!("NULL 0 0\nTime: {}\n", time_str));
-        let _ = write2file(GAME_INFO_APP, false, false, &format!("NULL 0 0\nTime: {}\n", time_str));
+/// Parse one gameinfo snapshot: `"{pkg} {pid} {uid}"` on the first line,
+/// or `NULL` when no game session is active in sysdaemon.
+pub fn parse_gameinfo(content: &str) -> Option<(String, i32, i32)> {
+    let mut it = content.lines().next()?.split_whitespace();
+    let pkg = it.next()?;
+    if pkg == "NULL" || pkg.is_empty() {
+        return None;
     }
+    let pid: i32 = it.next()?.parse().ok()?;
+    let uid: i32 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some((pkg.to_string(), pid, uid))
+}
+
+pub fn read_gameinfo_session() -> Option<(String, i32, i32)> {
+    std::fs::read_to_string(GAME_INFO)
+        .ok()
+        .and_then(|c| parse_gameinfo(&c))
 }
 
 // ---------------------------------------------------------------------------
@@ -497,7 +478,6 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
 
     // 3. Apply dynamic bypass charging & update gameinfo.
     crate::bypass::handle_dynamic_bypass(ctx);
-    update_game_info(ctx);
     ctx.need_profile_checkup = false;
 
     log_info!(
@@ -621,4 +601,24 @@ impl Default for PreloadArgs {
 fn c_string_from_fixed(arr: &[u8]) -> CString {
     let len = arr.iter().position(|&b| b == 0).unwrap_or(arr.len());
     CString::new(&arr[..len]).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_gameinfo;
+
+    #[test]
+    fn parses_active_session() {
+        assert_eq!(
+            parse_gameinfo("com.mobile.legends 23312 10352\nTime: 21:42:03\n"),
+            Some(("com.mobile.legends".to_string(), 23312, 10352))
+        );
+    }
+
+    #[test]
+    fn parses_null_session() {
+        assert_eq!(parse_gameinfo("NULL 0 0\nTime: 00:06:13\n"), None);
+        assert_eq!(parse_gameinfo(""), None);
+        assert_eq!(parse_gameinfo("garbage\n"), None);
+    }
 }

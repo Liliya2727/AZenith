@@ -115,7 +115,6 @@ pub fn handle_dynamic_bypass(ctx: &mut DaemonContext) {
 mod tests {
     use super::*;
     use super::super::battery::{parse_current_ma, unit_from_magnitude};
-    use super::super::events::handle_background_apps_event_at;
     use super::super::nodetest::{
         longest_low_run, median_ma, node_quality, reading_is_settled, recovery_target,
         MIN_TESTABLE_CURRENT_MA,
@@ -358,87 +357,6 @@ mod tests {
         assert!(NodeVerdict::NodeReverted { ma: 0 }.describe().contains("reset to its OFF value"));
         assert!(NodeVerdict::NoBaseline { ma: 3 }.describe().contains("already at 3 mA"));
         assert_eq!(NodeVerdict::Pass.describe(), "bypass verified");
-    }
-
-    // C copies the old PIDs when the file is empty, so the diff sees
-    // "unchanged" and keeps them. The old Rust skipped the copy and
-    // overwrote the tracked PID with 0.
-    #[test]
-    fn empty_background_preserves_pids() {
-        let mut ctx = ctx_with_game();
-        let empty = tmp_file("bgapps", "");
-        handle_background_apps_event_at(&mut ctx, empty.to_str().unwrap());
-        assert_eq!(ctx.game.game_pid_count, 1);
-        assert_eq!(ctx.game.game_pids[0], 4242);
-        assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
-    }
-
-    // Normal case: file lists a different live PID -> tracked PIDs update,
-    // the game is NOT dropped.
-    #[test]
-    fn background_updates_pids_without_drop() {
-        let mut ctx = ctx_with_game();
-        // get_pids_of_at validates the pid against /proc, so use this live
-        // process (with its real uid) instead of an arbitrary number.
-        let pid = std::process::id() as i32;
-        let uid = std::fs::metadata("/proc/self").map(|m| m.uid() as i32).unwrap_or(10001);
-        let f = tmp_file("bgapps", &format!("com.test.game {pid} {uid}\n"));
-        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
-        assert_eq!(ctx.game.game_pid_count, 1);
-        assert_eq!(ctx.game.game_pids[0], pid);
-        assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
-    }
-
-    // Recents semantics: snapshot drops the game while it is not
-    // focused (= user cleared it from recents) -> close, even though a
-    // cached process of the package is still alive.
-    #[test]
-    fn snapshot_drop_while_unfocused_closes_even_if_pid_alive() {
-        let pid = std::process::id() as i32;
-        let cmdline = std::fs::read("/proc/self/cmdline").unwrap_or_default();
-        let proc_name = std::str::from_utf8(cmdline.split(|&b| b == 0).next().unwrap_or(&[]))
-            .unwrap_or("")
-            .to_string();
-        assert!(!proc_name.is_empty());
-
-        let mut ctx = ctx_with_game();
-        ctx.game.gamestart = Some(proc_name.clone());
-        ctx.game.game_pids[0] = pid;
-        ctx.game.game_pid_count = 1;
-
-        let f = tmp_file("bgapps_cleared", "tw.nekomimi.nekogram 999999 10354\n");
-        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
-        assert_eq!(ctx.game.game_pid_count, 0);
-        assert!(ctx.game.gamestart.is_none());
-    }
-
-    // Snapshot omission while the game is still the focused task:
-    // the close branch must not clear gamestart.
-    #[test]
-    fn snapshot_drop_while_focused_keeps_game() {
-        let mut ctx = ctx_with_game();
-        ctx.game.game_pids[0] = std::process::id() as i32;
-        ctx.game.game_pid_count = 1;
-        let fb = b"com.test.game";
-        ctx.current_system_cache.focused_app[..fb.len()].copy_from_slice(fb);
-
-        let f = tmp_file("bgapps_focused", "tw.nekomimi.nekogram 999999 10354\n");
-        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
-        assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
-    }
-
-    // Real exit: background_apps drops the game and the tracked PID is gone ->
-    // gamestart is cleared.
-    #[test]
-    fn dead_game_pid_clears_gamestart() {
-        let mut ctx = ctx_with_game();
-        ctx.game.game_pids[0] = i32::MAX - 1;
-        ctx.game.game_pid_count = 1;
-
-        let f = tmp_file("bgapps_dead", "tw.nekomimi.nekogram 999999 10354\n");
-        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
-        assert_eq!(ctx.game.game_pid_count, 0);
-        assert!(ctx.game.gamestart.is_none());
     }
 
     #[test]
