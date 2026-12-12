@@ -15,14 +15,14 @@
 //! Refresh rate helpers.
 use std::io::BufRead;
 
-use crate::core::APP_MONITOR_FILE;
+use crate::core::SYSTEM_STATUS_FILE;
 use crate::{log_info, log_warn};
 
 // ---------------------------------------------------------------------------
 // get_current_refresh_rate
 // ---------------------------------------------------------------------------
 pub fn get_current_refresh_rate() -> i32 {
-    let Ok(fp) = std::fs::File::open(APP_MONITOR_FILE) else {
+    let Ok(fp) = std::fs::File::open(SYSTEM_STATUS_FILE) else {
         return -1;
     };
 
@@ -41,8 +41,8 @@ pub fn get_current_refresh_rate() -> i32 {
 // get_max_refresh_rate
 // ---------------------------------------------------------------------------
 pub fn get_max_refresh_rate() -> i32 {
-    let Ok(fp) = std::fs::File::open(APP_MONITOR_FILE) else {
-        log_warn!("refresh", "app monitor file missing path={} default_max=60Hz", APP_MONITOR_FILE);
+    let Ok(fp) = std::fs::File::open(SYSTEM_STATUS_FILE) else {
+        log_warn!("refresh", "system status file missing path={} default_max=60Hz", SYSTEM_STATUS_FILE);
         return 60;
     };
 

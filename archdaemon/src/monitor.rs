@@ -15,7 +15,7 @@
 //! Monitor: app status + gamelist.
 
 use crate::core::{
-    GameConfig, SystemStateCache, APP_MONITOR_FILE, GAMELIST,
+    GameConfig, SystemStateCache, SYSTEM_STATUS_FILE, GAMELIST,
 };
 use crate::{log_error, log_info, log_warn};
 
@@ -23,15 +23,15 @@ use std::fs;
 use std::io::BufRead;
 
 // ---------------------------------------------------------------------------
-// read_app_status
+// read_system_status
 // ---------------------------------------------------------------------------
-pub fn read_app_status(cache: &mut SystemStateCache) {
-    read_app_status_at(APP_MONITOR_FILE, cache)
+pub fn read_system_status(cache: &mut SystemStateCache) {
+    read_system_status_at(SYSTEM_STATUS_FILE, cache)
 }
 
-pub fn read_app_status_at(path: &str, cache: &mut SystemStateCache) {
+pub fn read_system_status_at(path: &str, cache: &mut SystemStateCache) {
     let Ok(fp) = fs::File::open(path) else {
-        crate::log_debug!("monitor", "read_app_status: file open failed");
+        crate::log_debug!("monitor", "read_system_status: file open failed");
         return;
     };
 
@@ -57,7 +57,7 @@ pub fn read_app_status_at(path: &str, cache: &mut SystemStateCache) {
                 let n = bytes.len().min(cache.focused_app.len() - 1);
                 cache.focused_app[..n].copy_from_slice(&bytes[..n]);
                 cache.focused_app[n] = 0;
-                crate::log_debug!("monitor", "read_app_status: focused_app={}", pkg);
+                crate::log_debug!("monitor", "read_system_status: focused_app={}", pkg);
                 found_focused = true;
             }
             if let Some(pid) = parts.next().and_then(|s| s.parse::<i32>().ok()) {
@@ -81,7 +81,7 @@ pub fn read_app_status_at(path: &str, cache: &mut SystemStateCache) {
             cache.is_charging = rest.trim().parse::<i32>().unwrap_or(0);
         }
     }
-    crate::log_debug!("monitor", "read_app_status: {} lines, focused_found={} focused={}", lines_read, found_focused, cache.focused_app_str());
+    crate::log_debug!("monitor", "read_system_status: {} lines, focused_found={} focused={}", lines_read, found_focused, cache.focused_app_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ mod tests {
 
     const GAMELIST_JSON: &str = r#"{ "com.test.game": { "perf_lite_mode": "true", "dnd_on_gaming": "true", "app_priority": "true", "game_preload": "false", "refresh_rate": "120", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "false" }, "com.other.game": { "perf_lite_mode": "false", "dnd_on_gaming": "false", "app_priority": "false", "game_preload": "false", "refresh_rate": "default", "renderer": "default", "resolution_downscale": "default", "resolution_fps": "default", "bypass_charging": "true" } }"#;
 
-    // Full chain: app_status file -> SystemStateCache -> visible package ->
+    // Full chain: system_status file -> SystemStateCache -> visible package ->
     // gamelist match -> options copied. Repeated 3x like a real session of
     // foreground switches (game -> manager -> game).
     #[test]
@@ -246,7 +246,7 @@ mod tests {
             assert_eq!(crate::core::game_cache_count(), 2, "round {round}");
 
             // Game in foreground -> detected, options copied like C.
-            read_app_status_at(status_path.to_str().unwrap(), &mut ctx.current_system_cache);
+            read_system_status_at(status_path.to_str().unwrap(), &mut ctx.current_system_cache);
             assert_eq!(ctx.current_system_cache.focused_app_str(), "com.test.game");
             assert_eq!(ctx.current_system_cache.focused_pid, 4242);
             assert_eq!(ctx.current_system_cache.battery_level, 80);
@@ -261,7 +261,7 @@ mod tests {
 
             // Non-game in foreground -> not detected.
             let nongame_path = tmp_file("appstatus", APP_STATUS_NONGAME);
-            read_app_status_at(nongame_path.to_str().unwrap(), &mut ctx.current_system_cache);
+            read_system_status_at(nongame_path.to_str().unwrap(), &mut ctx.current_system_cache);
             let mut opts2 = GameConfig::default();
             let gs2 = get_gamestart(&mut opts2, &ctx.current_system_cache);
             assert_eq!(gs2, None, "round {round}");

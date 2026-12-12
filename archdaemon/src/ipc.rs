@@ -23,7 +23,7 @@ use crate::core::{
     DaemonContext, ProfileMode, PROFILE_MODE, DAEMON_MODES,
 };
 use crate::log_info;
-use crate::monitor::{read_app_status, reload_gamelist_cache};
+use crate::monitor::{read_system_status, reload_gamelist_cache};
 use crate::profile::apply_balanced_profile;
 use crate::recorder::{Recorder, RECORD_CMD_PATH};
 use crate::sysprop::set;
@@ -68,6 +68,7 @@ struct AlignedBuf([u8; 4096]);
 static API_WATCH_FD: AtomicI32 = AtomicI32::new(-1);
 static WD_API_PROFILE: AtomicI32 = AtomicI32::new(-1);
 static WD_API_MODES: AtomicI32 = AtomicI32::new(-1);
+static WD_API_STATUS: AtomicI32 = AtomicI32::new(-1);
 static WD_REC_CMD: AtomicI32 = AtomicI32::new(-1);
 
 /// A single atomic applist rewrite produces several inotify events (CREATE +
@@ -91,6 +92,7 @@ fn now_millis() -> u64 {
 }
 
 const API_PROFILE_PATH: &str = "/data/adb/.config/AZenith/API/current_profile";
+const API_STATUS_PATH: &str = "/data/adb/.config/AZenith/API/system_status";
 const API_MODES_PATH: &str = "/data/adb/.config/AZenith/API/current_modes";
 const API_FILE_MASK: u32 = IN_MODIFY | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_IGNORED;
 
@@ -127,6 +129,8 @@ pub fn setup_inotify_watchers() -> i32 {
     WD_API_PROFILE.store(wd_profile, Ordering::Relaxed);
     let wd_modes = add_file_watch(fd, API_MODES_PATH);
     WD_API_MODES.store(wd_modes, Ordering::Relaxed);
+    let wd_status = add_file_watch(fd, API_STATUS_PATH);
+    WD_API_STATUS.store(wd_status, Ordering::Relaxed);
     // Ensure record_cmd exists (empty if absent) so its file watch arms cleanly
     // at startup instead of retrying ENOENT every poll tick.
     if !std::path::Path::new(RECORD_CMD_PATH).exists() {
@@ -135,7 +139,7 @@ pub fn setup_inotify_watchers() -> i32 {
     let wd_rec_cmd = add_file_watch(fd, RECORD_CMD_PATH);
     WD_REC_CMD.store(wd_rec_cmd, Ordering::Relaxed);
 
-    crate::log_info!("inotify", "watchers setup fd={} watches={} api_file_watches profile={} modes={} rec_cmd={}", fd, targets.len() + 3, wd_profile, wd_modes, wd_rec_cmd);
+    crate::log_info!("inotify", "watchers setup fd={} watches={} api_file_watches profile={} modes={} status={} rec_cmd={}", fd, targets.len() + 4, wd_profile, wd_modes, wd_status, wd_rec_cmd);
     fd
 }
 
@@ -283,6 +287,10 @@ fn retry_api_file_watches(inotify_fd: i32, ctx: &mut DaemonContext, rec: &mut Re
         let wd = add_file_watch(inotify_fd, API_MODES_PATH);
         WD_API_MODES.store(wd, Ordering::Relaxed);
     }
+    if WD_API_STATUS.load(Ordering::Relaxed) < 0 {
+        let wd = add_file_watch(inotify_fd, API_STATUS_PATH);
+        WD_API_STATUS.store(wd, Ordering::Relaxed);
+    }
     if WD_REC_CMD.load(Ordering::Relaxed) < 0 {
         let now = now_millis();
         if now.saturating_sub(LAST_REC_CMD_RETRY_MS.load(Ordering::Relaxed)) >= REC_CMD_RETRY_MS {
@@ -323,6 +331,9 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
         if let Ok(s) = crate::fileops::read_string_result(RECORD_CMD_PATH) {
             rec.handle_cmd(ctx, s.trim());
         }
+    } else if wd == WD_API_STATUS.load(Ordering::Relaxed) {
+        read_system_status(&mut ctx.current_system_cache);
+        ctx.need_profile_checkup = true;
     } else if wd == WD_API_MODES.load(Ordering::Relaxed) {
         if let Ok(fp) = std::fs::File::open(DAEMON_MODES) {
             use std::io::BufRead;
@@ -373,6 +384,10 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
             if wd == WD_API_MODES.load(Ordering::Relaxed) {
                 let nwd = add_file_watch(fd, API_MODES_PATH);
                 WD_API_MODES.store(nwd, Ordering::Relaxed);
+            }
+            if wd == WD_API_STATUS.load(Ordering::Relaxed) {
+                let nwd = add_file_watch(fd, API_STATUS_PATH);
+                WD_API_STATUS.store(nwd, Ordering::Relaxed);
             }
             if wd == WD_REC_CMD.load(Ordering::Relaxed) {
                 let nwd = add_file_watch(fd, RECORD_CMD_PATH);
@@ -436,15 +451,15 @@ fn process_event(
                 fileops::remove_file_best_effort(crate::core::PRELAUNCH_FILE);
             }
         }
-        "app_status" => {
-            crate::log_debug!("inotify", "app_status event received mask=0x{:x}, re-reading", mask);
-            read_app_status(&mut ctx.current_system_cache);
-            crate::log_debug!("inotify", "app_status re-read focused={} app_name={}", ctx.current_system_cache.focused_app_str(), ctx.current_system_cache.app_name_str());
+        "system_status" => {
+            crate::log_debug!("inotify", "system_status event received mask=0x{:x}, re-reading", mask);
+            read_system_status(&mut ctx.current_system_cache);
+            crate::log_debug!("inotify", "system_status re-read focused={} app_name={}", ctx.current_system_cache.focused_app_str(), ctx.current_system_cache.app_name_str());
             ctx.need_profile_checkup = true;
         }
         "background_apps" => {
             // Session close is owned by sysdaemon via gameinfo; the
-            // app_status event (written after gameinfo) drives checkup.
+            // system_status event (written after gameinfo) drives checkup.
         }
         "current_profile" => {
             if let Ok(fp) = std::fs::File::open(PROFILE_MODE) {
@@ -628,12 +643,12 @@ mod tests {
 
     #[test]
     fn tmp_rename_batch_decodes_both_events() {
-        // Mimics sysdaemon write_atomic: CREATE app_status.0.tmp ... then
-        // MOVED_TO app_status. The second event starts at offset 33
+        // Mimics sysdaemon write_atomic: CREATE system_status.0.tmp ... then
+        // MOVED_TO system_status. The second event starts at offset 33
         // (unaligned) — the exact case that broke the old `&*ptr` parsing.
         let mut batch = Vec::new();
-        pack_event(&mut batch, 1, 0x100, b"app_status.0.tmp"); // CREATE
-        pack_event(&mut batch, 1, 0x80, b"app_status"); // MOVED_TO
+        pack_event(&mut batch, 1, 0x100, b"system_status.0.tmp"); // CREATE
+        pack_event(&mut batch, 1, 0x80, b"system_status"); // MOVED_TO
 
         let mut got = Vec::new();
         for_each_inotify_event(&batch, batch.len(), |wd, name, mask| {
@@ -643,8 +658,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                (1, "app_status.0.tmp".to_string(), 0x100),
-                (1, "app_status".to_string(), 0x80),
+                (1, "system_status.0.tmp".to_string(), 0x100),
+                (1, "system_status".to_string(), 0x80),
             ]
         );
     }

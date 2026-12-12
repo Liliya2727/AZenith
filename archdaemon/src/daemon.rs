@@ -27,7 +27,7 @@ use crate::core::{
 use crate::ipc::{process_inotify_events, setup_inotify_watchers};
 use crate::{log_debug, log_error, log_fatal, log_info, log_warn};
 use crate::module::{check_module_version, is_kanged, runthermalcore, update_module_description};
-use crate::monitor::{read_app_status, reload_gamelist_cache};
+use crate::monitor::{read_system_status, reload_gamelist_cache};
 use crate::config::state::{restore_daemon_state, save_daemon_state};
 use crate::profile::{
     apply_balanced_profile, apply_eco_profile, apply_performance_profile_inner,
@@ -105,7 +105,7 @@ pub fn main_daemon() -> c_int {
 
     // Read initial app status cache
     log_debug!("apploader", "reading initial app status cache");
-    read_app_status(&mut ctx.current_system_cache);
+    read_system_status(&mut ctx.current_system_cache);
     reload_gamelist_cache(&mut ctx);
     log_info!("apploader", "gamelist cache primed count={}", crate::core::game_cache_count());
 

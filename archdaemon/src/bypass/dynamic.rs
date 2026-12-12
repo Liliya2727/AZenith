@@ -120,7 +120,6 @@ mod tests {
         MIN_TESTABLE_CURRENT_MA,
     };
     use super::super::pending::{PendingRestore, replay_pending_at};
-    use std::os::unix::fs::MetadataExt;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static SEQ: AtomicU32 = AtomicU32::new(0);
