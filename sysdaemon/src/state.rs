@@ -962,7 +962,7 @@ pub(crate) fn seed() {
     // Legacy outputs from before the system_status rename: no reader
     // remains for either file, delete them so they cannot be mistaken
     // for current state.
-    let _ = fs::remove_file("/data/adb/.config/AZenith/system_status");
+    let _ = fs::remove_file("/data/adb/.config/AZenith/app_status");
     let _ = fs::remove_file("/data/adb/.config/AZenith/background_apps");
     flush_session_gameinfo();
     publish("startup");
