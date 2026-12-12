@@ -171,20 +171,59 @@ object RootUtils {
         }
     }
 
-    private fun syncProfileState() {
-        val apiDir = SuFile(API_DIR_PATH)
-        if (!apiDir.exists()) {
-            apiDir.mkdirs()
-        }
+    private val appDataRepairDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        val daemonFile = SuFile(DAEMON_PROFILE_PATH)
-        if (daemonFile.exists()) {
-            val content = daemonFile.newInputStream().bufferedReader().use { it.readText() }
-            // The mirror is written into the very directory FileObserver watches, so an
-            // unconditional write re-fires the observer that called us -- ~20 root shells a
-            // second, forever. Only write when the value actually moved.
-            if (content == readMirror()) return
-            writeRootFile(PROFILE_PATH, content)
+    /**
+     * The module daemons run as root before the APK is installed, and
+     * used to create /data/data/zx.azenith as root in that window. On
+     * Android 11 (MIUI) installd does not fix the ownership of a
+     * pre-existing data dir, so the app starts with a root-owned home:
+     * cacheDir is unwritable, libsu cannot create its temp fifo, and
+     * the process dies on every launch. Detect that once (owner uid
+     * differs from ours) and hand the dir back to the app via root.
+     * No-op on healthy installs where the owner is already our uid.
+     */
+    private fun repairAppDataDirIfNeeded() {
+        if (!appDataRepairDone.compareAndSet(false, true)) return
+        try {
+            val myUid = android.os.Process.myUid()
+            val out = Shell.cmd("ls -ldn /data/data/zx.azenith").exec().out.firstOrNull()
+                ?: return
+            val ownerUid = out.trim().split(Regex("\\s+")).getOrNull(2)?.toIntOrNull()
+                ?: return
+            if (ownerUid == myUid) return
+            Shell.cmd(
+                "chown -R $myUid:$myUid /data/data/zx.azenith",
+                "chmod 700 /data/data/zx.azenith",
+                "mkdir -p /data/data/zx.azenith/cache /data/data/zx.azenith/code_cache /data/data/zx.azenith/files /data/data/zx.azenith/shared_prefs",
+                "chown -R $myUid:$myUid /data/data/zx.azenith/cache /data/data/zx.azenith/code_cache /data/data/zx.azenith/files /data/data/zx.azenith/shared_prefs",
+            ).exec()
+        } catch (e: Exception) {
+            // Best effort: the guarded caller below still runs.
+        }
+    }
+
+    private fun syncProfileState() {
+        try {
+            repairAppDataDirIfNeeded()
+            val apiDir = SuFile(API_DIR_PATH)
+            if (!apiDir.exists()) {
+                apiDir.mkdirs()
+            }
+
+            val daemonFile = SuFile(DAEMON_PROFILE_PATH)
+            if (daemonFile.exists()) {
+                val content = daemonFile.newInputStream().bufferedReader().use { it.readText() }
+                // The mirror is written into the very directory FileObserver watches, so an
+                // unconditional write re-fires the observer that called us -- ~20 root shells a
+                // second, forever. Only write when the value actually moved.
+                if (content == readMirror()) return
+                writeRootFile(PROFILE_PATH, content)
+            }
+        } catch (e: Exception) {
+            // A broken data dir must never take the process down: the
+            // libsu temp-fifo creation throws FileNotFoundException
+            // (Cannot open fifo) when cacheDir is unwritable.
         }
     }
 
