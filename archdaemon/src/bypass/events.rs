@@ -65,26 +65,16 @@ pub fn handle_background_apps_event_at(ctx: &mut DaemonContext, path: &str) {
                 }
                 ctx.game.game_pid_count
             } else {
-                // A floating window / freeform overlay can cause Android's
-                // recents snapshot to drop the game temporarily even though
-                // its process is still running. Keep any tracked PID that is
-                // still alive and matches the game package so we don't exit
-                // performance and immediately reapply it when focus returns —
-                // but only within the grace window: while the game is (or
-                // very recently was) focused. A merely cached secondary
-                // process of the game package stays alive indefinitely
-                // after the user leaves, and resurrecting it forever would
-                // hold the game (and Performance) open long past the real
-                // exit. The 30s window mirrors the fg-away timeout in
-                // daemon.rs.
-                let still_focused = ctx.current_system_cache.focused_app_str() == gamestart.as_str();
-                let now_secs = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs() as i64;
-                let within_grace = !ctx.power.fg_away_active
-                    || now_secs - ctx.power.fg_away_timer < 30;
-                let may_resurrect = still_focused || within_grace;
+                // Recents semantics (drop_foreground=false): the game
+                // is held until the user clears it from recents, which
+                // is exactly when the snapshot stops listing it — the
+                // cached process may outlive that by minutes (secondary
+                // processes), so pid liveness alone must not resurrect
+                // it. The one exception is a snapshot omission while
+                // the game is still the focused task (focused-task poll
+                // and recents disagree transiently): then keep tracking.
+                let may_resurrect =
+                    ctx.current_system_cache.focused_app_str() == gamestart.as_str();
                 let mut alive_count = 0i32;
                 for i in 0..ctx.game.game_pid_count as usize {
                     let pid = ctx.game.game_pids[i];

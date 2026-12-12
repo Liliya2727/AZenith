@@ -389,10 +389,11 @@ mod tests {
         assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
     }
 
-    // Floating window case: background_apps drops the game temporarily, but
-    // the tracked PID is still alive with matching cmdline -> do NOT exit.
+    // Recents semantics: snapshot drops the game while it is not
+    // focused (= user cleared it from recents) -> close, even though a
+    // cached process of the package is still alive.
     #[test]
-    fn partial_background_preserves_live_game_pid() {
+    fn snapshot_drop_while_unfocused_closes_even_if_pid_alive() {
         let pid = std::process::id() as i32;
         let cmdline = std::fs::read("/proc/self/cmdline").unwrap_or_default();
         let proc_name = std::str::from_utf8(cmdline.split(|&b| b == 0).next().unwrap_or(&[]))
@@ -405,69 +406,25 @@ mod tests {
         ctx.game.game_pids[0] = pid;
         ctx.game.game_pid_count = 1;
 
-        let f = tmp_file("bgapps_float", "tw.nekomimi.nekogram 999999 10354\n");
-        handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
-        assert_eq!(ctx.game.game_pid_count, 1);
-        assert_eq!(ctx.game.game_pids[0], pid);
-        assert_eq!(ctx.game.gamestart.as_deref(), Some(proc_name.as_str()));
-    }
-
-    // Away past the grace window: the tracked PID is still alive (a
-    // cached secondary process of the game package outlives the main
-    // one), but it must no longer be resurrected — the game is closed.
-    #[test]
-    fn away_past_grace_alive_pid_no_longer_resurrects() {
-        let pid = std::process::id() as i32;
-        let cmdline = std::fs::read("/proc/self/cmdline").unwrap_or_default();
-        let proc_name = std::str::from_utf8(cmdline.split(|&b| b == 0).next().unwrap_or(&[]))
-            .unwrap_or("")
-            .to_string();
-        assert!(!proc_name.is_empty());
-
-        let mut ctx = ctx_with_game();
-        ctx.game.gamestart = Some(proc_name.clone());
-        ctx.game.game_pids[0] = pid;
-        ctx.game.game_pid_count = 1;
-        ctx.power.fg_away_active = true;
-        ctx.power.fg_away_timer = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64
-            - 31;
-
-        let f = tmp_file("bgapps_away_old", "tw.nekomimi.nekogram 999999 10354\n");
+        let f = tmp_file("bgapps_cleared", "tw.nekomimi.nekogram 999999 10354\n");
         handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
         assert_eq!(ctx.game.game_pid_count, 0);
         assert!(ctx.game.gamestart.is_none());
     }
 
-    // Away only briefly (floating window still covering the game): the
-    // alive tracked PID is still resurrected inside the grace window.
+    // Snapshot omission while the game is still the focused task:
+    // the close branch must not clear gamestart.
     #[test]
-    fn away_within_grace_alive_pid_still_resurrects() {
-        let pid = std::process::id() as i32;
-        let cmdline = std::fs::read("/proc/self/cmdline").unwrap_or_default();
-        let proc_name = std::str::from_utf8(cmdline.split(|&b| b == 0).next().unwrap_or(&[]))
-            .unwrap_or("")
-            .to_string();
-        assert!(!proc_name.is_empty());
-
+    fn snapshot_drop_while_focused_keeps_game() {
         let mut ctx = ctx_with_game();
-        ctx.game.gamestart = Some(proc_name.clone());
-        ctx.game.game_pids[0] = pid;
+        ctx.game.game_pids[0] = std::process::id() as i32;
         ctx.game.game_pid_count = 1;
-        ctx.power.fg_away_active = true;
-        ctx.power.fg_away_timer = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64
-            - 10;
+        let fb = b"com.test.game";
+        ctx.current_system_cache.focused_app[..fb.len()].copy_from_slice(fb);
 
-        let f = tmp_file("bgapps_away_recent", "tw.nekomimi.nekogram 999999 10354\n");
+        let f = tmp_file("bgapps_focused", "tw.nekomimi.nekogram 999999 10354\n");
         handle_background_apps_event_at(&mut ctx, f.to_str().unwrap());
-        assert_eq!(ctx.game.game_pid_count, 1);
-        assert_eq!(ctx.game.game_pids[0], pid);
-        assert_eq!(ctx.game.gamestart.as_deref(), Some(proc_name.as_str()));
+        assert_eq!(ctx.game.gamestart.as_deref(), Some("com.test.game"));
     }
 
     // Real exit: background_apps drops the game and the tracked PID is gone ->
