@@ -70,24 +70,65 @@ fn refresh_zen(why: &str) {
     }
 }
 
-// BatteryPropertiesRegistrar.getProperty(id).
-// Reply after transact() strips the status header: result(int32) + [presence(int32)] + int64 + string8.
-// Newer AIDL writes presence before the parcelable out, older AIDL does not -> try both.
+// BatteryPropertiesRegistrar.getProperty(id) word layout after
+// transact() strips the exception header:
+//   [result][presence][lo][hi][string8 len]   API 35+ (BatteryProperty
+//                                              gained a String field)
+//   [result][presence][lo][hi]                API 29-34
+// result 0 = OK; presence 1 = out parcelable present. The value is the
+// int64 (lo,hi); Long.MIN_VALUE is the "property unavailable" sentinel.
+fn parse_bat_words(w: &[i32]) -> Option<i64> {
+    if w.first().copied() != Some(0) {
+        return None;
+    }
+    let (lo, hi) = if w.get(1).copied() == Some(1) {
+        (*w.get(2)?, w.get(3).copied().unwrap_or(0))
+    } else {
+        (*w.get(1)?, w.get(2).copied().unwrap_or(0))
+    };
+    let v = ((hi as i64) << 32) | (lo as u32 as i64);
+    if v == i64::MIN {
+        None
+    } else {
+        Some(v)
+    }
+}
+
 fn bat_prop(id: i32) -> Option<i32> {
     let binder = SVC_BATPROP.get()?.as_ref()?;
     let mut reply = rbinder::transact("batteryproperties", binder, codes().bat_prop, |p| {
         let _ = p.write_i32(id);
     })?;
-    let mut w = [0i32; 5];
-    for k in 0..5 {
-        w[k] = reply.read_i32().ok()?;
+    let mut w = Vec::new();
+    while w.len() < 8 {
+        match reply.read_i32() {
+            Ok(v) => w.push(v),
+            Err(_) => break,
+        }
     }
-    if w[0] != 0 { return None; } // w[0] = getProperty result, 0 = OK
-    // [1]=presence [2]=lo [3]=hi [4]=string8 length (-1 = null)
-    if w[1] == 1 && w[3] == 0 { return Some(w[2]); }
-    // old layout without presence: [1]=lo [2]=hi [3]=string8 length
-    if w[2] == 0 { return Some(w[1]); }
-    None
+    i32::try_from(parse_bat_words(&w)?).ok()
+}
+
+/// sysfs fallback for ROMs where getProperty is unusable: the kernel
+/// capacity/status nodes exist on every Android version.
+fn battery_level_sysfs() -> Option<i32> {
+    std::fs::read_to_string("/sys/class/power_supply/battery/capacity")
+        .ok()?
+        .trim()
+        .parse::<i32>()
+        .ok()
+        .filter(|v| (0..=100).contains(v))
+}
+
+fn battery_charging_sysfs() -> Option<bool> {
+    match std::fs::read_to_string("/sys/class/power_supply/battery/status")
+        .ok()?
+        .trim()
+    {
+        "Charging" | "Full" => Some(true),
+        "Discharging" | "Not charging" => Some(false),
+        _ => None,
+    }
 }
 
 // getProperty(BATTERY_PROPERTY_CAPACITY) -> 0..100
@@ -111,8 +152,8 @@ fn battery_charging() -> Option<bool> {
 }
 
 fn refresh_battery(why: &str) {
-    let lvl = battery_level();
-    let chg = battery_charging();
+    let lvl = battery_level().or_else(battery_level_sysfs);
+    let chg = battery_charging().or_else(battery_charging_sysfs);
     if lvl.is_none() && chg.is_none() { return; } // service missing, do not overwrite with unknown
     sys_update(why, |s| {
         if let Some(l) = lvl { s.battery_level = l; }
@@ -237,7 +278,7 @@ pub(crate) fn init_status() {
 // Scans the parcel words as f32 looking for a plausible refresh rate (20-300 Hz).
 // Other int fields (width, height, density, displayId) reinterpreted as f32 won't
 // land in that range, so this mostly isolates refreshRate from the DisplayInfo parcel.
-fn display_info_refresh_rate() -> Option<i32> {
+fn display_info_bytes() -> Option<Vec<u8>> {
     let code = codes().get_display_info;
     if code == 0 { return None; }
     let binder = rbinder::service("display")?;
@@ -255,7 +296,10 @@ fn display_info_refresh_rate() -> Option<i32> {
             Err(_) => break,
         }
     }
+    Some(bytes)
+}
 
+fn scan_first_refresh_rate(bytes: &[u8]) -> Option<i32> {
     for chunk in bytes.chunks_exact(4) {
         let bits = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let f = f32::from_bits(bits);
@@ -264,6 +308,33 @@ fn display_info_refresh_rate() -> Option<i32> {
         }
     }
     None
+}
+
+fn display_info_refresh_rate() -> Option<i32> {
+    scan_first_refresh_rate(&display_info_bytes()?)
+}
+
+/// Supported-mode rates from a DisplayInfo parcel. The parcel carries
+/// `supportedModes` ([len][id,w,h,rate]...) on every API level, unlike
+/// the SurfaceFlinger dump which only enumerates modes on API 31+.
+/// Scan for exact common panel rates; the caller sanity-gates on the
+/// result containing the currently active rate.
+fn display_mode_rates_from_bytes(bytes: &[u8]) -> Vec<i32> {
+    const RATES: [i32; 10] = [24, 30, 48, 60, 90, 120, 144, 165, 240, 300];
+    let mut out: Vec<i32> = Vec::new();
+    for chunk in bytes.chunks_exact(4) {
+        let bits = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        let f = f32::from_bits(bits);
+        if !f.is_finite() {
+            continue;
+        }
+        let r = f.round() as i32;
+        if (f - r as f32).abs() < 0.01 && RATES.contains(&r) && !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    out.sort_unstable();
+    out
 }
 
 fn refresh_rates(why: &str) {
@@ -364,7 +435,28 @@ fn dump_refresh_rate_modes() {
         warn!("rr_modes: SurfaceFlinger AIBinder_dump failed");
         return;
     };
-    let modes = parse_sf_rr_modes(&sf_out);
+    let mut modes = parse_sf_rr_modes(&sf_out);
+    if modes.is_empty() {
+        // API <=30: the framework SF dump carries no mode list (only
+        // activeConfig + the vendor HWC debug blob). The DisplayInfo
+        // parcel does carry supportedModes on every level — extract
+        // rates from it, gated on containing the active rate so a
+        // coincidental float match cannot fabricate a mode list.
+        if let Some(bytes) = display_info_bytes() {
+            let active = scan_first_refresh_rate(&bytes);
+            let rates = display_mode_rates_from_bytes(&bytes);
+            if let Some(active) = active {
+                if rates.contains(&active) {
+                    modes = rates
+                        .iter()
+                        .enumerate()
+                        .map(|(i, hz)| (i as i32, *hz))
+                        .collect();
+                    info!("rr_modes: modes recovered from DisplayInfo parcel count={}", modes.len());
+                }
+            }
+        }
+    }
     if modes.is_empty() {
         warn!("rr_modes: no display modes found in SurfaceFlinger dump");
         return;
@@ -390,6 +482,41 @@ fn dump_refresh_rate_modes() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bat_words_new_layout_with_string() {
+        // API 35+: [result][presence][lo][hi][string8 len]
+        assert_eq!(parse_bat_words(&[0, 1, 87, 0, -1]), Some(87));
+        assert_eq!(parse_bat_words(&[0, 1, 2, 0, -1]), Some(2));
+    }
+
+    #[test]
+    fn bat_words_old_layout_without_string() {
+        // API 29-34: [result][presence][lo][hi] (the A13-below bug:
+        // a fixed 5-word read made this always None)
+        assert_eq!(parse_bat_words(&[0, 1, 42, 0]), Some(42));
+        assert_eq!(parse_bat_words(&[0, 1, 5, 0]), Some(5));
+    }
+
+    #[test]
+    fn bat_words_sentinel_and_errors() {
+        // Long.MIN_VALUE = property unavailable
+        assert_eq!(parse_bat_words(&[0, 1, 0, i32::MIN, -1]), None);
+        // non-zero result = failure
+        assert_eq!(parse_bat_words(&[1, 1, 87, 0]), None);
+        assert_eq!(parse_bat_words(&[]), None);
+        assert_eq!(parse_bat_words(&[0]), None);
+    }
+
+    #[test]
+    fn display_mode_rates_whitelist_and_dedup() {
+        let mut bytes = Vec::new();
+        for f in [60.0f32, 120.0, 420.0, 90.0, 60.0, 2.625] {
+            bytes.extend_from_slice(&f.to_ne_bytes());
+        }
+        // density-like and dpi-like floats are not panel rates
+        assert_eq!(display_mode_rates_from_bytes(&bytes), vec![60, 90, 120]);
+    }
 
     #[test]
     fn parses_sf_display_modes_and_sorts_by_hz() {
