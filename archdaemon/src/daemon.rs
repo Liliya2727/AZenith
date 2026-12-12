@@ -462,6 +462,18 @@ pub fn main_daemon() -> c_int {
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap_or_default()
                         .as_secs() as i64;
+                    // Recents-clear must close promptly even with the
+                    // pref on: the 30s timeout is only the maximum
+                    // background allowance. The inotify path on
+                    // background_apps is primary; this loop recheck
+                    // (from 5s away, timer untouched so expiry math
+                    // stays exact) covers a missed event.
+                    if now - ctx.power.fg_away_timer >= 5 && now - ctx.power.fg_away_timer < 30 {
+                        crate::bypass::handle_background_apps_event(&mut ctx);
+                        if ctx.game.gamestart.is_none() {
+                            ctx.need_profile_checkup = true;
+                        }
+                    }
                     if now - ctx.power.fg_away_timer >= 30 {
                         log_info!("profile", "app timeout expired pkg={} action={}",
                             ctx.game.active_app_name.as_deref().unwrap_or(gs),
