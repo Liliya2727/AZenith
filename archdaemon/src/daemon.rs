@@ -438,7 +438,26 @@ pub fn main_daemon() -> c_int {
                     if dropforeground_enabled {
                         log_debug!("profile", "game left foreground pkg={} action=app_timeout_start timeout=30s", gs);
                     }
-                } else if dropforeground_enabled {
+                } else if !dropforeground_enabled {
+                    // The pid tracker's grace window (bypass/events.rs)
+                    // is only evaluated when background_apps changes —
+                    // which may not happen for minutes while the user
+                    // sits in one app. Re-run the check from the loop
+                    // once past grace, then re-arm 5s later if the game
+                    // is still in the snapshot (truly not clear yet).
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    if now - ctx.power.fg_away_timer >= 30 {
+                        crate::bypass::handle_background_apps_event(&mut ctx);
+                        if ctx.game.gamestart.is_none() {
+                            ctx.need_profile_checkup = true;
+                        } else {
+                            ctx.power.fg_away_timer = now - 25;
+                        }
+                    }
+                } else {
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap_or_default()
