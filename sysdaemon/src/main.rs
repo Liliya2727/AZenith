@@ -17,8 +17,7 @@
 // Companion to the service daemon: observes apps over binder only.
 // It only observes and publishes:
 //
-//   <cfg>/app_status      focused app (package/pid/uid) + screen/battery/zen state
-//   <cfg>/background_apps recently used user apps + their live pids
+//   <cfg>/API/system_status  focused app (first line) + screen/battery/zen state
 //
 //   <cfg>/binder_companion.lock instance lock (archdaemon detects us through it)
 //   <cfg>/sysmon.log      log, crash information, bounded in size (rotated)
@@ -34,7 +33,7 @@
 //   procs     /proc scan (process table + initial foreground guess)
 //   observer  IProcessObserver callbacks -> event channel -> worker
 //   status    screen/battery saver/zen mode/battery level & charging
-//   state     the monitor state + atomic publishing of app_status/background_apps
+//   state     the monitor state + atomic publishing of system_status
 mod codes;
 mod dex;
 mod focused;
@@ -128,10 +127,9 @@ core::arch::global_asm!(
 
 /// Configuration directory of the module.
 pub(crate) const CFG_DIR: &str = "/data/adb/.config/AZenith";
-/// Focused app + system status.
-pub(crate) const STATUS_FILE: &str = "/data/adb/.config/AZenith/app_status";
-/// Recently used user apps and their pids.
-pub(crate) const BACKGROUND_FILE: &str = "/data/adb/.config/AZenith/background_apps";
+/// Focused app (first line) + system status, published under API/ for
+/// archdaemon and the manager app.
+pub(crate) const STATUS_FILE: &str = "/data/adb/.config/AZenith/API/system_status";
 /// Instance lock, shared with archdaemon's liveness probe/watcher.
 pub(crate) const LOCK_FILE: &str = "/data/adb/.config/AZenith/binder_companion.lock";
 
@@ -144,7 +142,7 @@ fn main() {
         log::clear_logs();
         return;
     }
-    // Self test: print the app_name that would be written to app_status.
+    // Self test: print the app_name that would be written to system_status.
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--label") {
         let Some(pkg) = args.get(i + 1) else {
@@ -302,7 +300,7 @@ fn main() {
 
     // The rsbinder thread pool was started by rbinder::init() above.
     init_status(); // display callback + screen/saver/zen/battery
-    seed();        // process table + initial app_status/background_apps
+    seed();        // process table + initial system_status/gameinfo
     focused::start(); // correct a foreground callback missed by AMS
     info!("ready, waiting for callbacks from AMS");
     let _ = rsbinder::ProcessState::join_thread_pool();

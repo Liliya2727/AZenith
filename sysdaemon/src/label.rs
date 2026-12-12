@@ -60,7 +60,7 @@ pub(crate) fn apk_label(pkg: &str) -> Option<String> {
 }
 
 fn clean(s: &str) -> Option<String> {
-    // app_status is line based: a label with a newline would corrupt the file.
+    // system_status is line based: a label with a newline would corrupt the file.
     let s: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

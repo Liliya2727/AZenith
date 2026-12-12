@@ -19,7 +19,7 @@
 // gives the launcher foreground activities, the app itself never leaves the
 // foreground state in AMS, and when the gesture is released no new callback
 // for the app arrives. The last event we saw is then the launcher, so
-// app_status stays on it until the user switches apps again.
+// system_status stays on it until the user switches apps again.
 //
 // The focused root task is the authority on what is actually on screen, so it
 // is polled lightly and used to correct the state when the callbacks missed a

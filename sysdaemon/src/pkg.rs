@@ -73,7 +73,7 @@ pub(crate) fn label_of(pkg: &str) -> String {
     label
 }
 
-/// app_status is line based, so a label must stay on one line.
+/// system_status is line based, so a label must stay on one line.
 fn sanitize(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     s.split_whitespace().collect::<Vec<_>>().join(" ")

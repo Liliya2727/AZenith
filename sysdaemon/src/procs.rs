@@ -36,7 +36,7 @@ pub(crate) struct AppProc {
 /// The same helper is used for the names that come from AMS (onProcessStarted)
 /// and for the ones read from /proc, so both sources always agree on the
 /// package of a pid. A process name with a suffix (":push", ":service") would
-/// otherwise show up as a second, bogus app in app_status/background_apps.
+/// otherwise show up as a second, bogus app in system_status/background_apps.
 pub(crate) fn base_pkg(name: &str) -> Option<String> {
     let name = name.trim();
     if name.is_empty() || name.contains('/') { return None; }

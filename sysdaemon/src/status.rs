@@ -31,7 +31,7 @@ const RR_MODES_MAX: usize = 32;
 // Binder query cycle interval for zen/saver/battery (pure transact, no fork).
 // 500ms: the values change rarely (zen mode, battery saver) and the battery
 // level moves in steps of 1%, but the module reacts on them, so a short cycle
-// keeps app_status in sync. Each transact takes tens of microseconds.
+// keeps system_status in sync. Each transact takes tens of microseconds.
 // Android has no push event for these three values; see the note in
 // watch_status().
 const STATUS_POLL: Duration = Duration::from_millis(500);

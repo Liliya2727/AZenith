@@ -12,11 +12,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
-// ---------------- app monitor state + publishing (app_status / background_apps) ----------------
+// ---------------- app monitor state + publishing (system_status) ----------------
 //
 // The daemon has no profile logic any more, it only observes:
-//   * app_status      -> focused app + screen/saver/zen/battery state
-//   * background_apps -> recently used user apps and their live pids
+//   * system_status -> focused app (first line) + screen/saver/zen/battery state
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -26,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use crate::log::{debug, error, info};
 use crate::pkg::label_of;
-use crate::{BACKGROUND_FILE, STATUS_FILE};
+use crate::STATUS_FILE;
 
 /// How many packages are kept in the "recently used" list.
 pub(crate) const MAX_RECENT: usize = 30;
@@ -86,18 +85,17 @@ pub(crate) struct St {
     pending_close: BTreeMap<String, Instant>,
     /// package -> last seen (pid, uid). Only used during the main-process
     /// death grace: an auxiliary process alone must never keep a game in
-    /// background_apps (archdaemon uses that pid to latch performance).
+    /// the published status (kept for the task parser).
     apps: BTreeMap<String, (i32, i32)>,
     /// Last time each pid / package was actually confirmed alive. Used only
     /// for bounded pruning; neither map is part of the published output.
     proc_seen: BTreeMap<i32, Instant>,
     app_seen: BTreeMap<String, Instant>,
     /// true once the task manager returned its task list; from then on the
-    /// task list, not process death, decides what leaves background_apps.
+    /// task list, not process death, decides what leaves the recent list.
     recents_seen: bool,
     sys: SysStat,
     last_status: String,
-    last_background: String,
     /// Active game session (Encore-style single pid): the foreground pid
     /// that triggered gameinfo. Set when a gamelist package comes to the
     /// foreground, cleared only when that exact pid dies or the
@@ -123,7 +121,6 @@ static ST: LazyLock<Mutex<St>> = LazyLock::new(|| {
         recents_seen: false,
         sys: SysStat::default(),
         last_status: String::new(),
-        last_background: String::new(),
         session: None,
         session_away_since: None,
         session_dirty: true,
@@ -400,7 +397,7 @@ fn write_gameinfo(session: &Option<(String, i32, i32)>) {
 
 /// Publish a pending session change to gameinfo. Called after the state
 /// lock is dropped and before publish(), so archdaemon's checkup —
-/// triggered by the app_status write — reads a consistent pair.
+/// triggered by the system_status write — reads a consistent pair.
 fn flush_session_gameinfo() {
     let session = {
         let mut s = st();
@@ -541,6 +538,7 @@ impl Snapshot {
         )
     }
 
+    #[allow(dead_code)]
     fn background(&self) -> String {
         // Only the apps the user has opened recently, with the pids that are
         // still alive. Every running app is NOT listed here.
@@ -605,8 +603,8 @@ impl Snapshot {
     }
 }
 
-/// Publish both files. The content is only written when it actually changed, so
-/// an idle daemon does not touch the disk.
+/// Publish system_status. The content is only written when it actually
+/// changed, so an idle daemon does not touch the disk.
 pub(crate) fn publish(why: &str) {
     let snap = Snapshot::take();
     // The label lookup is a synchronous call to system_server, it must not be
@@ -625,24 +623,14 @@ pub(crate) fn publish(why: &str) {
         return;
     }
     let status = snap.status(&name);
-    let background = snap.background();
     if status != s.last_status {
         if write_atomic(STATUS_FILE, &status) {
-            mirror_to_app_api("app_status", &status);
+            mirror_to_app_api("system_status", &status);
             s.last_status = status;
-            debug!("app_status updated ({why})");
+            debug!("system_status updated ({why})");
         }
     } else {
-        debug!("app_status unchanged ({why})");
-    }
-    if background != s.last_background {
-        let lines = background.lines().count();
-        if write_atomic(BACKGROUND_FILE, &background) {
-            s.last_background = background;
-            info!("background_apps updated ({why}): {lines} lines");
-        }
-    } else {
-        debug!("background_apps unchanged ({why})");
+        debug!("system_status unchanged ({why})");
     }
 }
 
@@ -971,6 +959,11 @@ pub(crate) fn seed() {
         s.session_dirty = true;
         info!("process table seeded with {} app processes", apps.len());
     }
+    // Legacy outputs from before the system_status rename: no reader
+    // remains for either file, delete them so they cannot be mistaken
+    // for current state.
+    let _ = fs::remove_file("/data/adb/.config/AZenith/system_status");
+    let _ = fs::remove_file("/data/adb/.config/AZenith/background_apps");
     flush_session_gameinfo();
     publish("startup");
 }
@@ -1009,7 +1002,6 @@ mod tests {
             recents_seen: false,
             sys: SysStat::default(),
             last_status: String::new(),
-            last_background: String::new(),
             session: None,
             session_away_since: None,
             session_dirty: false,
