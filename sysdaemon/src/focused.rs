@@ -143,6 +143,7 @@ pub(crate) fn start() {
         let mut last_scan: Option<Instant> = None;
         loop {
             thread::sleep(POLL);
+            crate::state::check_session_timeout();
             // With the screen off the focused task can be the launcher behind
             // the keyguard; the last app the user was in is the useful value
             // (the game profile logic relies on it).

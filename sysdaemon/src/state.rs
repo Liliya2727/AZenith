@@ -98,6 +98,16 @@ pub(crate) struct St {
     sys: SysStat,
     last_status: String,
     last_background: String,
+    /// Active game session (Encore-style single pid): the foreground pid
+    /// that triggered gameinfo. Set when a gamelist package comes to the
+    /// foreground, cleared only when that exact pid dies or the
+    /// drop_foreground timeout expires. Auxiliary processes never
+    /// extend it.
+    session: Option<(String, i32, i32)>,
+    /// when the session package last left the foreground (timeout basis)
+    session_away_since: Option<Instant>,
+    /// session changed since the last gameinfo flush
+    session_dirty: bool,
 }
 
 static ST: LazyLock<Mutex<St>> = LazyLock::new(|| {
@@ -114,6 +124,9 @@ static ST: LazyLock<Mutex<St>> = LazyLock::new(|| {
         sys: SysStat::default(),
         last_status: String::new(),
         last_background: String::new(),
+        session: None,
+        session_away_since: None,
+        session_dirty: true,
     })
 });
 
@@ -351,6 +364,119 @@ pub(crate) fn mirror_to_app_api(filename: &str, data: &str) {
     }
 }
 
+const GAMEINFO_PATH: &str = "/data/adb/.config/AZenith/API/gameinfo";
+const GAMELIST_PATH: &str = "/data/adb/.config/AZenith/gamelist/azenithApplist.json";
+/// How long a session package may stay out of the foreground before the
+/// drop_foreground timeout clears it (mirrors archdaemon's former limit).
+const SESSION_AWAY_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn gameinfo_time_str() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+    if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {
+        return "00:00:00".to_string();
+    }
+    let mut buf = [0u8; 16];
+    let fmt = std::ffi::CString::new("%H:%M:%S").unwrap();
+    unsafe {
+        libc::strftime(buf.as_mut_ptr(), buf.len(), fmt.as_ptr(), &mut tm as *mut libc::tm);
+    }
+    unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
+}
+
+/// Write the session pid (or NULL) to gameinfo + the app mirror, in the
+/// exact format archdaemon has always published.
+fn write_gameinfo(session: &Option<(String, i32, i32)>) {
+    let line = match session {
+        Some((pkg, pid, uid)) => format!("{pkg} {pid} {uid}\nTime: {}\n", gameinfo_time_str()),
+        None => format!("NULL 0 0\nTime: {}\n", gameinfo_time_str()),
+    };
+    let _ = write_atomic(GAMEINFO_PATH, &line);
+    mirror_to_app_api("gameinfo", &line);
+}
+
+/// Publish a pending session change to gameinfo. Called after the state
+/// lock is dropped and before publish(), so archdaemon's checkup —
+/// triggered by the app_status write — reads a consistent pair.
+fn flush_session_gameinfo() {
+    let session = {
+        let mut s = st();
+        if !s.session_dirty {
+            return;
+        }
+        s.session_dirty = false;
+        s.session.clone()
+    };
+    write_gameinfo(&session);
+    match &session {
+        Some((pkg, pid, _)) => info!("gameinfo session: {pkg} pid={pid}"),
+        None => info!("gameinfo session: NULL"),
+    }
+}
+
+/// Whether `pkg` is in the manager's gamelist (mtime-cached keys).
+fn is_game_pkg(pkg: &str) -> bool {
+    static CACHE: Mutex<Option<(std::time::SystemTime, Vec<String>)>> = Mutex::new(None);
+    let mtime = fs::metadata(GAMELIST_PATH).and_then(|m| m.modified()).ok();
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = match (&*guard, &mtime) {
+        (Some((t, _)), Some(m)) => t != m,
+        (None, Some(_)) => true,
+        _ => false,
+    };
+    if stale {
+        let pkgs = fs::read_to_string(GAMELIST_PATH)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| v.as_object().map(|o| o.keys().cloned().collect()))
+            .unwrap_or_default();
+        *guard = Some((mtime.unwrap_or(std::time::SystemTime::UNIX_EPOCH), pkgs));
+    }
+    guard
+        .as_ref()
+        .is_some_and(|(_, pkgs)| pkgs.iter().any(|p| p == pkg))
+}
+
+/// Drop an expired background session (drop_foreground=true only).
+/// With the pref off the session is held until its pid dies — user
+/// clearing the task from recents kills that pid and lands here via
+/// remove_proc instead.
+pub(crate) fn check_session_timeout() {
+    let away = {
+        let s = st();
+        match (&s.session, s.session_away_since) {
+            (Some(_), Some(t)) => Some(t.elapsed()),
+            _ => None,
+        }
+    };
+    let Some(elapsed) = away else { return };
+    if elapsed < SESSION_AWAY_TIMEOUT {
+        return;
+    }
+    if !archconfig::load().drop_foreground {
+        return;
+    }
+    let cleared = {
+        let mut s = st();
+        let hit = s.session.is_some()
+            && s.session_away_since
+                .is_some_and(|t| t.elapsed() >= SESSION_AWAY_TIMEOUT);
+        if hit {
+            s.session = None;
+            s.session_away_since = None;
+            s.session_dirty = true;
+        }
+        hit
+    };
+    if cleared {
+        info!("game session timed out (drop_foreground), clearing gameinfo");
+        flush_session_gameinfo();
+    }
+}
+
 /// A consistent snapshot of the state: the focused app, the recent list, the
 /// process table and the system state all belong to the same moment.
 ///
@@ -566,7 +692,22 @@ pub(crate) fn set_focused(pkg: &str, pid: i32, uid: i32, why: &str) {
         s.main_pids.insert(pid);
         s.pending_close.remove(&pkg);
         note_app(&mut s, &pkg, pid, uid);
+        // Session latch (Encore-style): a gamelist package in the
+        // foreground pins its pid as the single active session pid.
+        if is_game_pkg(&pkg) {
+            let sess = (pkg.clone(), pid, uid);
+            if s.session.as_ref() != Some(&sess) {
+                s.session = Some(sess);
+                s.session_dirty = true;
+            }
+            s.session_away_since = None;
+        } else if let Some((sp, _, _)) = &s.session {
+            if *sp != pkg && s.session_away_since.is_none() {
+                s.session_away_since = Some(Instant::now());
+            }
+        }
     }
+    flush_session_gameinfo();
     publish(why);
 }
 
@@ -615,9 +756,14 @@ pub(crate) fn remove_proc(pid: i32, why: &str) {
     let log = {
         let mut s = st();
         let (pkg, was_main, should_publish) = remove_proc_from(&mut s, pid, Instant::now());
-        if !should_publish { return; }
+        if !should_publish {
+            drop(s);
+            flush_session_gameinfo();
+            return;
+        }
         pkg.map(|pkg| (pkg, was_main))
     };
+    flush_session_gameinfo();
     if let Some((pkg, was_main)) = log {
         info!("process died pid={pid} pkg={pkg} main={was_main}");
     }
@@ -629,6 +775,14 @@ fn remove_proc_from(s: &mut St, pid: i32, now: Instant) -> (Option<String>, bool
     let removed = s.procs.remove(&pid).map(|(p, _)| p);
     s.proc_seen.remove(&pid);
     let was_main = s.main_pids.remove(&pid);
+    // Session end is pid-exact (Encore onProcessDied semantics): when
+    // the session pid dies the session ends even if sibling processes
+    // of the same package stay alive.
+    if matches!(&s.session, Some((_, spid, _)) if *spid == pid) {
+        s.session = None;
+        s.session_away_since = None;
+        s.session_dirty = true;
+    }
     if let Some(ref pkg) = removed {
         // The UI process is gone. Auxiliary processes may keep running, but an
         // app without its main process has no window left, so close it after a
@@ -809,8 +963,15 @@ pub(crate) fn seed() {
                 }
             }
         }
+        if let Some((p, pid, uid)) = s.focused.clone() {
+            if is_game_pkg(&p) {
+                s.session = Some((p, pid, uid));
+            }
+        }
+        s.session_dirty = true;
         info!("process table seeded with {} app processes", apps.len());
     }
+    flush_session_gameinfo();
     publish("startup");
 }
 
@@ -849,6 +1010,9 @@ mod tests {
             sys: SysStat::default(),
             last_status: String::new(),
             last_background: String::new(),
+            session: None,
+            session_away_since: None,
+            session_dirty: false,
         }
     }
 
@@ -1037,6 +1201,25 @@ mod tests {
             t0 + MAIN_DEATH_GRACE + Duration::from_millis(1)
         ));
         assert!(!s.recent.contains(&"com.game".to_string()));
+    }
+
+    #[test]
+    fn session_pid_death_clears_despite_sibling_alive() {
+        let mut s = st(None, &["com.game"], &[(1, "com.game"), (2, "com.game")]);
+        s.main_pids.remove(&1);
+        s.session = Some(("com.game".to_string(), 2, 10002));
+        remove_proc_from(&mut s, 2, Instant::now());
+        assert!(s.session.is_none());
+        assert!(s.procs.contains_key(&1));
+    }
+
+    #[test]
+    fn sibling_death_keeps_session() {
+        let mut s = st(None, &["com.game"], &[(1, "com.game"), (2, "com.game")]);
+        s.main_pids.remove(&1);
+        s.session = Some(("com.game".to_string(), 2, 10002));
+        remove_proc_from(&mut s, 1, Instant::now());
+        assert_eq!(s.session, Some(("com.game".to_string(), 2, 10002)));
     }
 
     #[test]

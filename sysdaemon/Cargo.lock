@@ -106,6 +106,7 @@ dependencies = [
  "aya",
  "libc",
  "rsbinder",
+ "serde_json",
  "signal-hook",
 ]
 
