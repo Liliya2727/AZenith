@@ -422,47 +422,48 @@ pub fn main_daemon() -> c_int {
         if let Some(gs) = gs_clone.as_deref() {
             let dropforeground_enabled = ctx.config.drop_foreground;
 
-            if dropforeground_enabled {
-                let is_focused = ctx.current_system_cache.focused_app_str() == gs;
-                if !is_focused {
-                    if !ctx.power.fg_away_active {
-                        ctx.power.fg_away_timer = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs() as i64;
-                        ctx.power.fg_away_active = true;
+            // Track how long the game has been out of the foreground
+            // unconditionally: the pid tracker in bypass/events.rs uses
+            // the same window as its grace period for resurrecting alive
+            // tracked pids (floating-window flap protection). Only the
+            // expiry action stays gated on the drop_foreground pref.
+            let is_focused = ctx.current_system_cache.focused_app_str() == gs;
+            if !is_focused {
+                if !ctx.power.fg_away_active {
+                    ctx.power.fg_away_timer = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    ctx.power.fg_away_active = true;
+                    if dropforeground_enabled {
                         log_debug!("profile", "game left foreground pkg={} action=app_timeout_start timeout=30s", gs);
-                    } else {
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs() as i64;
-                        if now - ctx.power.fg_away_timer >= 30 {
-                            log_info!("profile", "app timeout expired pkg={} action={}",
-                                ctx.game.active_app_name.as_deref().unwrap_or(gs),
-                                if is_manual_mode { "clear_active_app" } else { "clear_active_app_drop_to_balanced" });
-                            ctx.power.fg_away_active = false;
-                            ctx.power.fg_away_timer = 0;
-                            ctx.render.manual_sidepanel_shown = false;
-                            restore_resolution_target(&mut ctx, gs);
-                            ctx.game.gamestart = None;
-                            ctx.game.active_app_name = None;
-                            ctx.game.prelaunched_pkg = None;
-                            ctx.game.prelaunch_until_ms = 0;
-                            ctx.need_profile_checkup = true;
-                            update_game_info(&ctx);
-                        }
                     }
-                } else if ctx.power.fg_away_active {
-                    ctx.power.fg_away_active = false;
-                    ctx.power.fg_away_timer = 0;
+                } else if dropforeground_enabled {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs() as i64;
+                    if now - ctx.power.fg_away_timer >= 30 {
+                        log_info!("profile", "app timeout expired pkg={} action={}",
+                            ctx.game.active_app_name.as_deref().unwrap_or(gs),
+                            if is_manual_mode { "clear_active_app" } else { "clear_active_app_drop_to_balanced" });
+                        ctx.power.fg_away_active = false;
+                        ctx.power.fg_away_timer = 0;
+                        ctx.render.manual_sidepanel_shown = false;
+                        restore_resolution_target(&mut ctx, gs);
+                        ctx.game.gamestart = None;
+                        ctx.game.active_app_name = None;
+                        ctx.game.prelaunched_pkg = None;
+                        ctx.game.prelaunch_until_ms = 0;
+                        ctx.need_profile_checkup = true;
+                        update_game_info(&ctx);
+                    }
                 }
             } else if ctx.power.fg_away_active {
                 ctx.power.fg_away_active = false;
                 ctx.power.fg_away_timer = 0;
             }
         }
-
         handle_dynamic_bypass(&mut ctx);
 
         if ctx.is_initialize_complete
