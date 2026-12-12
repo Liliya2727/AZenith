@@ -509,7 +509,12 @@ pub fn expose_telemetry_access() {
         "cur_freq", "max_freq", "min_freq", "load", "utilization",
     ];
 
-    fileops::create_dir_all_best_effort("/data/data/zx.azenith/API");
+    // Never create the app data dir as root: if the manager APK is not
+    // installed yet, a root-owned /data/data/zx.azenith survives install
+    // on some ROMs and the app can no longer write its own data dir.
+    if std::path::Path::new("/data/data/zx.azenith").exists() {
+        fileops::create_dir_all_best_effort("/data/data/zx.azenith/API");
+    }
     fileops::create_dir_all_best_effort("/data/adb/.config/AZenith/API");
     archconfig::sync_mirror();
     let mirror_pairs = [
