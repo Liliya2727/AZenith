@@ -2901,24 +2901,53 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val outDir = "/sdcard/Movies/AZenith"
                 val outPath = "$outDir/AZenith_Rec_$ts.mp4"
-                val logPath = "/data/local/tmp/azenith_screenrec/rec.log"
+                val tmpDir = "/data/local/tmp/azenith_screenrec"
+                val logPath = "$tmpDir/rec.log"
+                val pidPath = "$tmpDir/rec.pid"
+                val runSh = "$tmpDir/run.sh"
 
-                Shell.cmd("mkdir -p '$outDir'").exec()
-
-                val launchCmd = "app_process64 -Djava.class.path='$tmpDex' /system/bin " +
-                    "zx.azenith.screenrec.ScreenRecMain '$tmpSo' '$outPath' $recW $recH $bitrate $fps " +
-                    ">'$logPath' 2>&1 </dev/null & echo \$!"
-
-                // Prefer shell UID 2000 for framework package/attribution checks, fallback to root.
-                val launchRes = Shell.cmd("su 2000 -c \"$launchCmd\"").exec()
-                var pid = launchRes.out.lastOrNull()?.trim()?.toIntOrNull() ?: -1
-                if (pid <= 0) {
-                    val rootRes = Shell.cmd(launchCmd).exec()
-                    pid = rootRes.out.lastOrNull()?.trim()?.toIntOrNull() ?: -1
+                val scriptContent = buildString {
+                    appendLine("#!/system/bin/sh")
+                    appendLine("echo \$\$ > '$pidPath'")
+                    appendLine("export CLASSPATH='$tmpDex'")
+                    appendLine(
+                        "exec /system/bin/app_process64 /system/bin " +
+                            "zx.azenith.screenrec.ScreenRecMain '$tmpSo' '$outPath' $recW $recH $bitrate $fps"
+                    )
                 }
 
-                delay(350L)
-                val alive = pid > 0 && Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess
+                Shell.cmd(
+                    "mkdir -p '$outDir'",
+                    "rm -f '$pidPath' '$logPath'",
+                    "touch '$logPath'",
+                    "chmod 0666 '$logPath'",
+                    "cat <<'AZEOF' > '$runSh'\n${scriptContent}AZEOF",
+                    "chmod 0755 '$runSh'",
+                    "chown 2000:2000 '$runSh' '$logPath'"
+                ).exec()
+
+                // Prefer shell UID 2000 for framework package/attribution checks, fallback to root.
+                Shell.cmd(
+                    "su 2000 -c \"setsid /system/bin/sh '$runSh' >>'$logPath' 2>&1 </dev/null &\" >>'$logPath' 2>&1"
+                ).exec()
+
+                delay(300L)
+                var pid = Shell.cmd("cat '$pidPath' 2>/dev/null").exec()
+                    .out.firstOrNull()?.trim()?.toIntOrNull() ?: -1
+                var alive = pid > 0 && Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess
+
+                if (!alive) {
+                    Shell.cmd(
+                        "rm -f '$pidPath'",
+                        "echo '--- fallback to root ---' >>'$logPath'",
+                        "setsid /system/bin/sh '$runSh' >>'$logPath' 2>&1 </dev/null &"
+                    ).exec()
+                    delay(350L)
+                    pid = Shell.cmd("cat '$pidPath' 2>/dev/null").exec()
+                        .out.firstOrNull()?.trim()?.toIntOrNull() ?: -1
+                    alive = pid > 0 && Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess
+                }
+
                 if (!alive) {
                     val errHint = Shell.cmd("tail -n 1 '$logPath' 2>/dev/null").exec()
                         .out.firstOrNull()?.take(48).orEmpty()

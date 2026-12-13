@@ -43,6 +43,16 @@ public final class ScreenRecMain {
     private static Class<?> surfaceControlClass;
 
     public static void main(String[] args) {
+        try {
+            runMain(args);
+        } catch (Throwable t) {
+            t.printStackTrace(System.err);
+            System.err.flush();
+            System.exit(6);
+        }
+    }
+
+    private static void runMain(String[] args) {
         if (args.length < 6) {
             System.err.println("Usage: ScreenRecMain <soPath> <outMp4> <width> <height> <bitrate> <fps>");
             System.exit(2);
@@ -56,6 +66,9 @@ public final class ScreenRecMain {
         final int bitrate = Integer.parseInt(args[4]);
         final int fps = Integer.parseInt(args[5]);
 
+        System.err.println("ScreenRecMain: init " + width + "x" + height + " @" + fps + "fps out=" + outMp4);
+        System.err.flush();
+
         try {
             Looper.prepareMainLooper();
         } catch (Throwable ignored) {
@@ -66,16 +79,21 @@ public final class ScreenRecMain {
         Surface surface = nativeCreateSurface(width, height, bitrate, fps);
         if (surface == null) {
             System.err.println("ScreenRecMain: nativeCreateSurface returned null");
+            System.err.flush();
             System.exit(3);
             return;
         }
 
         if (!createMirrorDisplay(width, height, surface)) {
             System.err.println("ScreenRecMain: failed to create mirror display");
+            System.err.flush();
             surface.release();
             System.exit(4);
             return;
         }
+
+        System.err.println("ScreenRecMain: mirror display active, entering drain loop");
+        System.err.flush();
 
         Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
             @Override
@@ -95,6 +113,8 @@ public final class ScreenRecMain {
             }
         }
 
+        System.err.println("ScreenRecMain: finished rc=" + rc);
+        System.err.flush();
         System.exit(rc == 0 ? 0 : 5);
     }
 
