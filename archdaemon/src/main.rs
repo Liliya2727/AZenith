@@ -35,6 +35,7 @@ mod proc;
 mod profiles_bin;
 mod rbinder;
 mod recorder;
+mod screenrec;
 mod shell;
 mod startup;
 mod sysprop;

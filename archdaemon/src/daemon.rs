@@ -78,6 +78,7 @@ pub fn main_daemon() -> c_int {
 
     let mut recorder = crate::recorder::Recorder::new();
     recorder.recover(&ctx);
+    crate::screenrec::recover();
     wait_for_binder_companion(&mut ctx);
 
     // Binder companion lock pipe
@@ -239,6 +240,7 @@ pub fn main_daemon() -> c_int {
         if crate::util::exit_signal() {
             log_info!("daemon", "shutdown signal received, finalizing recorder");
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
+            crate::screenrec::shutdown();
             break;
         }
 
@@ -246,6 +248,7 @@ pub fn main_daemon() -> c_int {
         // profile logic can never starve it. Flushes/stops are driven from
         // here; sampling cadence comes from the 1s poll cap while active.
         recorder.tick(&mut ctx);
+        crate::screenrec::tick();
 
         let real_screen_state = get_screenstate(&ctx.current_system_cache);
 
