@@ -256,10 +256,6 @@ impl Recorder {
         Self { active: None, last_cmd_millis: 0 }
     }
 
-    pub fn is_active(&self) -> bool {
-        self.active.is_some()
-    }
-
     /// Reset record_state to "idle" if the previous daemon left it saying
     /// "recording" (and build the summary from the leftover CSV).
     pub fn recover(&self, _ctx: &DaemonContext) {

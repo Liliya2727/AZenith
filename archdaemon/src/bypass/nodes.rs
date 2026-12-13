@@ -109,6 +109,3 @@ pub const BYPASS_LIST: [BypassNode; 78] = [
     BypassNode { name: "XIAOMI_XM_STOP_HANDLE", path: "/sys/class/xm_power/charger/charger_common/stop_handle_charge", on_val: "1", off_val: "0" },
     BypassNode { name: "XIAOMI_XM_CHARGE_ENABLE", path: "/sys/class/xm_power/charger/charge_interface/charge_enable", on_val: "0", off_val: "1" },
 ];
-
-#[allow(dead_code)]
-pub const BYPASS_LIST_SIZE: usize = BYPASS_LIST.len();

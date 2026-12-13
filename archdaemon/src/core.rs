@@ -17,15 +17,8 @@
 use archconfig::AZenithConfig;
 use std::os::raw::c_int;
 
-pub const MAX_DATA_LENGTH: usize = 2048;
-pub const MAX_COMMAND_LENGTH: usize = 600;
-pub const MAX_OUTPUT_LENGTH: usize = 256;
-pub const MAX_PATH_LENGTH: usize = 256;
-pub const MAX_LINE: usize = 512;
-pub const MAX_PACKAGE: usize = 128;
 pub const MAX_GAME_PIDS: usize = 8;
 
-pub const NOTIFY_TITLE: &str = "AZenith";
 pub const LOG_TAG: &str = "AZenith";
 pub const LOG_TAG_PROFILE: &str = "AZenith_Profiles";
 
@@ -46,15 +39,11 @@ pub const GAMELIST_APP: &str = "/data/data/zx.azenith/API/azenithApplist.json";
 pub const DAEMON_MODES: &str = "/data/adb/.config/AZenith/API/current_modes";
 pub const DAEMON_MODES_APP: &str = "/data/data/zx.azenith/API/current_modes";
 pub const MODULE_PROP: &str = "/data/adb/modules/AZenith/module.prop";
-pub const MODULE_UPDATE: &str = "/data/adb/modules/AZenith/update";
-pub const MODULE_REMOVE: &str = "/data/adb/modules/AZenith/remove";
 pub const BYPASSCHG_CONFIG: &str = "/data/adb/.config/AZenith/bypasschgconfig";
 pub const SYSTEM_STATUS_FILE: &str = "/data/adb/.config/AZenith/API/system_status";
 pub const DAEMON_STATE_FILE: &str = "/data/adb/.config/AZenith/daemon_state";
 pub const BINDER_COMPANION_LOCK_PATH: &str = "/data/adb/.config/AZenith/binder_companion.lock";
 pub const PRELAUNCH_FILE: &str = "/data/adb/.config/AZenith/prelaunch";
-
-pub const AZENITH_PROPERTIES: &str = "persist.sys.azenith";
 
 pub const MY_PATH: &str =
     "/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
@@ -244,14 +233,6 @@ pub struct BypassNode {
     pub path: &'static str,
     pub on_val: &'static str,
     pub off_val: &'static str,
-}
-
-// ---------------------------------------------------------------------------
-// PreloadArgs
-// ---------------------------------------------------------------------------
-#[derive(Debug)]
-pub struct PreloadArgs {
-    pub package: [u8; 256],
 }
 
 // ---------------------------------------------------------------------------
@@ -495,10 +476,6 @@ impl DaemonContext {
     pub fn opts_bypass_charging(&self) -> &str {
         self.opts.field_as_str(&self.opts.bypass_charging)
     }
-
-    pub fn set_opts_field(&mut self, field: &mut [u8], value: &str) {
-        GameConfig::set_field(field, value);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -522,10 +499,6 @@ pub fn init_globals() {
     let _ = BINDER_COMPANION_LOCK_PIPE_READ.set(std::sync::atomic::AtomicI32::new(-1));
     let _ = BINDER_COMPANION_DIED.set(std::sync::atomic::AtomicBool::new(false));
     let _ = CUSTOM_LOG_TAG.set(std::sync::Mutex::new(None));
-}
-
-pub fn game_cache() -> Option<&'static std::sync::RwLock<Vec<GameConfig>>> {
-    G_GAME_CACHE.get()
 }
 
 pub fn game_cache_count() -> i32 {

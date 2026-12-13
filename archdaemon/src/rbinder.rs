@@ -127,40 +127,11 @@ pub(crate) fn transact(
     }
 }
 
-/// Reassemble a reply parcel's remaining payload word by word, mirroring
-/// the old NDK `parcel_words`: read i32s until the parcel runs out (10 MiB
-/// cap), `None` when nothing could be read. Callers scan the bytes for
-/// framework structs whose layout changes per Android version.
-pub(crate) fn parcel_words(reply: &mut Parcel) -> Option<Vec<u8>> {
-    const MAX_BYTES: usize = 10 * 1024 * 1024;
-    let mut out = Vec::new();
-    loop {
-        match reply.read_i32() {
-            Ok(v) => {
-                if out.len() + 4 > MAX_BYTES {
-                    return None;
-                }
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            Err(_) => break,
-        }
-    }
-    (!out.is_empty()).then_some(out)
-}
-
-/// Convenience for the common i32-result transactions.
-#[allow(dead_code)]
-pub(crate) fn call_i32(service_name: &str, binder: &SIBinder, code: TransactionCode) -> Option<i32> {
-    let mut reply = transact(service_name, binder, code, |_| {})?;
-    reply.read_i32().ok()
-}
-
 /// Dump a service by name (the `dumpsys <service> [args]` equivalent),
 /// capturing its text output. `None` when the service/binder is unavailable.
 /// The dump goes to a temp file, not a pipe: a service dump can be far
 /// larger than the 64 KiB pipe buffer, and the dump call only returns once
 /// the writer finishes — reading after the call would deadlock.
-#[allow(dead_code)]
 pub(crate) fn dump_service(name: &str, args: &[&str]) -> Option<String> {
     let binder = service(name)?;
     let proxy = binder.as_proxy()?;

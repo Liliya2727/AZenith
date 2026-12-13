@@ -1,3 +1,17 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::collections::VecDeque;
 use super::android_ffi::Logger;
 use super::constants::*;
@@ -63,14 +77,6 @@ impl PredictiveModel {
         }
     }
 
-    pub fn len(&self) -> usize {
-        self.history.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.history.is_empty()
-    }
-
     /// Called every loop. Feeds a new observation (current features) and the
     /// current temperature, computing the delta against the previous sample.
     pub fn observe(
@@ -118,10 +124,6 @@ impl PredictiveModel {
 
         // Train incrementally on the sample we just completed.
         self.train_on_last();
-    }
-
-    pub fn last_delta(&self) -> Option<f32> {
-        self.history.back().map(|s| s.temp_delta)
     }
 
     fn features(&self, s: &PredictiveSample) -> [f32; 6] {

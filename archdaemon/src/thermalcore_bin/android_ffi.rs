@@ -1,6 +1,19 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::ffi::{ CString, CStr };
 use std::os::raw::{ c_char, c_int, c_uchar };
-use super::constants::PROP_AUDIT_LOGS_ENABLED;
 
 // ============================================================================
 // FFI BINDINGS - Android System Properties and Logging
@@ -28,7 +41,6 @@ unsafe extern "C" {
 pub struct Logger {
     pub tag: CString,
     pub debug_enabled: bool,
-    pub audit_logs_enabled: bool,
 }
 
 impl Logger {
@@ -38,8 +50,7 @@ impl Logger {
             "persist.sys.rynx.thermalcore-debug",
             false
         );
-        let audit_logs_enabled = Self::check_bool_property(PROP_AUDIT_LOGS_ENABLED, false);
-        Logger { tag, debug_enabled, audit_logs_enabled }
+        Logger { tag, debug_enabled }
     }
 
     pub fn check_bool_property(prop_name_str: &str, default: bool) -> bool {

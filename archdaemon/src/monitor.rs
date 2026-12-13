@@ -85,8 +85,9 @@ pub fn read_system_status_at(path: &str, cache: &mut SystemStateCache) {
 }
 
 // ---------------------------------------------------------------------------
-// get_visible_package
+// get_visible_package (test helper)
 // ---------------------------------------------------------------------------
+#[cfg(test)]
 pub fn get_visible_package(cache: &SystemStateCache) -> Option<String> {
     use crate::profile::get_screenstate;
 
@@ -100,17 +101,6 @@ pub fn get_visible_package(cache: &SystemStateCache) -> Option<String> {
     }
 
     Some(focused.to_string())
-}
-
-// ---------------------------------------------------------------------------
-// free_gamelist_cache
-// ---------------------------------------------------------------------------
-pub fn free_gamelist_cache() {
-    let _mutex = crate::core::CACHE_MUTEX.get().unwrap().lock().unwrap();
-    if let Some(cache) = crate::core::G_GAME_CACHE.get() {
-        cache.write().unwrap().clear();
-    }
-    crate::core::set_game_cache_count(0);
 }
 
 // ---------------------------------------------------------------------------

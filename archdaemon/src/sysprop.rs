@@ -65,25 +65,9 @@ pub fn get_or_default(name: &str, default: &str) -> String {
     prop_get_raw(name).unwrap_or_else(|| default.to_string())
 }
 
-/// Check if a property equals a specific value.
-pub fn is(name: &str, value: &str) -> bool {
-    matches!(prop_get_raw(name), Some(v) if v == value)
-}
-
 /// Set a system property value.
 pub fn set(name: &str, value: &str) -> bool {
     prop_set_raw(name, value)
-}
-
-/// Set multiple properties at once.
-pub fn set_many(props: &[(&str, &str)]) -> bool {
-    let mut ok = true;
-    for (name, value) in props {
-        if !prop_set_raw(name, value) {
-            ok = false;
-        }
-    }
-    ok
 }
 
 extern "C" fn all_names_read_cb(

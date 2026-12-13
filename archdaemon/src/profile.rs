@@ -25,6 +25,7 @@ use crate::{IS_DEFAULT, IS_FALSE, IS_TRUE};
 use crate::config::state::save_daemon_state;
 use crate::io::write2file;
 use crate::log_info;
+#[cfg(test)]
 use crate::monitor::get_visible_package;
 use crate::preload::GamePreload;
 use crate::util::{notify, toast};
@@ -491,27 +492,9 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// get_gamestart
+// get_gamestart (test helper)
 // ---------------------------------------------------------------------------
-pub fn get_gamestart_with_prelaunch(
-    options: &mut GameConfig,
-    cache: &SystemStateCache,
-    prelaunched_pkg: Option<&str>,
-) -> Option<String> {
-    if let Some(pkg) = get_gamestart(options, cache) {
-        return Some(pkg);
-    }
-    if let Some(pre_pkg) = prelaunched_pkg {
-        if let Some(vis_pkg) = get_visible_package(cache) {
-            if vis_pkg == pre_pkg {
-                load_game_config_for_pkg(pre_pkg, options);
-                return Some(vis_pkg);
-            }
-        }
-    }
-    None
-}
-
+#[cfg(test)]
 pub fn get_gamestart(options: &mut GameConfig, cache: &SystemStateCache) -> Option<String> {
     let pkg = match get_visible_package(cache) {
         Some(p) => p,

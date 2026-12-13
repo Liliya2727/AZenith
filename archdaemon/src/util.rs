@@ -23,19 +23,6 @@ use std::ffi::CString;
 use std::os::raw::c_int;
 
 // ---------------------------------------------------------------------------
-// trim_newline
-// ---------------------------------------------------------------------------
-pub fn trim_newline(string: &mut String) {
-    if string.ends_with('\n') {
-        string.pop();
-    }
-    if string.ends_with('\r') {
-        string.pop();
-    }
-}
-
-
-// ---------------------------------------------------------------------------
 // timern
 // ---------------------------------------------------------------------------
 pub fn timern() -> String {
@@ -271,46 +258,4 @@ pub fn runthermalcore() {
             None => log_warn!("thermal", "thermalcore spawn failed"),
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// extract_string_value
-// ---------------------------------------------------------------------------
-pub fn extract_string_value(dest: &mut [u8], key_pos: &str, max_len: usize) {
-    let dest_len = dest.len().min(max_len);
-    let colon = match key_pos.find(':') {
-        Some(c) => c,
-        None => {
-            let def = b"default";
-            let n = def.len().min(dest_len);
-            dest[..n].copy_from_slice(&def[..n]);
-            return;
-        }
-    };
-
-    let mut start = &key_pos[colon + 1..];
-    start = start.trim_start_matches(|c: char| c == ' ' || c == '\t');
-
-    let start = if start.starts_with('"') { &start[1..] } else { start };
-
-    let end = match start.find('"') {
-        Some(e) => e,
-        None => {
-            let def = b"default";
-            let n = def.len().min(dest_len);
-            dest[..n].copy_from_slice(&def[..n]);
-            return;
-        }
-    };
-
-    let len = end.min(dest_len - 1);
-    dest[..len].copy_from_slice(&start.as_bytes()[..len]);
-    dest[len] = 0;
-}
-
-// ---------------------------------------------------------------------------
-// log_fatal helper (used by checkstate)
-// ---------------------------------------------------------------------------
-pub fn log_fatal(component: &str, message: &str, args: std::fmt::Arguments<'_>) {
-    crate::log::log_fatal(component, message, args);
 }

@@ -1,13 +1,20 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::fs;
 use std::path::PathBuf;
 use super::android_ffi::Logger;
-use super::constants::{
-    PROP_GRADIENT_ALERT_THRESHOLD,
-    DEFAULT_GRADIENT_ALERT_THRESHOLD,
-    GRADIENT_HIGH_SUSTAINED_SECS,
-    GRADIENT_EMA_ALPHA,
-};
-use super::utils::{ get_int_property, get_monotonic_time };
 
 // ============================================================================
 // THERMAL ZONE FUSION
@@ -60,9 +67,6 @@ impl ThermalZone {
 pub struct ThermalFusion {
     pub zones: Vec<ThermalZone>,
     pub cpu_zone_indices: Vec<usize>,
-    pub avg_gradient: f32,
-    gradient_alert_threshold: i32,
-    high_gradient_start_time: Option<u64>,
 }
 
 impl ThermalFusion {
@@ -93,24 +97,9 @@ impl ThermalFusion {
 
         logger.debug(&format!("CPU-related zones: {:?}", cpu_zone_indices));
 
-        let gradient_alert_threshold = get_int_property(
-            PROP_GRADIENT_ALERT_THRESHOLD,
-            DEFAULT_GRADIENT_ALERT_THRESHOLD
-        );
-        logger.info(
-            &format!(
-                "Gradient alert threshold set to: {}.{}°C",
-                gradient_alert_threshold / 10,
-                gradient_alert_threshold % 10
-            )
-        );
-
         ThermalFusion {
             zones,
             cpu_zone_indices,
-            avg_gradient: 100.0,
-            gradient_alert_threshold,
-            high_gradient_start_time: None,
         }
     }
 
@@ -119,45 +108,5 @@ impl ThermalFusion {
             .iter()
             .filter_map(|&i| self.zones.get_mut(i).and_then(|z| z.read_temp()))
             .max()
-    }
-
-    pub fn correlate_with_battery(&mut self, battery_temp: i32, logger: &Logger) -> (bool, f32) {
-        if let Some(cpu_max) = self.get_max_cpu_temp() {
-            // zone temps are millidegrees; battery_temp passed in is
-            // deci-degrees (battery/temp). Express both in deci-degrees so the
-            // gradient matches the threshold/log units used below.
-            let internal_temp = cpu_max / 100;
-            let batt_temp = battery_temp;
-            let gradient = (internal_temp - batt_temp) as f32;
-
-            self.avg_gradient += GRADIENT_EMA_ALPHA * (gradient - self.avg_gradient);
-
-            let now = get_monotonic_time();
-            if self.avg_gradient > (self.gradient_alert_threshold as f32) {
-                if let Some(start_time) = self.high_gradient_start_time {
-                    if now.saturating_sub(start_time) > GRADIENT_HIGH_SUSTAINED_SECS {
-                        logger.warn(
-                            &format!(
-                                "Thermal runaway alert: Avg gradient {:.1}°C (CPU:{}°C, Batt:{}°C) exceeds {}.{}°C for >{}s",
-                                self.avg_gradient / 10.0,
-                                internal_temp / 10,
-                                batt_temp / 10,
-                                self.gradient_alert_threshold / 10,
-                                self.gradient_alert_threshold % 10,
-                                GRADIENT_HIGH_SUSTAINED_SECS
-                            )
-                        );
-
-                        self.high_gradient_start_time = Some(now);
-                    }
-                } else {
-                    self.high_gradient_start_time = Some(now);
-                }
-            } else {
-                self.high_gradient_start_time = None;
-            }
-        }
-
-        (true, self.avg_gradient)
     }
 }

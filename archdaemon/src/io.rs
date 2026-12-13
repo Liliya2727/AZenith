@@ -72,36 +72,6 @@ fn flock_exclusive(file: &mut fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-trait FileUnlock {
-    fn unlock(&mut self);
-}
-
-impl FileUnlock for fs::File {
-    fn unlock(&mut self) {
-        use std::os::fd::AsRawFd;
-        unsafe { libc::flock(self.as_raw_fd(), libc::LOCK_UN) };
-    }
-}
-
-// ---------------------------------------------------------------------------
-// is_file_empty
-// ---------------------------------------------------------------------------
-pub fn is_file_empty(filename: &str) -> i32 {
-    let file = match fs::File::open(filename) {
-        Ok(f) => f,
-        Err(_) => return -1,
-    };
-    let metadata = match file.metadata() {
-        Ok(m) => m,
-        Err(_) => return -1,
-    };
-    if metadata.len() == 0 {
-        1
-    } else {
-        0
-    }
-}
-
 // ---------------------------------------------------------------------------
 // is_binder_companion_lock_held
 // ---------------------------------------------------------------------------

@@ -18,25 +18,6 @@ use crate::fileops;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 // ---------------------------------------------------------------------------
-// is_charging
-// ---------------------------------------------------------------------------
-pub fn is_charging() -> i32 {
-    let mut status = [0u8; 32];
-    let fd = unsafe { libc::open("/sys/class/power_supply/battery/status\0".as_ptr() , libc::O_RDONLY) };
-    if fd < 0 {
-        return 0;
-    }
-    let _ = unsafe { libc::read(fd, status.as_mut_ptr() as *mut _, status.len() - 1) };
-    unsafe { libc::close(fd) };
-    let s = unsafe { std::ffi::CStr::from_ptr(status.as_ptr() ) }.to_string_lossy();
-    if s.contains("Charging") || s.contains("Full") {
-        1
-    } else {
-        0
-    }
-}
-
-// ---------------------------------------------------------------------------
 // parse_atol — mimic C atol(): parse leading numeric prefix, stop at non-digit
 // ---------------------------------------------------------------------------
 pub(super) fn parse_atol(s: &str) -> i64 {

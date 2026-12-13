@@ -16,7 +16,7 @@
 use std::io::BufRead;
 
 use crate::core::SYSTEM_STATUS_FILE;
-use crate::{log_info, log_warn};
+use crate::log_info;
 
 // ---------------------------------------------------------------------------
 // get_current_refresh_rate
@@ -35,26 +35,6 @@ pub fn get_current_refresh_rate() -> i32 {
     }
 
     refresh_rate
-}
-
-// ---------------------------------------------------------------------------
-// get_max_refresh_rate
-// ---------------------------------------------------------------------------
-pub fn get_max_refresh_rate() -> i32 {
-    let Ok(fp) = std::fs::File::open(SYSTEM_STATUS_FILE) else {
-        log_warn!("refresh", "system status file missing path={} default_max=60Hz", SYSTEM_STATUS_FILE);
-        return 60;
-    };
-
-    let mut max_rr = 60i32;
-    for line in std::io::BufReader::new(fp).lines().flatten() {
-        if let Some(rest) = line.strip_prefix("max_refresh_rate ") {
-            max_rr = rest.trim().parse::<i32>().unwrap_or(60);
-            break;
-        }
-    }
-
-    if max_rr > 0 { max_rr } else { 60 }
 }
 
 // ---------------------------------------------------------------------------

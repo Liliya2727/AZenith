@@ -68,8 +68,6 @@ pub fn systemv(command: &str) -> c_int {
 // ---------------------------------------------------------------------------
 // CmdResult — captured output of a direct tool run
 // ---------------------------------------------------------------------------
-pub const CAPTURE_BOTH_MAX_BYTES: usize = 1024;
-
 #[derive(Debug, Clone)]
 pub struct CmdResult {
     pub exit_code: c_int,
@@ -161,12 +159,4 @@ pub fn am_broadcast(action: &str, component: &str, extras: &[&str]) -> bool {
     let mut args: Vec<&str> = vec!["broadcast", "-a", action, "-n", component];
     args.extend_from_slice(extras);
     run_tool("am", &args)
-}
-
-fn create_pipe() -> Option<(i32, i32)> {
-    let mut fds: [i32; 2] = [0, 0];
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } == -1 {
-        return None;
-    }
-    Some((fds[0], fds[1]))
 }

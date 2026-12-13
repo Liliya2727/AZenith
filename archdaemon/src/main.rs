@@ -14,11 +14,6 @@
 
 //! AZenith Service Daemon — Rust rewrite of archdaemon.
 //! CLI entry point.
-//!
-//! Many functions/constants are part of the public API surface but not
-//! directly referenced within the crate itself (they are called from main or
-//! used as FFI bindings), so dead code warnings are suppressed at crate level.
-#![allow(dead_code)]
 
 mod android_ffi;
 mod bypass;

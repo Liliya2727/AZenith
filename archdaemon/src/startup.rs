@@ -249,37 +249,6 @@ pub fn migrate_props_to_json_once() {
     }
 }
 
-// Bionic's `__system_property_foreach` callback is
-// `(const prop_info*, void* cookie)`; the name/value pair must be read with
-// `__system_property_read_callback`.
-extern "C" fn validateprop_read_cb(
-    cookie: *mut c_void,
-    name: *const c_char,
-    _value: *const c_char,
-    _serial: u32,
-) {
-    if cookie.is_null() || name.is_null() {
-        return;
-    }
-    let pending: &mut Vec<String> = unsafe { &mut *(cookie as *mut Vec<String>) };
-    let c_name = unsafe { CStr::from_ptr(name) };
-    let name_str = c_name.to_string_lossy();
-
-    if !is_stale_azenith_prop(&name_str) {
-        return;
-    }
-    pending.push(name_str.into_owned());
-}
-
-extern "C" fn validateprop_foreach_cb(pi: *const c_void, cookie: *mut c_void) {
-    if pi.is_null() || cookie.is_null() {
-        return;
-    }
-    unsafe {
-        system_property_read_callback(pi, validateprop_read_cb as *mut c_void, cookie);
-    }
-}
-
 pub fn validateprop() {
     migrate_props_to_json_once();
 }
@@ -371,10 +340,5 @@ pub fn load_initial_config_files(ctx: &mut DaemonContext) {
         ctx.config.standby_path,
         ctx.config.standby_chg
     );
-}
-
-fn is_stale_azenith_prop(name: &str) -> bool {
-    name.starts_with(AZENITH_PROPERTIES)
-        && !VALID_AZENITH_PROPS.iter().any(|&p| name == p)
 }
 
