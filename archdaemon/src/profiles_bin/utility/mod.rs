@@ -262,7 +262,9 @@ fn daemon_pids() -> Vec<i32> {
         if parts.len() >= 2 {
             let argv0 = String::from_utf8_lossy(parts[0]);
             let base = argv0.rsplit('/').next().unwrap_or("");
-            if base == "sys.azenith-service" && parts[1] == b"--run" {
+            if matches!(base, "sys.azenith-service" | "zx")
+                && matches!(parts[1], b"--run" | b"-r")
+            {
                 out.push(pid);
             }
         }
@@ -271,24 +273,31 @@ fn daemon_pids() -> Vec<i32> {
 }
 
 pub fn restartservice() {
-    for pid in crate::thermalcore_bin::loop_pids() {
+    let mut targets: Vec<i32> = Vec::new();
+    targets.extend(crate::thermalcore_bin::loop_pids());
+    targets.extend(daemon_pids());
+    targets.extend(pids_containing("sys.azenith-appmonitoring"));
+    targets.sort_unstable();
+    targets.dedup();
+
+    // Ask daemons to exit cleanly first (lets archdaemon finalize active
+    // recordings and release locks gracefully), then SIGKILL stragglers.
+    for &pid in &targets {
         unsafe {
-            libc::kill(pid, libc::SIGKILL);
+            libc::kill(pid, libc::SIGTERM);
         }
     }
-    for pid in daemon_pids() {
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
+    for _ in 0..6 {
+        if targets.iter().all(|pid| !Path::new(&format!("/proc/{pid}")).exists()) {
+            break;
         }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    for pid in pids_containing("sys.azenith-appmonitoring") {
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        }
-    }
-    for pid in pids_containing("sys.azenith-fpsclient") {
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
+    for &pid in &targets {
+        if Path::new(&format!("/proc/{pid}")).exists() {
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
         }
     }
 
