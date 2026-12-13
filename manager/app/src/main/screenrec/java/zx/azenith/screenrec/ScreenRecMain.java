@@ -242,12 +242,31 @@ public final class ScreenRecMain {
             Thread reader = new Thread(new Runnable() {
                 @Override
                 public void run() {
+                    // 1024 stereo 16-bit samples = 4096 bytes = 1 AAC-LC frame (~21.333 ms).
                     byte[] pcm = new byte[4096];
+                    final int bytesPerFrame = AUDIO_CHANNELS * 2;
+                    long anchorUs = -1L;
+                    long totalFrames = 0L;
                     while (!nativeIsStopRequested()) {
                         int n = finalRecord.read(pcm, 0, pcm.length);
                         if (n > 0) {
-                            long ptsUs = System.nanoTime() / 1000L;
-                            nativePushAudioPcm(pcm, n, ptsUs);
+                            long nowUs = System.nanoTime() / 1000L;
+                            long frames = n / bytesPerFrame;
+                            long chunkDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
+                            long chunkStartWallUs = nowUs - chunkDurUs;
+                            if (anchorUs < 0L) {
+                                anchorUs = chunkStartWallUs;
+                                totalFrames = 0L;
+                            }
+                            long samplePtsUs = anchorUs + (totalFrames * 1_000_000L) / AUDIO_SAMPLE_RATE;
+                            // Re-anchor only on large stalls/gaps (>80 ms) to preserve smooth AAC cadence.
+                            if (Math.abs(chunkStartWallUs - samplePtsUs) > 80_000L) {
+                                anchorUs = chunkStartWallUs;
+                                totalFrames = 0L;
+                                samplePtsUs = anchorUs;
+                            }
+                            nativePushAudioPcm(pcm, n, samplePtsUs);
+                            totalFrames += frames;
                         } else if (n < 0) {
                             break;
                         }

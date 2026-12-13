@@ -233,6 +233,7 @@ struct MuxerState {
     expect_audio: bool,
     started: bool,
     open_at: Instant,
+    base_pts_us: Option<i64>,
     last_audio_pts: i64,
     last_video_pts: i64,
 }
@@ -545,16 +546,25 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
                 if let Ok(mut guard) = muxer_mutex().lock() {
                     if let Some(ms) = guard.as_mut() {
                         if ms.started && ms.audio_track >= 0 && !ms.muxer.is_null() {
-                            if info.presentation_time_us <= ms.last_audio_pts {
-                                info.presentation_time_us = ms.last_audio_pts + 1;
+                            // Wait until the first video frame anchors base_pts_us so
+                            // both tracks start cleanly at 0 us in the MP4 container.
+                            if let Some(base) = ms.base_pts_us {
+                                let raw_pts = info.presentation_time_us;
+                                if raw_pts >= base {
+                                    let mut rel = raw_pts - base;
+                                    if rel <= ms.last_audio_pts {
+                                        rel = ms.last_audio_pts + 1;
+                                    }
+                                    ms.last_audio_pts = rel;
+                                    info.presentation_time_us = rel;
+                                    let _ = (ndk.muxer_write_sample)(
+                                        ms.muxer,
+                                        ms.audio_track as usize,
+                                        buf_ptr,
+                                        &info,
+                                    );
+                                }
                             }
-                            ms.last_audio_pts = info.presentation_time_us;
-                            let _ = (ndk.muxer_write_sample)(
-                                ms.muxer,
-                                ms.audio_track as usize,
-                                buf_ptr,
-                                &info,
-                            );
                         }
                     }
                 }
@@ -630,6 +640,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
             expect_audio: has_audio,
             started: false,
             open_at: Instant::now(),
+            base_pts_us: None,
             last_audio_pts: -1,
             last_video_pts: -1,
         });
@@ -689,10 +700,13 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
                     if let Some(ms) = guard.as_mut() {
                         ms.try_start(ndk);
                         if ms.started && ms.video_track >= 0 {
-                            if info.presentation_time_us <= ms.last_video_pts {
-                                info.presentation_time_us = ms.last_video_pts + 1;
+                            let base = *ms.base_pts_us.get_or_insert(info.presentation_time_us);
+                            let mut rel = (info.presentation_time_us - base).max(0);
+                            if rel <= ms.last_video_pts {
+                                rel = ms.last_video_pts + 1;
                             }
-                            ms.last_video_pts = info.presentation_time_us;
+                            ms.last_video_pts = rel;
+                            info.presentation_time_us = rel;
                             let _ = (ndk.muxer_write_sample)(
                                 ms.muxer,
                                 ms.video_track as usize,
