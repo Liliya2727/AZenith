@@ -22,26 +22,34 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import zx.azenith.R
 import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaffoldContainerColor
@@ -73,11 +82,18 @@ fun SidepanelScreen(navController: NavController) {
     var sidepanelOn by remember {
         mutableStateOf(prefs.getBoolean("gamespace_sidepanel_enabled", false))
     }
+    val screenRecSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    var recResolution by remember { mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p") }
+    var recFps by remember { mutableIntStateOf(prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)) }
+    var recBitrate by remember { mutableIntStateOf(prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            if (key == "gamespace_sidepanel_enabled") {
-                sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
+            when (key) {
+                "gamespace_sidepanel_enabled" -> sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
+                "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
+                "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
+                "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -121,8 +137,8 @@ fun SidepanelScreen(navController: NavController) {
             ) {
                 item {
                     ExpressiveList(
-                        content = listOf(
-                            {
+                        content = buildList {
+                            add {
                                 ExpressiveSwitchItem(
                                     icon = Icons.AutoMirrored.Rounded.ViewSidebar,
                                     title = stringResource(R.string.sidepanel_enable_title),
@@ -146,7 +162,37 @@ fun SidepanelScreen(navController: NavController) {
                                     }
                                 )
                             }
-                        )
+                            if (screenRecSupported) {
+                                add {
+                                    val resLabel = when (recResolution) {
+                                        "1080p" -> "1080p"
+                                        "native" -> "Native"
+                                        else -> "720p"
+                                    }
+                                    ExpressiveListItem(
+                                        onClick = { navController.navigate("screenrecordscreen") },
+                                        focusKey = "sidepanel.screenrecord",
+                                        leadingContent = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Videocam,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        headlineContent = { Text("Screen Recorder") },
+                                        supportingContent = {
+                                            Text("$resLabel • $recFps FPS • $recBitrate Mbps")
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }

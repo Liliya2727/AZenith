@@ -21,6 +21,7 @@ import zx.azenith.ui.livemonitor.loadLiveMonitorState
 import zx.azenith.ui.livemonitor.saveLiveMonitorState
 
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -121,20 +122,22 @@ data class ResetConfirmSpec(
 @Stable
 class ZXSidePanelStateHolder {
     companion object {
-        val DEFAULT_ACTIVE_WIDGETS = listOf(
-            "networkClock",
-            "fpsHeader",
-            "speedometers",
-            "profileSwitch",
-            "screenRecord",
-            "brightnessSlider",
-            "volumeSlider",
-            "quickTools",
-            "antiInterference",
-            "liveMonitor",
-            "crosshair",
-            "displayTouch"
-        )
+        val isScreenRecordSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+        val DEFAULT_ACTIVE_WIDGETS = buildList {
+            add("networkClock")
+            add("fpsHeader")
+            add("speedometers")
+            add("profileSwitch")
+            if (isScreenRecordSupported) add("screenRecord")
+            add("brightnessSlider")
+            add("volumeSlider")
+            add("quickTools")
+            add("antiInterference")
+            add("liveMonitor")
+            add("crosshair")
+            add("displayTouch")
+        }
 
         val DEFAULT_LIBRARY_WIDGETS = listOf(
             "networkPing",
@@ -207,13 +210,38 @@ class ZXSidePanelStateHolder {
     // the Dashboard FPS recorder button.
     var onToggleRecord: (() -> Unit)? = null
 
-    // Video screen recorder state (app_process + Rust AMediaCodec/AMediaMuxer).
+    // Video screen recorder state (archdaemon-owned via API/screenrec_cmd & screenrec_state).
     var isScreenRecording by mutableStateOf(false)
     var screenRecordStartMs by mutableLongStateOf(0L)
+    var screenRecResolution by mutableStateOf("720p")
+    var screenRecFps by mutableIntStateOf(60)
+    var screenRecBitrateMbps by mutableIntStateOf(6)
+    var screenRecAudio by mutableStateOf(true)
     var onToggleScreenRecord: (() -> Unit)? = null
 
     fun toggleScreenRecord() {
+        if (!isScreenRecordSupported) return
         onToggleScreenRecord?.invoke()
+    }
+
+    fun updateScreenRecResolution(res: String) {
+        screenRecResolution = res
+        boundPrefs?.edit()?.putString("gs_rec_resolution", res)?.apply()
+    }
+
+    fun updateScreenRecFps(fps: Int) {
+        screenRecFps = fps.coerceIn(30, 120)
+        boundPrefs?.edit()?.putInt("gs_rec_fps", screenRecFps)?.apply()
+    }
+
+    fun updateScreenRecBitrateMbps(mbps: Int) {
+        screenRecBitrateMbps = mbps.coerceIn(4, 24)
+        boundPrefs?.edit()?.putInt("gs_rec_bitrate_mbps", screenRecBitrateMbps)?.apply()
+    }
+
+    fun updateScreenRecAudio(enabled: Boolean) {
+        screenRecAudio = enabled
+        boundPrefs?.edit()?.putBoolean("gs_rec_audio", enabled)?.apply()
     }
 
     val currentProfileDisplayName: String
@@ -296,12 +324,14 @@ class ZXSidePanelStateHolder {
         return next
     }
 
-    val quickTools = mutableStateListOf(
-        SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false),
-        SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = false),
-        SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false),
-        SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false)
-    )
+    val quickTools = mutableStateListOf<SidePanelQuickTool>().apply {
+        add(SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false))
+        if (isScreenRecordSupported) {
+            add(SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = false))
+        }
+        add(SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false))
+        add(SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false))
+    }
 
     val antiInterference = mutableStateListOf(
         SidePanelAntiInterferenceItem(id = "dnd", name = "Mute notifications", icon = "notifications_off", active = true),
@@ -448,7 +478,7 @@ class ZXSidePanelStateHolder {
             icon = "image",
             category = "addons"
         )
-    )
+    ).filterKeys { it != "screenRecord" || isScreenRecordSupported }
 
     var toastMessage by mutableStateOf("Updated")
     var toastIcon by mutableStateOf("check_circle")
@@ -467,6 +497,10 @@ class ZXSidePanelStateHolder {
         panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 96).coerceIn(55, 100)
         panelBlur = prefs.getInt("gamespace_sidepanel_blur", 24).coerceIn(0, 60)
         panelStyle = prefs.getInt("gamespace_sidepanel_style", 0).coerceIn(0, 1)
+        screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
+        screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
+        screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
+        screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
         colorMode = prefs.getInt("color_mode", 3)
         keyColor = prefs.getInt("key_color", 0)
         customImageUri = prefs.getString("gamespace_sidepanel_image_uri", null)

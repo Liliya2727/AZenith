@@ -182,29 +182,51 @@ fun ScreenRecordWidget(
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = if (isRec) recAccent else scheme.primaryContainer,
-                contentColor = if (isRec) scheme.onError else scheme.onPrimaryContainer,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { state.toggleScreenRecord() }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = if (isRec) recAccent else scheme.primaryContainer,
+                    contentColor = if (isRec) scheme.onError else scheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { state.toggleScreenRecord() }
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (isRec) scheme.onError else recAccent)
-                    )
-                    Text(
-                        text = if (isRec) "Stop" else "Start",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isRec) scheme.onError else recAccent)
+                        )
+                        Text(
+                            text = if (isRec) "Stop" else "Start",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable { state.openSubscreen("screenRecord") }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("chevron_right"),
+                            contentDescription = "Screen record settings",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -274,6 +296,193 @@ fun ScreenRecordFloatingIndicator(
                             .background(scheme.onErrorContainer)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun ScreenRecordSubscreen(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val resolutions = remember {
+        listOf("720p" to "720p (Light)", "1080p" to "1080p (HD)", "native" to "Native")
+    }
+    val fpsOptions = remember { listOf(30 to "30 FPS", 60 to "60 FPS", 90 to "90 FPS", 120 to "120 FPS") }
+    val bitrateOptions = remember {
+        listOf(4 to "4 Mbps", 6 to "6 Mbps", 8 to "8 Mbps", 12 to "12 Mbps", 16 to "16 Mbps", 20 to "20 Mbps")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Main Start/Stop Card
+        M3WidgetCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Screen recording",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = if (state.isScreenRecording) "Recording in progress" else "Saved to Movies/AZenith",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.isScreenRecording) scheme.error else scheme.onSurfaceVariant
+                    )
+                }
+                M3ExpressiveSwitch(
+                    checked = state.isScreenRecording,
+                    onCheckedChange = { state.toggleScreenRecord() }
+                )
+            }
+        }
+
+        // 2. Resolution
+        M3WidgetCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Resolution",
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurfaceVariant
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                resolutions.forEach { (id, label) ->
+                    val active = state.screenRecResolution == id
+                    M3ToggleTile(
+                        active = active,
+                        onClick = { state.updateScreenRecResolution(id) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = label, style = MaterialTheme.typography.labelLarge)
+                            if (active) {
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get("check_circle"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Frame Rate
+        M3WidgetCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Frame rate",
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurfaceVariant
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                fpsOptions.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { (fps, label) ->
+                            val active = state.screenRecFps == fps
+                            M3ToggleTile(
+                                active = active,
+                                onClick = { state.updateScreenRecFps(fps) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = label, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Bitrate
+        M3WidgetCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Video bitrate",
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurfaceVariant
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                bitrateOptions.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { (mbps, label) ->
+                            val active = state.screenRecBitrateMbps == mbps
+                            M3ToggleTile(
+                                active = active,
+                                onClick = { state.updateScreenRecBitrateMbps(mbps) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Internal Audio
+        M3WidgetCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Internal audio",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Record game sound while speaker stays active",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                M3ExpressiveSwitch(
+                    checked = state.screenRecAudio,
+                    onCheckedChange = { state.updateScreenRecAudio(!state.screenRecAudio) }
+                )
             }
         }
     }

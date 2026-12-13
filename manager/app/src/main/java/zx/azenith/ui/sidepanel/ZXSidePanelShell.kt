@@ -1340,6 +1340,7 @@ private fun MainSidepanelContent(
                     "networkPing" -> "Network"
                     "thermalBattery" -> "Thermal & battery"
                     "liveMonitor" -> "Live Monitor"
+                    "screenRecord" -> "Screen Record"
                     "crosshair" -> "Crosshair settings"
                     "display" -> "Color Scheme"
                     "customImage" -> "Image Widget"
@@ -1473,6 +1474,16 @@ private fun MainSidepanelContent(
                                 .verticalScroll(rememberScrollState())
                         ) {
                             LiveMonitorSubscreen(state = state)
+                        }
+                    }
+                    "screenRecord" -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 4.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            ScreenRecordSubscreen(state = state)
                         }
                     }
                     "crosshair" -> {
@@ -1800,7 +1811,10 @@ private fun CompactPanelWidgets(
     state: ZXSidePanelStateHolder,
     onOpenCustomization: () -> Unit
 ) {
-    val widgets = state.activeWidgets.filter { state.widgetCatalog[it]?.category != "overview" }
+    val widgets = state.activeWidgets.filter {
+        val cat = state.widgetCatalog[it]?.category
+        (cat != "overview" || (it == "screenRecord" && ZXSidePanelStateHolder.isScreenRecordSupported))
+    }
     val scheme = MaterialTheme.colorScheme
 
     LazyColumn(

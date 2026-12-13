@@ -959,6 +959,11 @@ fun MainScreen(fromTileType: String? = null) {
                             SidepanelScreen(navController)
                         }
                     }
+                    composable("screenrecordscreen") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            ScreenRecordScreen(navController)
+                        }
+                    }
                     composable("fpstelemetryscreen") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             FpsTelemetryScreen(navController)

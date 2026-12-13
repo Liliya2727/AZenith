@@ -245,6 +245,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val DAEMON_RECORD_CMD_PATH = "/data/adb/.config/AZenith/API/record_cmd"
         private const val DAEMON_RECORD_STATE_PATH = "/data/adb/.config/AZenith/API/record_state"
         private const val APP_RECORD_STATE_PATH = "/data/data/zx.azenith/API/record_state"
+        private const val DAEMON_SCREENREC_CMD_PATH = "/data/adb/.config/AZenith/API/screenrec_cmd"
+        private const val DAEMON_SCREENREC_STATE_PATH = "/data/adb/.config/AZenith/API/screenrec_state"
+        private const val APP_SCREENREC_STATE_PATH = "/data/data/zx.azenith/API/screenrec_state"
         private const val DAEMON_FPS_PATH = "/data/adb/.config/AZenith/API/current_fps"
         private const val APP_FPS_PATH = "/data/data/zx.azenith/API/current_fps"
         private const val FRAMERATEDATA_DIR = "/data/adb/.config/AZenith/frameratedata"
@@ -367,9 +370,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var screenRecIndicatorParams: WindowManager.LayoutParams? = null
     private var screenRecObserverJob: Job? = null
     @Volatile
-    private var screenRecPid: Int = -1
-    @Volatile
-    private var screenRecOutputPath: String? = null
+    private var lastObservedScreenRecState: String = "idle"
     @Volatile
     private var screenRecTransitioning: Boolean = false
     private var isViewAttached = false
@@ -458,6 +459,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             "color_mode" -> panelState.colorMode = prefs.getInt("color_mode", 3)
             "key_color" -> panelState.keyColor = prefs.getInt("key_color", 0)
+            "gs_rec_resolution" -> panelState.screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
+            "gs_rec_fps" -> panelState.screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
+            "gs_rec_bitrate_mbps" -> panelState.screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
+            "gs_rec_audio" -> panelState.screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
         }
     }
 
@@ -2629,6 +2634,65 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
                     val bypassActive = cfg.standbyChg
 
+                    // Video screen recorder state (archdaemon-owned via API/screenrec_state).
+                    val screenRecStateText = (telemetryCollector.readFileTextDirectOrSu(APP_SCREENREC_STATE_PATH, false)
+                        ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_SCREENREC_STATE_PATH, rootGranted))?.trim()
+                    if (!screenRecStateText.isNullOrEmpty() && screenRecStateText != lastObservedScreenRecState) {
+                        val prevSr = lastObservedScreenRecState
+                        lastObservedScreenRecState = screenRecStateText
+                        when {
+                            screenRecStateText.startsWith("recording ") -> {
+                                val parts = screenRecStateText.split(" ", limit = 4)
+                                val startMs = parts.getOrNull(2)?.toLongOrNull() ?: System.currentTimeMillis()
+                                withContext(Dispatchers.Main) {
+                                    panelState.screenRecordStartMs = startMs
+                                    panelState.isScreenRecording = true
+                                    panelState.setQuickToolActive("record", true)
+                                }
+                            }
+                            screenRecStateText.startsWith("saved ") -> {
+                                val savedPath = screenRecStateText.removePrefix("saved ").trim()
+                                if (savedPath.isNotEmpty()) {
+                                    runCatching {
+                                        android.media.MediaScannerConnection.scanFile(
+                                            applicationContext,
+                                            arrayOf(savedPath),
+                                            arrayOf("video/mp4"),
+                                            null
+                                        )
+                                    }
+                                }
+                                withContext(Dispatchers.Main) {
+                                    panelState.isScreenRecording = false
+                                    panelState.screenRecordStartMs = 0L
+                                    panelState.setQuickToolActive("record", false)
+                                    if (prevSr.startsWith("recording ")) {
+                                        panelState.showToast("Recording saved", "videocam")
+                                    }
+                                }
+                            }
+                            screenRecStateText.startsWith("error ") -> {
+                                val errMsg = screenRecStateText.removePrefix("error ").trim().take(48)
+                                withContext(Dispatchers.Main) {
+                                    panelState.isScreenRecording = false
+                                    panelState.screenRecordStartMs = 0L
+                                    panelState.setQuickToolActive("record", false)
+                                    panelState.showToast(
+                                        if (errMsg.isNotEmpty()) "Record failed: $errMsg" else "Screen record failed",
+                                        "warning"
+                                    )
+                                }
+                            }
+                            screenRecStateText == "idle" -> {
+                                withContext(Dispatchers.Main) {
+                                    panelState.isScreenRecording = false
+                                    panelState.screenRecordStartMs = 0L
+                                    panelState.setQuickToolActive("record", false)
+                                }
+                            }
+                        }
+                    }
+
                     // FPS Recorder status (daemon-owned state file, for the overlay).
                     val recordStateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
                         ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
@@ -2824,6 +2888,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun toggleScreenRecording() {
+        if (!ZXSidePanelStateHolder.isScreenRecordSupported) return
         if (screenRecTransitioning) return
         if (panelState.isScreenRecording) {
             stopScreenRecording(showToast = true)
@@ -2832,33 +2897,17 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    private fun extractScreenRecToLocalTmp(): Pair<String, String>? {
-        return try {
-            val localDir = File(filesDir, "screenrec").apply { mkdirs() }
-            val localSo = File(localDir, "libazenith_screenrec.so")
-            val localDex = File(localDir, "azenith_screenrec.dex")
-            assets.open("screenrec/libazenith_screenrec.so").use { inp ->
-                localSo.outputStream().use { out -> inp.copyTo(out) }
+    private fun writeScreenRecCmd(cmd: String): Boolean {
+        try {
+            val f = File(DAEMON_SCREENREC_CMD_PATH)
+            if (f.canWrite()) {
+                f.writeText("$cmd\n")
+                return true
             }
-            assets.open("screenrec/azenith_screenrec.dex").use { inp ->
-                localDex.outputStream().use { out -> inp.copyTo(out) }
-            }
-            val tmpDir = "/data/local/tmp/azenith_screenrec"
-            val tmpSo = "$tmpDir/libazenith_screenrec.so"
-            val tmpDex = "$tmpDir/azenith_screenrec.dex"
-            val res = Shell.cmd(
-                "mkdir -p $tmpDir",
-                "cp '${localSo.absolutePath}' '$tmpSo'",
-                "cp '${localDex.absolutePath}' '$tmpDex'",
-                "chown -R 2000:2000 $tmpDir",
-                "chmod 0755 $tmpDir '$tmpSo'",
-                "chmod 0644 '$tmpDex'"
-            ).exec()
-            if (res.isSuccess) tmpSo to tmpDex else null
-        } catch (e: Exception) {
-            android.util.Log.e("ZXSidePanelService", "Failed to extract screenrec assets", e)
-            null
+        } catch (_: Exception) {
         }
+        val escaped = cmd.replace("'", "'\\''")
+        return Shell.cmd("printf '%s\\n' '$escaped' > '$DAEMON_SCREENREC_CMD_PATH'").exec().isSuccess
     }
 
     private fun startScreenRecording() {
@@ -2866,104 +2915,45 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         screenRecTransitioning = true
         serviceScope.launch(Dispatchers.IO) {
             try {
-                if (!checkRootGranted()) {
+                if (PropertyUtils.get("sys.azenith.state", "") != "running") {
                     withContext(Dispatchers.Main) {
-                        panelState.showToast("Screen record requires root", "warning")
+                        panelState.showToast("AZenith daemon is not running", "warning")
                     }
                     return@launch
                 }
-
-                val extracted = extractScreenRecToLocalTmp()
-                if (extracted == null) {
-                    withContext(Dispatchers.Main) {
-                        panelState.showToast("Screen recorder assets missing", "warning")
-                    }
-                    return@launch
-                }
-                val (tmpSo, tmpDex) = extracted
 
                 val bounds = getCurrentScreenBounds()
                 var recW = bounds.width().coerceAtLeast(360)
                 var recH = bounds.height().coerceAtLeast(360)
-                // Scale down to 720p on the short side to keep GPU composition & encoder overhead low during gameplay.
+                val targetShort = when (panelState.screenRecResolution) {
+                    "1080p" -> 1080
+                    "native" -> Int.MAX_VALUE
+                    else -> 720
+                }
                 val shortSide = minOf(recW, recH)
-                if (shortSide > 720) {
-                    val ratio = 720f / shortSide.toFloat()
+                if (shortSide > targetShort) {
+                    val ratio = targetShort.toFloat() / shortSide.toFloat()
                     recW = (recW * ratio).roundToInt()
                     recH = (recH * ratio).roundToInt()
                 }
                 recW = (recW and 1.inv()).coerceAtLeast(360)
                 recH = (recH and 1.inv()).coerceAtLeast(360)
 
-                val fps = panelState.fpsCap.coerceIn(30, 60)
-                val bitrate = if (fps >= 60) 6_000_000 else 4_000_000
+                val fps = panelState.screenRecFps.coerceIn(30, 120)
+                val bitrate = panelState.screenRecBitrateMbps.coerceIn(4, 24) * 1_000_000
+                val audioFlag = if (panelState.screenRecAudio) 1 else 0
 
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val outDir = "/sdcard/Movies/AZenith"
-                val outPath = "$outDir/AZenith_Rec_$ts.mp4"
-                val tmpDir = "/data/local/tmp/azenith_screenrec"
-                val logPath = "$tmpDir/rec.log"
-                val pidPath = "$tmpDir/rec.pid"
-                val runSh = "$tmpDir/run.sh"
+                val outPath = "/sdcard/Movies/AZenith/AZenith_Rec_$ts.mp4"
 
-                val scriptContent = buildString {
-                    appendLine("#!/system/bin/sh")
-                    appendLine("echo \$\$ > '$pidPath'")
-                    appendLine("export CLASSPATH='$tmpDex'")
-                    appendLine(
-                        "exec /system/bin/app_process64 /system/bin " +
-                            "zx.azenith.screenrec.ScreenRecMain '$tmpSo' '$outPath' $recW $recH $bitrate $fps"
-                    )
-                }
-
-                Shell.cmd(
-                    "mkdir -p '$outDir'",
-                    "rm -f '$pidPath' '$logPath'",
-                    "touch '$logPath'",
-                    "chmod 0666 '$logPath'",
-                    "cat <<'AZEOF' > '$runSh'\n${scriptContent}AZEOF",
-                    "chmod 0755 '$runSh'",
-                    "chown 2000:2000 '$runSh' '$logPath'"
-                ).exec()
-
-                // Prefer shell UID 2000 for framework package/attribution checks, fallback to root.
-                Shell.cmd(
-                    "su 2000 -c \"setsid /system/bin/sh '$runSh' >>'$logPath' 2>&1 </dev/null &\" >>'$logPath' 2>&1"
-                ).exec()
-
-                delay(300L)
-                var pid = Shell.cmd("cat '$pidPath' 2>/dev/null").exec()
-                    .out.firstOrNull()?.trim()?.toIntOrNull() ?: -1
-                var alive = pid > 0 && Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess
-
-                if (!alive) {
-                    Shell.cmd(
-                        "rm -f '$pidPath'",
-                        "echo '--- fallback to root ---' >>'$logPath'",
-                        "setsid /system/bin/sh '$runSh' >>'$logPath' 2>&1 </dev/null &"
-                    ).exec()
-                    delay(350L)
-                    pid = Shell.cmd("cat '$pidPath' 2>/dev/null").exec()
-                        .out.firstOrNull()?.trim()?.toIntOrNull() ?: -1
-                    alive = pid > 0 && Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess
-                }
-
-                if (!alive) {
-                    val errHint = Shell.cmd("tail -n 1 '$logPath' 2>/dev/null").exec()
-                        .out.firstOrNull()?.take(48).orEmpty()
+                val sent = writeScreenRecCmd("start $recW $recH $bitrate $fps $audioFlag $outPath")
+                if (!sent) {
                     withContext(Dispatchers.Main) {
-                        panelState.isScreenRecording = false
-                        panelState.setQuickToolActive("record", false)
-                        panelState.showToast(
-                            if (errHint.isNotBlank()) "Record failed: $errHint" else "Screen record failed to start",
-                            "warning"
-                        )
+                        panelState.showToast("Screen record requires root", "warning")
                     }
                     return@launch
                 }
 
-                screenRecPid = pid
-                screenRecOutputPath = outPath
                 withContext(Dispatchers.Main) {
                     panelState.screenRecordStartMs = System.currentTimeMillis()
                     panelState.isScreenRecording = true
@@ -2978,50 +2968,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun stopScreenRecording(showToast: Boolean = true) {
-        val pid = screenRecPid
-        val outPath = screenRecOutputPath
-        screenRecPid = -1
-        screenRecOutputPath = null
-
         panelState.isScreenRecording = false
         panelState.screenRecordStartMs = 0L
         panelState.setQuickToolActive("record", false)
 
-        if (pid <= 0) return
-
-        screenRecTransitioning = true
         serviceScope.launch(Dispatchers.IO) {
-            try {
-                // SIGTERM triggers clean EOS drain and MP4 muxer finalization.
-                Shell.cmd("kill -TERM $pid 2>/dev/null").exec()
-                var exited = false
-                for (attempt in 0 until 25) {
-                    delay(100L)
-                    if (!Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess) {
-                        exited = true
-                        break
-                    }
-                }
-                if (!exited) {
-                    Shell.cmd("kill -KILL $pid 2>/dev/null").exec()
-                }
-                if (!outPath.isNullOrBlank()) {
-                    runCatching {
-                        android.media.MediaScannerConnection.scanFile(
-                            applicationContext,
-                            arrayOf(outPath),
-                            arrayOf("video/mp4"),
-                            null
-                        )
-                    }
-                }
-                if (showToast) {
-                    withContext(Dispatchers.Main) {
-                        panelState.showToast("Recording saved", "videocam")
-                    }
-                }
-            } finally {
-                screenRecTransitioning = false
+            writeScreenRecCmd("stop")
+            if (!showToast) {
+                lastObservedScreenRecState = "idle"
             }
         }
     }
