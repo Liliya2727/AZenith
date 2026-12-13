@@ -24,6 +24,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Looper;
@@ -185,15 +186,15 @@ public final class ScreenRecMain {
             }
             Object mixingRule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder);
 
-            AudioFormat format = new AudioFormat.Builder()
+            AudioFormat outFormat = new AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(AUDIO_SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build();
 
             Constructor<?> mixBuilderCtor = mixBuilderClass.getDeclaredConstructor(ruleClass);
             Object mixBuilder = mixBuilderCtor.newInstance(mixingRule);
-            mixBuilderClass.getMethod("setFormat", AudioFormat.class).invoke(mixBuilder, format);
+            mixBuilderClass.getMethod("setFormat", AudioFormat.class).invoke(mixBuilder, outFormat);
             // ROUTE_FLAG_RENDER (0x1) | ROUTE_FLAG_LOOP_BACK (0x2) = 0x3 (keep speaker active)
             int routeLoopBackRender = mixClass.getField("ROUTE_FLAG_RENDER").getInt(null)
                     | mixClass.getField("ROUTE_FLAG_LOOP_BACK").getInt(null);
@@ -212,10 +213,16 @@ public final class ScreenRecMain {
                 return false;
             }
 
-            Method createSink = policyClass.getMethod("createAudioRecordSink", mixClass);
-            AudioRecord record = (AudioRecord) createSink.invoke(policy, audioMix);
+            // Build AudioRecord explicitly with shellCtx (com.android.shell) so UID 2000 attribution passes.
+            // AudioPolicy.createAudioRecordSink() uses ActivityThread.currentOpPackageName() ("android")
+            // which fails AttributionSource validation under UID 2000 and leaves AudioRecord uninitialized.
+            AudioRecord record = buildPolicyAudioRecord(shellCtx, mixClass, audioMix);
             if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
-                System.err.println("ScreenRecMain: createAudioRecordSink not initialized");
+                Method createSink = policyClass.getMethod("createAudioRecordSink", mixClass);
+                record = (AudioRecord) createSink.invoke(policy, audioMix);
+            }
+            if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
+                System.err.println("ScreenRecMain: AudioRecord sink not initialized");
                 unregisterAudioPolicyQuietly(am, policy);
                 return false;
             }
@@ -231,12 +238,13 @@ public final class ScreenRecMain {
             activeAudioPolicy = policy;
             activeAudioRecord = record;
 
+            final AudioRecord finalRecord = record;
             Thread reader = new Thread(new Runnable() {
                 @Override
                 public void run() {
                     byte[] pcm = new byte[4096];
                     while (!nativeIsStopRequested()) {
-                        int n = record.read(pcm, 0, pcm.length);
+                        int n = finalRecord.read(pcm, 0, pcm.length);
                         if (n > 0) {
                             long ptsUs = System.nanoTime() / 1000L;
                             nativePushAudioPcm(pcm, n, ptsUs);
@@ -254,6 +262,45 @@ public final class ScreenRecMain {
             System.err.println("ScreenRecMain: internal audio unavailable: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             stopInternalAudioCapture();
             return false;
+        }
+    }
+
+    private static AudioRecord buildPolicyAudioRecord(Context shellCtx, Class<?> mixClass, Object audioMix) {
+        try {
+            String reg = (String) mixClass.getMethod("getRegistration").invoke(audioMix);
+            AudioAttributes.Builder attrBuilder = new AudioAttributes.Builder();
+            Method setInternalPreset = AudioAttributes.Builder.class.getMethod("setInternalCapturePreset", int.class);
+            setInternalPreset.invoke(attrBuilder, MediaRecorder.AudioSource.REMOTE_SUBMIX);
+            Method addTag = AudioAttributes.Builder.class.getMethod("addTag", String.class);
+            if (reg != null && !reg.isEmpty()) {
+                addTag.invoke(attrBuilder, "addr=" + reg);
+            }
+            addTag.invoke(attrBuilder, "fixedVolume");
+            AudioAttributes attrs = attrBuilder.build();
+
+            AudioFormat inFormat = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(AUDIO_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                    .build();
+
+            int minBuf = AudioRecord.getMinBufferSize(
+                    AUDIO_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_STEREO,
+                    AudioFormat.ENCODING_PCM_16BIT
+            );
+            int bufSize = Math.max(minBuf * 2, 16384);
+
+            AudioRecord.Builder recBuilder = new AudioRecord.Builder()
+                    .setContext(shellCtx)
+                    .setAudioFormat(inFormat)
+                    .setBufferSizeInBytes(bufSize);
+            Method setAudioAttrs = AudioRecord.Builder.class.getMethod("setAudioAttributes", AudioAttributes.class);
+            setAudioAttrs.invoke(recBuilder, attrs);
+            return recBuilder.build();
+        } catch (Throwable t) {
+            System.err.println("ScreenRecMain: buildPolicyAudioRecord failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            return null;
         }
     }
 
