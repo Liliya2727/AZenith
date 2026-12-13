@@ -333,9 +333,10 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
         b"max-fps-to-encoder\0".as_ptr() as *const c_char,
         clamped_fps as f32,
     );
-    // Longer keyframe interval + VBR + non-realtime priority keep gameplay smooth.
-    (ndk.format_set_int32)(fmt, b"i-frame-interval\0".as_ptr() as *const c_char, 5);
-    (ndk.format_set_int32)(fmt, b"bitrate-mode\0".as_ptr() as *const c_char, 1);
+    // Longer keyframe interval + CBR + non-realtime priority keep bitrate within
+    // gallery/player decoder limits (prevents 75+ Mbps VBR spikes at 90/120fps).
+    (ndk.format_set_int32)(fmt, b"i-frame-interval\0".as_ptr() as *const c_char, 2);
+    (ndk.format_set_int32)(fmt, b"bitrate-mode\0".as_ptr() as *const c_char, 2);
     (ndk.format_set_int32)(fmt, b"priority\0".as_ptr() as *const c_char, 1);
     // Repeat previous frame at target frame interval (~16.6ms @ 60fps, ~8.3ms @ 120fps)
     // so the MP4 stays close to CFR for WhatsApp/Telegram transcoders.
@@ -764,8 +765,10 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
                         if ms.started && ms.video_track >= 0 {
                             let base = *ms.base_pts_us.get_or_insert(info.presentation_time_us);
                             let mut rel = (info.presentation_time_us - base).max(0);
+                            // MP4 muxer uses a 90 kHz timescale (~11.1 us/tick); enforce at least
+                            // +1000 us (1 ms = 90 ticks) on collisions to avoid duplicate DTS.
                             if rel <= ms.last_video_pts {
-                                rel = ms.last_video_pts + 1;
+                                rel = ms.last_video_pts + 1_000;
                             }
                             ms.last_video_pts = rel;
                             info.presentation_time_us = rel;
