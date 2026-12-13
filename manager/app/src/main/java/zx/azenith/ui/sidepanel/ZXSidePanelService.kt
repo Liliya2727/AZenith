@@ -509,12 +509,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             apiDir.setExecutable(true, false)
         }
 
-        val displayMetrics = resources.displayMetrics
-        val posPct = prefs.getInt(
-            "gamespace_sidepanel_pos_${orientationKey()}",
-            prefs.getInt("gamespace_sidepanel_pos", 50)
-        ).coerceIn(10, 90)
-        currentVerticalY = ((displayMetrics.heightPixels * (posPct / 100f))).roundToInt()
+        restoreHandlePositionForCurrentOrientation()
 
         panelState.onQuickAppsChanged = { list ->
             prefs.edit().putString(PREF_QUICK_APPS, list.joinToString(",")).apply()
@@ -597,8 +592,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     activeGameLabel = label ?: resolveAppLabel(pkg)
                     panelState.loadForApp(pkg)
                     attachOverlayIfNeeded()
-                    // Restore HUD position for current device orientation when switching
+                    // Restore handle & HUD positions for current device orientation when switching
                     // directly between games (no rotation, so onConfigurationChanged won't fire).
+                    restoreHandlePositionForCurrentOrientation()
                     windowManager?.let { restoreHudPositionForCurrentOrientation(it) }
                     isHandleVisible = true
                     startFpsChoreographer()
@@ -783,14 +779,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         floatingAppManager?.onConfigurationChanged()
+
+        // Always update handle position for the new orientation, even before the overlay
+        // is attached (e.g. rotating portrait -> landscape during game launch).
+        restoreHandlePositionForCurrentOrientation(newConfig)
+
         if (!isViewAttached) return
         val wm = windowManager ?: return
-
-        // Keep the sidepanel handle at the same relative height per orientation
-        // so it does not jump after rotating portrait <-> landscape.
-        val dm = resources.displayMetrics
-        val posPct = prefs.getInt("gamespace_sidepanel_pos_${orientationKey(newConfig)}", 50).coerceIn(10, 90)
-        currentVerticalY = ((dm.heightPixels * (posPct / 100f))).roundToInt()
 
         runCatching {
             if (isWindowFullScreen) {
@@ -803,6 +798,36 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         restoreHudPositionForCurrentOrientation(wm)
+    }
+
+    private fun getCurrentScreenBounds(): android.graphics.Rect {
+        val wm = windowManager
+        return if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            val dm = resources.displayMetrics
+            android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
+        }
+    }
+
+    private fun restoreHandlePositionForCurrentOrientation(config: Configuration? = null) {
+        val orient = orientationKey(config)
+        val posPct = prefs.getInt(
+            "gamespace_sidepanel_pos_$orient",
+            prefs.getInt("gamespace_sidepanel_pos", 50)
+        ).coerceIn(0, 100)
+        val bounds = getCurrentScreenBounds()
+        val screenH = if (config != null) {
+            val wantPortrait = config.orientation == Configuration.ORIENTATION_PORTRAIT
+            val boundsPortrait = bounds.height() >= bounds.width()
+            if (wantPortrait == boundsPortrait) bounds.height() else bounds.width()
+        } else {
+            bounds.height()
+        }.coerceAtLeast(1)
+        val barPx = (computeHandleBarHeightDp() * resources.displayMetrics.density).roundToInt()
+        val maxY = (screenH - barPx - 36).coerceAtLeast(36)
+        currentVerticalY = ((screenH * (posPct / 100f)).roundToInt()).coerceIn(36, maxY)
+        updateHandleWindowIfCollapsed()
     }
 
     /// Restore the live monitor HUD position for the current device orientation,
@@ -837,10 +862,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    /// "portrait" or "landscape" based on the given config, or current device orientation if null.
+    /// "portrait" or "landscape" based on the given config, or actual display bounds if null.
     private fun orientationKey(config: Configuration? = null): String {
-        val orient = config?.orientation ?: resources.configuration.orientation
-        return if (orient == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
+        if (config != null) {
+            return if (config.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
+        }
+        val bounds = getCurrentScreenBounds()
+        if (bounds.width() > 0 && bounds.height() > 0) {
+            return if (bounds.height() >= bounds.width()) "portrait" else "landscape"
+        }
+        return if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
     }
 
     private fun launchExternalApp(pkg: String) {
@@ -939,6 +970,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (!Settings.canDrawOverlays(this)) return
 
         val wm = windowManager ?: return
+        restoreHandlePositionForCurrentOrientation()
         val isLeft = sideSetting == "left"
         val handleParams = createHandleLayoutParams(isLeft, currentVerticalY)
 
@@ -1115,7 +1147,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                             if (gestureMode == 2) {
                                 val barPx = (computeHandleBarHeightDp() * dm.density).roundToInt()
-                                val screenH = dm.heightPixels
+                                val screenH = getCurrentScreenBounds().height().coerceAtLeast(1)
                                 val newY = (startVertY + dy).roundToInt()
                                     .coerceIn(36, (screenH - barPx - 36).coerceAtLeast(36))
                                 if (newY != currentVerticalY) {
@@ -1135,11 +1167,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             isHandlePressed = false
                             if (gestureMode == 2) {
-                                val screenH = dm.heightPixels.coerceAtLeast(1)
-                                val pct = ((currentVerticalY.toFloat() / screenH) * 100)
+                                val screenH = getCurrentScreenBounds().height().coerceAtLeast(1)
+                                val pct = ((currentVerticalY.toFloat() / screenH) * 100f)
                                     .roundToInt()
-                                    .coerceIn(10, 90)
-                                prefs.edit().putInt("gamespace_sidepanel_pos_${orientationKey()}", pct).apply()
+                                    .coerceIn(0, 100)
+                                prefs.edit()
+                                    .putInt("gamespace_sidepanel_pos_${orientationKey()}", pct)
+                                    .putInt("gamespace_sidepanel_pos", pct)
+                                    .apply()
                             } else if (gestureMode == 0 && ev.actionMasked == MotionEvent.ACTION_UP) {
                                 val totalDist = abs(ev.rawX - downRawX) + abs(ev.rawY - downRawY)
                                 if (totalDist < 12f * dm.density) {
