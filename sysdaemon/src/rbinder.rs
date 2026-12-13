@@ -99,7 +99,6 @@ fn evict(name: &str) {
 /// NDK `call()` semantics: the reply's status/exception header is consumed
 /// and a non-zero exception yields `None`. `service_name` is only used to
 /// evict a dead cache entry on failure.
-#[allow(dead_code)]
 pub(crate) fn transact(
     service_name: &str,
     binder: &SIBinder,
@@ -149,7 +148,6 @@ pub(crate) fn parcel_words(reply: &mut Parcel) -> Option<Vec<u8>> {
 }
 
 /// Convenience for the common i32-result transactions.
-#[allow(dead_code)]
 pub(crate) fn call_i32(service_name: &str, binder: &SIBinder, code: TransactionCode) -> Option<i32> {
     let mut reply = transact(service_name, binder, code, |_| {})?;
     reply.read_i32().ok()
@@ -160,7 +158,6 @@ pub(crate) fn call_i32(service_name: &str, binder: &SIBinder, code: TransactionC
 /// The dump goes to a temp file, not a pipe: a service dump can be far
 /// larger than the 64 KiB pipe buffer, and the dump call only returns once
 /// the writer finishes — reading after the call would deadlock.
-#[allow(dead_code)]
 pub(crate) fn dump_service(name: &str, args: &[&str]) -> Option<String> {
     let binder = service(name)?;
     let proxy = binder.as_proxy()?;

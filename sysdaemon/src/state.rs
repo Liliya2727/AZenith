@@ -490,13 +490,18 @@ pub(crate) fn check_session_timeout() {
 #[derive(Clone)]
 struct Snapshot {
     focused: Option<(String, i32, i32)>,
+    #[cfg(test)]
     recent: Vec<String>,
+    #[cfg(test)]
     procs: BTreeMap<i32, (String, i32)>,
     /// Needed to tell the process that owns the UI from a ":suffix" helper.
+    #[cfg(test)]
     main_pids: BTreeSet<i32>,
     /// A main process may have just died while a renderer restart spawns a
     /// new one. Keep publishing the last pid during that short grace only.
+    #[cfg(test)]
     pending_close: BTreeMap<String, Instant>,
+    #[cfg(test)]
     apps: BTreeMap<String, (i32, i32)>,
     sys: SysStat,
 }
@@ -506,10 +511,15 @@ impl Snapshot {
         let s = st();
         Snapshot {
             focused: s.focused.clone(),
+            #[cfg(test)]
             recent: s.recent.clone(),
+            #[cfg(test)]
             procs: s.procs.clone(),
+            #[cfg(test)]
             main_pids: s.main_pids.clone(),
+            #[cfg(test)]
             pending_close: s.pending_close.clone(),
+            #[cfg(test)]
             apps: s.apps.clone(),
             sys: s.sys,
         }
@@ -544,7 +554,7 @@ impl Snapshot {
         )
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn background(&self) -> String {
         // Only the apps the user has opened recently, with the pids that are
         // still alive. Every running app is NOT listed here.
@@ -1003,7 +1013,7 @@ mod tests {
             proc_seen: procs.iter().map(|(pid, _)| (*pid, Instant::now())).collect(),
             app_seen: procs
                 .iter()
-                .map(|(pid, pkg)| (pkg.to_string(), Instant::now()))
+                .map(|(_pid, pkg)| (pkg.to_string(), Instant::now()))
                 .collect(),
             recents_seen: false,
             sys: SysStat::default(),
