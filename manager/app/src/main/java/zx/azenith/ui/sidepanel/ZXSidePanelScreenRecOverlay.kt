@@ -17,10 +17,6 @@
 package zx.azenith.ui.sidepanel
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -225,16 +221,9 @@ fun ScreenRecordFloatingIndicator(
     val elapsedSec = rememberRecElapsedSeconds(state.isScreenRecording, state.screenRecordStartMs)
     val timerText = formatElapsedRec(elapsedSec)
 
-    val pulseTransition = rememberInfiniteTransition(label = "RecDotPulse")
-    val dotAlpha by pulseTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "RecDotAlpha"
-    )
+    // Blink at 1 Hz in lockstep with the elapsed timer so the overlay window
+    // does not force 60/120fps SurfaceFlinger recomposition over the game.
+    val dotAlpha = if (elapsedSec % 2L == 0L) 1f else 0.35f
 
     Surface(
         shape = CircleShape,

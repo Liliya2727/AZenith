@@ -2885,10 +2885,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val bounds = getCurrentScreenBounds()
                 var recW = bounds.width().coerceAtLeast(360)
                 var recH = bounds.height().coerceAtLeast(360)
-                // Scale down if short side exceeds 1080p to keep hardware encoder load light.
+                // Scale down to 720p on the short side to keep GPU composition & encoder overhead low during gameplay.
                 val shortSide = minOf(recW, recH)
-                if (shortSide > 1080) {
-                    val ratio = 1080f / shortSide.toFloat()
+                if (shortSide > 720) {
+                    val ratio = 720f / shortSide.toFloat()
                     recW = (recW * ratio).roundToInt()
                     recH = (recH * ratio).roundToInt()
                 }
@@ -2896,7 +2896,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 recH = (recH and 1.inv()).coerceAtLeast(360)
 
                 val fps = panelState.fpsCap.coerceIn(30, 60)
-                val bitrate = if (fps >= 60) 12_000_000 else 8_000_000
+                val bitrate = if (fps >= 60) 6_000_000 else 4_000_000
 
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val outDir = "/sdcard/Movies/AZenith"

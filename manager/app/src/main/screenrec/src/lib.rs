@@ -15,15 +15,21 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
-// --- Minimal JNI definitions (matching jni.h ABI on aarch64/arm/x86_64) ---
+// --- Minimal JNI definitions (matching jni.h ABI) ---
 
 type JniEnvPtr = *mut *const JniNativeInterface;
 type JObject = *mut c_void;
 type JClass = JObject;
 type JString = JObject;
+type JByteArray = JObject;
 type JInt = i32;
+type JLong = i64;
 type JBoolean = u8;
+
+const JNI_ABORT: JInt = 2;
 
 #[repr(C)]
 pub struct JniNativeInterface {
@@ -31,11 +37,21 @@ pub struct JniNativeInterface {
     reserved1: *mut c_void,
     reserved2: *mut c_void,
     reserved3: *mut c_void,
-    _pad: [*mut c_void; 165],
+    _pad1: [*mut c_void; 165],
+    // index 169
     get_string_utf_chars:
         unsafe extern "C" fn(env: JniEnvPtr, s: JString, is_copy: *mut JBoolean) -> *const c_char,
+    // index 170
     release_string_utf_chars:
         unsafe extern "C" fn(env: JniEnvPtr, s: JString, chars: *const c_char),
+    _pad2: [*mut c_void; 13],
+    // index 184
+    get_byte_array_elements:
+        unsafe extern "C" fn(env: JniEnvPtr, arr: JByteArray, is_copy: *mut JBoolean) -> *mut i8,
+    _pad3: [*mut c_void; 7],
+    // index 192
+    release_byte_array_elements:
+        unsafe extern "C" fn(env: JniEnvPtr, arr: JByteArray, elems: *mut i8, mode: JInt),
 }
 
 unsafe fn jstring_to_cstring(env: JniEnvPtr, s: JString) -> Option<CString> {
@@ -87,6 +103,7 @@ const AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG: u32 = 2;
 const AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM: u32 = 4;
 const AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4: c_int = 0;
 const COLOR_FORMAT_SURFACE: i32 = 0x7F00_0789;
+const AAC_OBJECT_LC: i32 = 2;
 
 type MediaStatus = c_int;
 type AMediaCodec = c_void;
@@ -99,6 +116,7 @@ struct NdkFns {
     format_delete: unsafe extern "C" fn(*mut AMediaFormat) -> MediaStatus,
     format_set_string: unsafe extern "C" fn(*mut AMediaFormat, *const c_char, *const c_char),
     format_set_int32: unsafe extern "C" fn(*mut AMediaFormat, *const c_char, i32),
+    format_set_float: unsafe extern "C" fn(*mut AMediaFormat, *const c_char, f32),
 
     codec_create_encoder: unsafe extern "C" fn(*const c_char) -> *mut AMediaCodec,
     codec_configure: unsafe extern "C" fn(
@@ -113,6 +131,11 @@ struct NdkFns {
     codec_start: unsafe extern "C" fn(*mut AMediaCodec) -> MediaStatus,
     codec_stop: unsafe extern "C" fn(*mut AMediaCodec) -> MediaStatus,
     codec_delete: unsafe extern "C" fn(*mut AMediaCodec) -> MediaStatus,
+    codec_dequeue_input_buffer: unsafe extern "C" fn(*mut AMediaCodec, i64) -> isize,
+    codec_get_input_buffer:
+        unsafe extern "C" fn(*mut AMediaCodec, usize, *mut usize) -> *mut u8,
+    codec_queue_input_buffer:
+        unsafe extern "C" fn(*mut AMediaCodec, usize, usize, usize, u64, u32) -> MediaStatus,
     codec_dequeue_output_buffer:
         unsafe extern "C" fn(*mut AMediaCodec, *mut AMediaCodecBufferInfo, i64) -> isize,
     codec_get_output_buffer:
@@ -138,57 +161,115 @@ struct NdkFns {
     window_release: unsafe extern "C" fn(*mut ANativeWindow),
 }
 
+unsafe impl Send for NdkFns {}
+unsafe impl Sync for NdkFns {}
+
+static NDK_FNS: OnceLock<Option<NdkFns>> = OnceLock::new();
+
 unsafe fn sym<T>(handle: *mut c_void, name: &[u8]) -> Option<T> {
     let p = dlsym(handle, name.as_ptr() as *const c_char);
     if p.is_null() {
-        eprintln!("azenith_screenrec: missing symbol {}", String::from_utf8_lossy(name));
+        eprintln!(
+            "azenith_screenrec: missing symbol {}",
+            String::from_utf8_lossy(name)
+        );
         return None;
     }
     Some(std::mem::transmute_copy(&p))
 }
 
-unsafe fn load_ndk_fns() -> Option<NdkFns> {
-    let libmedia = dlopen(b"libmediandk.so\0".as_ptr() as *const c_char, RTLD_NOW);
-    if libmedia.is_null() {
-        eprintln!("azenith_screenrec: failed to dlopen libmediandk.so");
-        return None;
-    }
-    let libandroid = dlopen(b"libandroid.so\0".as_ptr() as *const c_char, RTLD_NOW);
-    if libandroid.is_null() {
-        eprintln!("azenith_screenrec: failed to dlopen libandroid.so");
-        return None;
-    }
+fn get_ndk() -> Option<&'static NdkFns> {
+    NDK_FNS
+        .get_or_init(|| unsafe {
+            let libmedia = dlopen(b"libmediandk.so\0".as_ptr() as *const c_char, RTLD_NOW);
+            if libmedia.is_null() {
+                eprintln!("azenith_screenrec: failed to dlopen libmediandk.so");
+                return None;
+            }
+            let libandroid = dlopen(b"libandroid.so\0".as_ptr() as *const c_char, RTLD_NOW);
+            if libandroid.is_null() {
+                eprintln!("azenith_screenrec: failed to dlopen libandroid.so");
+                return None;
+            }
 
-    Some(NdkFns {
-        format_new: sym(libmedia, b"AMediaFormat_new\0")?,
-        format_delete: sym(libmedia, b"AMediaFormat_delete\0")?,
-        format_set_string: sym(libmedia, b"AMediaFormat_setString\0")?,
-        format_set_int32: sym(libmedia, b"AMediaFormat_setInt32\0")?,
-        codec_create_encoder: sym(libmedia, b"AMediaCodec_createEncoderByType\0")?,
-        codec_configure: sym(libmedia, b"AMediaCodec_configure\0")?,
-        codec_create_input_surface: sym(libmedia, b"AMediaCodec_createInputSurface\0")?,
-        codec_start: sym(libmedia, b"AMediaCodec_start\0")?,
-        codec_stop: sym(libmedia, b"AMediaCodec_stop\0")?,
-        codec_delete: sym(libmedia, b"AMediaCodec_delete\0")?,
-        codec_dequeue_output_buffer: sym(libmedia, b"AMediaCodec_dequeueOutputBuffer\0")?,
-        codec_get_output_buffer: sym(libmedia, b"AMediaCodec_getOutputBuffer\0")?,
-        codec_get_output_format: sym(libmedia, b"AMediaCodec_getOutputFormat\0")?,
-        codec_release_output_buffer: sym(libmedia, b"AMediaCodec_releaseOutputBuffer\0")?,
-        codec_signal_eos: sym(libmedia, b"AMediaCodec_signalEndOfInputStream\0")?,
-        muxer_new: sym(libmedia, b"AMediaMuxer_new\0")?,
-        muxer_add_track: sym(libmedia, b"AMediaMuxer_addTrack\0")?,
-        muxer_start: sym(libmedia, b"AMediaMuxer_start\0")?,
-        muxer_write_sample: sym(libmedia, b"AMediaMuxer_writeSampleData\0")?,
-        muxer_stop: sym(libmedia, b"AMediaMuxer_stop\0")?,
-        muxer_delete: sym(libmedia, b"AMediaMuxer_delete\0")?,
-        window_to_surface: sym(libandroid, b"ANativeWindow_toSurface\0")?,
-        window_release: sym(libandroid, b"ANativeWindow_release\0")?,
-    })
+            Some(NdkFns {
+                format_new: sym(libmedia, b"AMediaFormat_new\0")?,
+                format_delete: sym(libmedia, b"AMediaFormat_delete\0")?,
+                format_set_string: sym(libmedia, b"AMediaFormat_setString\0")?,
+                format_set_int32: sym(libmedia, b"AMediaFormat_setInt32\0")?,
+                format_set_float: sym(libmedia, b"AMediaFormat_setFloat\0")?,
+                codec_create_encoder: sym(libmedia, b"AMediaCodec_createEncoderByType\0")?,
+                codec_configure: sym(libmedia, b"AMediaCodec_configure\0")?,
+                codec_create_input_surface: sym(libmedia, b"AMediaCodec_createInputSurface\0")?,
+                codec_start: sym(libmedia, b"AMediaCodec_start\0")?,
+                codec_stop: sym(libmedia, b"AMediaCodec_stop\0")?,
+                codec_delete: sym(libmedia, b"AMediaCodec_delete\0")?,
+                codec_dequeue_input_buffer: sym(libmedia, b"AMediaCodec_dequeueInputBuffer\0")?,
+                codec_get_input_buffer: sym(libmedia, b"AMediaCodec_getInputBuffer\0")?,
+                codec_queue_input_buffer: sym(libmedia, b"AMediaCodec_queueInputBuffer\0")?,
+                codec_dequeue_output_buffer: sym(libmedia, b"AMediaCodec_dequeueOutputBuffer\0")?,
+                codec_get_output_buffer: sym(libmedia, b"AMediaCodec_getOutputBuffer\0")?,
+                codec_get_output_format: sym(libmedia, b"AMediaCodec_getOutputFormat\0")?,
+                codec_release_output_buffer: sym(libmedia, b"AMediaCodec_releaseOutputBuffer\0")?,
+                codec_signal_eos: sym(libmedia, b"AMediaCodec_signalEndOfInputStream\0")?,
+                muxer_new: sym(libmedia, b"AMediaMuxer_new\0")?,
+                muxer_add_track: sym(libmedia, b"AMediaMuxer_addTrack\0")?,
+                muxer_start: sym(libmedia, b"AMediaMuxer_start\0")?,
+                muxer_write_sample: sym(libmedia, b"AMediaMuxer_writeSampleData\0")?,
+                muxer_stop: sym(libmedia, b"AMediaMuxer_stop\0")?,
+                muxer_delete: sym(libmedia, b"AMediaMuxer_delete\0")?,
+                window_to_surface: sym(libandroid, b"ANativeWindow_toSurface\0")?,
+                window_release: sym(libandroid, b"ANativeWindow_release\0")?,
+            })
+        })
+        .as_ref()
+}
+
+struct MuxerState {
+    muxer: *mut AMediaMuxer,
+    fd: c_int,
+    video_track: isize,
+    audio_track: isize,
+    expect_audio: bool,
+    started: bool,
+    open_at: Instant,
+    last_audio_pts: i64,
+    last_video_pts: i64,
+}
+
+unsafe impl Send for MuxerState {}
+
+impl MuxerState {
+    fn try_start(&mut self, ndk: &NdkFns) {
+        if self.started || self.muxer.is_null() || self.video_track < 0 {
+            return;
+        }
+        let audio_ready = !self.expect_audio
+            || self.audio_track >= 0
+            || self.open_at.elapsed() >= Duration::from_millis(1500);
+        if audio_ready {
+            if self.expect_audio && self.audio_track < 0 {
+                eprintln!("azenith_screenrec: audio track format timed out, starting video-only muxer");
+                self.expect_audio = false;
+            }
+            if unsafe { (ndk.muxer_start)(self.muxer) } == 0 {
+                self.started = true;
+            } else {
+                eprintln!("azenith_screenrec: AMediaMuxer_start failed");
+            }
+        }
+    }
 }
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
-static ACTIVE_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut());
+static ACTIVE_VIDEO_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut());
+static ACTIVE_AUDIO_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut());
 static ACTIVE_WINDOW: AtomicPtr<ANativeWindow> = AtomicPtr::new(ptr::null_mut());
+static MUXER_LOCK: OnceLock<Mutex<Option<MuxerState>>> = OnceLock::new();
+
+fn muxer_mutex() -> &'static Mutex<Option<MuxerState>> {
+    MUXER_LOCK.get_or_init(|| Mutex::new(None))
+}
 
 extern "C" fn handle_stop_signal(_sig: c_int) {
     STOP_REQUESTED.store(true, Ordering::SeqCst);
@@ -207,7 +288,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
     signal(SIGTERM, handle_stop_signal);
     signal(SIGINT, handle_stop_signal);
 
-    let Some(ndk) = load_ndk_fns() else {
+    let Some(ndk) = get_ndk() else {
         return ptr::null_mut();
     };
 
@@ -224,9 +305,9 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
         return ptr::null_mut();
     }
 
-    // Align dimensions to even numbers for H.264 hardware encoders.
     let aligned_w = (width & !1).max(2);
     let aligned_h = (height & !1).max(2);
+    let clamped_fps = fps.clamp(15, 60);
 
     (ndk.format_set_string)(fmt, b"mime\0".as_ptr() as *const c_char, mime);
     (ndk.format_set_int32)(fmt, b"width\0".as_ptr() as *const c_char, aligned_w);
@@ -236,9 +317,27 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
         b"color-format\0".as_ptr() as *const c_char,
         COLOR_FORMAT_SURFACE,
     );
-    (ndk.format_set_int32)(fmt, b"bitrate\0".as_ptr() as *const c_char, bitrate.max(1_000_000));
-    (ndk.format_set_int32)(fmt, b"frame-rate\0".as_ptr() as *const c_char, fps.clamp(15, 120));
-    (ndk.format_set_int32)(fmt, b"i-frame-interval\0".as_ptr() as *const c_char, 2);
+    (ndk.format_set_int32)(
+        fmt,
+        b"bitrate\0".as_ptr() as *const c_char,
+        bitrate.max(1_000_000),
+    );
+    (ndk.format_set_int32)(fmt, b"frame-rate\0".as_ptr() as *const c_char, clamped_fps);
+    // Cap input frame rate so 90/120/144Hz games don't flood the encoder.
+    (ndk.format_set_float)(
+        fmt,
+        b"max-fps-to-encoder\0".as_ptr() as *const c_char,
+        clamped_fps as f32,
+    );
+    // Longer keyframe interval + VBR + non-realtime priority keep gameplay smooth.
+    (ndk.format_set_int32)(fmt, b"i-frame-interval\0".as_ptr() as *const c_char, 5);
+    (ndk.format_set_int32)(fmt, b"bitrate-mode\0".as_ptr() as *const c_char, 1);
+    (ndk.format_set_int32)(fmt, b"priority\0".as_ptr() as *const c_char, 1);
+    (ndk.format_set_int32)(
+        fmt,
+        b"repeat-previous-frame-after\0".as_ptr() as *const c_char,
+        100_000,
+    );
 
     let cfg_rc = (ndk.codec_configure)(
         codec,
@@ -249,7 +348,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
     );
     (ndk.format_delete)(fmt);
     if cfg_rc != 0 {
-        eprintln!("azenith_screenrec: AMediaCodec_configure failed: {cfg_rc}");
+        eprintln!("azenith_screenrec: AMediaCodec_configure(video) failed: {cfg_rc}");
         (ndk.codec_delete)(codec);
         return ptr::null_mut();
     }
@@ -264,7 +363,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
 
     let start_rc = (ndk.codec_start)(codec);
     if start_rc != 0 {
-        eprintln!("azenith_screenrec: AMediaCodec_start failed: {start_rc}");
+        eprintln!("azenith_screenrec: AMediaCodec_start(video) failed: {start_rc}");
         (ndk.window_release)(window);
         (ndk.codec_delete)(codec);
         return ptr::null_mut();
@@ -279,9 +378,180 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
         return ptr::null_mut();
     }
 
-    ACTIVE_CODEC.store(codec, Ordering::SeqCst);
+    ACTIVE_VIDEO_CODEC.store(codec, Ordering::SeqCst);
     ACTIVE_WINDOW.store(window, Ordering::SeqCst);
     surface_obj
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeInitAudio(
+    _env: JniEnvPtr,
+    _cls: JClass,
+    sample_rate: JInt,
+    channel_count: JInt,
+    bitrate: JInt,
+) -> JInt {
+    let Some(ndk) = get_ndk() else {
+        return -1;
+    };
+
+    let mime = b"audio/mp4a-latm\0".as_ptr() as *const c_char;
+    let codec = (ndk.codec_create_encoder)(mime);
+    if codec.is_null() {
+        eprintln!("azenith_screenrec: AMediaCodec_createEncoderByType(audio/mp4a-latm) failed");
+        return -2;
+    }
+
+    let fmt = (ndk.format_new)();
+    if fmt.is_null() {
+        (ndk.codec_delete)(codec);
+        return -3;
+    }
+
+    (ndk.format_set_string)(fmt, b"mime\0".as_ptr() as *const c_char, mime);
+    (ndk.format_set_int32)(fmt, b"sample-rate\0".as_ptr() as *const c_char, sample_rate);
+    (ndk.format_set_int32)(fmt, b"channel-count\0".as_ptr() as *const c_char, channel_count);
+    (ndk.format_set_int32)(fmt, b"bitrate\0".as_ptr() as *const c_char, bitrate.max(64_000));
+    (ndk.format_set_int32)(fmt, b"aac-profile\0".as_ptr() as *const c_char, AAC_OBJECT_LC);
+    (ndk.format_set_int32)(fmt, b"max-input-size\0".as_ptr() as *const c_char, 16_384);
+
+    let cfg_rc = (ndk.codec_configure)(
+        codec,
+        fmt,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        AMEDIACODEC_CONFIGURE_FLAG_ENCODE,
+    );
+    (ndk.format_delete)(fmt);
+    if cfg_rc != 0 {
+        eprintln!("azenith_screenrec: AMediaCodec_configure(audio) failed: {cfg_rc}");
+        (ndk.codec_delete)(codec);
+        return -4;
+    }
+
+    let start_rc = (ndk.codec_start)(codec);
+    if start_rc != 0 {
+        eprintln!("azenith_screenrec: AMediaCodec_start(audio) failed: {start_rc}");
+        (ndk.codec_delete)(codec);
+        return -5;
+    }
+
+    ACTIVE_AUDIO_CODEC.store(codec, Ordering::SeqCst);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudioPcm(
+    env: JniEnvPtr,
+    _cls: JClass,
+    pcm_array: JByteArray,
+    len: JInt,
+    pts_us: JLong,
+) {
+    if STOP_REQUESTED.load(Ordering::SeqCst) || len <= 0 || env.is_null() || pcm_array.is_null() {
+        return;
+    }
+    let Some(ndk) = get_ndk() else { return; };
+    let codec = ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst);
+    if codec.is_null() {
+        return;
+    }
+
+    let funcs = *env;
+    let elems = ((*funcs).get_byte_array_elements)(env, pcm_array, ptr::null_mut());
+    if elems.is_null() {
+        return;
+    }
+
+    let mut offset = 0usize;
+    let total = len as usize;
+    while offset < total && !STOP_REQUESTED.load(Ordering::SeqCst) {
+        let in_idx = (ndk.codec_dequeue_input_buffer)(codec, 10_000);
+        if in_idx >= 0 {
+            let mut buf_cap: usize = 0;
+            let dst = (ndk.codec_get_input_buffer)(codec, in_idx as usize, &mut buf_cap);
+            if !dst.is_null() && buf_cap > 0 {
+                let to_copy = (total - offset).min(buf_cap);
+                ptr::copy_nonoverlapping((elems as *const u8).add(offset), dst, to_copy);
+                let _ = (ndk.codec_queue_input_buffer)(
+                    codec,
+                    in_idx as usize,
+                    0,
+                    to_copy,
+                    pts_us.max(0) as u64,
+                    0,
+                );
+                offset += to_copy;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+        drain_audio_output_nonblocking(ndk, codec);
+    }
+
+    ((*funcs).release_byte_array_elements)(env, pcm_array, elems, JNI_ABORT);
+    drain_audio_output_nonblocking(ndk, codec);
+}
+
+unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) {
+    let mut info = AMediaCodecBufferInfo {
+        offset: 0,
+        size: 0,
+        presentation_time_us: 0,
+        flags: 0,
+    };
+
+    loop {
+        let idx = (ndk.codec_dequeue_output_buffer)(codec, &mut info, 0);
+        if idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER || idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED {
+            break;
+        } else if idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED {
+            let out_fmt = (ndk.codec_get_output_format)(codec);
+            if !out_fmt.is_null() {
+                if let Ok(mut guard) = muxer_mutex().lock() {
+                    if let Some(ms) = guard.as_mut() {
+                        if ms.audio_track < 0 && !ms.started && !ms.muxer.is_null() {
+                            ms.audio_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
+                            ms.try_start(ndk);
+                        }
+                    }
+                }
+                (ndk.format_delete)(out_fmt);
+            }
+        } else if idx >= 0 {
+            let buf_idx = idx as usize;
+            let mut buf_size: usize = 0;
+            let buf_ptr = (ndk.codec_get_output_buffer)(codec, buf_idx, &mut buf_size);
+
+            if (info.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG) != 0 {
+                info.size = 0;
+            }
+
+            if info.size > 0 && !buf_ptr.is_null() {
+                if let Ok(mut guard) = muxer_mutex().lock() {
+                    if let Some(ms) = guard.as_mut() {
+                        if ms.started && ms.audio_track >= 0 && !ms.muxer.is_null() {
+                            if info.presentation_time_us <= ms.last_audio_pts {
+                                info.presentation_time_us = ms.last_audio_pts + 1;
+                            }
+                            ms.last_audio_pts = info.presentation_time_us;
+                            let _ = (ndk.muxer_write_sample)(
+                                ms.muxer,
+                                ms.audio_track as usize,
+                                buf_ptr,
+                                &info,
+                            );
+                        }
+                    }
+                }
+            }
+            let _ = (ndk.codec_release_output_buffer)(codec, buf_idx, false);
+        } else {
+            break;
+        }
+    }
 }
 
 #[no_mangle]
@@ -293,15 +563,23 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeRequestSt
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeIsStopRequested(
+    _env: JniEnvPtr,
+    _cls: JClass,
+) -> JBoolean {
+    if STOP_REQUESTED.load(Ordering::SeqCst) { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop(
     env: JniEnvPtr,
     _cls: JClass,
     out_path: JString,
 ) -> JInt {
-    let Some(ndk) = load_ndk_fns() else {
+    let Some(ndk) = get_ndk() else {
         return -1;
     };
-    let codec = ACTIVE_CODEC.load(Ordering::SeqCst);
+    let codec = ACTIVE_VIDEO_CODEC.load(Ordering::SeqCst);
     if codec.is_null() {
         return -2;
     }
@@ -312,7 +590,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     let fd = open(path_c.as_ptr(), O_RDWR | O_CREAT | O_TRUNC, 0o644);
     if fd < 0 {
         eprintln!("azenith_screenrec: open({:?}) failed", path_c);
-        cleanup_codec(&ndk);
+        cleanup_codecs(ndk);
         return -4;
     }
 
@@ -320,12 +598,25 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     if muxer.is_null() {
         eprintln!("azenith_screenrec: AMediaMuxer_new failed");
         close(fd);
-        cleanup_codec(&ndk);
+        cleanup_codecs(ndk);
         return -5;
     }
 
-    let mut track_idx: isize = -1;
-    let mut muxer_started = false;
+    let has_audio = !ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst).is_null();
+    if let Ok(mut guard) = muxer_mutex().lock() {
+        *guard = Some(MuxerState {
+            muxer,
+            fd,
+            video_track: -1,
+            audio_track: -1,
+            expect_audio: has_audio,
+            started: false,
+            open_at: Instant::now(),
+            last_audio_pts: -1,
+            last_video_pts: -1,
+        });
+    }
+
     let mut eos_signaled = false;
     let mut info = AMediaCodecBufferInfo {
         offset: 0,
@@ -342,24 +633,27 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
 
         let idx = (ndk.codec_dequeue_output_buffer)(codec, &mut info, 50_000);
         if idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER {
-            if eos_signaled && !muxer_started {
-                // Stopped before any frame was produced.
-                break;
-            }
-            continue;
-        } else if idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED {
-            if !muxer_started {
-                let out_fmt = (ndk.codec_get_output_format)(codec);
-                if !out_fmt.is_null() {
-                    track_idx = (ndk.muxer_add_track)(muxer, out_fmt);
-                    (ndk.format_delete)(out_fmt);
-                    if track_idx >= 0 && (ndk.muxer_start)(muxer) == 0 {
-                        muxer_started = true;
-                    } else {
-                        eprintln!("azenith_screenrec: muxer addTrack/start failed");
+            if let Ok(mut guard) = muxer_mutex().lock() {
+                if let Some(ms) = guard.as_mut() {
+                    ms.try_start(ndk);
+                    if eos_signaled && !ms.started {
                         break;
                     }
                 }
+            }
+            continue;
+        } else if idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED {
+            let out_fmt = (ndk.codec_get_output_format)(codec);
+            if !out_fmt.is_null() {
+                if let Ok(mut guard) = muxer_mutex().lock() {
+                    if let Some(ms) = guard.as_mut() {
+                        if ms.video_track < 0 && !ms.started {
+                            ms.video_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
+                            ms.try_start(ndk);
+                        }
+                    }
+                }
+                (ndk.format_delete)(out_fmt);
             }
         } else if idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED {
             continue;
@@ -372,8 +666,24 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
                 info.size = 0;
             }
 
-            if info.size > 0 && muxer_started && track_idx >= 0 && !buf_ptr.is_null() {
-                let _ = (ndk.muxer_write_sample)(muxer, track_idx as usize, buf_ptr, &info);
+            if info.size > 0 && !buf_ptr.is_null() {
+                if let Ok(mut guard) = muxer_mutex().lock() {
+                    if let Some(ms) = guard.as_mut() {
+                        ms.try_start(ndk);
+                        if ms.started && ms.video_track >= 0 {
+                            if info.presentation_time_us <= ms.last_video_pts {
+                                info.presentation_time_us = ms.last_video_pts + 1;
+                            }
+                            ms.last_video_pts = info.presentation_time_us;
+                            let _ = (ndk.muxer_write_sample)(
+                                ms.muxer,
+                                ms.video_track as usize,
+                                buf_ptr,
+                                &info,
+                            );
+                        }
+                    }
+                }
             }
 
             let _ = (ndk.codec_release_output_buffer)(codec, buf_idx, false);
@@ -387,21 +697,40 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         }
     }
 
-    if muxer_started {
-        let _ = (ndk.muxer_stop)(muxer);
+    // Drain any final audio samples before stopping the muxer.
+    let audio_codec = ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst);
+    if !audio_codec.is_null() {
+        drain_audio_output_nonblocking(ndk, audio_codec);
     }
-    let _ = (ndk.muxer_delete)(muxer);
-    close(fd);
-    cleanup_codec(&ndk);
 
-    if muxer_started { 0 } else { -6 }
+    let mut was_started = false;
+    if let Ok(mut guard) = muxer_mutex().lock() {
+        if let Some(ms) = guard.take() {
+            was_started = ms.started;
+            if ms.started && !ms.muxer.is_null() {
+                let _ = (ndk.muxer_stop)(ms.muxer);
+            }
+            if !ms.muxer.is_null() {
+                let _ = (ndk.muxer_delete)(ms.muxer);
+            }
+            close(ms.fd);
+        }
+    }
+
+    cleanup_codecs(ndk);
+    if was_started { 0 } else { -6 }
 }
 
-unsafe fn cleanup_codec(ndk: &NdkFns) {
-    let codec = ACTIVE_CODEC.swap(ptr::null_mut(), Ordering::SeqCst);
-    if !codec.is_null() {
-        let _ = (ndk.codec_stop)(codec);
-        let _ = (ndk.codec_delete)(codec);
+unsafe fn cleanup_codecs(ndk: &NdkFns) {
+    let vcodec = ACTIVE_VIDEO_CODEC.swap(ptr::null_mut(), Ordering::SeqCst);
+    if !vcodec.is_null() {
+        let _ = (ndk.codec_stop)(vcodec);
+        let _ = (ndk.codec_delete)(vcodec);
+    }
+    let acodec = ACTIVE_AUDIO_CODEC.swap(ptr::null_mut(), Ordering::SeqCst);
+    if !acodec.is_null() {
+        let _ = (ndk.codec_stop)(acodec);
+        let _ = (ndk.codec_delete)(acodec);
     }
     let window = ACTIVE_WINDOW.swap(ptr::null_mut(), Ordering::SeqCst);
     if !window.is_null() {
