@@ -945,25 +945,27 @@ pub(crate) fn seed() {
         let mut running: Vec<&crate::procs::AppProc> = apps.iter().collect();
         running.sort_by_key(|a| (std::cmp::Reverse(a.adj), a.pid));
 
-        match PREV.get().cloned().flatten() {
-            // The very same process is still alive -> it is still the app the
-            // user was looking at (or at least a sane starting point).
-            Some((pkg, pid, uid)) if s.procs.contains_key(&pid) => {
-                info!("initial state: [{pkg}] is still in the foreground (pid {pid}, previous run)");
-                s.focused = Some((pkg.clone(), pid, uid));
-                push_recent(&mut s, &pkg);
-            }
-            _ => {
-                // oom_score_adj == 0 is the "top app" slot, but foreground
-                // services use it as well -> only trust an unambiguous result.
-                let top: Vec<&crate::procs::AppProc> = running.iter().copied().filter(|a| a.adj == 0).collect();
-                if top.len() == 1 {
-                    let a = top[0];
-                    info!("initial state: [{}] is in the foreground (pid {}, oom_score_adj 0)", a.pkg, a.pid);
-                    s.focused = Some((a.pkg.clone(), a.pid, a.uid));
-                    push_recent(&mut s, &a.pkg);
-                } else {
-                    debug!("initial state: no unambiguous foreground app ({} candidates), waiting for AMS", top.len());
+        if s.focused.is_none() {
+            match PREV.get().cloned().flatten() {
+                // The very same process is still alive -> it is still the app the
+                // user was looking at (or at least a sane starting point).
+                Some((pkg, pid, uid)) if s.procs.contains_key(&pid) => {
+                    info!("initial state: [{pkg}] is still in the foreground (pid {pid}, previous run)");
+                    s.focused = Some((pkg.clone(), pid, uid));
+                    push_recent(&mut s, &pkg);
+                }
+                _ => {
+                    // oom_score_adj == 0 is the "top app" slot, but foreground
+                    // services use it as well -> only trust an unambiguous result.
+                    let top: Vec<&crate::procs::AppProc> = running.iter().copied().filter(|a| a.adj == 0).collect();
+                    if top.len() == 1 {
+                        let a = top[0];
+                        info!("initial state: [{}] is in the foreground (pid {}, oom_score_adj 0)", a.pkg, a.pid);
+                        s.focused = Some((a.pkg.clone(), a.pid, a.uid));
+                        push_recent(&mut s, &a.pkg);
+                    } else {
+                        debug!("initial state: no unambiguous foreground app ({} candidates), waiting for AMS", top.len());
+                    }
                 }
             }
         }
