@@ -234,6 +234,7 @@ struct MuxerState {
     started: bool,
     open_at: Instant,
     base_pts_us: Option<i64>,
+    audio_samples_queued: u64,
     audio_samples_written: u64,
     audio_sample_rate: u64,
     last_video_pts: i64,
@@ -446,6 +447,36 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeInitAudio
     0
 }
 
+unsafe fn queue_pcm_bytes(ndk: &NdkFns, codec: *mut AMediaCodec, data: &[u8], pts_us: u64) {
+    let mut offset = 0usize;
+    let total = data.len();
+    while offset < total && !STOP_REQUESTED.load(Ordering::SeqCst) {
+        let in_idx = (ndk.codec_dequeue_input_buffer)(codec, 50_000);
+        if in_idx >= 0 {
+            let mut buf_cap: usize = 0;
+            let dst = (ndk.codec_get_input_buffer)(codec, in_idx as usize, &mut buf_cap);
+            if !dst.is_null() && buf_cap > 0 {
+                let to_copy = (total - offset).min(buf_cap);
+                ptr::copy_nonoverlapping(data.as_ptr().add(offset), dst, to_copy);
+                let _ = (ndk.codec_queue_input_buffer)(
+                    codec,
+                    in_idx as usize,
+                    0,
+                    to_copy,
+                    pts_us,
+                    0,
+                );
+                offset += to_copy;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+        drain_audio_output_nonblocking(ndk, codec);
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudioPcm(
     env: JniEnvPtr,
@@ -463,39 +494,67 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
         return;
     }
 
+    // Check muxer state: before base_pts_us is anchored by the first video frame,
+    // push one warm-up chunk so AAC emits INFO_OUTPUT_FORMAT_CHANGED, then wait
+    // until base_pts_us is set. Once anchored, pad silence for any wall-clock gap
+    // (>40ms) and drop stale pre-video audio so AAC stays contiguous & locked to video.
+    let mut pad_samples: u64 = 0;
+    let mut should_push = true;
+    let mut queued_pts_us: u64 = pts_us.max(0) as u64;
+    let chunk_samples = (len as u64) / 4; // 2 channels * 2 bytes (PCM 16-bit)
+
+    if let Ok(mut guard) = muxer_mutex().lock() {
+        if let Some(ms) = guard.as_mut() {
+            if let Some(base) = ms.base_pts_us {
+                let expected_wall_us =
+                    base + ((ms.audio_samples_queued * 1_000_000) / ms.audio_sample_rate) as i64;
+                let drift_us = pts_us - expected_wall_us;
+                if drift_us < -40_000 {
+                    // Stale audio captured before the current timeline position: skip.
+                    should_push = false;
+                } else {
+                    if drift_us > 40_000 {
+                        // Fill startup delay or silent gaps with real silent PCM frames
+                        // (capped at 2s per call to avoid bursts).
+                        let gap_us = (drift_us as u64).min(2_000_000);
+                        pad_samples = (gap_us * ms.audio_sample_rate) / 1_000_000;
+                        ms.audio_samples_queued += pad_samples;
+                    }
+                    queued_pts_us =
+                        ((ms.audio_samples_queued * 1_000_000) / ms.audio_sample_rate);
+                    ms.audio_samples_queued += chunk_samples;
+                }
+            } else if ms.audio_track >= 0 {
+                // Audio format already obtained; wait for first video frame before queuing audio.
+                should_push = false;
+            }
+        }
+    }
+
+    if !should_push {
+        drain_audio_output_nonblocking(ndk, codec);
+        return;
+    }
+
+    // Pad silent PCM frames if needed so audio lands at the exact video wall-clock time.
+    if pad_samples > 0 {
+        let silence = [0u8; 4096];
+        let mut remaining_bytes = (pad_samples * 4) as usize;
+        while remaining_bytes > 0 && !STOP_REQUESTED.load(Ordering::SeqCst) {
+            let n = remaining_bytes.min(silence.len());
+            queue_pcm_bytes(ndk, codec, &silence[..n], queued_pts_us);
+            remaining_bytes -= n;
+        }
+    }
+
     let funcs = *env;
     let elems = ((*funcs).get_byte_array_elements)(env, pcm_array, ptr::null_mut());
     if elems.is_null() {
         return;
     }
 
-    let mut offset = 0usize;
-    let total = len as usize;
-    while offset < total && !STOP_REQUESTED.load(Ordering::SeqCst) {
-        let in_idx = (ndk.codec_dequeue_input_buffer)(codec, 10_000);
-        if in_idx >= 0 {
-            let mut buf_cap: usize = 0;
-            let dst = (ndk.codec_get_input_buffer)(codec, in_idx as usize, &mut buf_cap);
-            if !dst.is_null() && buf_cap > 0 {
-                let to_copy = (total - offset).min(buf_cap);
-                ptr::copy_nonoverlapping((elems as *const u8).add(offset), dst, to_copy);
-                let _ = (ndk.codec_queue_input_buffer)(
-                    codec,
-                    in_idx as usize,
-                    0,
-                    to_copy,
-                    pts_us.max(0) as u64,
-                    0,
-                );
-                offset += to_copy;
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
-        drain_audio_output_nonblocking(ndk, codec);
-    }
+    let slice = std::slice::from_raw_parts(elems as *const u8, len as usize);
+    queue_pcm_bytes(ndk, codec, slice, queued_pts_us);
 
     ((*funcs).release_byte_array_elements)(env, pcm_array, elems, JNI_ABORT);
     drain_audio_output_nonblocking(ndk, codec);
@@ -552,22 +611,19 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
                         if ms.started && ms.audio_track >= 0 && !ms.muxer.is_null() {
                             // Wait until the first video frame anchors base_pts_us so
                             // both tracks start cleanly at 0 us in the MP4 container.
-                            if let Some(base) = ms.base_pts_us {
-                                let raw_pts = info.presentation_time_us;
-                                if raw_pts >= base {
-                                    // Write strictly contiguous AAC-LC timestamps starting at 0 us
-                                    // (1024 samples per frame) so no MP4 edit-list (elst) or audio
-                                    // timestamp gaps confuse WhatsApp/Telegram transcoders.
-                                    let rel = ((ms.audio_samples_written * 1_000_000) / ms.audio_sample_rate) as i64;
-                                    ms.audio_samples_written += 1024;
-                                    info.presentation_time_us = rel;
-                                    let _ = (ndk.muxer_write_sample)(
-                                        ms.muxer,
-                                        ms.audio_track as usize,
-                                        buf_ptr,
-                                        &info,
-                                    );
-                                }
+                            if ms.base_pts_us.is_some() {
+                                // Write strictly contiguous AAC-LC timestamps starting at 0 us
+                                // (1024 samples per frame); silence padding in nativePushAudioPcm
+                                // keeps the sample timeline locked to video wall-clock time.
+                                let rel = ((ms.audio_samples_written * 1_000_000) / ms.audio_sample_rate) as i64;
+                                ms.audio_samples_written += 1024;
+                                info.presentation_time_us = rel;
+                                let _ = (ndk.muxer_write_sample)(
+                                    ms.muxer,
+                                    ms.audio_track as usize,
+                                    buf_ptr,
+                                    &info,
+                                );
                             }
                         }
                     }
@@ -645,6 +701,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
             started: false,
             open_at: Instant::now(),
             base_pts_us: None,
+            audio_samples_queued: 0,
             audio_samples_written: 0,
             audio_sample_rate: 48_000,
             last_video_pts: -1,
