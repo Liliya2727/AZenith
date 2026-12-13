@@ -264,6 +264,7 @@ impl MuxerState {
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static ACTIVE_VIDEO_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut());
 static ACTIVE_AUDIO_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut());
+static PENDING_AUDIO_FORMAT: AtomicPtr<AMediaFormat> = AtomicPtr::new(ptr::null_mut());
 static ACTIVE_WINDOW: AtomicPtr<ANativeWindow> = AtomicPtr::new(ptr::null_mut());
 static MUXER_LOCK: OnceLock<Mutex<Option<MuxerState>>> = OnceLock::new();
 
@@ -510,15 +511,26 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
         } else if idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED {
             let out_fmt = (ndk.codec_get_output_format)(codec);
             if !out_fmt.is_null() {
+                let mut consumed = false;
                 if let Ok(mut guard) = muxer_mutex().lock() {
                     if let Some(ms) = guard.as_mut() {
                         if ms.audio_track < 0 && !ms.started && !ms.muxer.is_null() {
                             ms.audio_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
                             ms.try_start(ndk);
                         }
+                        consumed = true;
                     }
                 }
-                (ndk.format_delete)(out_fmt);
+                if consumed {
+                    (ndk.format_delete)(out_fmt);
+                } else {
+                    // Muxer is not created yet (audio thread started before nativeDrainLoop).
+                    // Stash the format so nativeDrainLoop attaches the audio track immediately.
+                    let prev = PENDING_AUDIO_FORMAT.swap(out_fmt, Ordering::SeqCst);
+                    if !prev.is_null() {
+                        (ndk.format_delete)(prev);
+                    }
+                }
             }
         } else if idx >= 0 {
             let buf_idx = idx as usize;
@@ -603,12 +615,18 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     }
 
     let has_audio = !ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst).is_null();
+    let mut initial_audio_track: isize = -1;
+    let pending_fmt = PENDING_AUDIO_FORMAT.swap(ptr::null_mut(), Ordering::SeqCst);
+    if !pending_fmt.is_null() {
+        initial_audio_track = (ndk.muxer_add_track)(muxer, pending_fmt);
+        (ndk.format_delete)(pending_fmt);
+    }
     if let Ok(mut guard) = muxer_mutex().lock() {
         *guard = Some(MuxerState {
             muxer,
             fd,
             video_track: -1,
-            audio_track: -1,
+            audio_track: initial_audio_track,
             expect_audio: has_audio,
             started: false,
             open_at: Instant::now(),
@@ -731,6 +749,10 @@ unsafe fn cleanup_codecs(ndk: &NdkFns) {
     if !acodec.is_null() {
         let _ = (ndk.codec_stop)(acodec);
         let _ = (ndk.codec_delete)(acodec);
+    }
+    let pending_fmt = PENDING_AUDIO_FORMAT.swap(ptr::null_mut(), Ordering::SeqCst);
+    if !pending_fmt.is_null() {
+        let _ = (ndk.format_delete)(pending_fmt);
     }
     let window = ACTIVE_WINDOW.swap(ptr::null_mut(), Ordering::SeqCst);
     if !window.is_null() {
