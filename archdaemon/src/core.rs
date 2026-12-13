@@ -22,7 +22,7 @@ pub const MAX_GAME_PIDS: usize = 8;
 pub const LOG_TAG: &str = "AZenith";
 pub const LOG_TAG_PROFILE: &str = "AZenith_Profiles";
 
-pub const LOCK_FILE: &str = "/data/adb/.config/AZenith/API/.lock";
+pub const LOCK_FILE: &str = "/data/adb/.config/AZenith/.lock";
 pub const LOG_FILE: &str = "/data/adb/.config/AZenith/debug/AZenith.log";
 pub const LOG_VFILE: &str = "/data/adb/.config/AZenith/debug/AZenithVerbose.log";
 pub const LOG_FILE_PRELOAD: &str = "/data/adb/.config/AZenith/preload/AZenithPR.log";
