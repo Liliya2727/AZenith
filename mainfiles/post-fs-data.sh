@@ -63,6 +63,5 @@ done
 # Make sure we removed the old .lock file
 rm -f "$MODULE_CONFIG/binder_companion.lock"
 rm -f "$MODULE_CONFIG/.lock"
-rm -f "$MODULE_CONFIG/API/.lock"
 
 exit 0
