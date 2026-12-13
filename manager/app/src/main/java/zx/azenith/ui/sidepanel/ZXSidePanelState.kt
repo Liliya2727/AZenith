@@ -314,6 +314,9 @@ class ZXSidePanelStateHolder {
     var onBrightnessCommittedRequest: ((Int) -> Unit)? = null
     var onVolumeChangedRequest: ((Int, Boolean) -> Unit)? = null
     var onVolumeCommittedRequest: ((Int, Boolean) -> Unit)? = null
+    var onQuickToolActionRequest: ((String, Boolean) -> Unit)? = null
+    var onAntiInterferenceChangedRequest: ((String, Boolean) -> Unit)? = null
+    var onDisplayFilterChangedRequest: (() -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -903,6 +906,7 @@ class ZXSidePanelStateHolder {
         libraryWidgets.clear()
         libraryWidgets.addAll(DEFAULT_LIBRARY_WIDGETS)
         widgetSpans.clear()
+        widgetHeightTiers.clear()
         saveWidgetLayoutPreferences()
         showToast("Restored default widget order", "restart_alt")
     }
@@ -993,28 +997,44 @@ class ZXSidePanelStateHolder {
         }
     }
 
+    fun setQuickToolActive(toolId: String, active: Boolean) {
+        val idx = quickTools.indexOfFirst { it.id == toolId }
+        if (idx != -1 && quickTools[idx].active != active) {
+            quickTools[idx] = quickTools[idx].copy(active = active)
+        }
+    }
+
     fun triggerQuickTool(toolId: String) {
         val idx = quickTools.indexOfFirst { it.id == toolId }
         if (idx == -1) return
         val tool = quickTools[idx]
-        if (toolId == "cleanup") {
-            cpuLoad = (cpuLoad - 15).coerceAtLeast(18)
-            gpuLoad = (gpuLoad - 12).coerceAtLeast(15)
-            showToast("Memory cleaned — freed 1.4 GB RAM", "cleaning_services")
-            return
+        when (toolId) {
+            "cleanup", "screenshot" -> {
+                onQuickToolActionRequest?.invoke(toolId, true)
+                return
+            }
+            "record" -> {
+                onQuickToolActionRequest?.invoke(toolId, !tool.active)
+                return
+            }
+            else -> {
+                val updated = tool.copy(active = !tool.active)
+                quickTools[idx] = updated
+                saveCurrentAppPreferences()
+                onQuickToolActionRequest?.invoke(toolId, updated.active)
+                showToast("${updated.name} ${if (updated.active) "enabled" else "disabled"}", updated.icon)
+            }
         }
-        val updated = tool.copy(active = !tool.active)
-        quickTools[idx] = updated
-        saveCurrentAppPreferences()
-        showToast("${updated.name} ${if (updated.active) "started" else "stopped"}", updated.icon)
     }
 
     fun toggleAntiInterference(id: String) {
         val idx = antiInterference.indexOfFirst { it.id == id }
         if (idx == -1) return
         val item = antiInterference[idx]
-        antiInterference[idx] = item.copy(active = !item.active)
+        val updated = item.copy(active = !item.active)
+        antiInterference[idx] = updated
         saveCurrentAppPreferences()
+        onAntiInterferenceChangedRequest?.invoke(id, updated.active)
     }
 
     fun toggleCrosshairQuick() {
@@ -1146,31 +1166,37 @@ class ZXSidePanelStateHolder {
     fun selectVisualFilter(filterId: String) {
         visualFilter = filterId
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbRedChannel(value: Int) {
         rgbRed = value.coerceIn(50, 150)
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbGreenChannel(value: Int) {
         rgbGreen = value.coerceIn(50, 150)
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbBlueChannel(value: Int) {
         rgbBlue = value.coerceIn(50, 150)
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateDisplaySaturation(value: Int) {
         saturation = value.coerceIn(0, 200)
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateDisplayContrast(value: Int) {
         contrast = value.coerceIn(50, 150)
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun launchQuickApp(packageName: String) {

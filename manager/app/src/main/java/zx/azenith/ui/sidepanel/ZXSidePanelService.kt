@@ -541,6 +541,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onSelectProfileRequest = { profileCode ->
             applyDaemonProfile(profileCode)
         }
+        panelState.onQuickToolActionRequest = { toolId, nextActive ->
+            handleQuickToolAction(toolId, nextActive)
+        }
+        panelState.onAntiInterferenceChangedRequest = { id, active ->
+            applyAntiInterferenceSetting(id, active)
+        }
+        panelState.onDisplayFilterChangedRequest = {
+            applyDisplayFilterDebounced()
+        }
 
         syncInitialAudioAndBrightness()
         registerHardwareSyncObservers()
@@ -627,11 +636,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
 
                         withContext(Dispatchers.Main) {
-                            if (isConfigured && currentFg != null) {
-                                activeGamePackage = currentFg
-                                panelState.activeGamePackage = currentFg
-                                activeGameLabel = resolveAppLabel(currentFg)
-                                panelState.loadForApp(currentFg)
+                            if (isConfigured) {
+                                val fg = currentFg!!
+                                activeGamePackage = fg
+                                panelState.activeGamePackage = fg
+                                activeGameLabel = resolveAppLabel(fg)
+                                panelState.loadForApp(fg)
                                 attachOverlayIfNeeded()
                                 isHandleVisible = true
                                 startFpsChoreographer()
@@ -687,6 +697,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         floatingAppManager?.destroyAllSessions()
         floatingAppManager = null
         detachOverlay()
+        restoreSystemOverrides()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -1444,6 +1455,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         rootOverlayView = null
         isViewAttached = false
         isWindowFullScreen = false
+        restoreSystemOverrides()
     }
 
     private fun hasFloatingWindows(): Boolean =
@@ -2145,6 +2157,225 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    @Volatile
+    private var savedBrightnessMode: Int? = null
+
+    @Volatile
+    private var dndOverrideApplied = false
+
+    @Volatile
+    private var displayFilterApplied = false
+
+    private var displayFilterJob: Job? = null
+
+    private fun readMemAvailableKb(): Long {
+        return runCatching {
+            File("/proc/meminfo").useLines { lines ->
+                lines.firstOrNull { it.startsWith("MemAvailable:") }
+                    ?.substringAfter(':')
+                    ?.trim()
+                    ?.substringBefore(' ')
+                    ?.toLongOrNull() ?: 0L
+            }
+        }.getOrDefault(0L)
+    }
+
+    private fun handleQuickToolAction(toolId: String, nextActive: Boolean) {
+        when (toolId) {
+            "cleanup" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    val beforeKb = readMemAvailableKb()
+                    val rootGranted = checkRootGranted()
+                    if (rootGranted) {
+                        val utilBin = "/data/adb/modules/AZenith/system/bin/sys.azenith-utilityconf"
+                        val cmd = if (File(utilBin).exists()) {
+                            "$utilBin clearbackgroundapps"
+                        } else {
+                            "am kill-all"
+                        }
+                        Shell.cmd(cmd).exec()
+                    }
+                    delay(150L)
+                    val afterKb = readMemAvailableKb()
+                    val freedMb = ((afterKb - beforeKb) / 1024L).coerceAtLeast(0L)
+                    val msg = if (freedMb > 0L) {
+                        "Memory cleaned — freed $freedMb MB"
+                    } else {
+                        "Memory cleaned"
+                    }
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast(msg, "cleaning_services")
+                    }
+                }
+            }
+            "bypass_charging" -> {
+                panelState.isBypassChargingActive = nextActive
+                serviceScope.launch(Dispatchers.IO) {
+                    ConfigUtils.setBool("standby_chg", nextActive)
+                }
+            }
+            "screenshot" -> {
+                collapsePanel()
+                serviceScope.launch(Dispatchers.IO) {
+                    delay(280L)
+                    val rootGranted = checkRootGranted()
+                    var saved = false
+                    if (rootGranted) {
+                        val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                            .format(java.util.Date())
+                        val outDir = "/sdcard/Pictures/Screenshots"
+                        val outPath = "$outDir/AZenith_$ts.png"
+                        val res = Shell.cmd("mkdir -p '$outDir' && screencap -p '$outPath'").exec()
+                        saved = res.isSuccess
+                        if (saved) {
+                            runCatching {
+                                android.media.MediaScannerConnection.scanFile(
+                                    this@ZXSidePanelService,
+                                    arrayOf(outPath),
+                                    arrayOf("image/png"),
+                                    null
+                                )
+                            }
+                        } else {
+                            saved = Shell.cmd("input keyevent 120").exec().isSuccess
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast(
+                            if (saved) "Screenshot saved" else "Screenshot requires root",
+                            "screenshot_region"
+                        )
+                    }
+                }
+            }
+            "record" -> onMonitorTap()
+        }
+    }
+
+    private fun applyAntiInterferenceSetting(id: String, active: Boolean) {
+        when (id) {
+            "dnd", "calls" -> {
+                val dndActive = panelState.antiInterference.firstOrNull { it.id == "dnd" }?.active == true
+                val callsActive = panelState.antiInterference.firstOrNull { it.id == "calls" }?.active == true
+                serviceScope.launch(Dispatchers.IO) {
+                    if (!checkRootGranted()) return@launch
+                    val mode = when {
+                        callsActive -> "alarms"
+                        dndActive -> "priority"
+                        else -> "off"
+                    }
+                    Shell.cmd("cmd notification set_dnd $mode").submit()
+                    dndOverrideApplied = mode != "off"
+                }
+            }
+            "autobright" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    if (!checkRootGranted()) return@launch
+                    if (active) {
+                        if (savedBrightnessMode == null) {
+                            savedBrightnessMode = runCatching {
+                                Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 1)
+                            }.getOrDefault(1)
+                        }
+                        Shell.cmd("settings put system screen_brightness_mode 0").submit()
+                    } else {
+                        val restoreMode = savedBrightnessMode ?: 1
+                        savedBrightnessMode = null
+                        Shell.cmd("settings put system screen_brightness_mode $restoreMode").submit()
+                    }
+                }
+            }
+            "gestures" -> {
+                // Full Hard Lock overlay is implemented in Phase 4.
+                panelState.showToast(
+                    if (active) "Lock gestures enabled" else "Lock gestures disabled",
+                    "swipe_vertical"
+                )
+            }
+        }
+    }
+
+    private fun applyDisplayFilterDebounced() {
+        displayFilterJob?.cancel()
+        displayFilterJob = serviceScope.launch(Dispatchers.IO) {
+            delay(80L)
+            if (!checkRootGranted()) return@launch
+            val filter = panelState.visualFilter
+            val rPct = panelState.rgbRed
+            val gPct = panelState.rgbGreen
+            val bPct = panelState.rgbBlue
+            val satPct = panelState.saturation
+            val conPct = panelState.contrast
+
+            val isDefault = filter == "standard" &&
+                rPct == 100 && gPct == 100 && bPct == 100 &&
+                satPct == 100 && conPct == 100
+
+            if (isDefault) {
+                if (displayFilterApplied) {
+                    Shell.cmd(
+                        "service call SurfaceFlinger 1015 i32 0",
+                        "service call SurfaceFlinger 1022 f 1.0"
+                    ).submit()
+                    displayFilterApplied = false
+                }
+                return@launch
+            }
+
+            val pr: Float
+            val pg: Float
+            val pb: Float
+            val pCon: Float
+            val pSat: Float
+            val lift: Float
+            when (filter) {
+                "hdr" -> { pr = 1.05f; pg = 1.04f; pb = 1.03f; pCon = 1.08f; pSat = 1.22f; lift = 0f }
+                "night" -> { pr = 1.06f; pg = 1.08f; pb = 1.04f; pCon = 1.06f; pSat = 0.95f; lift = 0.04f }
+                "warm" -> { pr = 1.06f; pg = 0.98f; pb = 0.82f; pCon = 1.00f; pSat = 0.95f; lift = 0f }
+                else -> { pr = 1.00f; pg = 1.00f; pb = 1.00f; pCon = 1.00f; pSat = 1.00f; lift = 0f }
+            }
+
+            val c = ((conPct / 100f) * pCon).coerceIn(0.5f, 1.8f)
+            val r = ((rPct / 100f) * pr * c).coerceIn(0.2f, 2.0f)
+            val g = ((gPct / 100f) * pg * c).coerceIn(0.2f, 2.0f)
+            val b = ((bPct / 100f) * pb * c).coerceIn(0.2f, 2.0f)
+            val offset = (((1f - c) * 0.5f) + lift).coerceIn(-0.4f, 0.4f)
+            val sat = ((satPct / 100f) * pSat).coerceIn(0f, 2.0f)
+
+            val matrixCmd = String.format(
+                Locale.US,
+                "service call SurfaceFlinger 1015 i32 1 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f %.4f f %.4f f %.4f f 1",
+                r, g, b, offset, offset, offset
+            )
+            val satCmd = String.format(Locale.US, "service call SurfaceFlinger 1022 f %.3f", sat)
+            Shell.cmd(matrixCmd, satCmd).submit()
+            displayFilterApplied = true
+        }
+    }
+
+    private fun restoreSystemOverrides() {
+        displayFilterJob?.cancel()
+        displayFilterJob = null
+
+        val cmds = mutableListOf<String>()
+        if (dndOverrideApplied) {
+            dndOverrideApplied = false
+            cmds.add("cmd notification set_dnd off")
+        }
+        savedBrightnessMode?.let { mode ->
+            savedBrightnessMode = null
+            cmds.add("settings put system screen_brightness_mode $mode")
+        }
+        if (displayFilterApplied) {
+            displayFilterApplied = false
+            cmds.add("service call SurfaceFlinger 1015 i32 0")
+            cmds.add("service call SurfaceFlinger 1022 f 1.0")
+        }
+        if (cmds.isNotEmpty()) {
+            runCatching { Shell.cmd(*cmds.toTypedArray()).submit() }
+        }
+    }
+
     private var onRecordLastTapMs: Long = 0L
 
     private fun onMonitorTap() {
@@ -2353,6 +2584,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         panelState.isAutoMode = resolvedAuto
                         panelState.isLiteMode = liteEnabled
                         panelState.isBypassChargingActive = bypassActive
+                        panelState.setQuickToolActive("bypass_charging", bypassActive)
+                        panelState.setQuickToolActive("record", panelState.recordState.startsWith("recording"))
                         panelState.currentProfileCode = normalizedCode
                         panelState.activeProfile = mappedActiveProfile
                         panelState.profileDurationText = durationFormatted

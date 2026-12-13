@@ -1376,7 +1376,7 @@ private fun MainSidepanelContent(
                     "crosshair" -> "Crosshair settings"
                     "display" -> "Color Scheme"
                     "panelCustomization" -> "Panel Customization"
-                    "appsManager" -> if (state.editMode) "Edit Sidepanel Apps" else "More Apps"
+                    "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
                     else -> "Settings"
                 }
 
