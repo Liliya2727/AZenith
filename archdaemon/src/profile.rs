@@ -430,6 +430,7 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
     ctx.game.gamestart = Some(pkg.to_string());
     ctx.game.prelaunched_pkg = Some(pkg.to_string());
     ctx.game.active_app_name = Some(pkg.to_string());
+    ctx.game.session_pid = 0;
     ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
     ctx.game.game_pid_count = 0;
     ctx.pid_retries = 0;

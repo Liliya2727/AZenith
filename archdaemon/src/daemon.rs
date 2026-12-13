@@ -183,6 +183,18 @@ pub fn main_daemon() -> c_int {
                 poll_timeout = 0;
             }
         }
+        // Prelaunch grace deadline: wake when the 12s grace window expires so
+        // an unlaunched or non-gamelist prelaunch does not linger in Performance.
+        if !need_loop && ctx.game.prelaunch_until_ms > 0 {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let rem = ctx.game.prelaunch_until_ms.saturating_sub(now_ms).min(i32::MAX as u64) as i32;
+            if poll_timeout < 0 || poll_timeout > rem {
+                poll_timeout = rem;
+            }
+        }
         // Recorder sampling: wake exactly at the next sample deadline. A
         // fixed 1000 ms poll plus loop work drifts ~10 ms/tick and every
         // ~95 ticks tick() has to write two rows from one snapshot.
@@ -279,6 +291,18 @@ pub fn main_daemon() -> c_int {
         // loop running so games are still detected and gameinfo stays
         // current, but skip automatic profile application below.
         let is_manual_mode = ctx.prev_ai_state_str() == "0";
+
+        if ctx.game.prelaunch_until_ms > 0 {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            if now_ms >= ctx.game.prelaunch_until_ms {
+                ctx.game.prelaunch_until_ms = 0;
+                ctx.game.prelaunched_pkg = None;
+                ctx.need_profile_checkup = true;
+            }
+        }
 
         if ctx.need_profile_checkup {
             let now_ms = std::time::SystemTime::now()
@@ -505,6 +529,7 @@ pub fn main_daemon() -> c_int {
                     ctx.render.is_restarting_renderer = true;
                     restart_target_app_inner(&gs);
                     ctx.render.is_restarting_renderer = false;
+                    ctx.game.session_pid = 0;
                     ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
                     ctx.game.game_pid_count = 0;
                     ctx.pid_retries = 0;
