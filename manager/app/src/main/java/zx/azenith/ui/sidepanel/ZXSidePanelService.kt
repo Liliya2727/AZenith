@@ -369,6 +369,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     /** stopServiceIfIdle forks `pidof` through root; the monitor tick is 550 ms. */
     private var lastIdleCheckMs = 0L
     private var windowTransitionJob: Job? = null
+    private var editModeObserverJob: Job? = null
+    private var liveMonitorObserverJob: Job? = null
     private var fpsTrackingActive = false
     private var fpsSamplerJob: Job? = null
     private var fpsHasReading = false
@@ -428,6 +430,23 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             "gamespace_sidepanel_thickness" -> updateHandleWindowIfCollapsed()
             "gamespace_sidepanel_opacity", "gamespace_sidepanel_blur" -> updateExpandedWindowAppearance()
+            "gamespace_sidepanel_enabled" -> {
+                if (!isSidepanelEnabled(this)) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val forceOn = isForceSidepanelEnabled()
+                        if (!forceOn) {
+                            withContext(Dispatchers.Main) {
+                                stopFpsChoreographer()
+                                isHandleVisible = false
+                                isPanelExpanded = false
+                                isWindowFullScreen = false
+                                detachOverlay()
+                            }
+                            stopServiceIfIdle()
+                        }
+                    }
+                }
+            }
             "color_mode" -> panelState.colorMode = prefs.getInt("color_mode", 3)
             "key_color" -> panelState.keyColor = prefs.getInt("key_color", 0)
         }
@@ -491,7 +510,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         val displayMetrics = resources.displayMetrics
-        val posPct = prefs.getInt("gamespace_sidepanel_pos", 50).coerceIn(10, 90)
+        val posPct = prefs.getInt(
+            "gamespace_sidepanel_pos_${orientationKey()}",
+            prefs.getInt("gamespace_sidepanel_pos", 50)
+        ).coerceIn(10, 90)
         currentVerticalY = ((displayMetrics.heightPixels * (posPct / 100f))).roundToInt()
 
         panelState.onQuickAppsChanged = { list ->
@@ -534,10 +556,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return START_NOT_STICKY
         }
         if (action == ACTION_STOP) {
-            if (stopServiceIfIdle()) return START_NOT_STICKY
-            // Floating windows (or the always-on sidepanel) still need this process: keep the
-            // foreground notification rather than leaving a live service without one.
             startForegroundNotification()
+            serviceScope.launch(Dispatchers.IO) {
+                stopServiceIfIdle()
+            }
             return START_STICKY
         }
         startForegroundNotification()
@@ -595,25 +617,29 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     isHandleVisible = true
                     startFpsChoreographer()
                 } else {
-                    val forceSidepanel = isForceSidepanelEnabled()
-                    val currentFg = lastUsageForegroundPkg ?: queryForegroundPackageFromUsageStats(System.currentTimeMillis())
-                    val rootGranted = checkRootGranted()
-                    val isConfigured = !currentFg.isNullOrBlank() &&
-                        currentFg != packageName &&
-                        !isLauncherPackage(currentFg) &&
-                        (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
+                    serviceScope.launch(Dispatchers.IO) {
+                        val forceSidepanel = isForceSidepanelEnabled()
+                        val currentFg = lastUsageForegroundPkg ?: queryForegroundPackageFromUsageStats(System.currentTimeMillis())
+                        val rootGranted = checkRootGranted()
+                        val isConfigured = !currentFg.isNullOrBlank() &&
+                            currentFg != packageName &&
+                            !isLauncherPackage(currentFg) &&
+                            (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
 
-                    if (isConfigured) {
-                        activeGamePackage = currentFg
-                        panelState.activeGamePackage = currentFg
-                        activeGameLabel = resolveAppLabel(currentFg)
-                        panelState.loadForApp(currentFg)
-                        attachOverlayIfNeeded()
-                        isHandleVisible = true
-                        startFpsChoreographer()
-                    } else {
-                        isHandleVisible = false
-                        detachOverlay()
+                        withContext(Dispatchers.Main) {
+                            if (isConfigured && currentFg != null) {
+                                activeGamePackage = currentFg
+                                panelState.activeGamePackage = currentFg
+                                activeGameLabel = resolveAppLabel(currentFg)
+                                panelState.loadForApp(currentFg)
+                                attachOverlayIfNeeded()
+                                isHandleVisible = true
+                                startFpsChoreographer()
+                            } else {
+                                isHandleVisible = false
+                                detachOverlay()
+                            }
+                        }
                     }
                 }
             }
@@ -629,7 +655,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 isPanelExpanded = false
                 isWindowFullScreen = false
                 detachOverlay()
-                stopServiceIfIdle()
+                serviceScope.launch(Dispatchers.IO) {
+                    stopServiceIfIdle()
+                }
             }
             ACTION_OPEN_FLOATING_APP -> {
                 if (!isSidepanelEnabled(this) && !isForceSidepanelEnabled()) {
@@ -777,11 +805,24 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val savedHudY = prefs.getFloat("gs_hud_offset_y_$hudOrient", -1f)
         if (savedHudX >= 0f) panelState.hudOffsetX = savedHudX
         if (savedHudY >= 0f) panelState.hudOffsetY = savedHudY
-        val dm = resources.displayMetrics
+        val view = hudView ?: return
+        if (!view.isAttachedToWindow) return
+        val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            val dm = resources.displayMetrics
+            android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
+        }
+        val viewW = view.width.takeIf { it > 0 } ?: (100 * resources.displayMetrics.density).roundToInt()
+        val viewH = view.height.takeIf { it > 0 } ?: (40 * resources.displayMetrics.density).roundToInt()
         hudLayoutParams?.let { params ->
-            params.x = panelState.hudOffsetX.roundToInt().coerceIn(0, (dm.widthPixels - 100).coerceAtLeast(0))
-            params.y = panelState.hudOffsetY.roundToInt().coerceIn(0, (dm.heightPixels - 40).coerceAtLeast(0))
-            wm.updateViewLayout(hudView, params)
+            if (panelState.hudOffsetX >= 0f) {
+                params.x = panelState.hudOffsetX.roundToInt().coerceIn(0, (bounds.width() - viewW).coerceAtLeast(0))
+            }
+            if (panelState.hudOffsetY >= 0f) {
+                params.y = panelState.hudOffsetY.roundToInt().coerceIn(0, (bounds.height() - viewH).coerceAtLeast(0))
+            }
+            runCatching { wm.updateViewLayout(view, params) }
         }
     }
 
@@ -1149,12 +1190,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         } else {
             android.graphics.Rect(0, 0, dmMetrics.widthPixels, dmMetrics.heightPixels)
         }
-        val initHudX = if (panelState.hudOffsetX > 0f) {
+        val initHudX = if (panelState.hudOffsetX >= 0f) {
             panelState.hudOffsetX.roundToInt().coerceIn(0, (initBounds.width() - (100 * dmMetrics.density).roundToInt()).coerceAtLeast(0))
         } else {
             ((initBounds.width() - (220 * dmMetrics.density)) / 2).roundToInt().coerceAtLeast(16)
         }
-        val initHudY = if (panelState.hudOffsetY > 0f) {
+        val initHudY = if (panelState.hudOffsetY >= 0f) {
             panelState.hudOffsetY.roundToInt().coerceIn(0, (initBounds.height() - (40 * dmMetrics.density).roundToInt()).coerceAtLeast(0))
         } else {
             (16 * dmMetrics.density).roundToInt()
@@ -1318,6 +1359,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
+        var mainAdded = false
+        var chAdded = false
+        var hudAdded = false
         try {
             // Fade in sidepanel, crosshair, and live monitor when they appear
             val fadeDuration = zx.azenith.ui.util.FixedMotion.fixedAnimDuration(this, 450L)
@@ -1326,8 +1370,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             hView.alpha = 0f
 
             wm.addView(mainContainer, handleParams)
+            mainAdded = true
             wm.addView(chView, chParams)
+            chAdded = true
             wm.addView(hView, hudParams)
+            hudAdded = true
             rootOverlayView = mainContainer
             crosshairView = chView
             hudView = hView
@@ -1338,7 +1385,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             hView.animate().alpha(1f).setDuration(fadeDuration).start()
 
             // Dynamically update window layout when switching between sidepanel and full-screen edit mode
-            serviceScope.launch {
+            editModeObserverJob?.cancel()
+            editModeObserverJob = serviceScope.launch {
                 snapshotFlow { panelState.editMode }
                     .collect { _ ->
                         withContext(Dispatchers.Main) {
@@ -1350,17 +1398,20 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
 
             // Dynamically re-measure and update window layout when live monitor configuration or scale changes
-            serviceScope.launch {
+            liveMonitorObserverJob?.cancel()
+            liveMonitorObserverJob = serviceScope.launch {
                 snapshotFlow { panelState.liveMonitor }
                     .collect { lm ->
                         withContext(Dispatchers.Main) {
-                            if (isViewAttached && hudView != null) {
-                                val targetAlpha = (lm.opacity / 100f).coerceIn(0.2f, 1f)
-                                hudParams.alpha = targetAlpha
+                            val currentHudView = hudView
+                            val currentHudParams = hudLayoutParams
+                            if (isViewAttached && currentHudView != null && currentHudView.isAttachedToWindow && currentHudParams != null) {
+                                val targetAlpha = (lm.opacity / 100f).coerceIn(0.4f, 1f)
+                                currentHudParams.alpha = targetAlpha
                                 hudComposeView.requestLayout()
-                                hudView?.requestLayout()
+                                currentHudView.requestLayout()
                                 runCatching {
-                                    wm.updateViewLayout(hudView, hudParams)
+                                    wm.updateViewLayout(currentHudView, currentHudParams)
                                 }
                             }
                         }
@@ -1368,25 +1419,31 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            if (hudAdded) runCatching { wm.removeView(hView) }
+            if (chAdded) runCatching { wm.removeView(chView) }
+            if (mainAdded) runCatching { wm.removeView(mainContainer) }
+            hudLayoutParams = null
         }
     }
 
     private fun detachOverlay() {
+        windowTransitionJob?.cancel()
+        windowTransitionJob = null
+        editModeObserverJob?.cancel()
+        editModeObserverJob = null
+        liveMonitorObserverJob?.cancel()
+        liveMonitorObserverJob = null
+
         if (!isViewAttached) return
-        try {
-            crosshairView?.let { windowManager?.removeView(it) }
-            hudView?.let { windowManager?.removeView(it) }
-            rootOverlayView?.let { windowManager?.removeView(it) }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        } finally {
-            crosshairView = null
-            hudView = null
-            hudLayoutParams = null
-            rootOverlayView = null
-            isViewAttached = false
-            isWindowFullScreen = false
-        }
+        crosshairView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        hudView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        rootOverlayView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        crosshairView = null
+        hudView = null
+        hudLayoutParams = null
+        rootOverlayView = null
+        isViewAttached = false
+        isWindowFullScreen = false
     }
 
     private fun hasFloatingWindows(): Boolean =
@@ -1420,31 +1477,38 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         stopSelf()
     }
 
-    /** @return true when the service was actually torn down. */
-    private fun stopServiceIfIdle(rootGranted: Boolean = checkRootGranted()): Boolean {
-        if (isForceSidepanelEnabled() || hasFloatingWindows()) return false
-        if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return false
+    /** @return true when the service was actually torn down. Runs blocking checks on Dispatchers.IO. */
+    private suspend fun stopServiceIfIdle(rootGranted: Boolean? = null): Boolean {
+        val shouldTerminate = withContext(Dispatchers.IO) {
+            if (isForceSidepanelEnabled() || hasFloatingWindows()) return@withContext false
+            if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return@withContext false
 
-        // Check if daemon/gameinfo has an active game whose process is alive
-        if (isGameActiveInGameInfo(rootGranted)) return false
+            val rooted = rootGranted ?: checkRootGranted()
 
-        // Check if currently recorded activeGamePackage is still running
-        val currentActive = activeGamePackage
-        if (!currentActive.isNullOrBlank() && isPackageRunning(currentActive, rootGranted)) {
-            return false
+            // Check if daemon/gameinfo has an active game whose process is alive
+            if (isGameActiveInGameInfo(rooted)) return@withContext false
+
+            // Check if currently recorded activeGamePackage is still running
+            val currentActive = activeGamePackage
+            if (!currentActive.isNullOrBlank() && isPackageRunning(currentActive, rooted)) {
+                return@withContext false
+            }
+
+            // Clean up closed games from appsOpenedFromAzenith and check if any remain
+            val anyLaunchedRunning = synchronized(appsOpenedFromAzenith) {
+                appsOpenedFromAzenith.removeAll { !isPackageRunning(it, rooted) }
+                appsOpenedFromAzenith.isNotEmpty()
+            }
+            !anyLaunchedRunning
         }
 
-        // Clean up closed games from appsOpenedFromAzenith and check if any remain
-        val anyLaunchedRunning = synchronized(appsOpenedFromAzenith) {
-            appsOpenedFromAzenith.removeAll { !isPackageRunning(it, rootGranted) }
-            appsOpenedFromAzenith.isNotEmpty()
+        if (shouldTerminate) {
+            withContext(Dispatchers.Main) {
+                terminateServiceImmediately()
+            }
+            return true
         }
-        if (anyLaunchedRunning) {
-            return false
-        }
-
-        terminateServiceImmediately()
-        return true
+        return false
     }
 
     private fun isGameActiveInGameInfo(rootGranted: Boolean): Boolean {
@@ -1952,10 +2016,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val currentRate = display.refreshRate.roundToInt().coerceAtLeast(60)
             val maxRate = display.supportedModes.maxOfOrNull { it.refreshRate.roundToInt() } ?: currentRate
             panelState.fpsCap = maxRate.coerceAtLeast(currentRate)
-            // Without a real reading there is no frame rate to show, so fall back to the
-            // panel rate instead of leaving a stale number on screen.
-            if (!fpsHasReading || panelState.currentFps <= 0 || panelState.currentFps > panelState.fpsCap) {
-                panelState.currentFps = currentRate
+            if (fpsHasReading && panelState.currentFps > panelState.fpsCap) {
+                panelState.currentFps = panelState.fpsCap
             }
         }
     }
@@ -2046,16 +2108,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         brightnessApplyJob?.cancel()
-        if (isCommit) {
+        brightnessApplyJob = serviceScope.launch(Dispatchers.IO) {
+            if (!isCommit) delay(16)
             if (checkRootGranted()) {
                 Shell.cmd("cmd display set-brightness $fraction").submit()
-            }
-        } else {
-            brightnessApplyJob = serviceScope.launch(Dispatchers.IO) {
-                delay(16)
-                if (checkRootGranted()) {
-                    Shell.cmd("cmd display set-brightness $fraction").submit()
-                }
             }
         }
     }
@@ -2174,6 +2230,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     // FPS Recorder status (daemon-owned state file, for the overlay).
                     val recordStateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
                         ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
+                    var nextRecordState: String? = null
+                    var updateRecordOutcome = false
+                    var nextRecordOutcome: String? = null
+                    var nextRecordFinishedUntilMs = 0L
                     if (!recordStateText.isNullOrEmpty()) {
                         val previous = panelState.recordState
                         val isRecording = recordStateText.startsWith("recording")
@@ -2181,18 +2241,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             val lastFile = previous.removePrefix("recording ").trim()
                             if (lastFile.isNotEmpty()) {
                                 val base = lastFile.removeSuffix(".csv")
-                                val outcome = readRecordOutcomeFor(base)
-                                panelState.recordFinishedOutcome = outcome
-                                panelState.recordFinishedUntilMs =
+                                updateRecordOutcome = true
+                                nextRecordOutcome = readRecordOutcomeFor(base)
+                                nextRecordFinishedUntilMs =
                                     android.os.SystemClock.elapsedRealtime() + 3000L
                             }
                         } else if (isRecording) {
-                            panelState.recordFinishedOutcome = null
-                            panelState.recordFinishedUntilMs = 0L
+                            updateRecordOutcome = true
+                            nextRecordOutcome = null
+                            nextRecordFinishedUntilMs = 0L
                         }
-                        panelState.recordState = recordStateText
+                        nextRecordState = recordStateText
                     }
-                    panelState.recordGameActive = isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
+                    val nextRecordGameActive = isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
                         isGameInfoFileActive(DAEMON_GAMEINFO_PATH, rootGranted)
 
                     val rawProfileCode = if (daemonRunning) {
@@ -2217,6 +2278,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         else -> panelState.activeProfile
                     }
 
+                    var nextProfileSessionStartMs = panelState.profileSessionStartMs
                     if (daemonRunning) {
                         val gameInfoRaw = telemetryCollector.readFileTextDirectOrSu(APP_GAMEINFO_PATH, false)
                             ?.takeIf { it.isNotBlank() }
@@ -2235,7 +2297,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             lastParsedStartTimeStr = startTimeLine
                             val parsedEpoch = parseTodayTimeStrToEpochMs(startTimeLine)
                             val fileMtime = File(APP_PROFILE_PATH).takeIf { it.exists() }?.lastModified() ?: 0L
-                            panelState.profileSessionStartMs = when {
+                            nextProfileSessionStartMs = when {
                                 parsedEpoch != null -> parsedEpoch
                                 fileMtime > 0L -> fileMtime
                                 else -> System.currentTimeMillis()
@@ -2243,10 +2305,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         }
                     } else if (normalizedCode != lastObservedProfileCode) {
                         lastObservedProfileCode = normalizedCode
-                        panelState.profileSessionStartMs = System.currentTimeMillis()
+                        nextProfileSessionStartMs = System.currentTimeMillis()
                     }
 
-                    val elapsedMs = (System.currentTimeMillis() - panelState.profileSessionStartMs).coerceAtLeast(0L)
+                    val elapsedMs = (System.currentTimeMillis() - nextProfileSessionStartMs).coerceAtLeast(0L)
                     val totalSec = elapsedMs / 1000L
                     val hours = totalSec / 3600L
                     val mins = (totalSec % 3600L) / 60L
@@ -2271,6 +2333,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                     withContext(Dispatchers.Main) {
                         updateDisplayRefreshRateCap()
+                        if (updateRecordOutcome) {
+                            panelState.recordFinishedOutcome = nextRecordOutcome
+                            panelState.recordFinishedUntilMs = nextRecordFinishedUntilMs
+                        }
+                        if (nextRecordState != null) {
+                            panelState.recordState = nextRecordState
+                        }
+                        panelState.recordGameActive = nextRecordGameActive
+                        panelState.profileSessionStartMs = nextProfileSessionStartMs
                         panelState.isRootAvailable = rootGranted
                         panelState.cpuLoad = cpuPct
                         panelState.gpuLoad = gpuPct

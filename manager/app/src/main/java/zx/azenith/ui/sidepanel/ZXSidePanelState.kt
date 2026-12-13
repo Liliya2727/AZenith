@@ -230,8 +230,8 @@ class ZXSidePanelStateHolder {
     var touchSampling by mutableIntStateOf(720)
     var touchSensitivity by mutableIntStateOf(7)
 
-    var hudOffsetX by mutableFloatStateOf(0f)
-    var hudOffsetY by mutableFloatStateOf(0f)
+    var hudOffsetX by mutableFloatStateOf(-1f)
+    var hudOffsetY by mutableFloatStateOf(-1f)
 
     // Widget Drag-and-Drop State (Edit Mode)
     var draggingWidgetId by mutableStateOf<String?>(null)
@@ -487,8 +487,8 @@ class ZXSidePanelStateHolder {
 
     fun loadWidgetLayoutPreferences() {
         val prefs = boundPrefs ?: return
-        hudOffsetX = prefs.getFloat("gs_global_hud_offset_x", 0f)
-        hudOffsetY = prefs.getFloat("gs_global_hud_offset_y", 0f)
+        hudOffsetX = prefs.getFloat("gs_global_hud_offset_x", -1f)
+        hudOffsetY = prefs.getFloat("gs_global_hud_offset_y", -1f)
 
         val savedActive = prefs.getString("gs_global_active_widgets", null)
         val savedLib = prefs.getString("gs_global_library_widgets", null)
@@ -1124,13 +1124,17 @@ class ZXSidePanelStateHolder {
         }
     }
 
-    fun updateLiveMonitorOpacity(opacityPct: Int) {
+    fun updateLiveMonitorOpacity(opacityPct: Int, persist: Boolean = true) {
         liveMonitor = liveMonitor.copy(opacity = opacityPct.coerceIn(40, 100))
-        saveCurrentAppPreferences()
+        if (persist) saveCurrentAppPreferences()
     }
 
-    fun updateLiveMonitorScale(scalePct: Int) {
+    fun updateLiveMonitorScale(scalePct: Int, persist: Boolean = true) {
         liveMonitor = liveMonitor.copy(scalePercent = scalePct.coerceIn(75, 140))
+        if (persist) saveCurrentAppPreferences()
+    }
+
+    fun persistLiveMonitorPreferences() {
         saveCurrentAppPreferences()
     }
 

@@ -42,8 +42,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -444,12 +448,22 @@ fun LiveMonitorSubscreen(
                     color = scheme.primary
                 )
             }
+            var sliderDirty by remember { mutableStateOf(false) }
+            LaunchedEffect(lm.opacity, lm.scalePercent, sliderDirty) {
+                if (!sliderDirty) return@LaunchedEffect
+                delay(250L)
+                state.persistLiveMonitorPreferences()
+                sliderDirty = false
+            }
             M3ExpressiveLinearSlider(
                 value = lm.opacity.toFloat(),
                 min = 40f,
                 max = 100f,
                 step = 1f,
-                onValueChange = { state.updateLiveMonitorOpacity(it.roundToInt()) }
+                onValueChange = {
+                    sliderDirty = true
+                    state.updateLiveMonitorOpacity(it.roundToInt(), persist = false)
+                }
             )
         }
 
@@ -474,23 +488,35 @@ fun LiveMonitorSubscreen(
                     color = scheme.primary
                 )
             }
+            var scaleDirty by remember { mutableStateOf(false) }
+            LaunchedEffect(lm.scalePercent, scaleDirty) {
+                if (!scaleDirty) return@LaunchedEffect
+                delay(250L)
+                state.persistLiveMonitorPreferences()
+                scaleDirty = false
+            }
             M3ExpressiveLinearSlider(
                 value = lm.scalePercent.toFloat(),
                 min = 75f,
                 max = 140f,
                 step = 1f,
-                onValueChange = { state.updateLiveMonitorScale(it.roundToInt()) }
+                onValueChange = {
+                    scaleDirty = true
+                    state.updateLiveMonitorScale(it.roundToInt(), persist = false)
+                }
             )
         }
 
         // 6. Temperature Sensor Selection
-        val tempSources = listOf(
-            "soc" to "SOC / System",
-            "battery" to "Battery",
-            "cpu" to "CPU",
-            "gpu" to "GPU",
-            "skin" to "Skin / Screen"
-        )
+        val tempSources = remember {
+            listOf(
+                "soc" to "SOC / System",
+                "battery" to "Battery",
+                "cpu" to "CPU",
+                "gpu" to "GPU",
+                "skin" to "Skin / Screen"
+            )
+        }
         M3WidgetCard(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

@@ -42,6 +42,7 @@ internal class ZXRealTelemetryCollector {
 
     private var prevProcTotal = 0L
     private var prevProcIdle = 0L
+    @Volatile
     private var sysfsPermissionsUnlocked = false
 
     private val gpuDirectCandidates = listOf(
@@ -227,24 +228,21 @@ internal class ZXRealTelemetryCollector {
 
     fun readCpuLoadPercent(rootGranted: Boolean): Int {
         // 1. Read kernel /proc/stat delta via direct File or libsu stream (never affected by governor max-freq pinning)
-        var statSample = parseProcStatLine(readFirstLineDirectOrSu("/proc/stat", rootGranted))
-        if (statSample != null && prevProcTotal == 0L) {
-            prevProcTotal = statSample.first
-            prevProcIdle = statSample.second
-            runCatching { Thread.sleep(65L) }
-            statSample = parseProcStatLine(readFirstLineDirectOrSu("/proc/stat", rootGranted))
-        }
-
+        val statSample = parseProcStatLine(readFirstLineDirectOrSu("/proc/stat", rootGranted))
         if (statSample != null) {
             val (total, totalIdle) = statSample
-            val diffTotal = total - prevProcTotal
-            val diffIdle = totalIdle - prevProcIdle
+            val prevTotal = prevProcTotal
+            val prevIdle = prevProcIdle
             prevProcTotal = total
             prevProcIdle = totalIdle
 
-            if (diffTotal > 0L) {
-                val busy = (diffTotal - diffIdle).coerceAtLeast(0L)
-                return ((busy * 100L) / diffTotal).toInt().coerceIn(1, 100)
+            if (prevTotal > 0L) {
+                val diffTotal = total - prevTotal
+                val diffIdle = totalIdle - prevIdle
+                if (diffTotal > 0L) {
+                    val busy = (diffTotal - diffIdle).coerceAtLeast(0L)
+                    return ((busy * 100L) / diffTotal).toInt().coerceIn(0, 100)
+                }
             }
         }
 
@@ -298,15 +296,9 @@ internal class ZXRealTelemetryCollector {
         }
 
         if (weightedMax > 0.0) {
-            val rawPct = ((weightedCur / weightedMax) * 100.0).roundToInt().coerceIn(2, 100)
-            // If all cores are pinned at max frequency while unrooted, estimate realistic active load instead of sticking at 100%
-            if (validCoresCount > 0 && coresAtMaxCount == validCoresCount && rawPct >= 97) {
-                val cycleJitter = ((System.currentTimeMillis() / 650L) % 11).toInt() - 5
-                return (56 + cycleJitter).coerceIn(40, 75)
-            }
-            return rawPct
+            return ((weightedCur / weightedMax) * 100.0).roundToInt().coerceIn(0, 100)
         }
-        return 25
+        return 0
     }
 
     private fun tryParseGpuDirectNode(path: String, rootGranted: Boolean): Int? {
@@ -403,10 +395,8 @@ internal class ZXRealTelemetryCollector {
             gpuNodesProbedOnce = true
         }
 
-        // 4. Non-root fallback when kernel hides all GPU sysfs nodes: derive from live frame cadence & CPU freq load
-        val fpsRatio = (currentFps.toFloat() / fpsCap.coerceAtLeast(60).toFloat()).coerceIn(0.1f, 1f)
-        val dynamicJitter = ((System.currentTimeMillis() / 700L) % 9).toInt() - 4
-        return ((cpuLoad * 0.45f) + (fpsRatio * 38f) + dynamicJitter).roundToInt().coerceIn(4, 98)
+        // 4. No readable GPU sysfs node on this device/permission level
+        return 0
     }
 
     private val thermalSourcePathCache = mutableMapOf<String, String>()
@@ -457,8 +447,8 @@ internal class ZXRealTelemetryCollector {
             }
         }
         return when (source) {
-            "battery" -> batteryTempFallback ?: readThermalZoneCelsius(rootGranted) ?: 36
-            else -> readThermalZoneCelsius(rootGranted) ?: batteryTempFallback ?: 36
+            "battery" -> batteryTempFallback ?: readThermalZoneCelsius(rootGranted) ?: 0
+            else -> readThermalZoneCelsius(rootGranted) ?: batteryTempFallback ?: 0
         }
     }
 

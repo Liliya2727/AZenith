@@ -19,6 +19,10 @@
 package zx.azenith.ui.subscreens
 
 import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,17 +60,28 @@ import zx.azenith.ui.component.ScaffoldContentColor
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.sidepanel.ZXSidePanelService
 
 @Composable
 fun SidepanelScreen(navController: NavController) {
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
+    val prefs = remember(context) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    }
     var sidepanelOn by remember {
-        mutableStateOf(
-            context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                .getBoolean("gamespace_sidepanel_enabled", false)
-        )
+        mutableStateOf(prefs.getBoolean("gamespace_sidepanel_enabled", false))
+    }
+
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (key == "gamespace_sidepanel_enabled") {
+                sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     RegisterGamepadActions(
@@ -114,9 +130,19 @@ fun SidepanelScreen(navController: NavController) {
                                     checked = sidepanelOn,
                                     focusKey = "sidepanel.enable",
                                     onCheckedChange = { checked ->
+                                        if (checked && !Settings.canDrawOverlays(context)) {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            runCatching { context.startActivity(intent) }
+                                            return@ExpressiveSwitchItem
+                                        }
                                         sidepanelOn = checked
-                                        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                                            .edit().putBoolean("gamespace_sidepanel_enabled", checked).apply()
+                                        prefs.edit().putBoolean("gamespace_sidepanel_enabled", checked).apply()
+                                        if (!checked) {
+                                            ZXSidePanelService.hide(context)
+                                        }
                                     }
                                 )
                             }

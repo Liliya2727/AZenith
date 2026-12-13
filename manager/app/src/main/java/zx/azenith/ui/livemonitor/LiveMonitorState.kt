@@ -34,16 +34,25 @@ data class SidePanelLiveMonitorState(
 )
 
 fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiveMonitorState {
+    val showFps = prefs.getBoolean("${prefix}lm_fps", true)
+    val showCpu = prefs.getBoolean("${prefix}lm_cpu", true)
+    val showGpu = prefs.getBoolean("${prefix}lm_gpu", true)
+    val showTemp = prefs.getBoolean("${prefix}lm_temp", false)
+    val showPing = prefs.getBoolean("${prefix}lm_ping", false)
+    val showBattery = prefs.getBoolean("${prefix}lm_battery", false)
+    val showProfile = prefs.getBoolean("${prefix}lm_profile", false)
+    val anyMetricEnabled = showFps || showCpu || showGpu || showTemp || showPing || showBattery || showProfile
+
     return SidePanelLiveMonitorState(
         enabled = prefs.getBoolean("${prefix}lm_enabled", false),
         layoutStyle = prefs.getString("${prefix}lm_style", "line") ?: "line",
-        showFps = prefs.getBoolean("${prefix}lm_fps", true),
-        showCpu = prefs.getBoolean("${prefix}lm_cpu", true),
-        showGpu = prefs.getBoolean("${prefix}lm_gpu", true),
-        showTemp = prefs.getBoolean("${prefix}lm_temp", false),
-        showPing = prefs.getBoolean("${prefix}lm_ping", false),
-        showBattery = prefs.getBoolean("${prefix}lm_battery", false),
-        showProfile = prefs.getBoolean("${prefix}lm_profile", false),
+        showFps = if (anyMetricEnabled) showFps else true,
+        showCpu = showCpu,
+        showGpu = showGpu,
+        showTemp = showTemp,
+        showPing = showPing,
+        showBattery = showBattery,
+        showProfile = showProfile,
         opacity = prefs.getInt("${prefix}lm_opacity", 92).coerceIn(40, 100),
         scalePercent = prefs.getInt("${prefix}lm_scale", 100).coerceIn(75, 140),
         tempSource = prefs.getString("${prefix}lm_temp_src", "soc") ?: "soc"
