@@ -527,12 +527,16 @@ class ZXFloatingAppManager(
         unbindRootService()
     }
 
-    /// Unbind from ZXFloatingAppRootService so the root process can be reclaimed.
+    /// Unbind and stop ZXFloatingAppRootService so the root process (zx.azenith:root:0) terminates.
     fun unbindRootService() {
         rootBindingInFlight = false
         rootClient = null
         runCatching {
-            context.unbindService(rootConnection)
+            RootService.unbind(rootConnection)
+        }
+        runCatching {
+            val intent = Intent(context, ZXFloatingAppRootService::class.java)
+            RootService.stop(intent)
         }
     }
 
