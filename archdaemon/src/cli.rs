@@ -155,12 +155,26 @@ pub fn handle_add_rules(argc: i32, argv: &[&str]) -> c_int {
 // ---------------------------------------------------------------------------
 // handle_prelaunch
 // ---------------------------------------------------------------------------
+fn is_pkg_in_applist(pkg: &str) -> bool {
+    let Ok(raw) = std::fs::read_to_string(crate::core::GAMELIST) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v.as_object().map(|m| m.contains_key(pkg)))
+        .unwrap_or(false)
+}
+
 pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
     if argc < 3 || argv[2].trim().is_empty() {
         eprintln!("Usage: --prelaunch <PACKAGE_NAME>");
         return 1;
     }
     let pkg = argv[2].trim();
+    if !is_pkg_in_applist(pkg) {
+        eprintln!("ERROR: package '{pkg}' is not in applist");
+        return 1;
+    }
     let target = crate::core::PRELAUNCH_FILE;
     let tmp = format!("{target}.tmp");
     if let Err(e) = std::fs::write(&tmp, format!("{pkg}\n")).and_then(|_| std::fs::rename(&tmp, target)) {

@@ -326,22 +326,30 @@ pub fn main_daemon() -> c_int {
             };
             if let Some((current_focused_game, session_pid)) = current_game {
                 if ctx.game.gamestart.as_deref() == Some(&current_focused_game) {
-                    if !ctx.current_system_cache.app_name_str().is_empty() {
-                        ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
+                    if ctx.current_system_cache.focused_app_str() == current_focused_game
+                        && !ctx.current_system_cache.app_name_str().is_empty()
+                    {
+                        ctx.game.active_app_name =
+                            Some(ctx.current_system_cache.app_name_str().to_string());
                     }
                     if session_pid > 0 && ctx.game.session_pid != session_pid {
-                        // Foreground switched to another process of the
-                        // same game: follow the new pid and let the
-                        // apply block below re-run for it.
+                        // Foreground switched to another process of the same game
+                        // (e.g. prelaunch -> wrapper -> Unity): follow the new pid
+                        // and apply per-pid priority without re-applying the whole
+                        // package profile or renderer/downscale.
                         ctx.game.session_pid = session_pid;
                         ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
                         ctx.game.game_pids[0] = session_pid;
                         ctx.game.game_pid_count = 1;
-                        ctx.render.has_applied_renderer = false;
-                        ctx.need_profile_checkup = true;
-                    } else {
-                        ctx.need_profile_checkup = false;
+                        ctx.game.prelaunch_until_ms = 0;
+                        ctx.game.prelaunched_pkg = None;
+                        if IS_TRUE!(ctx.opts_app_priority())
+                            || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
+                        {
+                            set_priority(session_pid);
+                        }
                     }
+                    ctx.need_profile_checkup = false;
                 } else {
                     let old_gs = ctx.game.gamestart.clone();
                     if let Some(gs) = old_gs.as_deref() {

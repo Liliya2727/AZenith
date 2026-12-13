@@ -419,6 +419,12 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
         return;
     }
 
+    let mut candidate_opts = GameConfig::default();
+    if !load_game_config_for_pkg(pkg, &mut candidate_opts) {
+        log_info!("prelaunch", "prelaunch skipped pkg={} reason=not_in_applist", pkg);
+        return;
+    }
+
     if ctx.game.gamestart.as_deref() != Some(pkg) {
         if let Some(old_gs) = ctx.game.gamestart.clone() {
             if ctx.render.resolution_applied {
@@ -427,7 +433,7 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
         }
     }
 
-    let in_applist = load_game_config_for_pkg(pkg, &mut ctx.opts);
+    ctx.opts = candidate_opts;
     ctx.game.gamestart = Some(pkg.to_string());
     ctx.game.prelaunched_pkg = Some(pkg.to_string());
     ctx.game.active_app_name = Some(pkg.to_string());
@@ -484,9 +490,8 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
 
     log_info!(
         "prelaunch",
-        "prelaunch applied pkg={} in_applist={} manual_mode={} skip_restart=true",
+        "prelaunch applied pkg={} manual_mode={} skip_restart=true",
         pkg,
-        in_applist,
         manual
     );
 }
