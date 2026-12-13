@@ -416,7 +416,10 @@ fn flush_session_gameinfo() {
     write_gameinfo(&session);
     match &session {
         Some((pkg, pid, _)) => info!("gameinfo session: {pkg} pid={pid}"),
-        None => info!("gameinfo session: NULL"),
+        None => {
+            info!("gameinfo session: NULL");
+            crate::procs::kill_sidepanel_root_procs();
+        }
     }
 }
 

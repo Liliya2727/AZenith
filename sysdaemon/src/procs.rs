@@ -16,6 +16,7 @@
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 
+use crate::log::info;
 use crate::state::is_app;
 
 pub(crate) struct AppProc {
@@ -86,6 +87,25 @@ pub(crate) fn scan_apps() -> Vec<AppProc> {
         out.push(AppProc { pid, pkg, uid, adj: adj_of(pid), main });
     }
     out
+}
+
+/// Kill any lingering libsu RootService process for the manager (`zx.azenith:root:*`,
+/// running as uid 0). Called when a game session ends and `gameinfo` clears to NULL.
+pub(crate) fn kill_sidepanel_root_procs() {
+    let Ok(rd) = fs::read_dir("/proc") else { return; };
+    for e in rd.flatten() {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
+        let Ok(md) = e.metadata() else { continue };
+        if md.uid() != 0 { continue; }
+        let Some(name) = process_name(pid) else { continue };
+        let trimmed = name.trim();
+        if trimmed.starts_with("zx.azenith:root:") {
+            let rc = unsafe { libc::kill(pid, libc::SIGKILL) };
+            if rc == 0 {
+                info!("killed lingering sidepanel root process: {trimmed} pid={pid}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
