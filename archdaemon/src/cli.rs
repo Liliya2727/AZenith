@@ -549,6 +549,22 @@ pub fn expose_telemetry_access() {
     chmodg("/data/data/zx.azenith/API/*", 0o644);
     chmodg("/data/adb/.config/AZenith/API/*", 0o644);
 
+    // Repair root-owned shared_prefs left behind by older sysdaemon builds so
+    // SharedPreferences (e.g. app_prefs.xml / settings.xml) remain writable.
+    if let (Ok(app_meta), Ok(sp_meta)) = (
+        std::fs::metadata("/data/data/zx.azenith"),
+        std::fs::metadata("/data/data/zx.azenith/shared_prefs"),
+    ) {
+        use std::os::unix::fs::MetadataExt;
+        if app_meta.uid() != 0 && sp_meta.uid() == 0 {
+            let owner = format!("{}:{}", app_meta.uid(), app_meta.gid());
+            crate::shell::run_tool("chown", &["-R", &owner, "/data/data/zx.azenith/shared_prefs"]);
+            chmod("/data/data/zx.azenith/shared_prefs", 0o771);
+            crate::shell::run_tool("restorecon", &["-R", "/data/data/zx.azenith/shared_prefs"]);
+            log_info!("cli", "repaired root-owned shared_prefs owner={owner}");
+        }
+    }
+
     for node in &cpu_nodes {
         let path = format!("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/{node}");
         chmodg(&path, 0o444);
