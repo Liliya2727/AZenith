@@ -16,9 +16,12 @@
 
 package zx.azenith.screenrec;
 
+import android.app.Application;
+import android.app.Instrumentation;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -33,6 +36,7 @@ import android.os.Process;
 import android.view.Surface;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
@@ -89,7 +93,7 @@ public final class ScreenRecMain {
         final int bitrate = Integer.parseInt(args[4]);
         final int fps = Integer.parseInt(args[5]);
 
-        System.err.println("ScreenRecMain: init " + width + "x" + height + " @" + fps + "fps out=" + outMp4);
+        System.err.println("ScreenRecMain: init " + width + "x" + height + " @" + fps + "fps uid=" + Process.myUid() + " out=" + outMp4);
         System.err.flush();
 
         try {
@@ -268,7 +272,31 @@ public final class ScreenRecMain {
             Object at = atClass.getMethod("systemMain").invoke(null);
             Context sysCtx = (Context) atClass.getMethod("getSystemContext").invoke(at);
             if (sysCtx == null) return null;
-            return new ContextWrapper(sysCtx) {
+
+            // Populate ActivityThread.mBoundApplication.appInfo.packageName = "com.android.shell"
+            // so ActivityThread.currentOpPackageName() (used internally by AudioPolicy.createAudioRecordSink)
+            // returns "com.android.shell" matching UID 2000 instead of "android".
+            try {
+                Class<?> appBindDataClass = Class.forName("android.app.ActivityThread$AppBindData");
+                Constructor<?> bindCtor = appBindDataClass.getDeclaredConstructor();
+                bindCtor.setAccessible(true);
+                Object appBindData = bindCtor.newInstance();
+
+                ApplicationInfo appInfo = new ApplicationInfo();
+                appInfo.packageName = "com.android.shell";
+
+                Field appInfoField = appBindDataClass.getDeclaredField("appInfo");
+                appInfoField.setAccessible(true);
+                appInfoField.set(appBindData, appInfo);
+
+                Field boundAppField = atClass.getDeclaredField("mBoundApplication");
+                boundAppField.setAccessible(true);
+                boundAppField.set(at, appBindData);
+            } catch (Throwable t) {
+                System.err.println("ScreenRecMain: fillAppInfo failed: " + t.getMessage());
+            }
+
+            Context shellCtx = new ContextWrapper(sysCtx) {
                 @Override
                 public String getPackageName() {
                     return "com.android.shell";
@@ -291,6 +319,17 @@ public final class ScreenRecMain {
                     return this;
                 }
             };
+
+            try {
+                Application app = Instrumentation.newApplication(Application.class, shellCtx);
+                Field initAppField = atClass.getDeclaredField("mInitialApplication");
+                initAppField.setAccessible(true);
+                initAppField.set(at, app);
+            } catch (Throwable t) {
+                System.err.println("ScreenRecMain: fillAppContext failed: " + t.getMessage());
+            }
+
+            return shellCtx;
         } catch (Throwable t) {
             System.err.println("ScreenRecMain: createShellContext failed: " + t.getMessage());
             return null;
