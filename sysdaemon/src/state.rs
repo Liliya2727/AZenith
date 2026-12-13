@@ -174,12 +174,18 @@ pub(crate) fn cleanup_stale() {
     let mut s = st();
     let mut changed = false;
 
-    // Prune pids whose death callback was missed. The focused process is kept
-    // even if AMS has gone quiet, so the foreground app is never dropped.
+    // Prune pids whose death callback was missed. The focused process and the
+    // active game session pid are kept even if AMS has gone quiet, so neither
+    // the foreground app nor a backgrounded game session is dropped prematurely.
     let now = Instant::now();
     let focused_pid = s.focused.as_ref().map(|(_, pid, _)| *pid);
+    let session_pid = s.session.as_ref().map(|(_, pid, _)| *pid);
     let stale: Vec<i32> = s.proc_seen.iter()
-        .filter(|(pid, seen)| **pid != focused_pid.unwrap_or(0) && now.duration_since(**seen) > PROC_TTL)
+        .filter(|(pid, seen)| {
+            **pid != focused_pid.unwrap_or(0)
+                && **pid != session_pid.unwrap_or(0)
+                && now.duration_since(**seen) > PROC_TTL
+        })
         .map(|(pid, _)| *pid)
         .collect();
     for pid in stale {
