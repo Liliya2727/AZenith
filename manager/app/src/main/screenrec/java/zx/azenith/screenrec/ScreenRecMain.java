@@ -259,12 +259,6 @@ public final class ScreenRecMain {
                                 totalFrames = 0L;
                             }
                             long samplePtsUs = anchorUs + (totalFrames * 1_000_000L) / AUDIO_SAMPLE_RATE;
-                            // Re-anchor only on large stalls/gaps (>80 ms) to preserve smooth AAC cadence.
-                            if (Math.abs(chunkStartWallUs - samplePtsUs) > 80_000L) {
-                                anchorUs = chunkStartWallUs;
-                                totalFrames = 0L;
-                                samplePtsUs = anchorUs;
-                            }
                             nativePushAudioPcm(pcm, n, samplePtsUs);
                             totalFrames += frames;
                         } else if (n < 0) {

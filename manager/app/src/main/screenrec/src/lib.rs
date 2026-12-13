@@ -234,7 +234,8 @@ struct MuxerState {
     started: bool,
     open_at: Instant,
     base_pts_us: Option<i64>,
-    last_audio_pts: i64,
+    audio_samples_written: u64,
+    audio_sample_rate: u64,
     last_video_pts: i64,
 }
 
@@ -335,10 +336,13 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
     (ndk.format_set_int32)(fmt, b"i-frame-interval\0".as_ptr() as *const c_char, 5);
     (ndk.format_set_int32)(fmt, b"bitrate-mode\0".as_ptr() as *const c_char, 1);
     (ndk.format_set_int32)(fmt, b"priority\0".as_ptr() as *const c_char, 1);
+    // Repeat previous frame at target frame interval (~16.6ms @ 60fps) so the
+    // MP4 stays close to CFR for WhatsApp/Telegram transcoders.
+    let frame_period_us = (1_000_000 / clamped_fps).max(16_667);
     (ndk.format_set_int32)(
         fmt,
         b"repeat-previous-frame-after\0".as_ptr() as *const c_char,
-        100_000,
+        frame_period_us,
     );
 
     let cfg_rc = (ndk.codec_configure)(
@@ -551,11 +555,11 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
                             if let Some(base) = ms.base_pts_us {
                                 let raw_pts = info.presentation_time_us;
                                 if raw_pts >= base {
-                                    let mut rel = raw_pts - base;
-                                    if rel <= ms.last_audio_pts {
-                                        rel = ms.last_audio_pts + 1;
-                                    }
-                                    ms.last_audio_pts = rel;
+                                    // Write strictly contiguous AAC-LC timestamps starting at 0 us
+                                    // (1024 samples per frame) so no MP4 edit-list (elst) or audio
+                                    // timestamp gaps confuse WhatsApp/Telegram transcoders.
+                                    let rel = ((ms.audio_samples_written * 1_000_000) / ms.audio_sample_rate) as i64;
+                                    ms.audio_samples_written += 1024;
                                     info.presentation_time_us = rel;
                                     let _ = (ndk.muxer_write_sample)(
                                         ms.muxer,
@@ -641,7 +645,8 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
             started: false,
             open_at: Instant::now(),
             base_pts_us: None,
-            last_audio_pts: -1,
+            audio_samples_written: 0,
+            audio_sample_rate: 48_000,
             last_video_pts: -1,
         });
     }
