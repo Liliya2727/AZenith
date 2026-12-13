@@ -471,14 +471,15 @@ private fun SidepanelWorkspaceRow(
     val haptic = LocalHapticFeedback.current
     val feedListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val feedBlocks by remember {
+    val dashboardBlocks by remember {
         derivedStateOf {
-            val categories = when (state.activeDestination) {
-                "dashboard" -> setOf("overview")
-                "widgets" -> setOf("quickTools", "antiInterference", "addons")
-                else -> emptySet()
-            }
-            state.buildFeedBlocks().filter { it.category in categories }
+            state.buildFeedBlocks().filter { it.category == "overview" }
+        }
+    }
+    val quickSettingsBlocks by remember {
+        derivedStateOf {
+            val quickCategories = setOf("quickTools", "antiInterference", "addons")
+            state.buildFeedBlocks().filter { it.category in quickCategories }
         }
     }
 
@@ -491,20 +492,6 @@ private fun SidepanelWorkspaceRow(
     val editResizeGripBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryAddBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-
-    // Automatically sync active category in Left Rail when scrolling main feed
-    val firstVisibleIndex by remember {
-        derivedStateOf { feedListState.firstVisibleItemIndex }
-    }
-    LaunchedEffect(firstVisibleIndex, state.editMode, state.activeSubscreen) {
-        if (!state.editMode && state.activeSubscreen == null) {
-            val wId = state.activeWidgets.getOrNull(firstVisibleIndex)
-            val category = wId?.let { state.widgetCatalog[it]?.category }
-            if (category != null && category != state.activeScrollCategory) {
-                state.activeScrollCategory = category
-            }
-        }
-    }
 
     val updateDragFromRootPointer: (Offset) -> Unit = { pointerInRoot ->
         val pointerInWorkspace = pointerInRoot - workspaceRootOrigin
@@ -811,7 +798,8 @@ private fun SidepanelWorkspaceRow(
                             state = state,
                             clockTime = clockTime,
                             panelWidth = availableWidthDp * 0.55f,
-                            feedBlocks = feedBlocks,
+                            dashboardBlocks = dashboardBlocks,
+                            quickSettingsBlocks = quickSettingsBlocks,
                             feedListState = feedListState,
                             onFeedBoundsChanged = { mainFeedRootBounds = it },
                             onReportActiveCardBounds = reportActiveCardBounds,
@@ -847,7 +835,8 @@ private fun SidepanelWorkspaceRow(
                     state = state,
                     clockTime = clockTime,
                     panelWidth = targetMainWidth,
-                    feedBlocks = feedBlocks,
+                    dashboardBlocks = dashboardBlocks,
+                    quickSettingsBlocks = quickSettingsBlocks,
                     feedListState = feedListState,
                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                     onReportActiveCardBounds = reportActiveCardBounds,
@@ -858,7 +847,8 @@ private fun SidepanelWorkspaceRow(
                     state = state,
                     clockTime = clockTime,
                     panelWidth = targetMainWidth,
-                    feedBlocks = feedBlocks,
+                    dashboardBlocks = dashboardBlocks,
+                    quickSettingsBlocks = quickSettingsBlocks,
                     feedListState = feedListState,
                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                     onReportActiveCardBounds = reportActiveCardBounds,
@@ -916,6 +906,7 @@ private fun DetachedLeftRail(
     val navItems = remember {
         listOf(
             Triple("dashboard", "Dashboard", "space_dashboard"),
+            Triple("quickSettings", "Quick", "grid_view"),
             Triple("widgets", "Widgets", "widgets")
         )
     }
@@ -1227,7 +1218,8 @@ private fun MainSidepanelContent(
     state: ZXSidePanelStateHolder,
     clockTime: String,
     panelWidth: Dp,
-    feedBlocks: List<SidePanelFeedBlock>,
+    dashboardBlocks: List<SidePanelFeedBlock>,
+    quickSettingsBlocks: List<SidePanelFeedBlock>,
     feedListState: androidx.compose.foundation.lazy.LazyListState,
     onFeedBoundsChanged: (Rect) -> Unit,
     onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
@@ -1300,40 +1292,15 @@ private fun MainSidepanelContent(
         }
     }
 
-    val normalRows by remember(feedBlocks) {
+    val dashboardRows by remember(dashboardBlocks) {
         derivedStateOf {
-            val rows = mutableListOf<NormalFeedRow>()
-            var currentRow = mutableListOf<NormalFeedItem>()
-            var currentSpan = 0
+            buildNormalFeedRows(dashboardBlocks) { widgetId -> state.getWidgetSpan(widgetId) }
+        }
+    }
 
-            for (block in feedBlocks) {
-                val item: NormalFeedItem = when (block) {
-                    is SidePanelFeedBlock.Single -> NormalFeedItem.Single(
-                        widgetId = block.widgetId,
-                        span = if (state.activeDestination == "widgets") 1 else state.getWidgetSpan(block.widgetId)
-                    )
-                    is SidePanelFeedBlock.Merged -> NormalFeedItem.Merged(
-                        groupIds = block.groupIds,
-                        mergeGroup = block.mergeGroup,
-                        span = if (state.activeDestination == "widgets") 1 else state.getWidgetSpan(block.groupIds.first())
-                    )
-                }
-
-                if (currentSpan + item.span <= 3) {
-                    currentRow.add(item)
-                    currentSpan += item.span
-                } else {
-                    if (currentRow.isNotEmpty()) {
-                        rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-                    }
-                    currentRow = mutableListOf(item)
-                    currentSpan = item.span
-                }
-            }
-            if (currentRow.isNotEmpty()) {
-                rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-            }
-            rows
+    val quickSettingsRows by remember(quickSettingsBlocks) {
+        derivedStateOf {
+            buildNormalFeedRows(quickSettingsBlocks) { 1 }
         }
     }
 
@@ -1375,6 +1342,7 @@ private fun MainSidepanelContent(
                     "liveMonitor" -> "Live Monitor"
                     "crosshair" -> "Crosshair settings"
                     "display" -> "Color Scheme"
+                    "customImage" -> "Image Widget"
                     "panelCustomization" -> "Panel Customization"
                     "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
                     else -> "Settings"
@@ -1492,7 +1460,7 @@ private fun MainSidepanelContent(
                 label = "MainFeedSubscreenTransition"
             ) { currentSubscreen ->
                 when (currentSubscreen) {
-                    "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
+                    "quickTools", "antiInterference", "networkPing", "thermalBattery", "customImage" -> {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             SidePanelWidgetContent(widgetId = currentSubscreen, state = state, span = 3)
                         }
@@ -1537,14 +1505,15 @@ private fun MainSidepanelContent(
                             AppsManagerSubscreen(state = state)
                         }
                     }
+                    "panelCustomization" -> {
+                        PanelCustomizationContent(
+                            state = state,
+                            blurSupported = state.blurSupported,
+                            onConfigureWidgets = { state.toggleEditMode(true) }
+                        )
+                    }
                     else -> {
-                        if (state.activeSubscreen == "panelCustomization" && !state.editMode) {
-                            PanelCustomizationContent(
-                                state = state,
-                                blurSupported = state.blurSupported,
-                                onConfigureWidgets = { state.toggleEditMode(true) }
-                            )
-                        } else if (state.editMode) {
+                        if (state.editMode) {
                             LazyColumn(
                                 state = feedListState,
                                 userScrollEnabled = state.draggingWidgetId == null,
@@ -1620,19 +1589,21 @@ private fun MainSidepanelContent(
                                 }
                             }
                         } else {
+                            val destinationOrder = remember { listOf("dashboard", "quickSettings", "widgets") }
+                            val quickSettingsListState = rememberLazyListState()
                             val pagerState = rememberPagerState(
-                                initialPage = if (state.activeDestination == "widgets") 1 else 0
-                            ) { 2 }
+                                initialPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
+                            ) { destinationOrder.size }
 
                             LaunchedEffect(state.activeDestination) {
-                                val targetPage = if (state.activeDestination == "widgets") 1 else 0
+                                val targetPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
                                 if (pagerState.currentPage != targetPage) {
                                     pagerState.animateScrollToPage(targetPage)
                                 }
                             }
 
-                            LaunchedEffect(pagerState.currentPage) {
-                                val targetDest = if (pagerState.currentPage == 1) "widgets" else "dashboard"
+                            LaunchedEffect(pagerState.settledPage) {
+                                val targetDest = destinationOrder.getOrElse(pagerState.settledPage) { "dashboard" }
                                 if (state.activeDestination != targetDest) {
                                     state.activeDestination = targetDest
                                 }
@@ -1645,102 +1616,24 @@ private fun MainSidepanelContent(
                             ) { page ->
                                 when (page) {
                                     0 -> {
-                                        if (state.activeWidgets.isEmpty() && state.draggingWidgetId == null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 4.dp),
-                                                contentAlignment = Alignment.TopCenter
-                                            ) {
-                                                M3WidgetCard(
-                                                    contentPadding = PaddingValues(32.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = ZXSidePanelIcons.get("widgets"),
-                                                            contentDescription = null,
-                                                            tint = scheme.primary,
-                                                            modifier = Modifier.size(30.dp)
-                                                        )
-                                                        Text(
-                                                            text = "No widgets on home screen",
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            color = scheme.onSurface,
-                                                            textAlign = TextAlign.Center
-                                                        )
-                                                        Text(
-                                                            text = "Drag or add widgets from the widget library",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = scheme.onSurfaceVariant,
-                                                            textAlign = TextAlign.Center
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            LazyColumn(
-                                                state = feedListState,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 4.dp),
-                                                contentPadding = PaddingValues(bottom = 16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                items(
-                                                    items = normalRows,
-                                                    key = { it.key }
-                                                ) { row ->
-                                                    val rowSpanSum = row.items.sumOf { it.span }
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .animateItem(
-                                                                placementSpec = spring(
-                                                                    dampingRatio = 0.78f,
-                                                                    stiffness = Spring.StiffnessMediumLow
-                                                                )
-                                                            ),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        row.items.forEach { item ->
-                                                            Box(
-                                                                modifier = Modifier.weight(item.span.toFloat())
-                                                            ) {
-                                                                when (item) {
-                                                                    is NormalFeedItem.Single -> {
-                                                                        SidePanelWidgetContent(
-                                                                            widgetId = item.widgetId,
-                                                                            state = state,
-                                                                            isMerged = false,
-                                                                            span = item.span
-                                                                        )
-                                                                    }
-                                                                    is NormalFeedItem.Merged -> {
-                                                                        MergedSidePanelWidgetContent(
-                                                                            groupIds = item.groupIds,
-                                                                            mergeGroup = item.mergeGroup,
-                                                                            state = state,
-                                                                            span = item.span
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        if (rowSpanSum < 3) {
-                                                            Spacer(modifier = Modifier.weight((3 - rowSpanSum).toFloat()))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        SidePanelNormalFeedList(
+                                            rows = dashboardRows,
+                                            state = state,
+                                            listState = feedListState,
+                                            emptyTitle = "No widgets on home screen",
+                                            emptySubtitle = "Drag or add widgets from the widget library"
+                                        )
                                     }
                                     1 -> {
+                                        SidePanelNormalFeedList(
+                                            rows = quickSettingsRows,
+                                            state = state,
+                                            listState = quickSettingsListState,
+                                            emptyTitle = "No quick settings",
+                                            emptySubtitle = "Add quick tools or add-ons from the widget library"
+                                        )
+                                    }
+                                    2 -> {
                                         CompactPanelWidgets(
                                             state = state,
                                             onOpenCustomization = {
@@ -1757,6 +1650,149 @@ private fun MainSidepanelContent(
         }
     }
 }
+}
+
+private fun buildNormalFeedRows(
+    blocks: List<SidePanelFeedBlock>,
+    spanFor: (String) -> Int
+): List<NormalFeedRow> {
+    val rows = mutableListOf<NormalFeedRow>()
+    var currentRow = mutableListOf<NormalFeedItem>()
+    var currentSpan = 0
+
+    for (block in blocks) {
+        val item: NormalFeedItem = when (block) {
+            is SidePanelFeedBlock.Single -> NormalFeedItem.Single(
+                widgetId = block.widgetId,
+                span = spanFor(block.widgetId)
+            )
+            is SidePanelFeedBlock.Merged -> NormalFeedItem.Merged(
+                groupIds = block.groupIds,
+                mergeGroup = block.mergeGroup,
+                span = spanFor(block.groupIds.first())
+            )
+        }
+
+        if (currentSpan + item.span <= 3) {
+            currentRow.add(item)
+            currentSpan += item.span
+        } else {
+            if (currentRow.isNotEmpty()) {
+                rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
+            }
+            currentRow = mutableListOf(item)
+            currentSpan = item.span
+        }
+    }
+    if (currentRow.isNotEmpty()) {
+        rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
+    }
+    return rows
+}
+
+@Composable
+private fun SidePanelNormalFeedList(
+    rows: List<NormalFeedRow>,
+    state: ZXSidePanelStateHolder,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    emptyTitle: String,
+    emptySubtitle: String
+) {
+    val scheme = MaterialTheme.colorScheme
+    if (rows.isEmpty() && state.draggingWidgetId == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            M3WidgetCard(
+                contentPadding = PaddingValues(32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("widgets"),
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Text(
+                        text = emptyTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = emptySubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(
+                items = rows,
+                key = { it.key }
+            ) { row ->
+                val rowSpanSum = row.items.sumOf { it.span }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(
+                            placementSpec = spring(
+                                dampingRatio = 0.78f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    row.items.forEach { item ->
+                        Box(
+                            modifier = Modifier.weight(item.span.toFloat())
+                        ) {
+                            when (item) {
+                                is NormalFeedItem.Single -> {
+                                    SidePanelWidgetContent(
+                                        widgetId = item.widgetId,
+                                        state = state,
+                                        isMerged = false,
+                                        span = item.span
+                                    )
+                                }
+                                is NormalFeedItem.Merged -> {
+                                    MergedSidePanelWidgetContent(
+                                        groupIds = item.groupIds,
+                                        mergeGroup = item.mergeGroup,
+                                        state = state,
+                                        span = item.span
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (rowSpanSum < 3) {
+                        Spacer(modifier = Modifier.weight((3 - rowSpanSum).toFloat()))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
