@@ -108,6 +108,8 @@ import zx.azenith.ui.util.MediaBannerProcessor
 import zx.azenith.ui.util.MediaBannerTransform
 import zx.azenith.ui.util.getAppVersion
 import zx.azenith.ui.util.getBannerGradientAlpha
+import zx.azenith.ui.util.getCachedChipsetName
+import zx.azenith.ui.util.getCachedDeviceName
 import zx.azenith.ui.util.getChipsetName
 import zx.azenith.ui.util.getHeaderImage
 import zx.azenith.ui.util.getMediaTransform
@@ -875,9 +877,9 @@ fun DeviceInfoCard() {
     val kernelVer = remember { uname.release }
     var selinux by remember { mutableStateOf("") }
     val appVer = remember { getAppVersion(context) }
-    var chipsetName by remember { mutableStateOf("") }
+    var chipsetName by remember { mutableStateOf(getCachedChipsetName().orEmpty()) }
 
-    var realDeviceName by remember { mutableStateOf("${Build.MANUFACTURER} ${Build.MODEL}") }
+    var realDeviceName by remember { mutableStateOf(getCachedDeviceName() ?: "${Build.MANUFACTURER} ${Build.MODEL}") }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
