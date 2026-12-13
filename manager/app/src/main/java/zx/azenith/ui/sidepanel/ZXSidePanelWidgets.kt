@@ -143,6 +143,7 @@ fun SidePanelWidgetContent(
         "fpsHeader" -> FpsMeterWidget(state, isMerged, span, overrideTier)
         "speedometers" -> SpeedometersWidget(state, isMerged, span, overrideTier)
         "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span, overrideTier)
+        "screenRecord" -> ScreenRecordWidget(state, span, overrideTier)
         "brightnessSlider" -> BrightnessSliderWidget(state, isMerged, span, overrideTier)
         "volumeSlider" -> VolumeSliderWidget(state, isMerged, span, overrideTier)
         "quickTools" -> QuickToolsWidget(state, span, overrideTier)

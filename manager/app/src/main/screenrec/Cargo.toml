@@ -1,0 +1,14 @@
+[package]
+name = "azenith_screenrec"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "azenith_screenrec"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

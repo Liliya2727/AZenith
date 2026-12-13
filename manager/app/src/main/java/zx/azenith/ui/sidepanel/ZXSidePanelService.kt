@@ -363,6 +363,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var crosshairView: ComposeView? = null
     private var hudView: View? = null
     private var hudLayoutParams: WindowManager.LayoutParams? = null
+    private var screenRecIndicatorView: View? = null
+    private var screenRecIndicatorParams: WindowManager.LayoutParams? = null
+    private var screenRecObserverJob: Job? = null
+    @Volatile
+    private var screenRecPid: Int = -1
+    @Volatile
+    private var screenRecOutputPath: String? = null
+    @Volatile
+    private var screenRecTransitioning: Boolean = false
     private var isViewAttached = false
     private var monitorJob: Job? = null
     private var telemetryJob: Job? = null
@@ -533,6 +542,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             applyAutoModeToggle(enableAuto)
         }
         panelState.onToggleRecord = { onMonitorTap() }
+        panelState.onToggleScreenRecord = { toggleScreenRecording() }
         panelState.onSelectProfileRequest = { profileCode ->
             applyDaemonProfile(profileCode)
         }
@@ -690,6 +700,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         monitorJob?.cancel()
         telemetryJob?.cancel()
         windowTransitionJob?.cancel()
+        if (panelState.isScreenRecording) {
+            stopScreenRecording(showToast = false)
+        }
         floatingAppManager?.destroyAllSessions()
         floatingAppManager = null
         detachOverlay()
@@ -1405,9 +1418,108 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
+        val recComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            setContent {
+                AZenithTheme {
+                    ScreenRecordFloatingIndicator(
+                        state = panelState,
+                        onStopClick = { stopScreenRecording() }
+                    )
+                }
+            }
+        }
+
+        val recInitBounds = getCurrentScreenBounds()
+        val recDensity = resources.displayMetrics.density
+        val recParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            hudParams.type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (recInitBounds.width() - (136 * recDensity).roundToInt()).coerceAtLeast(16)
+            y = (28 * recDensity).roundToInt()
+            applyFullCutoutMode()
+        }
+        screenRecIndicatorParams = recParams
+
+        val recView = object : FrameLayout(this) {
+            private var startRawX = 0f
+            private var startRawY = 0f
+            private var origX = 0
+            private var origY = 0
+            private var dragging = false
+            private val touchSlopPx = 8f * resources.displayMetrics.density
+
+            init {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startRawX = ev.rawX
+                        startRawY = ev.rawY
+                        origX = recParams.x
+                        origY = recParams.y
+                        dragging = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(ev.rawX - startRawX) > touchSlopPx || abs(ev.rawY - startRawY) > touchSlopPx) {
+                            dragging = true
+                            return true
+                        }
+                    }
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val bounds = getCurrentScreenBounds()
+                        val maxX = (bounds.width() - width).coerceAtLeast(0)
+                        val maxY = (bounds.height() - height).coerceAtLeast(0)
+                        recParams.x = (origX + (ev.rawX - startRawX)).roundToInt().coerceIn(0, maxX)
+                        recParams.y = (origY + (ev.rawY - startRawY)).roundToInt().coerceIn(0, maxY)
+                        if (isAttachedToWindow) {
+                            runCatching { wm.updateViewLayout(this, recParams) }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        return true
+                    }
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            visibility = if (panelState.isScreenRecording) View.VISIBLE else View.GONE
+            addView(
+                recComposeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         var mainAdded = false
         var chAdded = false
         var hudAdded = false
+        var recAdded = false
         try {
             // Fade in sidepanel, crosshair, and live monitor when they appear
             val fadeDuration = zx.azenith.ui.util.FixedMotion.fixedAnimDuration(this, 450L)
@@ -1421,14 +1533,28 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             chAdded = true
             wm.addView(hView, hudParams)
             hudAdded = true
+            wm.addView(recView, recParams)
+            recAdded = true
             rootOverlayView = mainContainer
             crosshairView = chView
             hudView = hView
+            screenRecIndicatorView = recView
             isViewAttached = true
 
             mainContainer.animate().alpha(1f).setDuration(fadeDuration).start()
             chView.animate().alpha(1f).setDuration(fadeDuration).start()
             hView.animate().alpha(1f).setDuration(fadeDuration).start()
+
+            // Show/hide floating recording indicator pill when video screen recording starts/stops
+            screenRecObserverJob?.cancel()
+            screenRecObserverJob = serviceScope.launch {
+                snapshotFlow { panelState.isScreenRecording }
+                    .collect { active ->
+                        withContext(Dispatchers.Main) {
+                            screenRecIndicatorView?.visibility = if (active) View.VISIBLE else View.GONE
+                        }
+                    }
+            }
 
             // Dynamically update window layout when switching between sidepanel and full-screen edit mode
             editModeObserverJob?.cancel()
@@ -1465,10 +1591,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            if (recAdded) runCatching { wm.removeView(recView) }
             if (hudAdded) runCatching { wm.removeView(hView) }
             if (chAdded) runCatching { wm.removeView(chView) }
             if (mainAdded) runCatching { wm.removeView(mainContainer) }
             hudLayoutParams = null
+            screenRecIndicatorParams = null
         }
     }
 
@@ -1479,11 +1607,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         editModeObserverJob = null
         liveMonitorObserverJob?.cancel()
         liveMonitorObserverJob = null
+        screenRecObserverJob?.cancel()
+        screenRecObserverJob = null
 
         if (!isViewAttached) return
+        screenRecIndicatorView?.let { view -> runCatching { windowManager?.removeView(view) } }
         crosshairView?.let { view -> runCatching { windowManager?.removeView(view) } }
         hudView?.let { view -> runCatching { windowManager?.removeView(view) } }
         rootOverlayView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        screenRecIndicatorView = null
+        screenRecIndicatorParams = null
         crosshairView = null
         hudView = null
         hudLayoutParams = null
@@ -1509,6 +1642,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         isHandleVisible = false
         isPanelExpanded = false
         isWindowFullScreen = false
+        if (panelState.isScreenRecording) {
+            stopScreenRecording(showToast = false)
+        }
         detachOverlay()
         floatingAppManager?.destroyAllSessions()
         runCatching {
@@ -1527,7 +1663,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     /** @return true when the service was actually torn down. Runs blocking checks on Dispatchers.IO. */
     private suspend fun stopServiceIfIdle(rootGranted: Boolean? = null): Boolean {
         val shouldTerminate = withContext(Dispatchers.IO) {
-            if (isForceSidepanelEnabled() || hasFloatingWindows()) return@withContext false
+            if (isForceSidepanelEnabled() || hasFloatingWindows() || panelState.isScreenRecording) return@withContext false
             if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return@withContext false
 
             val rooted = rootGranted ?: checkRootGranted()
@@ -2283,7 +2419,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     }
                 }
             }
-            "record" -> onMonitorTap()
+            "record" -> toggleScreenRecording()
         }
     }
 
@@ -2620,7 +2756,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         panelState.isLiteMode = liteEnabled
                         panelState.isBypassChargingActive = bypassActive
                         panelState.setQuickToolActive("bypass_charging", bypassActive)
-                        panelState.setQuickToolActive("record", panelState.recordState.startsWith("recording"))
+                        panelState.setQuickToolActive("record", panelState.isScreenRecording)
                         panelState.currentProfileCode = normalizedCode
                         panelState.activeProfile = mappedActiveProfile
                         panelState.profileDurationText = durationFormatted
@@ -2684,6 +2820,180 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             targetMs
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun toggleScreenRecording() {
+        if (screenRecTransitioning) return
+        if (panelState.isScreenRecording) {
+            stopScreenRecording(showToast = true)
+        } else {
+            startScreenRecording()
+        }
+    }
+
+    private fun extractScreenRecToLocalTmp(): Pair<String, String>? {
+        return try {
+            val localDir = File(filesDir, "screenrec").apply { mkdirs() }
+            val localSo = File(localDir, "libazenith_screenrec.so")
+            val localDex = File(localDir, "azenith_screenrec.dex")
+            assets.open("screenrec/libazenith_screenrec.so").use { inp ->
+                localSo.outputStream().use { out -> inp.copyTo(out) }
+            }
+            assets.open("screenrec/azenith_screenrec.dex").use { inp ->
+                localDex.outputStream().use { out -> inp.copyTo(out) }
+            }
+            val tmpDir = "/data/local/tmp/azenith_screenrec"
+            val tmpSo = "$tmpDir/libazenith_screenrec.so"
+            val tmpDex = "$tmpDir/azenith_screenrec.dex"
+            val res = Shell.cmd(
+                "mkdir -p $tmpDir",
+                "cp '${localSo.absolutePath}' '$tmpSo'",
+                "cp '${localDex.absolutePath}' '$tmpDex'",
+                "chown -R 2000:2000 $tmpDir",
+                "chmod 0755 $tmpDir '$tmpSo'",
+                "chmod 0644 '$tmpDex'"
+            ).exec()
+            if (res.isSuccess) tmpSo to tmpDex else null
+        } catch (e: Exception) {
+            android.util.Log.e("ZXSidePanelService", "Failed to extract screenrec assets", e)
+            null
+        }
+    }
+
+    private fun startScreenRecording() {
+        if (screenRecTransitioning || panelState.isScreenRecording) return
+        screenRecTransitioning = true
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                if (!checkRootGranted()) {
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast("Screen record requires root", "warning")
+                    }
+                    return@launch
+                }
+
+                val extracted = extractScreenRecToLocalTmp()
+                if (extracted == null) {
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast("Screen recorder assets missing", "warning")
+                    }
+                    return@launch
+                }
+                val (tmpSo, tmpDex) = extracted
+
+                val bounds = getCurrentScreenBounds()
+                var recW = bounds.width().coerceAtLeast(360)
+                var recH = bounds.height().coerceAtLeast(360)
+                // Scale down if short side exceeds 1080p to keep hardware encoder load light.
+                val shortSide = minOf(recW, recH)
+                if (shortSide > 1080) {
+                    val ratio = 1080f / shortSide.toFloat()
+                    recW = (recW * ratio).roundToInt()
+                    recH = (recH * ratio).roundToInt()
+                }
+                recW = (recW and 1.inv()).coerceAtLeast(360)
+                recH = (recH and 1.inv()).coerceAtLeast(360)
+
+                val fps = panelState.fpsCap.coerceIn(30, 60)
+                val bitrate = if (fps >= 60) 12_000_000 else 8_000_000
+
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val outDir = "/sdcard/Movies/AZenith"
+                val outPath = "$outDir/AZenith_Rec_$ts.mp4"
+                val logPath = "/data/local/tmp/azenith_screenrec/rec.log"
+
+                Shell.cmd("mkdir -p '$outDir'").exec()
+
+                val launchCmd = "app_process64 -Djava.class.path='$tmpDex' /system/bin " +
+                    "zx.azenith.screenrec.ScreenRecMain '$tmpSo' '$outPath' $recW $recH $bitrate $fps " +
+                    ">'$logPath' 2>&1 </dev/null & echo \$!"
+
+                // Prefer shell UID 2000 for framework package/attribution checks, fallback to root.
+                val launchRes = Shell.cmd("su 2000 -c \"$launchCmd\"").exec()
+                var pid = launchRes.out.lastOrNull()?.trim()?.toIntOrNull() ?: -1
+                if (pid <= 0) {
+                    val rootRes = Shell.cmd(launchCmd).exec()
+                    pid = rootRes.out.lastOrNull()?.trim()?.toIntOrNull() ?: -1
+                }
+
+                delay(350L)
+                val alive = pid > 0 && Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess
+                if (!alive) {
+                    val errHint = Shell.cmd("tail -n 1 '$logPath' 2>/dev/null").exec()
+                        .out.firstOrNull()?.take(48).orEmpty()
+                    withContext(Dispatchers.Main) {
+                        panelState.isScreenRecording = false
+                        panelState.setQuickToolActive("record", false)
+                        panelState.showToast(
+                            if (errHint.isNotBlank()) "Record failed: $errHint" else "Screen record failed to start",
+                            "warning"
+                        )
+                    }
+                    return@launch
+                }
+
+                screenRecPid = pid
+                screenRecOutputPath = outPath
+                withContext(Dispatchers.Main) {
+                    panelState.screenRecordStartMs = System.currentTimeMillis()
+                    panelState.isScreenRecording = true
+                    panelState.setQuickToolActive("record", true)
+                    collapsePanel()
+                    panelState.showToast("Recording started", "videocam")
+                }
+            } finally {
+                screenRecTransitioning = false
+            }
+        }
+    }
+
+    private fun stopScreenRecording(showToast: Boolean = true) {
+        val pid = screenRecPid
+        val outPath = screenRecOutputPath
+        screenRecPid = -1
+        screenRecOutputPath = null
+
+        panelState.isScreenRecording = false
+        panelState.screenRecordStartMs = 0L
+        panelState.setQuickToolActive("record", false)
+
+        if (pid <= 0) return
+
+        screenRecTransitioning = true
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                // SIGTERM triggers clean EOS drain and MP4 muxer finalization.
+                Shell.cmd("kill -TERM $pid 2>/dev/null").exec()
+                var exited = false
+                for (attempt in 0 until 25) {
+                    delay(100L)
+                    if (!Shell.cmd("kill -0 $pid 2>/dev/null").exec().isSuccess) {
+                        exited = true
+                        break
+                    }
+                }
+                if (!exited) {
+                    Shell.cmd("kill -KILL $pid 2>/dev/null").exec()
+                }
+                if (!outPath.isNullOrBlank()) {
+                    runCatching {
+                        android.media.MediaScannerConnection.scanFile(
+                            applicationContext,
+                            arrayOf(outPath),
+                            arrayOf("video/mp4"),
+                            null
+                        )
+                    }
+                }
+                if (showToast) {
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast("Recording saved", "videocam")
+                    }
+                }
+            } finally {
+                screenRecTransitioning = false
+            }
         }
     }
 }

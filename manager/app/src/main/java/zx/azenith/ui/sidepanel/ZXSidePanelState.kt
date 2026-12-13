@@ -126,6 +126,7 @@ class ZXSidePanelStateHolder {
             "fpsHeader",
             "speedometers",
             "profileSwitch",
+            "screenRecord",
             "brightnessSlider",
             "volumeSlider",
             "quickTools",
@@ -205,6 +206,15 @@ class ZXSidePanelStateHolder {
     // Toggle callback wired by the Service to the record_cmd writer, used by
     // the Dashboard FPS recorder button.
     var onToggleRecord: (() -> Unit)? = null
+
+    // Video screen recorder state (app_process + Rust AMediaCodec/AMediaMuxer).
+    var isScreenRecording by mutableStateOf(false)
+    var screenRecordStartMs by mutableLongStateOf(0L)
+    var onToggleScreenRecord: (() -> Unit)? = null
+
+    fun toggleScreenRecord() {
+        onToggleScreenRecord?.invoke()
+    }
 
     val currentProfileDisplayName: String
         get() = when (currentProfileCode) {
@@ -350,6 +360,13 @@ class ZXSidePanelStateHolder {
             icon = "bolt",
             category = "overview",
             mergeGroup = "telemetry"
+        ),
+        "screenRecord" to SidePanelWidgetMeta(
+            id = "screenRecord",
+            title = "Screen Record",
+            subtitle = "Record gameplay video to MP4",
+            icon = "videocam",
+            category = "overview"
         ),
         "brightnessSlider" to SidePanelWidgetMeta(
             id = "brightnessSlider",
