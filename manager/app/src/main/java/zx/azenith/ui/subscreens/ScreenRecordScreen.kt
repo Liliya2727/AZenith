@@ -140,7 +140,6 @@ fun ScreenRecordScreen(navController: NavController) {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.AspectRatio,
                                     title = "Resolution",
-                                    summary = resLabels.getOrElse(resKeys.indexOf(recResolution)) { "720p (Light)" },
                                     items = resLabels,
                                     selectedIndex = resKeys.indexOf(recResolution).coerceAtLeast(0),
                                     focusKey = "screenrec.resolution",
@@ -155,7 +154,6 @@ fun ScreenRecordScreen(navController: NavController) {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.Speed,
                                     title = "Frame rate",
-                                    summary = "$recFps FPS",
                                     items = fpsLabels,
                                     selectedIndex = fpsValues.indexOf(recFps).coerceAtLeast(0),
                                     focusKey = "screenrec.fps",
@@ -170,7 +168,6 @@ fun ScreenRecordScreen(navController: NavController) {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.Videocam,
                                     title = "Video bitrate",
-                                    summary = "$recBitrate Mbps",
                                     items = bitrateLabels,
                                     selectedIndex = bitrateValues.indexOf(recBitrate).coerceAtLeast(0),
                                     focusKey = "screenrec.bitrate",

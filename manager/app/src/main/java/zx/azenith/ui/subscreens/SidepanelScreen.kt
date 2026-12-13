@@ -63,6 +63,7 @@ import zx.azenith.R
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
+import zx.azenith.ui.component.LeadingIcon
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
@@ -137,8 +138,8 @@ fun SidepanelScreen(navController: NavController) {
             ) {
                 item {
                     ExpressiveList(
-                        content = buildList {
-                            add {
+                        content = listOf(
+                            {
                                 ExpressiveSwitchItem(
                                     icon = Icons.AutoMirrored.Rounded.ViewSidebar,
                                     title = stringResource(R.string.sidepanel_enable_title),
@@ -162,21 +163,29 @@ fun SidepanelScreen(navController: NavController) {
                                     }
                                 )
                             }
-                            if (screenRecSupported) {
-                                add {
-                                    val resLabel = when (recResolution) {
-                                        "1080p" -> "1080p"
-                                        "native" -> "Native"
-                                        else -> "720p"
-                                    }
+                        )
+                    )
+                }
+
+                if (screenRecSupported) {
+                    item {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val resLabel = when (recResolution) {
+                            "1080p" -> "1080p"
+                            "native" -> "Native"
+                            else -> "720p"
+                        }
+                        ExpressiveList(
+                            content = listOf(
+                                {
                                     ExpressiveListItem(
                                         onClick = { navController.navigate("screenrecordscreen") },
                                         focusKey = "sidepanel.screenrecord",
                                         leadingContent = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Videocam,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
+                                            LeadingIcon(
+                                                icon = Icons.Rounded.Videocam,
+                                                contentDescription = "Screen Recorder",
+                                                contentColor = MaterialTheme.colorScheme.primary
                                             )
                                         },
                                         headlineContent = { Text("Screen Recorder") },
@@ -191,9 +200,9 @@ fun SidepanelScreen(navController: NavController) {
                                         }
                                     )
                                 }
-                            }
-                        }
-                    )
+                            )
+                        )
+                    }
                 }
             }
         }
