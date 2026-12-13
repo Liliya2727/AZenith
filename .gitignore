@@ -32,3 +32,6 @@ manager/local.properties
 
 # Internal architecture
 DAEMONWORKFLOWS.md
+
+# Generated screenrec embedded outputs (built by CI / archdaemon/screenrec/build.sh)
+archdaemon/screenrec/out/

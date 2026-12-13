@@ -129,6 +129,23 @@ jobs:
             cargo install cargo-ndk
           fi
 
+      - name: Build screenrec runtime (.so + .dex)
+        if: matrix.dir == 'archdaemon'
+        working-directory: ./archdaemon/screenrec
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a build --release
+          mkdir -p out target/dex-build
+          cp target/aarch64-linux-android/release/libazenith_screenrec.so out/libazenith_screenrec_arm64.so
+          cp target/armv7-linux-androideabi/release/libazenith_screenrec.so out/libazenith_screenrec_arm32.so
+          ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          D8_JAR=$(ls -1 "$ANDROID_HOME"/build-tools/*/lib/d8.jar | sort -V | tail -n 1)
+          javac --release 11 -cp "$ANDROID_JAR" -d target/dex-build \
+            java/zx/azenith/screenrec/ScreenRecMain.java
+          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output target/dex-build \
+            target/dex-build/zx/azenith/screenrec/*.class
+          cp target/dex-build/classes.dex out/azenith_screenrec.dex
+          ls -lh out/
+
       - name: Compile ${{ matrix.name }}
         working-directory: ./${{ matrix.dir }}
         run: |
