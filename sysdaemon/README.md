@@ -408,7 +408,7 @@ by shelling out to `getprop`):
 |---|---|
 | `../README.md` | Project overview & installation |
 | `../archdaemon/README.md` | Core daemon (`sys.azenith-service`) |
-| `../archdaemon/README.md` §9.4 | Thermal control loop (`thermalcore_bin`, multicall `sys.azenith-rianixiathermalcore`) |
+| `../archdaemon/README.md` (`thermalcore_bin`) | Thermal control loop multicall (`sys.azenith-rianixiathermalcore`) |
 | `../DAEMONWORKFLOWS.md` | Cross-daemon interaction & IPC flows |
 | `../.github/workflows/build.yml` | CI build (Cargo NDK for all Rust binaries) |
 | `../.github/scripts/verify.sh` | Build-time version injection |
