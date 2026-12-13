@@ -35,12 +35,14 @@ done
 rm -rf \
     "/data/adb/.config/AZenith" \
     "/data/AZenith" \
-    "/data/data/zx.azenith"
+    "/data/data/zx.azenith" \
+    "/data/local/tmp/azenith_screenrec"
 : > "/data/adb/modules/AZenith/remove"
 
 q sys.azenith-rianixiathermalcore
 q sys.azenith-service
 q sys.azenith-appmonitoring
+q zx.azenith.screenrec.ScreenRecMain
         
 pm uninstall zx.azenith >/dev/null 2>&1 &
 

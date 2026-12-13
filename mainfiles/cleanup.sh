@@ -41,7 +41,8 @@ cleanup_modules() {
     rm -rf \
         "/data/adb/.config/AZenith" \
         "/data/AZenith" \
-        "/data/data/zx.azenith"
+        "/data/data/zx.azenith" \
+        "/data/local/tmp/azenith_screenrec"
 
     for dir in "/data/adb/ap/bin" "/data/adb/ksu/bin"; do
         rm -rf "$dir/zx"
