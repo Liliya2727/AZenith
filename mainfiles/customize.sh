@@ -230,7 +230,7 @@ echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
 if [ ! -f "$MODULE_CONFIG/gamelist/azenithApplist.json" ]; then
     echo "- Generating Applist.json from installed games..."
-    "$MODPATH/system/bin/sys.azenith-service" --generate-game-list || true
+    "$MODPATH/system/bin/sys.azenith-service" --generate-game-list >/dev/null 2>&1 || true
 fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
