@@ -229,8 +229,8 @@ cp "$MODPATH/module.prop" "$MODPATH/module.prop.orig"
 echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
 if [ ! -f "$MODULE_CONFIG/gamelist/azenithApplist.json" ]; then
-    echo "- Extracting Applist.json..."
-    extract "$ZIPFILE" azenithApplist.json "$MODULE_CONFIG/gamelist"
+    echo "- Generating Applist.json from installed games..."
+    "$MODPATH/system/bin/sys.azenith-service" --generate-game-list || true
 fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
