@@ -303,28 +303,13 @@ class ZXFloatingAppManager(
     }
 
     /**
-     * True when the package declares a landscape-only orientation, i.e. it cannot render itself
-     * upright. Deliberately ignores sensor/user/full-sensor, which only *allow* landscape.
+     * True when the package's launcher activity declares a landscape-only orientation.
+     * Deliberately avoids scanning secondary activities (video players, camera, ads) so
+     * responsive portrait apps open upright and rotate dynamically via startOrientationWatch.
      */
     fun appNeedsLandscape(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
-        return try {
-            val pm = context.packageManager
-            val info = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
-            val activities = info.activities ?: return false
-            val launchClass = pm.getLaunchIntentForPackage(pkg)?.component?.className
-            val launcher = activities.firstOrNull { it.name == launchClass }
-                ?: activities.firstOrNull { it.enabled }
-            val launcherOrientation = launcher?.screenOrientation
-                ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            launcherOrientation in LANDSCAPE_ORIENTATIONS ||
-                // unspecified/behind inherit from elsewhere in the app, so scan the whole manifest
-                (launcherOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED ||
-                    launcherOrientation == ActivityInfo.SCREEN_ORIENTATION_BEHIND) &&
-                activities.any { it.screenOrientation in LANDSCAPE_ORIENTATIONS }
-        } catch (_: Exception) {
-            false
-        }
+        val orientation = launcherOrientationOf(pkg) ?: return false
+        return orientation in LANDSCAPE_ORIENTATIONS
     }
 
     fun prebindRootServiceIfPossible() {
