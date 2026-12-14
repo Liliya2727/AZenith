@@ -188,8 +188,9 @@ internal fun BentoTile(
     val onClickState = rememberUpdatedState(onClick)
     val onLongClickState = rememberUpdatedState(onLongClick)
 
+    val gamepadHoldPressed = focused && bentoActive && onLongClick != null && GamepadShortcuts.isConfirmHolding
     val press = animateFloatAsState(
-        targetValue = if (clickPressed || touchPressed) 1f else 0f,
+        targetValue = if (clickPressed || touchPressed || gamepadHoldPressed) 1f else 0f,
         animationSpec = motion.fastSpatialSpec(),
         label = "BentoPress"
     )
@@ -318,6 +319,7 @@ internal fun MorphBadge(
     pressedShape: RoundedPolygon? = null,
     engaged: () -> Float = { 0f },
     spin: Float = 0f,
+    spinTrigger: Any? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val motion = MaterialTheme.motionScheme
@@ -337,6 +339,14 @@ internal fun MorphBadge(
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 160f),
         label = "BadgeTurn"
     )
+
+    var lastSpinTrigger by remember { mutableStateOf(spinTrigger) }
+    LaunchedEffect(spinTrigger) {
+        if (spinTrigger != lastSpinTrigger) {
+            lastSpinTrigger = spinTrigger
+            turns++
+        }
+    }
 
     LaunchedEffect(shape) {
         if (shape === current) return@LaunchedEffect
@@ -764,7 +774,8 @@ private fun MorphedProfileTile(
                 size = badgeSize,
                 pressedShape = BentoShapes.Sunny,
                 engaged = engaged,
-                spin = 25f
+                spin = 25f,
+                spinTrigger = isManualMode
             ) {
                 AnimatedContent(
                     targetState = if (isApplying) null else icon,
@@ -882,13 +893,13 @@ private fun ModePill(isManualMode: Boolean, engaged: () -> Float, showHoldHint: 
             color = ink,
             maxLines = 1
         )
-        // Hold affordance: marks the pill's tile as long-pressable.
+        // Subtle hold affordance: restrained alpha so it signals long-press without noise.
         if (showHoldHint) {
             Icon(
                 imageVector = Icons.Rounded.TouchApp,
                 contentDescription = null,
-                tint = ink.copy(alpha = 0.7f),
-                modifier = Modifier.size(14.dp)
+                tint = ink.copy(alpha = 0.5f),
+                modifier = Modifier.size(13.dp)
             )
         }
         AnimatedVisibility(visible = isManualMode) {
