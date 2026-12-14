@@ -22,7 +22,9 @@
 //!
 //! Gated: generation only happens when the applist does not exist yet
 //! (first install). An existing applist — including any per-game tweaks
-//! the user made in the manager app — is always left untouched.
+//! the user made in the manager app — is always left untouched. The
+//! extracted dex folder under `/data/local/tmp` is removed again as
+//! soon as the dump finishes, so no runtime artifacts are left behind.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -82,6 +84,13 @@ fn is_valid_package(s: &str) -> bool {
 /// it prints (one per line). Err on any failure so no partial applist
 /// is written and a later run can retry.
 fn dump_game_packages() -> Result<BTreeSet<String>, String> {
+    let result = dump_game_packages_inner();
+    // One-shot dump: never leave the extracted dex behind in /data/local/tmp.
+    let _ = fs::remove_dir_all(RUNTIME_DIR);
+    result
+}
+
+fn dump_game_packages_inner() -> Result<BTreeSet<String>, String> {
     ensure_dex().map_err(|e| format!("extract gamelist dex: {e}"))?;
 
     let mut cmd = Command::new(APP_PROCESS_BIN);

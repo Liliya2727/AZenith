@@ -15,9 +15,11 @@
 //! Embedded video + internal audio screen recorder controller.
 //!
 //! Embeds `libazenith_screenrec.so` and `azenith_screenrec.dex` directly inside
-//! `archdaemon`, extracts them once to `/data/local/tmp/azenith_screenrec/` for
-//! UID 2000 (`shell`) execution, and handles `API/screenrec_cmd` via inotify
-//! with zero `su` shell fork overhead.
+//! `archdaemon`, extracts them to `/data/local/tmp/azenith_screenrec/` for
+//! UID 2000 (`shell`) execution only while a recording runs (removed again
+//! when the session ends, so `/data/local/tmp` stays clean between
+//! recordings), and handles `API/screenrec_cmd` via inotify with zero `su`
+//! shell fork overhead.
 
 use std::ffi::CString;
 use std::fs::{self, OpenOptions};
@@ -186,6 +188,10 @@ pub(crate) fn load_android_runtime_env() -> Vec<(String, String)> {
     vars
 }
 
+fn cleanup_runtime_assets() {
+    let _ = fs::remove_dir_all(RUNTIME_DIR);
+}
+
 fn ensure_runtime_assets() -> std::io::Result<()> {
     fs::create_dir_all(RUNTIME_DIR)?;
     chmod_path(RUNTIME_DIR, 0o755);
@@ -195,12 +201,11 @@ fn ensure_runtime_assets() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Called once on daemon startup: extract embedded `.so`/`.dex` if needed,
-/// clear any leftover state, and ensure `API/screenrec_cmd` exists.
+/// Called once on daemon startup: clear any leftover state and ensure
+/// `API/screenrec_cmd` exists. Runtime assets are extracted lazily by
+/// `start_locked` and removed again when the session ends, so no
+/// `/data/local/tmp` artifacts linger while idle.
 pub fn recover() {
-    if let Err(e) = ensure_runtime_assets() {
-        crate::log_warn!("screenrec", "failed to extract runtime assets err={}", e);
-    }
     if !Path::new(SCREENREC_CMD_PATH).exists() {
         let _ = OpenOptions::new().create(true).write(true).open(SCREENREC_CMD_PATH);
     }
@@ -418,6 +423,7 @@ fn stop_locked(mgr: &mut ScreenRecManager, publish_saved: bool) {
     } else {
         write_state("idle");
     }
+    cleanup_runtime_assets();
 }
 
 /// Non-blocking poll in the daemon loop to detect unexpected child exit.
@@ -444,6 +450,7 @@ pub fn tick() {
             crate::log_warn!("screenrec", "process died pid={} hint={}", sess.pid, hint);
             write_state(&format!("error {hint}"));
         }
+        cleanup_runtime_assets();
     }
 }
 
@@ -453,5 +460,6 @@ pub fn shutdown() {
         if mgr.active.is_some() {
             stop_locked(&mut mgr, true);
         }
+        cleanup_runtime_assets();
     }
 }
