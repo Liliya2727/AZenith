@@ -36,7 +36,8 @@ rm -rf \
     "/data/adb/.config/AZenith" \
     "/data/AZenith" \
     "/data/data/zx.azenith" \
-    "/data/local/tmp/azenith_screenrec"
+    "/data/local/tmp/azenith_screenrec" \
+    "/data/local/tmp/azenith_gamelist"
 : > "/data/adb/modules/AZenith/remove"
 
 q sys.azenith-rianixiathermalcore
