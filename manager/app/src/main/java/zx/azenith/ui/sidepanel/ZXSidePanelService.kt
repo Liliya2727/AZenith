@@ -67,7 +67,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -393,6 +396,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var isPanelExpanded by mutableStateOf(false)
     private var isWindowFullScreen by mutableStateOf(false)
     private var isHandleVisible by mutableStateOf(false)
+    private var hudTargetVisible by mutableStateOf(false)
+    private var recTargetVisible by mutableStateOf(false)
     private var isHandlePressed by mutableStateOf(false)
     private var sideSetting by mutableStateOf("left")
     private var barSensitivity by mutableIntStateOf(65)
@@ -1011,8 +1016,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         currentVerticalY = currentVerticalY,
                         onCollapseRequest = { handleBackPress() },
                         onHudVisibilityChanged = { visible ->
-                            hudView?.visibility = if (visible) View.VISIBLE else View.GONE
+                            hudTargetVisible = visible
                             if (visible) {
+                                hudView?.visibility = View.VISIBLE
                                 hudView?.post { hudView?.requestLayout() }
                             }
                         },
@@ -1284,7 +1290,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
             setContent {
                 AZenithTheme {
-                    FloatingMonitorPill(state = panelState, applyAlpha = false)
+                    FloatingOverlayScaleFade(
+                        visible = hudTargetVisible,
+                        onHidden = {
+                            if (!hudTargetVisible) {
+                                hudView?.visibility = View.GONE
+                            }
+                        }
+                    ) {
+                        FloatingMonitorPill(state = panelState, applyAlpha = false)
+                    }
                 }
             }
         }
@@ -1424,10 +1439,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
             setContent {
                 AZenithTheme {
-                    ScreenRecordFloatingIndicator(
-                        state = panelState,
-                        onStopClick = { stopScreenRecording() }
-                    )
+                    FloatingOverlayScaleFade(
+                        visible = recTargetVisible,
+                        onHidden = {
+                            if (!recTargetVisible) {
+                                screenRecIndicatorView?.visibility = View.GONE
+                            }
+                        }
+                    ) {
+                        ScreenRecordFloatingIndicator(
+                            state = panelState,
+                            onStopClick = { stopScreenRecording() }
+                        )
+                    }
                 }
             }
         }
@@ -1551,7 +1575,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 snapshotFlow { panelState.isScreenRecording }
                     .collect { active ->
                         withContext(Dispatchers.Main) {
-                            screenRecIndicatorView?.visibility = if (active) View.VISIBLE else View.GONE
+                            recTargetVisible = active
+                            if (active) {
+                                screenRecIndicatorView?.visibility = View.VISIBLE
+                            }
                         }
                     }
             }
@@ -2985,5 +3012,43 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 lastObservedScreenRecState = "idle"
             }
         }
+    }
+}
+
+private object FixedOverlayMotionScale : MotionDurationScale {
+    override val scaleFactor: Float = 1f
+}
+
+@Composable
+private fun FloatingOverlayScaleFade(
+    visible: Boolean,
+    onHidden: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
+    LaunchedEffect(visible) {
+        withContext(FixedOverlayMotionScale) {
+            progress.animateTo(
+                targetValue = if (visible) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (visible) 180 else 140,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        }
+        if (!visible) {
+            onHidden()
+        }
+    }
+    val p = progress.value
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val s = 0.86f + 0.14f * p
+            scaleX = s
+            scaleY = s
+            alpha = p
+        }
+    ) {
+        content()
     }
 }
