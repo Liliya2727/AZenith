@@ -526,6 +526,8 @@
     <string name="sidepanels_title">Sidepanels</string>
     <string name="sidepanel_enable_title">Enable Sidepanel</string>
     <string name="sidepanel_enable_desc">Show the in-game sidepanel overlay</string>
+    <string name="sidepanel_screenrecord_title">Screen Recording</string>
+    <string name="sidepanel_screenrecord_desc">Show the screen recorder in the sidepanel</string>
     <string name="sidepanel_settings_desc">Customize Side Panel dock position, swipe sensitivity, and edge bar length</string>
     <string name="sidepanel_customize_title">Customize Side Panel</string>
     <string name="sidepanel_customize_desc">Floating pull-out bar pinned to screen edge when launching an app</string>

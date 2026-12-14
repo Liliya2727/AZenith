@@ -463,6 +463,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             "gs_rec_fps" -> panelState.screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
             "gs_rec_bitrate_mbps" -> panelState.screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
             "gs_rec_audio" -> panelState.screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
+            "gs_screenrecord_enabled" -> panelState.applyScreenRecordToolEnabled(prefs.getBoolean("gs_screenrecord_enabled", true))
         }
     }
 
@@ -2912,6 +2913,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun startScreenRecording() {
         if (screenRecTransitioning || panelState.isScreenRecording) return
+        if (!prefs.getBoolean("gs_screenrecord_enabled", true)) return
         screenRecTransitioning = true
         serviceScope.launch(Dispatchers.IO) {
             try {
