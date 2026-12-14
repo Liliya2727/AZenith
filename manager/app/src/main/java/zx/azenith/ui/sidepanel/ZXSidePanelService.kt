@@ -1858,6 +1858,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private fun WindowManager.LayoutParams.disableWindowMoveAnimation() {
+        windowAnimations = 0
+        runCatching {
+            val field = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            val current = field.getInt(this)
+            // WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMATION (0x00000040)
+            field.setInt(this, current or 0x00000040)
+        }
+    }
+
     private fun createHandleLayoutParams(isLeft: Boolean, yPx: Int): WindowManager.LayoutParams {
         val density = resources.displayMetrics.density
         val barHeightDp = computeHandleBarHeightDp()
@@ -1877,6 +1887,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             y = yPx
             x = 0
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
     }
 
@@ -1927,6 +1938,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
     }
 
