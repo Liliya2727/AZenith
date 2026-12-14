@@ -27,7 +27,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SCREENREC_CMD_PATH: &str = "/data/adb/.config/AZenith/API/screenrec_cmd";
@@ -122,7 +122,13 @@ fn ensure_file_bytes(path: &str, expected: &[u8], mode: u32) -> std::io::Result<
     Ok(())
 }
 
+static RUNTIME_ENV_CACHE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+
 pub(crate) fn load_android_runtime_env() -> Vec<(String, String)> {
+    if let Some(cached) = RUNTIME_ENV_CACHE.get() {
+        return cached.clone();
+    }
+
     const KEEP_KEYS: &[&str] = &[
         "ANDROID_ROOT",
         "ANDROID_ASSETS",
@@ -164,6 +170,7 @@ pub(crate) fn load_android_runtime_env() -> Vec<(String, String)> {
                     }
                 }
                 if vars.iter().any(|(k, _)| k == "BOOTCLASSPATH") {
+                    let _ = RUNTIME_ENV_CACHE.set(vars.clone());
                     return vars;
                 }
             }
@@ -184,6 +191,9 @@ pub(crate) fn load_android_runtime_env() -> Vec<(String, String)> {
                 }
             }
         }
+    }
+    if vars.iter().any(|(k, _)| k == "BOOTCLASSPATH") {
+        let _ = RUNTIME_ENV_CACHE.set(vars.clone());
     }
     vars
 }

@@ -24,14 +24,12 @@ type JniEnvPtr = *mut *const JniNativeInterface;
 type JObject = *mut c_void;
 type JClass = JObject;
 type JString = JObject;
-type JByteArray = JObject;
 type JInt = i32;
 type JLong = i64;
 type JBoolean = u8;
 
-const JNI_ABORT: JInt = 2;
-
 #[repr(C)]
+#[allow(dead_code)]
 pub struct JniNativeInterface {
     reserved0: *mut c_void,
     reserved1: *mut c_void,
@@ -44,14 +42,9 @@ pub struct JniNativeInterface {
     // index 170
     release_string_utf_chars:
         unsafe extern "C" fn(env: JniEnvPtr, s: JString, chars: *const c_char),
-    _pad2: [*mut c_void; 13],
-    // index 184
-    get_byte_array_elements:
-        unsafe extern "C" fn(env: JniEnvPtr, arr: JByteArray, is_copy: *mut JBoolean) -> *mut i8,
-    _pad3: [*mut c_void; 7],
-    // index 192
-    release_byte_array_elements:
-        unsafe extern "C" fn(env: JniEnvPtr, arr: JByteArray, elems: *mut i8, mode: JInt),
+    _pad2: [*mut c_void; 59],
+    // index 230 (verified from jni.h)
+    get_direct_buffer_address: unsafe extern "C" fn(env: JniEnvPtr, buf: JObject) -> *mut c_void,
 }
 
 unsafe fn jstring_to_cstring(env: JniEnvPtr, s: JString) -> Option<CString> {
@@ -119,6 +112,8 @@ struct NdkFns {
     format_set_float: unsafe extern "C" fn(*mut AMediaFormat, *const c_char, f32),
 
     codec_create_encoder: unsafe extern "C" fn(*const c_char) -> *mut AMediaCodec,
+    codec_get_name: Option<unsafe extern "C" fn(*mut AMediaCodec, *mut *mut c_char) -> MediaStatus>,
+    codec_release_name: Option<unsafe extern "C" fn(*mut AMediaCodec, *mut c_char)>,
     codec_configure: unsafe extern "C" fn(
         *mut AMediaCodec,
         *const AMediaFormat,
@@ -178,6 +173,14 @@ unsafe fn sym<T>(handle: *mut c_void, name: &[u8]) -> Option<T> {
     Some(std::mem::transmute_copy(&p))
 }
 
+unsafe fn sym_opt<T>(handle: *mut c_void, name: &[u8]) -> Option<T> {
+    let p = dlsym(handle, name.as_ptr() as *const c_char);
+    if p.is_null() {
+        return None;
+    }
+    Some(std::mem::transmute_copy(&p))
+}
+
 fn get_ndk() -> Option<&'static NdkFns> {
     NDK_FNS
         .get_or_init(|| unsafe {
@@ -199,6 +202,8 @@ fn get_ndk() -> Option<&'static NdkFns> {
                 format_set_int32: sym(libmedia, b"AMediaFormat_setInt32\0")?,
                 format_set_float: sym(libmedia, b"AMediaFormat_setFloat\0")?,
                 codec_create_encoder: sym(libmedia, b"AMediaCodec_createEncoderByType\0")?,
+                codec_get_name: sym_opt(libmedia, b"AMediaCodec_getName\0"),
+                codec_release_name: sym_opt(libmedia, b"AMediaCodec_releaseName\0"),
                 codec_configure: sym(libmedia, b"AMediaCodec_configure\0")?,
                 codec_create_input_surface: sym(libmedia, b"AMediaCodec_createInputSurface\0")?,
                 codec_start: sym(libmedia, b"AMediaCodec_start\0")?,
@@ -309,9 +314,27 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCreateSur
         return ptr::null_mut();
     }
 
-    let aligned_w = (width & !1).max(2);
-    let aligned_h = (height & !1).max(2);
+    let aligned_w = (width & !15).max(16);
+    let aligned_h = (height & !15).max(16);
     let clamped_fps = fps.clamp(15, 120);
+
+    if let Some(get_name) = ndk.codec_get_name {
+        let mut name_ptr: *mut c_char = ptr::null_mut();
+        if get_name(codec, &mut name_ptr) == 0 && !name_ptr.is_null() {
+            let name = CStr::from_ptr(name_ptr).to_string_lossy();
+            let is_sw = name.starts_with("c2.android.")
+                || name.starts_with("OMX.google.")
+                || name.to_ascii_lowercase().contains(".sw.");
+            if is_sw {
+                eprintln!("azenith_screenrec: WARNING software video encoder selected: {name}");
+            } else {
+                eprintln!("azenith_screenrec: video encoder: {name}");
+            }
+            if let Some(release_name) = ndk.codec_release_name {
+                release_name(codec, name_ptr);
+            }
+        }
+    }
 
     (ndk.format_set_string)(fmt, b"mime\0".as_ptr() as *const c_char, mime);
     (ndk.format_set_int32)(fmt, b"width\0".as_ptr() as *const c_char, aligned_w);
@@ -448,26 +471,38 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeInitAudio
     0
 }
 
-unsafe fn queue_pcm_bytes(ndk: &NdkFns, codec: *mut AMediaCodec, data: &[u8], pts_us: u64) {
+const AAC_FRAME_BYTES: usize = 4096; // 1024 stereo 16-bit PCM samples
+
+unsafe fn queue_pcm_bytes(
+    ndk: &NdkFns,
+    codec: *mut AMediaCodec,
+    data: &[u8],
+    start_pts_us: u64,
+    sample_rate: u64,
+) {
     let mut offset = 0usize;
     let total = data.len();
+    let mut samples_sent: u64 = 0;
+    let sr = sample_rate.max(8_000);
     while offset < total && !STOP_REQUESTED.load(Ordering::SeqCst) {
         let in_idx = (ndk.codec_dequeue_input_buffer)(codec, 50_000);
         if in_idx >= 0 {
             let mut buf_cap: usize = 0;
             let dst = (ndk.codec_get_input_buffer)(codec, in_idx as usize, &mut buf_cap);
             if !dst.is_null() && buf_cap > 0 {
-                let to_copy = (total - offset).min(buf_cap);
+                let to_copy = (total - offset).min(buf_cap).min(AAC_FRAME_BYTES);
                 ptr::copy_nonoverlapping(data.as_ptr().add(offset), dst, to_copy);
+                let chunk_pts_us = start_pts_us + (samples_sent * 1_000_000) / sr;
                 let _ = (ndk.codec_queue_input_buffer)(
                     codec,
                     in_idx as usize,
                     0,
                     to_copy,
-                    pts_us,
+                    chunk_pts_us,
                     0,
                 );
                 offset += to_copy;
+                samples_sent += (to_copy as u64) / 4;
             } else {
                 break;
             }
@@ -482,11 +517,11 @@ unsafe fn queue_pcm_bytes(ndk: &NdkFns, codec: *mut AMediaCodec, data: &[u8], pt
 pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudioPcm(
     env: JniEnvPtr,
     _cls: JClass,
-    pcm_array: JByteArray,
+    pcm_buf: JObject,
     len: JInt,
     pts_us: JLong,
 ) {
-    if STOP_REQUESTED.load(Ordering::SeqCst) || len <= 0 || env.is_null() || pcm_array.is_null() {
+    if STOP_REQUESTED.load(Ordering::SeqCst) || len <= 0 || env.is_null() || pcm_buf.is_null() {
         return;
     }
     let Some(ndk) = get_ndk() else { return; };
@@ -500,15 +535,18 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
     // until base_pts_us is set. Once anchored, pad silence for any wall-clock gap
     // (>40ms) and drop stale pre-video audio so AAC stays contiguous & locked to video.
     let mut pad_samples: u64 = 0;
+    let mut pad_start_pts_us: u64 = 0;
     let mut should_push = true;
     let mut queued_pts_us: u64 = pts_us.max(0) as u64;
+    let mut sample_rate: u64 = 48_000;
     let chunk_samples = (len as u64) / 4; // 2 channels * 2 bytes (PCM 16-bit)
 
     if let Ok(mut guard) = muxer_mutex().lock() {
         if let Some(ms) = guard.as_mut() {
+            sample_rate = ms.audio_sample_rate.max(8_000);
             if let Some(base) = ms.base_pts_us {
                 let expected_wall_us =
-                    base + ((ms.audio_samples_queued * 1_000_000) / ms.audio_sample_rate) as i64;
+                    base + ((ms.audio_samples_queued * 1_000_000) / sample_rate) as i64;
                 let drift_us = pts_us - expected_wall_us;
                 if drift_us < -40_000 {
                     // Stale audio captured before the current timeline position: skip.
@@ -518,11 +556,13 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
                         // Fill startup delay or silent gaps with real silent PCM frames
                         // (capped at 2s per call to avoid bursts).
                         let gap_us = (drift_us as u64).min(2_000_000);
-                        pad_samples = (gap_us * ms.audio_sample_rate) / 1_000_000;
+                        pad_start_pts_us =
+                            (ms.audio_samples_queued * 1_000_000) / sample_rate;
+                        pad_samples = (gap_us * sample_rate) / 1_000_000;
                         ms.audio_samples_queued += pad_samples;
                     }
                     queued_pts_us =
-                        (ms.audio_samples_queued * 1_000_000) / ms.audio_sample_rate;
+                        (ms.audio_samples_queued * 1_000_000) / sample_rate;
                     ms.audio_samples_queued += chunk_samples;
                 }
             } else if ms.audio_track >= 0 {
@@ -539,25 +579,26 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
 
     // Pad silent PCM frames if needed so audio lands at the exact video wall-clock time.
     if pad_samples > 0 {
-        let silence = [0u8; 4096];
+        let silence = [0u8; AAC_FRAME_BYTES];
         let mut remaining_bytes = (pad_samples * 4) as usize;
+        let mut pad_sent_samples: u64 = 0;
         while remaining_bytes > 0 && !STOP_REQUESTED.load(Ordering::SeqCst) {
             let n = remaining_bytes.min(silence.len());
-            queue_pcm_bytes(ndk, codec, &silence[..n], queued_pts_us);
+            let pts = pad_start_pts_us + (pad_sent_samples * 1_000_000) / sample_rate;
+            queue_pcm_bytes(ndk, codec, &silence[..n], pts, sample_rate);
             remaining_bytes -= n;
+            pad_sent_samples += (n as u64) / 4;
         }
     }
 
     let funcs = *env;
-    let elems = ((*funcs).get_byte_array_elements)(env, pcm_array, ptr::null_mut());
-    if elems.is_null() {
+    let raw_ptr = ((*funcs).get_direct_buffer_address)(env, pcm_buf);
+    if raw_ptr.is_null() {
         return;
     }
 
-    let slice = std::slice::from_raw_parts(elems as *const u8, len as usize);
-    queue_pcm_bytes(ndk, codec, slice, queued_pts_us);
-
-    ((*funcs).release_byte_array_elements)(env, pcm_array, elems, JNI_ABORT);
+    let slice = std::slice::from_raw_parts(raw_ptr as *const u8, len as usize);
+    queue_pcm_bytes(ndk, codec, slice, queued_pts_us, sample_rate);
     drain_audio_output_nonblocking(ndk, codec);
 }
 

@@ -38,6 +38,7 @@ import android.view.Surface;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
 
 /**
  * Thin app_process entry point for AZenith screen recording (zero-copy video + optional
@@ -55,7 +56,7 @@ public final class ScreenRecMain {
 
     private static native Surface nativeCreateSurface(int width, int height, int bitrate, int fps);
     private static native int nativeInitAudio(int sampleRate, int channelCount, int bitrate);
-    private static native void nativePushAudioPcm(byte[] pcm, int len, long ptsUs);
+    private static native void nativePushAudioPcm(ByteBuffer pcm, int len, long ptsUs);
     private static native int nativeDrainLoop(String outPath);
     private static native void nativeRequestStop();
     private static native boolean nativeIsStopRequested();
@@ -88,8 +89,8 @@ public final class ScreenRecMain {
 
         final String soPath = args[0];
         final String outMp4 = args[1];
-        final int width = Integer.parseInt(args[2]) & ~1;
-        final int height = Integer.parseInt(args[3]) & ~1;
+        final int width = Math.max(16, Integer.parseInt(args[2]) & ~15);
+        final int height = Math.max(16, Integer.parseInt(args[3]) & ~15);
         final int bitrate = Integer.parseInt(args[4]);
         final int fps = Integer.parseInt(args[5]);
         final boolean captureAudio = args.length < 7 || !"0".equals(args[6]);
@@ -243,18 +244,37 @@ public final class ScreenRecMain {
             Thread reader = new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    // 1024 stereo 16-bit samples = 4096 bytes = 1 AAC-LC frame (~21.333 ms).
-                    byte[] pcm = new byte[4096];
+                    // 4 AAC-LC frames (4 * 4096 = 16384 bytes, ~85.3 ms @ 48kHz stereo)
+                    // in a direct ByteBuffer for zero-copy JNI and ~12 pushes/sec.
+                    final int batchBytes = 16384;
+                    final ByteBuffer pcm = ByteBuffer.allocateDirect(batchBytes);
                     final int bytesPerFrame = AUDIO_CHANNELS * 2;
                     while (!nativeIsStopRequested()) {
-                        int n = finalRecord.read(pcm, 0, pcm.length);
-                        if (n > 0) {
+                        int filled = 0;
+                        while (filled < batchBytes && !nativeIsStopRequested()) {
+                            ByteBuffer dst;
+                            if (filled == 0) {
+                                pcm.clear();
+                                dst = pcm;
+                            } else {
+                                pcm.position(filled);
+                                dst = pcm.slice();
+                            }
+                            int n = finalRecord.read(dst, batchBytes - filled);
+                            if (n > 0) {
+                                filled += n;
+                            } else if (n < 0) {
+                                filled = -1;
+                                break;
+                            }
+                        }
+                        if (filled > 0) {
                             long nowUs = System.nanoTime() / 1000L;
-                            long frames = n / bytesPerFrame;
-                            long chunkDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
-                            long chunkStartWallUs = nowUs - chunkDurUs;
-                            nativePushAudioPcm(pcm, n, chunkStartWallUs);
-                        } else if (n < 0) {
+                            long frames = filled / bytesPerFrame;
+                            long batchDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
+                            long batchStartWallUs = nowUs - batchDurUs;
+                            nativePushAudioPcm(pcm, filled, batchStartWallUs);
+                        } else if (filled < 0) {
                             break;
                         }
                     }
