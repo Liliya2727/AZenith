@@ -1193,11 +1193,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     .putInt("gamespace_sidepanel_pos_${orientationKey()}", pct)
                                     .putInt("gamespace_sidepanel_pos", pct)
                                     .apply()
-                            } else if (gestureMode == 0 && ev.actionMasked == MotionEvent.ACTION_UP) {
-                                val totalDist = abs(ev.rawX - downRawX) + abs(ev.rawY - downRawY)
-                                if (totalDist < 12f * dm.density) {
-                                    expandPanel()
-                                }
                             }
                             gestureMode = 0
                             return true
