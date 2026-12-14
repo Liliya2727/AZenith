@@ -285,6 +285,23 @@ fun SidePanelRoot(
         // Sync handle offset & panel layout with the actual resized WindowManager surface height
         // rather than the logical isWindowFullScreen flag, avoiding 1-frame flicker/top-corner jumps.
         val isActuallyExpandedWindow = maxHeight > (barHeightDp + 64f).dp
+        // Keep the edge handle hidden during full-screen/relayout transitions so SurfaceFlinger
+        // never composites it at (0, 0) while moving the window from y=0 to currentVerticalY.
+        val isHandleTransitioning = isActuallyExpandedWindow || isWindowFullScreen || isExpanded
+        var handleSettled by remember { mutableStateOf(!isHandleTransitioning) }
+        LaunchedEffect(isHandleTransitioning) {
+            if (isHandleTransitioning) {
+                handleSettled = false
+            } else {
+                delay(48L)
+                handleSettled = true
+            }
+        }
+        val handleAlpha by animateFloatAsState(
+            targetValue = if (!isHandleTransitioning && handleSettled) 1f else 0f,
+            animationSpec = tween(durationMillis = if (handleSettled && !isHandleTransitioning) 120 else 0),
+            label = "EdgeHandleAlpha"
+        )
 
         // 1. Outside-tap dismiss scrim when expanded (full screen in editMode or portrait)
         if (isActuallyExpandedWindow && openProgress > 0.02f && (state.editMode || isCompactPortrait)) {
@@ -303,21 +320,17 @@ fun SidePanelRoot(
             )
         }
 
-        // 2. Swipe Edge Bar (#swipeEdgeArea) that smoothly morphs into/from the sidepanel at currentVerticalY
-        val barVisibilityProgress = (1f - (openProgress * 2.2f)).coerceIn(0f, 1f)
-        if (isHandleVisible && barVisibilityProgress > 0.01f) {
+        // 2. Swipe Edge Bar (#swipeEdgeArea) — rendered only in settled collapsed window
+        if (isHandleVisible && !isHandleTransitioning && handleAlpha > 0.01f) {
             SwipeEdgeHandle(
                 isLeft = isLeft,
                 isPressed = isHandlePressed,
                 barHeightDp = barHeightDp,
                 barWidthDp = state.panelBarThickness.toFloat(),
-                morphProgress = 1f - barVisibilityProgress,
+                morphProgress = 0f,
                 modifier = Modifier
                     .align(if (isLeft) Alignment.TopStart else Alignment.TopEnd)
-                    .offset {
-                        // Position at currentVerticalY only on the exact layout pass where the window is expanded
-                        IntOffset(0, if (isActuallyExpandedWindow) currentVerticalY else 0)
-                    }
+                    .graphicsLayer { alpha = handleAlpha }
             )
         }
 
