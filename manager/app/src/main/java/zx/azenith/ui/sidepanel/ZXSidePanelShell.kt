@@ -1344,7 +1344,7 @@ private fun MainSidepanelContent(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(8.dp)
+                    .padding(horizontal = 8.dp)
             ) {
             if (state.activeSubscreen != null) {
                 val subscreenTitle = when (state.activeSubscreen) {
@@ -1365,7 +1365,7 @@ private fun MainSidepanelContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp),
+                        .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1764,7 +1764,7 @@ private fun SidePanelNormalFeedList(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 2.dp),
-            contentPadding = PaddingValues(bottom = 8.dp),
+            contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(
@@ -1986,7 +1986,7 @@ private fun SidePanelQuickSettingsGrid(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 2.dp),
-        contentPadding = PaddingValues(bottom = 8.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         items(
@@ -2071,7 +2071,7 @@ private fun CompactPanelWidgets(
             .fillMaxSize()
             .padding(horizontal = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(vertical = 8.dp)
     ) {
         items(widgets, key = { it }) { id ->
             val meta = state.widgetCatalog[id] ?: return@items
