@@ -194,9 +194,6 @@ internal fun SettingsSidepanelPane(
     var sidePanelSide by remember {
         mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
     }
-    var sidePanelSensitivity by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100))
-    }
     var sidePanelLength by remember {
         mutableIntStateOf(prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100))
     }
@@ -224,9 +221,6 @@ internal fun SettingsSidepanelPane(
                 }
                 "gamespace_sidepanel_side" -> {
                     sidePanelSide = sp.getString("gamespace_sidepanel_side", "left") ?: "left"
-                }
-                "gamespace_sidepanel_sensitivity" -> {
-                    sidePanelSensitivity = sp.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
                 }
                 "gamespace_sidepanel_length" -> {
                     sidePanelLength = sp.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
@@ -312,15 +306,10 @@ internal fun SettingsSidepanelPane(
                             }
                         },
                         sidePanelSide = sidePanelSide,
-                        sidePanelSensitivity = sidePanelSensitivity,
                         sidePanelLength = sidePanelLength,
                         onSideChanged = {
                             sidePanelSide = it
                             prefs.edit().putString("gamespace_sidepanel_side", it).apply()
-                        },
-                        onSensitivityCommitted = {
-                            sidePanelSensitivity = it
-                            prefs.edit().putInt("gamespace_sidepanel_sensitivity", it).apply()
                         },
                         onLengthCommitted = {
                             sidePanelLength = it
@@ -383,10 +372,8 @@ private fun SidepanelMainSubPane(
     sidepanelOn: Boolean,
     onSidepanelToggle: (Boolean) -> Unit,
     sidePanelSide: String,
-    sidePanelSensitivity: Int,
     sidePanelLength: Int,
     onSideChanged: (String) -> Unit,
-    onSensitivityCommitted: (Int) -> Unit,
     onLengthCommitted: (Int) -> Unit,
     screenRecSupported: Boolean,
     recResolution: String,
@@ -430,10 +417,8 @@ private fun SidepanelMainSubPane(
 
         CustomizeSidePanelSection(
             sidePanelSide = sidePanelSide,
-            initialSensitivity = sidePanelSensitivity,
             initialLength = sidePanelLength,
             onSideChanged = onSideChanged,
-            onSensitivityCommitted = onSensitivityCommitted,
             onLengthCommitted = onLengthCommitted
         )
 
@@ -710,14 +695,11 @@ private fun SidepanelSubTabHeader(
 @Composable
 internal fun CustomizeSidePanelSection(
     sidePanelSide: String,
-    initialSensitivity: Int,
     initialLength: Int,
     onSideChanged: (String) -> Unit,
-    onSensitivityCommitted: (Int) -> Unit,
     onLengthCommitted: (Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    var sliderSensitivity by remember(initialSensitivity) { mutableIntStateOf(initialSensitivity) }
     var sliderLength by remember(initialLength) { mutableIntStateOf(initialLength) }
 
     Surface(
@@ -893,125 +875,6 @@ internal fun CustomizeSidePanelSection(
                     }
                 }
 
-                // Right Column: Swipe-In Sensitivity
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(24.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.sidepanel_sensitivity),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = "${sliderSensitivity}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.primary
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = scheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val presets = listOf(
-                                    stringResource(R.string.sidepanel_sens_less) to 35,
-                                    stringResource(R.string.sidepanel_sens_balanced) to 65,
-                                    stringResource(R.string.sidepanel_sens_more) to 90
-                                )
-                                presets.forEach { (label, targetVal) ->
-                                    val selected = when (targetVal) {
-                                        35 -> sliderSensitivity <= 45
-                                        90 -> sliderSensitivity >= 80
-                                        else -> sliderSensitivity in 46..79
-                                    }
-                                    val pillRadius by animateIntAsState(
-                                        targetValue = if (selected) 50 else 26,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        ),
-                                        label = "SensPresetRadius"
-                                    )
-                                    val pillShape = RoundedCornerShape(percent = pillRadius)
-                                    val selectSensPreset = {
-                                        sliderSensitivity = targetVal
-                                        onSensitivityCommitted(targetVal)
-                                    }
-                                    Surface(
-                                        shape = pillShape,
-                                        color = if (selected) scheme.primary else scheme.surfaceContainerLow,
-                                        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .gamepadFocusOutline(
-                                                shape = pillShape,
-                                                register = true,
-                                                onActivate = selectSensPreset
-                                            )
-                                            .clip(pillShape)
-                                            .focusProperties { canFocus = false }
-                                            .clickable(onClick = selectSensPreset)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            ZenithSlider(
-                                value = sliderSensitivity.toFloat(),
-                                onValueChange = { raw ->
-                                    val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                    if (snapped != sliderSensitivity) {
-                                        sliderSensitivity = snapped
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    onSensitivityCommitted(sliderSensitivity)
-                                },
-                                valueRange = 20f..100f,
-                                steps = 15,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(28.dp)
-                            )
-                        }
-                    }
-                }
             }
 
             // Bottom Row: Edge Bar Length (Dynamically scaled to screen size)
