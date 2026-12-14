@@ -207,6 +207,7 @@ class ZXFloatingAppManager(
         const val VIRTUAL_PORTRAIT_HEIGHT = 1280
         const val VIRTUAL_PORTRAIT_DPI = 320
         const val PORTRAIT_ASPECT_RATIO = 9f / 16f
+        const val LANDSCAPE_ASPECT_RATIO = 16f / 9f
 
         const val VIRTUAL_LANDSCAPE_WIDTH = 1280
         const val VIRTUAL_LANDSCAPE_HEIGHT = 720
@@ -365,7 +366,9 @@ class ZXFloatingAppManager(
 
             enforceWindowCapacityBeforeAdding()
 
-            val (normW, normH) = computeDimensionsForState(FloatingSizeState.NORMAL)
+            val prefersLandscape = appNeedsLandscape(pkg)
+            val lockPortrait = !prefersLandscape && appDeclaresPortrait(pkg)
+            val (normW, normH) = computeDimensionsForState(FloatingSizeState.NORMAL, landscape = prefersLandscape)
             val dm = context.resources.displayMetrics
             val openWindowsCount = sessions.count { it.sizeState != FloatingSizeState.MINIMIZED }
             val cascadeOffset = (openWindowsCount * (26 * dm.density)).roundToInt()
@@ -383,9 +386,12 @@ class ZXFloatingAppManager(
                 initialY = startY,
                 initialWidthPx = normW,
                 initialHeightPx = normH
-            )
-            session.prefersLandscape = appNeedsLandscape(pkg)
-            session.lockPortrait = !session.prefersLandscape && appDeclaresPortrait(pkg)
+            ).apply {
+                this.prefersLandscape = prefersLandscape
+                this.lockPortrait = lockPortrait
+                this.virtualWidth = if (prefersLandscape) VIRTUAL_LANDSCAPE_WIDTH else VIRTUAL_PORTRAIT_WIDTH
+                this.virtualHeight = if (prefersLandscape) VIRTUAL_LANDSCAPE_HEIGHT else VIRTUAL_PORTRAIT_HEIGHT
+            }
             sessions.add(session)
             attachSessionWindow(session)
             syncMinimizedStackWindow()
@@ -426,6 +432,7 @@ class ZXFloatingAppManager(
         }
 
         isStackExpanded = false
+        rootClient?.hideIme(session.virtualDisplayId)
         session.sizeState = FloatingSizeState.MINIMIZED
         session.lastActiveTimestampMs = System.currentTimeMillis()
         updateSessionWindowLayout(session)
@@ -443,14 +450,22 @@ class ZXFloatingAppManager(
         // Maintain max 2 floating windows by swapping oldest open window into the icon stack
         if (otherActiveWindows.size >= MAX_FLOATING_WINDOWS) {
             val oldestOpen = otherActiveWindows.first()
+            rootClient?.hideIme(oldestOpen.virtualDisplayId)
             oldestOpen.sizeState = FloatingSizeState.MINIMIZED
             oldestOpen.lastActiveTimestampMs = System.currentTimeMillis()
             updateSessionWindowLayout(oldestOpen)
         }
 
         isStackExpanded = false
-        val (targetW, targetH) = computeDimensionsForState(targetSize)
         val dm = context.resources.displayMetrics
+        val (targetW, targetH) = if (session.isFreeform && session.widthPx > 100 && session.heightPx > 100) {
+            Pair(
+                session.widthPx.coerceIn(140, (dm.widthPixels - 12).coerceAtLeast(140)),
+                session.heightPx.coerceIn(140, (dm.heightPixels - 12).coerceAtLeast(140))
+            )
+        } else {
+            computeDimensionsForState(targetSize, landscape = session.prefersLandscape)
+        }
         session.sizeState = targetSize
         session.widthPx = targetW
         session.heightPx = targetH
@@ -555,7 +570,10 @@ class ZXFloatingAppManager(
         snapMinimizedStackToEdge(animate = false)
     }
 
-    fun computeDimensionsForState(state: FloatingSizeState): Pair<Int, Int> {
+    fun computeDimensionsForState(
+        state: FloatingSizeState,
+        landscape: Boolean = false
+    ): Pair<Int, Int> {
         val dm = context.resources.displayMetrics
         val density = dm.density
         val screenW = dm.widthPixels
@@ -567,6 +585,26 @@ class ZXFloatingAppManager(
 
         val borderPx = (4f * density).roundToInt()
         val topBarPx = if (state == FloatingSizeState.MINI) 0 else (34f * density).roundToInt()
+
+        if (state == FloatingSizeState.MINIMIZED) return Pair(1, 1)
+
+        if (landscape) {
+            val widthFraction = when (state) {
+                FloatingSizeState.MINI -> if (isLandscapeScreen) 0.34f else 0.48f
+                FloatingSizeState.SMALL -> if (isLandscapeScreen) 0.48f else 0.68f
+                FloatingSizeState.NORMAL -> if (isLandscapeScreen) 0.64f else 0.84f
+                FloatingSizeState.LARGE -> if (isLandscapeScreen) 0.82f else 0.94f
+                FloatingSizeState.MINIMIZED -> 0f
+            }
+            val maxContentH = (availH - borderPx - topBarPx).coerceAtLeast(100 * density)
+            var contentW = (availW * widthFraction).coerceIn(160 * density, availW - borderPx)
+            var contentH = contentW / LANDSCAPE_ASPECT_RATIO
+            if (contentH > maxContentH) {
+                contentH = maxContentH
+                contentW = (contentH * LANDSCAPE_ASPECT_RATIO).coerceAtMost(availW - borderPx)
+            }
+            return Pair(contentW.roundToInt() + borderPx, contentH.roundToInt() + borderPx + topBarPx)
+        }
 
         val contentH = when (state) {
             FloatingSizeState.MINI -> {
@@ -613,7 +651,7 @@ class ZXFloatingAppManager(
             return
         }
         val dm = context.resources.displayMetrics
-        val (newW, newH) = computeDimensionsForState(targetState)
+        val (newW, newH) = computeDimensionsForState(targetState, landscape = session.prefersLandscape)
         val centerX = session.windowX + session.widthPx / 2
         session.sizeState = targetState
         session.widthPx = newW
@@ -625,6 +663,9 @@ class ZXFloatingAppManager(
 
     fun bringSessionToFront(session: ZXFloatingAppSession) {
         session.lastActiveTimestampMs = System.currentTimeMillis()
+        // Avoid redundant list mutation & WindowManager relayout when already front-most
+        // (doing so on every ACTION_DOWN causes Compose recomposition and scroll stalls).
+        if (sessions.lastOrNull() === session) return
         if (sessions.contains(session)) {
             sessions.remove(session)
             sessions.add(session)
@@ -703,13 +744,22 @@ class ZXFloatingAppManager(
         }
     }
 
+    private fun WindowManager.LayoutParams.disableWindowMoveAnimation() {
+        windowAnimations = 0
+        runCatching {
+            val field = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            val current = field.getInt(this)
+            field.setInt(this, current or 0x00000040) // PRIVATE_FLAG_NO_MOVE_ANIMATION
+        }
+    }
+
     private fun attachSessionWindow(session: ZXFloatingAppSession) {
         val lp = WindowManager.LayoutParams(
             session.widthPx,
             session.heightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -718,12 +768,10 @@ class ZXFloatingAppManager(
             gravity = Gravity.TOP or Gravity.START
             x = session.windowX
             y = session.windowY
-            @Suppress("DEPRECATION")
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
+            disableWindowMoveAnimation()
         }
 
         val composeView = ComposeView(context).apply {
@@ -759,6 +807,11 @@ class ZXFloatingAppManager(
                 val topBarHeightPx = 34f * density
 
                 when (ev.actionMasked) {
+                    MotionEvent.ACTION_OUTSIDE -> {
+                        // Auto-dismiss keyboard on the floating virtual display when tapping outside
+                        rootClient?.hideIme(session.virtualDisplayId)
+                        return false
+                    }
                     MotionEvent.ACTION_DOWN -> {
                         session.lastActiveTimestampMs = System.currentTimeMillis()
                         bringSessionToFront(session)
@@ -942,13 +995,12 @@ class ZXFloatingAppManager(
             lp.x = session.windowX
             lp.y = session.windowY
             lp.alpha = 1f
-            lp.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-            @Suppress("DEPRECATION")
-            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+            lp.disableWindowMoveAnimation()
         }
         runCatching {
             windowManager.updateViewLayout(host, lp)
@@ -985,16 +1037,15 @@ class ZXFloatingAppManager(
         if (session.isFreeform) {
             val rawTargetW = startW + signedDx
             val rawTargetH = startH + dyPx
-            val minW = (140 * density).roundToInt()
-            val minH = (140 * density).roundToInt()
+            val iconThresholdPx = (115 * density).roundToInt()
+            val isShrunkToIcon = rawTargetW < iconThresholdPx || rawTargetH < iconThresholdPx
+            val minW = (if (isShrunkToIcon) 96 * density else 140 * density).roundToInt()
+            val minH = (if (isShrunkToIcon) 96 * density else 140 * density).roundToInt()
             val maxW = (dm.widthPixels - 12).coerceAtLeast(minW)
             val maxH = (dm.heightPixels - 12).coerceAtLeast(minH)
 
             val targetW = rawTargetW.roundToInt().coerceIn(minW, maxW)
             val targetH = rawTargetH.roundToInt().coerceIn(minH, maxH)
-
-            val iconThresholdPx = (100 * density).roundToInt()
-            val isShrunkToIcon = targetW < iconThresholdPx && targetH < iconThresholdPx
             session.isPendingMinimizeToIcon = isShrunkToIcon
 
             val currentModeKey = if (isShrunkToIcon) "ICON" else "FREEFORM"
@@ -1020,10 +1071,11 @@ class ZXFloatingAppManager(
             return
         }
 
-        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI)
-        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL)
-        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL)
-        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE)
+        val landscape = session.prefersLandscape
+        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI, landscape = landscape)
+        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL, landscape = landscape)
+        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL, landscape = landscape)
+        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE, landscape = landscape)
 
         val deltaH = (signedDx * 0.45f + dyPx * 0.85f).roundToInt()
         val rawTargetH = startH + deltaH
@@ -1040,7 +1092,7 @@ class ZXFloatingAppManager(
 
         // Smooth continuous scaling during drag (discrete magnetic snap commits on release)
         val effectiveH = targetH
-        val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else resolveNearestSizeTier(effectiveH)
+        val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else resolveNearestSizeTier(effectiveH, landscape = landscape)
 
         // Haptic tick feedback when snapping between mode boundaries
         val currentModeKey = if (isShrunkToIcon) "ICON" else targetTier.name
@@ -1063,8 +1115,9 @@ class ZXFloatingAppManager(
         val borderPx = (4f * density).roundToInt()
         val topBarPx = if (targetTier == FloatingSizeState.MINI || isShrunkToIcon) 0 else (34f * density).roundToInt()
         val contentH = (effectiveH - borderPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
-        val contentW = (contentH * PORTRAIT_ASPECT_RATIO).roundToInt()
-        val targetW = contentW + borderPx
+        val aspect = if (landscape) LANDSCAPE_ASPECT_RATIO else PORTRAIT_ASPECT_RATIO
+        val maxTargetW = (dm.widthPixels - 12).coerceAtLeast((120 * density).roundToInt())
+        val targetW = ((contentH * aspect).roundToInt() + borderPx).coerceAtMost(maxTargetW)
 
         session.widthPx = targetW
         session.heightPx = effectiveH
@@ -1110,7 +1163,7 @@ class ZXFloatingAppManager(
             showModeToast("Freeform window")
             commitFreeformDimensions(session)
         } else {
-            val settledTier = resolveNearestSizeTier(session.heightPx)
+            val settledTier = resolveNearestSizeTier(session.heightPx, landscape = session.prefersLandscape)
             applySizePreset(session, settledTier)
             val label = when (settledTier) {
                 FloatingSizeState.MINI -> "Mini window"
@@ -1130,23 +1183,30 @@ class ZXFloatingAppManager(
         val contentW = (session.widthPx - borderPx).coerceAtLeast((72 * density).roundToInt())
         val contentH = (session.heightPx - borderPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
 
-        val ratio = contentW.toFloat() / contentH.toFloat()
+        val ratio = (contentW.toFloat() / contentH.toFloat()).coerceIn(0.35f, 2.6f)
         val base = VIRTUAL_PORTRAIT_WIDTH
-        val virtW: Int
-        val virtH: Int
+        val rawVirtW: Int
+        val rawVirtH: Int
         if (ratio <= 1f) {
-            virtW = base
-            virtH = (base / ratio).roundToInt().coerceIn(base, 2560)
+            rawVirtW = base
+            rawVirtH = (base / ratio).roundToInt().coerceIn(base, 2048)
         } else {
-            virtH = base
-            virtW = (base * ratio).roundToInt().coerceIn(base, 2560)
+            rawVirtH = base
+            rawVirtW = (base * ratio).roundToInt().coerceIn(base, 2048)
         }
+        // Align to 8px multiples for GPU/SurfaceFlinger compatibility
+        val virtW = (rawVirtW / 8) * 8
+        val virtH = (rawVirtH / 8) * 8
+        val dynamicDpi = (density * 160f * (virtW.toFloat() / contentW.toFloat()))
+            .roundToInt()
+            .coerceIn(220, 420)
         session.virtualWidth = virtW
         session.virtualHeight = virtH
 
         val client = rootClient
         if (client != null && client.isBinderAlive) {
-            client.resizeVirtualDisplay(session.virtualDisplayId, virtW, virtH, VIRTUAL_PORTRAIT_DPI)
+            client.enforcePortrait(session.virtualDisplayId, locked = false)
+            client.resizeVirtualDisplay(session.virtualDisplayId, virtW, virtH, dynamicDpi)
         }
         session.renderTextureView?.surfaceTexture?.setDefaultBufferSize(virtW, virtH)
         updateSessionWindowLayout(session)
@@ -1201,11 +1261,11 @@ class ZXFloatingAppManager(
         }
     }
 
-    private fun resolveNearestSizeTier(currentHeightPx: Int): FloatingSizeState {
-        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI)
-        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL)
-        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL)
-        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE)
+    private fun resolveNearestSizeTier(currentHeightPx: Int, landscape: Boolean = false): FloatingSizeState {
+        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI, landscape = landscape)
+        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL, landscape = landscape)
+        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL, landscape = landscape)
+        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE, landscape = landscape)
 
         val midMiniSmall = (miniH + smallH) / 2
         val midSmallNormal = (smallH + normalH) / 2
@@ -1366,85 +1426,71 @@ class ZXFloatingAppManager(
         val client = rootClient
         if (displayId <= 0 || client == null || !client.isBinderAlive) return
 
-        val bufferW = if (session.isFreeform && session.virtualWidth > 0) {
-            session.virtualWidth.toFloat()
-        } else {
-            VIRTUAL_PORTRAIT_WIDTH.toFloat()
+        val bufferW = when {
+            session.virtualWidth > 0 -> session.virtualWidth.toFloat()
+            session.prefersLandscape -> VIRTUAL_LANDSCAPE_WIDTH.toFloat()
+            else -> VIRTUAL_PORTRAIT_WIDTH.toFloat()
         }
-        val bufferH = if (session.isFreeform && session.virtualHeight > 0) {
-            session.virtualHeight.toFloat()
-        } else {
-            VIRTUAL_PORTRAIT_HEIGHT.toFloat()
+        val bufferH = when {
+            session.virtualHeight > 0 -> session.virtualHeight.toFloat()
+            session.prefersLandscape -> VIRTUAL_LANDSCAPE_HEIGHT.toFloat()
+            else -> VIRTUAL_PORTRAIT_HEIGHT.toFloat()
         }
 
-        val scaleX = viewWidth.toFloat() / bufferW
-        val scaleY = viewHeight.toFloat() / bufferH
-        val scale = minOf(scaleX, scaleY).coerceAtLeast(0.001f)
-
-        val contentW = bufferW * scale
-        val contentH = bufferH * scale
-        val offsetX = (viewWidth - contentW) / 2f
-        val offsetY = (viewHeight - contentH) / 2f
+        val safeViewW = viewWidth.coerceAtLeast(1).toFloat()
+        val safeViewH = viewHeight.coerceAtLeast(1).toFloat()
+        val scaleX = bufferW / safeViewW
+        val scaleY = bufferH / safeViewH
 
         val pointerCount = rawEvent.pointerCount
         val props = Array(pointerCount) { idx ->
             MotionEvent.PointerProperties().also { rawEvent.getPointerProperties(idx, it) }
         }
-        val coords = Array(pointerCount) { idx ->
-            MotionEvent.PointerCoords().also {
-                rawEvent.getPointerCoords(idx, it)
-                val mappedX = ((rawEvent.getX(idx) - offsetX) / scale).coerceIn(0f, bufferW - 1f)
-                val mappedY = ((rawEvent.getY(idx) - offsetY) / scale).coerceIn(0f, bufferH - 1f)
-                it.x = mappedX
-                it.y = mappedY
+        val historySize = rawEvent.historySize
+
+        fun mapCoordsAt(histIdx: Int): Array<MotionEvent.PointerCoords> {
+            return Array(pointerCount) { idx ->
+                MotionEvent.PointerCoords().also { pc ->
+                    if (histIdx >= 0) {
+                        rawEvent.getHistoricalPointerCoords(idx, histIdx, pc)
+                        pc.x = (rawEvent.getHistoricalX(idx, histIdx) * scaleX).coerceIn(0f, bufferW - 1f)
+                        pc.y = (rawEvent.getHistoricalY(idx, histIdx) * scaleY).coerceIn(0f, bufferH - 1f)
+                    } else {
+                        rawEvent.getPointerCoords(idx, pc)
+                        pc.x = (rawEvent.getX(idx) * scaleX).coerceIn(0f, bufferW - 1f)
+                        pc.y = (rawEvent.getY(idx) * scaleY).coerceIn(0f, bufferH - 1f)
+                    }
+                }
             }
         }
 
+        val firstTime = if (historySize > 0) rawEvent.getHistoricalEventTime(0) else rawEvent.eventTime
+        val firstCoords = if (historySize > 0) mapCoordsAt(0) else mapCoordsAt(-1)
+
         val mapped = MotionEvent.obtain(
             rawEvent.downTime,
-            rawEvent.eventTime,
+            firstTime,
             rawEvent.action,
             pointerCount,
             props,
-            coords,
+            firstCoords,
             rawEvent.metaState,
             rawEvent.buttonState,
             rawEvent.xPrecision,
             rawEvent.yPrecision,
             0,
-            rawEvent.edgeFlags,
+            0,
             InputDevice.SOURCE_TOUCHSCREEN,
-            rawEvent.flags
+            0
         )
-        try {
-            if (client.isBinderAlive) {
-                client.injectMotionEvent(displayId, mapped)
-            } else {
-                val actionStr = when (rawEvent.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> "DOWN"
-                    MotionEvent.ACTION_MOVE -> "MOVE"
-                    MotionEvent.ACTION_UP -> "UP"
-                    MotionEvent.ACTION_CANCEL -> "CANCEL"
-                    else -> null
-                }
-                if (actionStr != null) {
-                    // Binder is unavailable, so each event costs a root shell fork.
-                    // Coalesce MOVE to ~20 Hz; DOWN/UP/CANCEL are always sent so
-                    // gesture start/end are never lost.
-                    val nowInjectMs = System.currentTimeMillis()
-                    val isMove = actionStr == "MOVE"
-                    if (!isMove || nowInjectMs - lastFallbackInjectMs >= 50L) {
-                        lastFallbackInjectMs = nowInjectMs
-                        val mappedX = coords[0].x.toInt()
-                        val mappedY = coords[0].y.toInt()
-                        scope.launch(Dispatchers.IO) {
-                            runCatching {
-                                Shell.cmd("input -d $displayId motionevent $actionStr $mappedX $mappedY").exec()
-                            }
-                        }
-                    }
-                }
+        if (historySize > 0) {
+            for (h in 1 until historySize) {
+                mapped.addBatch(rawEvent.getHistoricalEventTime(h), mapCoordsAt(h), rawEvent.metaState)
             }
+            mapped.addBatch(rawEvent.eventTime, mapCoordsAt(-1), rawEvent.metaState)
+        }
+        try {
+            client.injectMotionEvent(displayId, mapped)
         } finally {
             runCatching { mapped.recycle() }
         }
@@ -1726,8 +1772,16 @@ private fun FloatingAppWindowContent(
                                     width: Int,
                                     height: Int
                                 ) {
-                                    val virtW = if (session.isFreeform && session.virtualWidth > 0) session.virtualWidth else ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
-                                    val virtH = if (session.isFreeform && session.virtualHeight > 0) session.virtualHeight else ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    val virtW = when {
+                                        session.virtualWidth > 0 -> session.virtualWidth
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_WIDTH
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
+                                    }
+                                    val virtH = when {
+                                        session.virtualHeight > 0 -> session.virtualHeight
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_HEIGHT
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    }
                                     surface.setDefaultBufferSize(virtW, virtH)
                                     manager.bindSessionSurface(session, surface)
                                 }
@@ -1737,8 +1791,16 @@ private fun FloatingAppWindowContent(
                                     width: Int,
                                     height: Int
                                 ) {
-                                    val virtW = if (session.isFreeform && session.virtualWidth > 0) session.virtualWidth else ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
-                                    val virtH = if (session.isFreeform && session.virtualHeight > 0) session.virtualHeight else ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    val virtW = when {
+                                        session.virtualWidth > 0 -> session.virtualWidth
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_WIDTH
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
+                                    }
+                                    val virtH = when {
+                                        session.virtualHeight > 0 -> session.virtualHeight
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_HEIGHT
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    }
                                     surface.setDefaultBufferSize(virtW, virtH)
                                 }
 
@@ -1762,6 +1824,9 @@ private fun FloatingAppWindowContent(
                                 if (session.sizeState == FloatingSizeState.MINI || session.isPendingMinimizeToIcon) {
                                     false
                                 } else {
+                                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    }
                                     manager.dispatchTouchToVirtualDisplay(
                                         session = session,
                                         viewWidth = v.width,
@@ -1772,12 +1837,6 @@ private fun FloatingAppWindowContent(
                                 }
                             }
                         }
-                    },
-                    update = { tv ->
-                        tv.surfaceTexture?.setDefaultBufferSize(
-                            ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH,
-                            ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
-                        )
                     }
                 )
 
