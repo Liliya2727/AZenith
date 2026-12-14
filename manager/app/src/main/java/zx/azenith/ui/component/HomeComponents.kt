@@ -37,15 +37,13 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.animateColor
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -788,6 +786,40 @@ fun InfoTile(
         label = "InfoTileBentoPress"
     )
 
+    // Brief "Hold" expansion inside the A/M pill when the user taps the tile in Auto mode.
+    var showHoldTip by remember { mutableStateOf(false) }
+    LaunchedEffect(showHoldTip) {
+        if (showHoldTip) {
+            delay(1400L)
+            showHoldTip = false
+        }
+    }
+    LaunchedEffect(isManualMode) {
+        if (isManualMode == true) showHoldTip = false
+    }
+
+    // Thin progress bar along the bottom edge of the icon box while holding.
+    val holdProgress = remember { Animatable(0f) }
+    val isHoldingNow = (isTouchPressed || isGamepadHolding) && onLongClick != null
+    LaunchedEffect(isHoldingNow) {
+        if (isHoldingNow) {
+            holdProgress.snapTo(0f)
+            holdProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 420, easing = LinearEasing)
+            )
+        } else {
+            holdProgress.animateTo(0f, animationSpec = tween(durationMillis = 140))
+        }
+    }
+
+    val effectiveClick: () -> Unit = {
+        if (isManualMode == false && onLongClick != null) {
+            showHoldTip = true
+        }
+        onClick()
+    }
+
     Surface(
         modifier = modifier
             .then(
@@ -807,7 +839,7 @@ fun InfoTile(
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadFocusOutline(
                 shape = cardShape,
-                onActivate = onClick,
+                onActivate = effectiveClick,
                 onHoldActivate = onLongClick,
                 register = true,
                 horizontalNav = horizontalNav
@@ -817,14 +849,14 @@ fun InfoTile(
                     Modifier.combinedClickable(
                         interactionSource = interactionSource,
                         indication = ripple(),
-                        onClick = onClick,
+                        onClick = effectiveClick,
                         onLongClick = onLongClick
                     )
                 } else {
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = ripple(),
-                        onClick = onClick
+                        onClick = effectiveClick
                     )
                 }
             ),
@@ -856,7 +888,7 @@ fun InfoTile(
                     MorphBadge(
                         shape = bentoShape,
                         color = colorScheme.primary,
-                        size = 54.dp,
+                        size = 44.dp,
                         pressedShape = BentoShapes.Sunny,
                         engaged = { bentoPress },
                         spin = 25f,
@@ -872,7 +904,7 @@ fun InfoTile(
                         ) { glyph ->
                             if (glyph == null) {
                                 LoadingIndicator(
-                                    modifier = Modifier.size(26.dp),
+                                    modifier = Modifier.size(22.dp),
                                     color = colorScheme.onPrimary
                                 )
                             } else {
@@ -880,7 +912,7 @@ fun InfoTile(
                                     imageVector = glyph,
                                     contentDescription = null,
                                     tint = colorScheme.onPrimary,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -940,16 +972,37 @@ fun InfoTile(
                     )
                 }
 
-                // Fallback hold affordance when no mode pill is rendered.
-                if (onLongClick != null && isManualMode == null) {
+                if (isManualMode != null) {
+                    HomeModePill(
+                        isManualMode = isManualMode,
+                        showHoldTip = showHoldTip,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(7.dp)
+                    )
+                }
+
+                // Subtle hold affordance at the opposite bottom corner.
+                if (onLongClick != null) {
                     Icon(
                         imageVector = Icons.Rounded.TouchApp,
                         contentDescription = null,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
+                            .align(if (isManualMode != null) Alignment.BottomEnd else Alignment.TopStart)
                             .padding(8.dp)
-                            .size(16.dp),
-                        tint = iconColor.copy(alpha = 0.5f)
+                            .size(if (isManualMode != null) 12.dp else 16.dp),
+                        tint = iconColor.copy(alpha = if (isManualMode != null) 0.42f else 0.5f)
+                    )
+                }
+
+                // Thin progress strip along the bottom edge while holding.
+                if (onLongClick != null && holdProgress.value > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth(holdProgress.value.coerceIn(0f, 1f))
+                            .height(2.5.dp)
+                            .background(colorScheme.primary.copy(alpha = 0.75f))
                     )
                 }
             }
@@ -975,14 +1028,6 @@ fun InfoTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-
-                if (isManualMode != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HomeModePill(
-                        isManualMode = isManualMode,
-                        showHoldHint = onLongClick != null
-                    )
-                }
             }
             Spacer(modifier = Modifier.height(4.dp))
         }
@@ -992,57 +1037,54 @@ fun InfoTile(
 @Composable
 private fun HomeModePill(
     isManualMode: Boolean,
-    showHoldHint: Boolean
+    showHoldTip: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val fill by animateColorAsState(
-        targetValue = if (isManualMode) scheme.primary else scheme.primaryContainer,
+        targetValue = if (isManualMode || showHoldTip) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.14f),
         animationSpec = motion.defaultEffectsSpec(),
         label = "HomeModePillFill"
     )
     val ink by animateColorAsState(
-        targetValue = if (isManualMode) scheme.onPrimary else scheme.onPrimaryContainer,
+        targetValue = if (isManualMode || showHoldTip) scheme.onPrimary else scheme.onPrimaryContainer,
         animationSpec = motion.defaultEffectsSpec(),
         label = "HomeModePillInk"
     )
+    val labelText = when {
+        showHoldTip -> stringResource(R.string.hold_hint)
+        isManualMode -> "M"
+        else -> "A"
+    }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(CircleShape)
             .background(fill)
             .animateContentSize(motion.defaultSpatialSpec())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(
             imageVector = if (isManualMode) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
             contentDescription = null,
             tint = ink,
-            modifier = Modifier.size(13.dp)
+            modifier = Modifier.size(11.dp)
         )
         AnimatedContent(
-            targetState = isManualMode,
+            targetState = labelText,
             transitionSpec = {
                 (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
                     .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
             },
             label = "HomeModePillLabel"
-        ) { manual ->
+        ) { text ->
             Text(
-                text = if (manual) stringResource(R.string.gamespace_mode_manual) else stringResource(R.string.str_auto_mode),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (showHoldHint) {
-            Icon(
-                imageVector = Icons.Rounded.TouchApp,
-                contentDescription = null,
-                tint = ink.copy(alpha = 0.5f),
-                modifier = Modifier.size(12.dp)
+                maxLines = 1
             )
         }
     }
