@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,6 +77,7 @@ fun ScreenRecordScreen(navController: NavController) {
     var recFps by remember { mutableIntStateOf(prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)) }
     var recBitrate by remember { mutableIntStateOf(prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)) }
     var recAudio by remember { mutableStateOf(prefs.getBoolean("gs_rec_audio", true)) }
+    var recFloatingIndicator by remember { mutableStateOf(prefs.getBoolean("gs_rec_floating_indicator", true)) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -84,6 +86,7 @@ fun ScreenRecordScreen(navController: NavController) {
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
                 "gs_rec_audio" -> recAudio = sp.getBoolean("gs_rec_audio", true)
+                "gs_rec_floating_indicator" -> recFloatingIndicator = sp.getBoolean("gs_rec_floating_indicator", true)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -197,6 +200,28 @@ fun ScreenRecordScreen(navController: NavController) {
                                     onCheckedChange = { enabled ->
                                         recAudio = enabled
                                         prefs.edit().putBoolean("gs_rec_audio", enabled).apply()
+                                    }
+                                )
+                            }
+                        )
+                    )
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    ExpressiveList(
+                        title = "Overlay",
+                        content = listOf(
+                            {
+                                ExpressiveSwitchItem(
+                                    icon = Icons.Rounded.PictureInPictureAlt,
+                                    title = "Floating indicator",
+                                    summary = "Show recording timer pill over game",
+                                    checked = recFloatingIndicator,
+                                    focusKey = "screenrec.floating_indicator",
+                                    onCheckedChange = { enabled ->
+                                        recFloatingIndicator = enabled
+                                        prefs.edit().putBoolean("gs_rec_floating_indicator", enabled).apply()
                                     }
                                 )
                             }

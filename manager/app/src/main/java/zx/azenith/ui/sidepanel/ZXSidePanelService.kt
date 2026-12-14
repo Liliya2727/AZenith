@@ -376,6 +376,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var lastObservedScreenRecState: String = "idle"
     @Volatile
     private var screenRecTransitioning: Boolean = false
+    private var screenRecSavedJob: Job? = null
     private var isViewAttached = false
     private var monitorJob: Job? = null
     private var telemetryJob: Job? = null
@@ -468,6 +469,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             "gs_rec_fps" -> panelState.screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
             "gs_rec_bitrate_mbps" -> panelState.screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
             "gs_rec_audio" -> panelState.screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
+            "gs_rec_floating_indicator" -> panelState.screenRecFloatingIndicator =
+                prefs.getBoolean("gs_rec_floating_indicator", true)
         }
     }
 
@@ -1572,15 +1575,17 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             // Show/hide floating recording indicator pill when video screen recording starts/stops
             screenRecObserverJob?.cancel()
             screenRecObserverJob = serviceScope.launch {
-                snapshotFlow { panelState.isScreenRecording }
-                    .collect { active ->
-                        withContext(Dispatchers.Main) {
-                            recTargetVisible = active
-                            if (active) {
-                                screenRecIndicatorView?.visibility = View.VISIBLE
-                            }
+                snapshotFlow {
+                    panelState.screenRecFloatingIndicator &&
+                        (panelState.isScreenRecording || panelState.screenRecSavedFeedback)
+                }.collect { active ->
+                    withContext(Dispatchers.Main) {
+                        recTargetVisible = active
+                        if (active) {
+                            screenRecIndicatorView?.visibility = View.VISIBLE
                         }
                     }
+                }
             }
 
             // Dynamically update window layout when switching between sidepanel and full-screen edit mode
@@ -2701,7 +2706,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     panelState.screenRecordStartMs = 0L
                                     panelState.setQuickToolActive("record", false)
                                     if (prevSr.startsWith("recording ")) {
-                                        panelState.showToast("Recording saved", "videocam")
+                                        showScreenRecSavedFeedback()
+                                        if (!panelState.screenRecFloatingIndicator) {
+                                            panelState.showToast("Recording saved", "videocam")
+                                        }
                                     }
                                 }
                             }
@@ -2944,9 +2952,21 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         return Shell.cmd("printf '%s\\n' '$escaped' > '$DAEMON_SCREENREC_CMD_PATH'").exec().isSuccess
     }
 
+    private fun showScreenRecSavedFeedback() {
+        if (!panelState.screenRecFloatingIndicator) return
+        screenRecSavedJob?.cancel()
+        panelState.screenRecSavedFeedback = true
+        screenRecSavedJob = serviceScope.launch(Dispatchers.Main) {
+            delay(1400L)
+            panelState.screenRecSavedFeedback = false
+        }
+    }
+
     private fun startScreenRecording() {
         if (screenRecTransitioning || panelState.isScreenRecording) return
         screenRecTransitioning = true
+        screenRecSavedJob?.cancel()
+        panelState.screenRecSavedFeedback = false
         serviceScope.launch(Dispatchers.IO) {
             try {
                 if (PropertyUtils.get("sys.azenith.state", "") != "running") {
@@ -2992,8 +3012,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     panelState.screenRecordStartMs = System.currentTimeMillis()
                     panelState.isScreenRecording = true
                     panelState.setQuickToolActive("record", true)
-                    collapsePanel()
-                    panelState.showToast("Recording started", "videocam")
+                    if (!panelState.screenRecFloatingIndicator) {
+                        panelState.showToast("Recording started", "videocam")
+                    }
+                }
+                serviceScope.launch(Dispatchers.Main) {
+                    delay(1500L)
+                    if (isPanelExpanded || isWindowFullScreen) {
+                        collapsePanel()
+                    }
                 }
             } finally {
                 screenRecTransitioning = false
@@ -3002,9 +3029,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun stopScreenRecording(showToast: Boolean = true) {
+        val wasRecording = panelState.isScreenRecording
         panelState.isScreenRecording = false
         panelState.screenRecordStartMs = 0L
         panelState.setQuickToolActive("record", false)
+        if (showToast && wasRecording) {
+            showScreenRecSavedFeedback()
+        } else {
+            screenRecSavedJob?.cancel()
+            panelState.screenRecSavedFeedback = false
+        }
 
         serviceScope.launch(Dispatchers.IO) {
             writeScreenRecCmd("stop")

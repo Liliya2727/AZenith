@@ -17,7 +17,13 @@
 package zx.azenith.ui.sidepanel
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -254,47 +260,78 @@ fun ScreenRecordFloatingIndicator(
         tonalElevation = 2.dp,
         modifier = modifier
     ) {
-        Row(
-            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .graphicsLayer { alpha = dotAlpha }
-                    .clip(CircleShape)
-                    .background(Color(0xFFFF3B30))
-            )
-            Text(
-                text = "REC",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFFFF3B30),
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                text = timerText,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = scheme.onSurface,
-                maxLines = 1,
-                softWrap = false
-            )
-            Surface(
-                shape = CircleShape,
-                color = scheme.errorContainer,
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onStopClick)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+        AnimatedContent(
+            targetState = state.screenRecSavedFeedback,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = tween(180)))
+                    .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.92f, animationSpec = tween(120)))
+            },
+            label = "ScreenRecIndicatorState"
+        ) { isSaved ->
+            if (isSaved) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("check_circle"),
+                        contentDescription = "Saved",
+                        tint = Color(0xFF34C759),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Record saved",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(scheme.onErrorContainer)
+                            .graphicsLayer { alpha = dotAlpha }
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF3B30))
                     )
+                    Text(
+                        text = "REC",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFFF3B30),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = timerText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.errorContainer,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onStopClick)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(scheme.onErrorContainer)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -482,6 +519,35 @@ fun ScreenRecordSubscreen(
                 M3ExpressiveSwitch(
                     checked = state.screenRecAudio,
                     onCheckedChange = { state.updateScreenRecAudio(!state.screenRecAudio) }
+                )
+            }
+        }
+
+        // 6. Floating Indicator
+        M3WidgetCard(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Floating indicator",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Show recording timer pill over game",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                M3ExpressiveSwitch(
+                    checked = state.screenRecFloatingIndicator,
+                    onCheckedChange = { state.updateScreenRecFloatingIndicator(!state.screenRecFloatingIndicator) }
                 )
             }
         }

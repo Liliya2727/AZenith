@@ -213,10 +213,12 @@ class ZXSidePanelStateHolder {
     // Video screen recorder state (archdaemon-owned via API/screenrec_cmd & screenrec_state).
     var isScreenRecording by mutableStateOf(false)
     var screenRecordStartMs by mutableLongStateOf(0L)
+    var screenRecSavedFeedback by mutableStateOf(false)
     var screenRecResolution by mutableStateOf("720p")
     var screenRecFps by mutableIntStateOf(60)
     var screenRecBitrateMbps by mutableIntStateOf(6)
     var screenRecAudio by mutableStateOf(true)
+    var screenRecFloatingIndicator by mutableStateOf(true)
     var onToggleScreenRecord: (() -> Unit)? = null
 
     fun toggleScreenRecord() {
@@ -242,6 +244,11 @@ class ZXSidePanelStateHolder {
     fun updateScreenRecAudio(enabled: Boolean) {
         screenRecAudio = enabled
         boundPrefs?.edit()?.putBoolean("gs_rec_audio", enabled)?.apply()
+    }
+
+    fun updateScreenRecFloatingIndicator(enabled: Boolean) {
+        screenRecFloatingIndicator = enabled
+        boundPrefs?.edit()?.putBoolean("gs_rec_floating_indicator", enabled)?.apply()
     }
 
     val currentProfileDisplayName: String
@@ -501,6 +508,7 @@ class ZXSidePanelStateHolder {
         screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
         screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
         screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
+        screenRecFloatingIndicator = prefs.getBoolean("gs_rec_floating_indicator", true)
         colorMode = prefs.getInt("color_mode", 3)
         keyColor = prefs.getInt("key_color", 0)
         customImageUri = prefs.getString("gamespace_sidepanel_image_uri", null)
