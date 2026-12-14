@@ -99,6 +99,7 @@ import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.sidepanel.ZXSidePanelService
+import zx.azenith.ui.sidepanel.snapSidePanelLength
 import zx.azenith.ui.util.AudioUtil
 
 private enum class SidepanelSubTab {
@@ -195,7 +196,7 @@ internal fun SettingsSidepanelPane(
         mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
     }
     var sidePanelLength by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100))
+        mutableIntStateOf(snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50)))
     }
     var recResolution by remember {
         mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p")
@@ -223,7 +224,7 @@ internal fun SettingsSidepanelPane(
                     sidePanelSide = sp.getString("gamespace_sidepanel_side", "left") ?: "left"
                 }
                 "gamespace_sidepanel_length" -> {
-                    sidePanelLength = sp.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+                    sidePanelLength = snapSidePanelLength(sp.getInt("gamespace_sidepanel_length", 50))
                 }
                 "gs_rec_resolution" -> {
                     recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
@@ -894,11 +895,6 @@ internal fun CustomizeSidePanelSection(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
-                    Text(
-                        text = "${sliderLength}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.primary
-                    )
                 }
 
                 Surface(
@@ -922,11 +918,7 @@ internal fun CustomizeSidePanelSection(
                                 stringResource(R.string.sidepanel_length_long) to 80
                             )
                             lengthPresets.forEach { (label, targetVal) ->
-                                val selected = when (targetVal) {
-                                    30 -> sliderLength <= 38
-                                    80 -> sliderLength >= 68
-                                    else -> sliderLength in 39..67
-                                }
+                                val selected = sliderLength == targetVal
                                 val pillRadius by animateIntAsState(
                                     targetValue = if (selected) 50 else 26,
                                     animationSpec = spring(
@@ -972,23 +964,6 @@ internal fun CustomizeSidePanelSection(
                             }
                         }
 
-                        ZenithSlider(
-                            value = sliderLength.toFloat(),
-                            onValueChange = { raw ->
-                                val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                if (snapped != sliderLength) {
-                                    sliderLength = snapped
-                                }
-                            },
-                            onValueChangeFinished = {
-                                onLengthCommitted(sliderLength)
-                            },
-                            valueRange = 20f..100f,
-                            steps = 15,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(28.dp)
-                        )
                     }
                 }
             }
