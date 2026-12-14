@@ -260,14 +260,21 @@ fun SidePanelRoot(
         }
     }
 
-    // Smooth morph progress between 0f (Edge Bar) and 1f (Expanded Sidepanel)
+    // Smooth slide progress between 0f (hidden off-edge) and 1f (expanded sidepanel)
     val openProgress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = 340f
-        ),
-        label = "SidePanelMorphProgress"
+        animationSpec = if (isExpanded) {
+            spring(
+                dampingRatio = 0.78f,
+                stiffness = 400f
+            )
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 460f
+            )
+        },
+        label = "SidePanelSlideProgress"
     )
 
     BoxWithConstraints(
@@ -275,7 +282,6 @@ fun SidePanelRoot(
     ) {
         val configuration = LocalConfiguration.current
         val isCompactPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         // Sync handle offset & panel layout with the actual resized WindowManager surface height
         // rather than the logical isWindowFullScreen flag, avoiding 1-frame flicker/top-corner jumps.
         val isActuallyExpandedWindow = maxHeight > (barHeightDp + 64f).dp
@@ -315,9 +321,8 @@ fun SidePanelRoot(
             )
         }
 
-        // 3. Sidepanel Workspace Row (morphs out of / back into the exact vertical position of the edge bar)
+        // 3. Sidepanel Workspace Row (slides in from screen edge with subtle overshoot)
         if (isActuallyExpandedWindow && openProgress > 0.01f) {
-            val pivotYFraction = ((currentVerticalY + 40f) / screenHeightPx).coerceIn(0.12f, 0.88f)
             val horizPad = if (isCompactPortrait) 8.dp else 12.dp
             val availableWidthDp = (maxWidth - horizPad * 2).coerceAtLeast(280.dp)
 
@@ -328,16 +333,9 @@ fun SidePanelRoot(
                     // Manual safe-area padding (system display cutout safe-area inset is disabled)
                     .padding(horizontal = if (state.editMode) 0.dp else horizPad, vertical = if (state.editMode) 0.dp else 8.dp)
                     .graphicsLayer {
-                        transformOrigin = TransformOrigin(
-                            pivotFractionX = if (isLeft) 0f else 1f,
-                            pivotFractionY = pivotYFraction
-                        )
-                        val eased = openProgress.coerceIn(0f, 1f)
-                        scaleX = 0.14f + 0.86f * eased
-                        scaleY = 0.20f + 0.80f * eased
-                        val slidePx = (1f - eased) * 28.dp.toPx()
-                        translationX = if (isLeft) -slidePx else slidePx
-                        alpha = (eased * 1.35f).coerceIn(0f, 1f)
+                        val slideOffset = (1f - openProgress) * size.width
+                        translationX = if (isLeft) -slideOffset else slideOffset
+                        alpha = (openProgress * 2.5f).coerceIn(0f, 1f)
                     }
             ) {
                 SidepanelWorkspaceRow(
