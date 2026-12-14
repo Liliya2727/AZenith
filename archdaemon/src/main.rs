@@ -24,6 +24,7 @@ mod core;
 mod daemon;
 mod dex;
 mod fileops;
+mod gamelist;
 mod io;
 mod ipc;
 mod log;
@@ -49,7 +50,8 @@ use crate::bypass::{
 };
 use crate::cli::{
     clearlogs, expose_telemetry_access,
-    grant_app_permissions, handle_add_rules, handle_config_get, handle_config_set, handle_log,
+    grant_app_permissions, handle_add_rules, handle_config_get, handle_config_set,
+    handle_generate_game_list, handle_log,
     handle_utility_call,
     handle_prelaunch, handle_verboselog, handle_profile, hidenotifications, print_help,
     printversion, require_daemon_running, restart_service, shownotifications,
@@ -250,6 +252,11 @@ fn real_main() -> c_int {
         expose_telemetry_access();
         grant_app_permissions();
         return 0;
+    }
+    // First-install applist generation: writes gamelist only when missing.
+    // Like --config-*, needs root (checked above) but not the daemon.
+    if cmd == "--generate-game-list" {
+        return handle_generate_game_list();
     }
     if cmd == "--config-get" {
         return handle_config_get(

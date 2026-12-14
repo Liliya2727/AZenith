@@ -35,3 +35,4 @@ DAEMONWORKFLOWS.md
 
 # Generated screenrec embedded outputs (built by CI / archdaemon/screenrec/build.sh)
 archdaemon/screenrec/out/
+archdaemon/gamelist/out/

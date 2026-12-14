@@ -120,7 +120,7 @@ fn ensure_file_bytes(path: &str, expected: &[u8], mode: u32) -> std::io::Result<
     Ok(())
 }
 
-fn load_android_runtime_env() -> Vec<(String, String)> {
+pub(crate) fn load_android_runtime_env() -> Vec<(String, String)> {
     const KEEP_KEYS: &[&str] = &[
         "ANDROID_ROOT",
         "ANDROID_ASSETS",

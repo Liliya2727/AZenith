@@ -198,6 +198,32 @@ pub fn handle_prelaunch(argc: i32, argv: &[&str]) -> c_int {
 }
 
 // ---------------------------------------------------------------------------
+// handle_generate_game_list
+// ---------------------------------------------------------------------------
+pub fn handle_generate_game_list() -> c_int {
+    match crate::gamelist::generate_game_list() {
+        Ok(Some(count)) => {
+            println!(
+                "game list generated: {count} game(s) -> {}",
+                crate::core::GAMELIST
+            );
+            0
+        }
+        Ok(None) => {
+            println!(
+                "game list already exists, skipping: {}",
+                crate::core::GAMELIST
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("ERROR: failed to generate game list: {e}");
+            1
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // handle_profile
 // ---------------------------------------------------------------------------
 pub fn handle_profile(argc: i32, argv: &[&str]) -> c_int {
@@ -385,6 +411,8 @@ pub fn print_help() {
     println!("                               Run thermal simulator on a trace file");
     println!("            --thermal-collect  Run thermal dataset collector (observe-only)");
     println!("     -pl,   --prelaunch <PKG>  Apply per-app config before launching a game");
+    println!("            --generate-game-list");
+    println!("                               Generate applist from installed game apps (first install only)");
     println!();
     println!("     preload [OPTIONS] <PATHS> Run vmtouch-compatible page-cache preloader");
     println!("                               Use 'sys.azenith-service preload --help' for options");

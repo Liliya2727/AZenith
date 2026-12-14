@@ -259,6 +259,7 @@ hardlinks), `-i <pat>` (ignore), `-I <pat>` (include), `-b <file>`
 | `-actv`, `--appactivity` | Launch `zx.azenith/.MainActivity` |
 | `--config-get <KEY>` | Read a key from `config.json` (migrates legacy props first if needed) |
 | `--config-set <KEY> <VAL>` | Atomically update a key in `config.json` |
+| `--generate-game-list` | Generate `gamelist/azenithApplist.json` from installed game-category apps via the embedded dump dex (first install only; skipped when an applist already exists) |
 
 ### Root + running daemon required
 
