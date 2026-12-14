@@ -24,7 +24,6 @@ need_integrity=(
 	"mainfiles/uninstall.sh"
 	"mainfiles/module.prop"
     "mainfiles/module.banner.jpg"
-	"mainfiles/azenithApplist.json"
     "mainfiles/AZenith.apk"
 )
 
@@ -57,7 +56,6 @@ cp sysdaemon/target/aarch64-linux-android/$RUST_PROFILE/azenith-appmonitoring ma
 cp sysdaemon/target/armv7-linux-androideabi/$RUST_PROFILE/azenith-appmonitoring mainfiles/libs/armeabi-v7a/sys.azenith-appmonitoring 2>/dev/null || true
 
 # Other Files
-cp azenithApplist.json mainfiles/
 cp LICENSE mainfiles/ 2>/dev/null
 cp NOTICE.md mainfiles/ 2>/dev/null
 

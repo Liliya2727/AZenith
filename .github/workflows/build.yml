@@ -16,7 +16,6 @@ on:
       - "archdaemon/**"
       - "sysdaemon/**"
       - "mainfiles/**"
-      - "azenithApplist.json"
       - "version"
       - "version_type"
 
@@ -113,6 +112,19 @@ jobs:
             target/dex-build/zx/azenith/screenrec/*.class
           cp target/dex-build/classes.dex out/azenith_screenrec.dex
           ls -lh out/
+
+      - name: Build gamelist dex
+        if: matrix.dir == 'archdaemon'
+        run: |
+          mkdir -p archdaemon/gamelist/out archdaemon/gamelist/target/dex-build
+          ANDROID_JAR=$(ls -1 "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -n 1)
+          D8_JAR=$(ls -1 "$ANDROID_HOME"/build-tools/*/lib/d8.jar | sort -V | tail -n 1)
+          javac --release 11 -cp "$ANDROID_JAR" -d archdaemon/gamelist/target/dex-build \
+            archdaemon/gamelist/java/zx/azenith/gamelist/GameListMain.java
+          java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --output archdaemon/gamelist/target/dex-build \
+            archdaemon/gamelist/target/dex-build/zx/azenith/gamelist/*.class
+          cp archdaemon/gamelist/target/dex-build/classes.dex archdaemon/gamelist/out/azenith_gamelist.dex
+          ls -lh archdaemon/gamelist/out/
 
       - name: Compile ${{ matrix.name }}
         working-directory: ./${{ matrix.dir }}
