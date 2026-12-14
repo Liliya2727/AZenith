@@ -178,7 +178,7 @@ private fun ProfileSegmentedWidget(
             else -> "bolt"
         }
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -386,7 +386,7 @@ private fun BrightnessSliderWidget(
 
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -526,7 +526,7 @@ private fun VolumeSliderWidget(
 
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -712,7 +712,7 @@ private fun QuickToolsWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -866,7 +866,7 @@ private fun AntiInterferenceWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -940,7 +940,7 @@ private fun CrosshairWidget(
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -981,7 +981,7 @@ private fun CrosshairWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -1110,7 +1110,7 @@ private fun DisplayTouchWidget(
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -1153,7 +1153,7 @@ private fun DisplayTouchWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(

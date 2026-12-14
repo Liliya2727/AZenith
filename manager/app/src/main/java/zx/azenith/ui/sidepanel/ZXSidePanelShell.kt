@@ -592,12 +592,12 @@ private fun SidepanelWorkspaceRow(
         coroutineScope.launch { feedListState.scrollToItem(0) }
     }
 
-    val railWidth = if (isCompactPortrait) 64.dp else 78.dp
-    val rowSpacing = if (isCompactPortrait) 8.dp else 10.dp
+    val railWidth = if (isCompactPortrait) 54.dp else 64.dp
+    val rowSpacing = if (isCompactPortrait) 6.dp else 8.dp
     val targetMainWidth = if (isCompactPortrait) {
         (availableWidthDp - railWidth - rowSpacing).coerceAtMost(354.dp)
     } else {
-        if (state.editMode) 332.dp else 354.dp
+        if (state.editMode) 332.dp else 340.dp
     }
 
     val targetHeight = if (isCompactPortrait) {
@@ -939,14 +939,14 @@ private fun DetachedLeftRail(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(railScrollState)
-                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Top: Section Scroll Shortcuts
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     navItems.forEach { (destination, label, iconName) ->
                         val isActive = state.activeDestination == destination
@@ -985,8 +985,8 @@ private fun DetachedLeftRail(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(46.dp)
-                                    .height(28.dp)
+                                    .width(40.dp)
+                                    .height(24.dp)
                                     .graphicsLayer {
                                         scaleX = pillScale
                                         scaleY = pillScale
@@ -999,7 +999,7 @@ private fun DetachedLeftRail(
                                     imageVector = ZXSidePanelIcons.get(iconName),
                                     contentDescription = label,
                                     tint = iconColor,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
@@ -1304,12 +1304,6 @@ private fun MainSidepanelContent(
         }
     }
 
-    val quickSettingsRows by remember(quickSettingsBlocks) {
-        derivedStateOf {
-            buildNormalFeedRows(quickSettingsBlocks) { 1 }
-        }
-    }
-
     val mainPanelWidth by animateDpAsState(
         targetValue = panelWidth,
         animationSpec = spring(
@@ -1337,7 +1331,7 @@ private fun MainSidepanelContent(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp)
+                    .padding(8.dp)
             ) {
             if (state.activeSubscreen != null) {
                 val subscreenTitle = when (state.activeSubscreen) {
@@ -1642,12 +1636,10 @@ private fun MainSidepanelContent(
                                         )
                                     }
                                     1 -> {
-                                        SidePanelNormalFeedList(
-                                            rows = quickSettingsRows,
+                                        SidePanelQuickSettingsGrid(
+                                            blocks = quickSettingsBlocks,
                                             state = state,
-                                            listState = quickSettingsListState,
-                                            emptyTitle = "No quick settings",
-                                            emptySubtitle = "Add quick tools or add-ons from the widget library"
+                                            listState = quickSettingsListState
                                         )
                                     }
                                     2 -> {
@@ -1758,9 +1750,9 @@ private fun SidePanelNormalFeedList(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 4.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 2.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(
                 items = rows,
@@ -1776,7 +1768,7 @@ private fun SidePanelNormalFeedList(
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         ),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     row.items.forEach { item ->
@@ -1808,6 +1800,244 @@ private fun SidePanelNormalFeedList(
                     }
                 }
             }
+        }
+    }
+}
+
+private data class QuickSettingTileSpec(
+    val key: String,
+    val label: String,
+    val icon: String,
+    val active: Boolean,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun SidePanelQuickSettingsGrid(
+    blocks: List<SidePanelFeedBlock>,
+    state: ZXSidePanelStateHolder,
+    listState: androidx.compose.foundation.lazy.LazyListState
+) {
+    val scheme = MaterialTheme.colorScheme
+    val widgetIds = blocks.flatMap { block ->
+        when (block) {
+            is SidePanelFeedBlock.Single -> listOf(block.widgetId)
+            is SidePanelFeedBlock.Merged -> block.groupIds
+        }
+    }
+
+    val tiles = buildList {
+        for (widgetId in widgetIds) {
+            when (widgetId) {
+                "quickTools" -> {
+                    state.quickTools.forEach { tool ->
+                        val shortLabel = when (tool.id) {
+                            "screenshot" -> "Screenshot"
+                            "record" -> "Record"
+                            "bypass_charging" -> "Standby"
+                            "cleanup" -> "Cleanup"
+                            else -> tool.name
+                        }
+                        add(
+                            QuickSettingTileSpec(
+                                key = "qt_${tool.id}",
+                                label = shortLabel,
+                                icon = tool.icon,
+                                active = tool.active,
+                                onClick = { state.triggerQuickTool(tool.id) }
+                            )
+                        )
+                    }
+                }
+                "antiInterference" -> {
+                    state.antiInterference.forEach { item ->
+                        val shortLabel = when (item.id) {
+                            "dnd" -> "Mute Notif"
+                            "calls" -> "No Calls"
+                            "gestures" -> "Lock Swipe"
+                            "autobright" -> "Lock Bright"
+                            else -> item.name
+                        }
+                        add(
+                            QuickSettingTileSpec(
+                                key = "ai_${item.id}",
+                                label = shortLabel,
+                                icon = item.icon,
+                                active = item.active,
+                                onClick = { state.toggleAntiInterference(item.id) }
+                            )
+                        )
+                    }
+                }
+                "liveMonitor" -> add(
+                    QuickSettingTileSpec(
+                        key = "addon_liveMonitor",
+                        label = "Monitor",
+                        icon = "monitoring",
+                        active = state.liveMonitor.enabled,
+                        onClick = { state.toggleFloatingHud() }
+                    )
+                )
+                "crosshair" -> add(
+                    QuickSettingTileSpec(
+                        key = "addon_crosshair",
+                        label = "Crosshair",
+                        icon = "my_location",
+                        active = state.crosshair.enabled,
+                        onClick = { state.toggleCrosshairQuick() }
+                    )
+                )
+                "displayTouch" -> add(
+                    QuickSettingTileSpec(
+                        key = "addon_displayTouch",
+                        label = "Color",
+                        icon = "display_settings",
+                        active = state.visualFilter != "standard",
+                        onClick = { state.openSubscreen("display") }
+                    )
+                )
+                "networkPing" -> add(
+                    QuickSettingTileSpec(
+                        key = "addon_networkPing",
+                        label = "${state.pingMs}ms",
+                        icon = "wifi_tethering",
+                        active = false,
+                        onClick = { state.openSubscreen("networkPing") }
+                    )
+                )
+                "thermalBattery" -> add(
+                    QuickSettingTileSpec(
+                        key = "addon_thermalBattery",
+                        label = "${state.tempCelsius}°C",
+                        icon = "thermostat",
+                        active = state.isBypassChargingActive,
+                        onClick = { state.openSubscreen("thermalBattery") }
+                    )
+                )
+                "customImage" -> add(
+                    QuickSettingTileSpec(
+                        key = "addon_customImage",
+                        label = "Image",
+                        icon = "image",
+                        active = !state.customImageUri.isNullOrBlank(),
+                        onClick = { state.openSubscreen("customImage") }
+                    )
+                )
+            }
+        }
+    }
+
+    if (tiles.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            M3WidgetCard(
+                contentPadding = PaddingValues(20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("grid_view"),
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = "No quick settings",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Add quick tools or add-ons from the widget library",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val tileRows = tiles.chunked(3)
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 2.dp),
+        contentPadding = PaddingValues(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(
+            items = tileRows,
+            key = { row -> row.joinToString("_") { it.key } }
+        ) { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                row.forEach { tile ->
+                    CompactQuickSettingTile(
+                        tile = tile,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - row.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactQuickSettingTile(
+    tile: QuickSettingTileSpec,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val bgColor = if (tile.active) scheme.primaryContainer else scheme.surfaceContainer
+    val contentColor = if (tile.active) scheme.onPrimaryContainer else scheme.onSurface
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        contentColor = contentColor,
+        modifier = modifier
+            .height(60.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = tile.onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = ZXSidePanelIcons.get(tile.icon),
+                contentDescription = tile.label,
+                tint = if (tile.active) scheme.onPrimaryContainer else scheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = tile.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -144,7 +144,7 @@ internal fun FpsMeterWidget(
     val fpsValue = fpsText.toIntOrNull() ?: 1
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -403,7 +403,7 @@ internal fun FpsMeterWidget(
         inner()
     } else {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
         ) {
             inner()
         }
@@ -539,7 +539,7 @@ internal fun SpeedometersWidget(
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -779,7 +779,7 @@ internal fun SpeedometersWidget(
         inner()
     } else {
         M3WidgetCard(
-            contentPadding = PaddingValues(14.dp)
+            contentPadding = PaddingValues(10.dp)
         ) {
             inner()
         }
@@ -795,7 +795,7 @@ internal fun NetworkPingWidget(
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -825,7 +825,7 @@ internal fun NetworkPingWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(16.dp)
+        contentPadding = PaddingValues(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -877,7 +877,7 @@ internal fun ThermalBatteryWidget(
 
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -907,7 +907,7 @@ internal fun ThermalBatteryWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(16.dp)
+        contentPadding = PaddingValues(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -985,7 +985,7 @@ fun NetworkClockWidget(
 
     if (span == 1) {
         M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1020,7 +1020,7 @@ fun NetworkClockWidget(
     }
 
     M3WidgetCard(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
