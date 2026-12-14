@@ -536,10 +536,6 @@
     <string name="sidepanel_edge_position">Pinned Edge Position</string>
     <string name="sidepanel_side_left">Left Side</string>
     <string name="sidepanel_side_right">Right Side</string>
-    <string name="sidepanel_sensitivity">Swipe-In Sensitivity</string>
-    <string name="sidepanel_sens_less">Less Sensitive</string>
-    <string name="sidepanel_sens_balanced">Balanced</string>
-    <string name="sidepanel_sens_more">More Sensitive</string>
     <string name="sidepanel_edge_length">Edge Bar Length</string>
     <string name="sidepanel_length_compact">Compact</string>
     <string name="sidepanel_length_balanced">Balanced</string>
