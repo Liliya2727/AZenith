@@ -83,9 +83,6 @@ fun SidepanelScreen(navController: NavController) {
     var sidepanelOn by remember {
         mutableStateOf(prefs.getBoolean("gamespace_sidepanel_enabled", false))
     }
-    var screenRecordOn by remember {
-        mutableStateOf(prefs.getBoolean("gs_screenrecord_enabled", true))
-    }
     val screenRecSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     var recResolution by remember { mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p") }
     var recFps by remember { mutableIntStateOf(prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)) }
@@ -95,7 +92,6 @@ fun SidepanelScreen(navController: NavController) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
                 "gamespace_sidepanel_enabled" -> sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
-                "gs_screenrecord_enabled" -> screenRecordOn = sp.getBoolean("gs_screenrecord_enabled", true)
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
@@ -181,19 +177,6 @@ fun SidepanelScreen(navController: NavController) {
                         }
                         ExpressiveList(
                             content = listOf(
-                                {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Rounded.Videocam,
-                                        title = stringResource(R.string.sidepanel_screenrecord_title),
-                                        summary = stringResource(R.string.sidepanel_screenrecord_desc),
-                                        checked = screenRecordOn,
-                                        focusKey = "sidepanel.screenrecord.enabled",
-                                        onCheckedChange = { checked ->
-                                            screenRecordOn = checked
-                                            prefs.edit().putBoolean("gs_screenrecord_enabled", checked).apply()
-                                        }
-                                    )
-                                },
                                 {
                                     ExpressiveListItem(
                                         onClick = { navController.navigate("screenrecordscreen") },

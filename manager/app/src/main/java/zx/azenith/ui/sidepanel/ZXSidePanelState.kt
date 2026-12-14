@@ -217,7 +217,6 @@ class ZXSidePanelStateHolder {
     var screenRecFps by mutableIntStateOf(60)
     var screenRecBitrateMbps by mutableIntStateOf(6)
     var screenRecAudio by mutableStateOf(true)
-    var screenRecordToolEnabled by mutableStateOf(true)
     var onToggleScreenRecord: (() -> Unit)? = null
 
     fun toggleScreenRecord() {
@@ -327,23 +326,11 @@ class ZXSidePanelStateHolder {
 
     val quickTools = mutableStateListOf<SidePanelQuickTool>().apply {
         add(SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false))
-        if (isScreenRecordSupported && screenRecordToolEnabled) {
+        if (isScreenRecordSupported) {
             add(SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = false))
         }
         add(SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false))
         add(SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false))
-    }
-
-    fun applyScreenRecordToolEnabled(enabled: Boolean) {
-        screenRecordToolEnabled = enabled
-        val activeById = quickTools.associate { it.id to it.active }
-        quickTools.clear()
-        quickTools.add(SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = activeById["screenshot"] ?: false))
-        if (isScreenRecordSupported && screenRecordToolEnabled) {
-            quickTools.add(SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = activeById["record"] ?: isScreenRecording))
-        }
-        quickTools.add(SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = activeById["bypass_charging"] ?: false))
-        quickTools.add(SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = activeById["cleanup"] ?: false))
     }
 
     val antiInterference = mutableStateListOf(
@@ -514,7 +501,6 @@ class ZXSidePanelStateHolder {
         screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
         screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
         screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
-        applyScreenRecordToolEnabled(prefs.getBoolean("gs_screenrecord_enabled", true))
         colorMode = prefs.getInt("color_mode", 3)
         keyColor = prefs.getInt("key_color", 0)
         customImageUri = prefs.getString("gamespace_sidepanel_image_uri", null)
