@@ -37,6 +37,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.Height
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -59,9 +62,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import kotlin.math.roundToInt
 import zx.azenith.R
+import zx.azenith.ui.component.ExpressiveDropdownItem
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
+import zx.azenith.ui.component.ExpressiveSliderItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.LeadingIcon
 import zx.azenith.ui.component.RegisterGamepadActions
@@ -83,6 +89,15 @@ fun SidepanelScreen(navController: NavController) {
     var sidepanelOn by remember {
         mutableStateOf(prefs.getBoolean("gamespace_sidepanel_enabled", false))
     }
+    var sidePanelSide by remember {
+        mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
+    }
+    var sidePanelSensitivity by remember {
+        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100))
+    }
+    var sidePanelLength by remember {
+        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100))
+    }
     val screenRecSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     var recResolution by remember { mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p") }
     var recFps by remember { mutableIntStateOf(prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)) }
@@ -92,6 +107,9 @@ fun SidepanelScreen(navController: NavController) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
                 "gamespace_sidepanel_enabled" -> sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
+                "gamespace_sidepanel_side" -> sidePanelSide = sp.getString("gamespace_sidepanel_side", "left") ?: "left"
+                "gamespace_sidepanel_sensitivity" -> sidePanelSensitivity = sp.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
+                "gamespace_sidepanel_length" -> sidePanelLength = sp.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
@@ -160,6 +178,72 @@ fun SidepanelScreen(navController: NavController) {
                                         if (!checked) {
                                             ZXSidePanelService.hide(context)
                                         }
+                                    }
+                                )
+                            }
+                        )
+                    )
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    val sideKeys = remember { listOf("left", "right") }
+                    val sideLabels = listOf(
+                        stringResource(R.string.sidepanel_side_left),
+                        stringResource(R.string.sidepanel_side_right)
+                    )
+                    ExpressiveList(
+                        title = stringResource(R.string.sidepanel_customize_title),
+                        content = listOf(
+                            {
+                                ExpressiveDropdownItem(
+                                    icon = Icons.Rounded.SwapHoriz,
+                                    title = stringResource(R.string.sidepanel_edge_position),
+                                    items = sideLabels,
+                                    selectedIndex = sideKeys.indexOf(sidePanelSide).coerceAtLeast(0),
+                                    focusKey = "sidepanel.edge_position",
+                                    onItemSelected = { idx ->
+                                        val chosen = sideKeys.getOrElse(idx) { "left" }
+                                        sidePanelSide = chosen
+                                        prefs.edit().putString("gamespace_sidepanel_side", chosen).apply()
+                                    }
+                                )
+                            },
+                            {
+                                ExpressiveSliderItem(
+                                    icon = Icons.Rounded.TouchApp,
+                                    title = stringResource(R.string.sidepanel_sensitivity),
+                                    badgeText = "${sidePanelSensitivity}%",
+                                    sliderPosition = sidePanelSensitivity.toFloat(),
+                                    valueRange = 20f..100f,
+                                    steps = 15,
+                                    onValueChange = { raw ->
+                                        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
+                                        if (snapped != sidePanelSensitivity) {
+                                            sidePanelSensitivity = snapped
+                                        }
+                                    },
+                                    onValueChangeFinished = {
+                                        prefs.edit().putInt("gamespace_sidepanel_sensitivity", sidePanelSensitivity).apply()
+                                    }
+                                )
+                            },
+                            {
+                                ExpressiveSliderItem(
+                                    icon = Icons.Rounded.Height,
+                                    title = stringResource(R.string.sidepanel_edge_length),
+                                    badgeText = "${sidePanelLength}%",
+                                    sliderPosition = sidePanelLength.toFloat(),
+                                    valueRange = 20f..100f,
+                                    steps = 15,
+                                    onValueChange = { raw ->
+                                        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
+                                        if (snapped != sidePanelLength) {
+                                            sidePanelLength = snapped
+                                        }
+                                    },
+                                    onValueChangeFinished = {
+                                        prefs.edit().putInt("gamespace_sidepanel_length", sidePanelLength).apply()
                                     }
                                 )
                             }
