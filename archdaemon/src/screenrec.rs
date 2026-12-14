@@ -359,9 +359,33 @@ fn start_locked(
     }
 }
 
+fn trigger_media_scan(out_path: &str) {
+    let path = out_path.to_string();
+    let _ = std::thread::Builder::new()
+        .name("screenrec-scan".into())
+        .spawn(move || {
+            let mut cmd = Command::new("/system/bin/content");
+            for (k, v) in load_android_runtime_env() {
+                cmd.env(k, v);
+            }
+            let ok = cmd
+                .args(["call", "--uri", "content://media", "--method", "scan_file", "--arg", &path])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok {
+                crate::log_info!("screenrec", "mediastore scan ok path={}", path);
+            } else {
+                crate::log_warn!("screenrec", "mediastore scan failed path={}", path);
+            }
+        });
+}
+
 fn stop_locked(mgr: &mut ScreenRecManager, publish_saved: bool) {
     let Some(mut sess) = mgr.active.take() else {
-        write_state("idle");
         return;
     };
 
@@ -390,6 +414,7 @@ fn stop_locked(mgr: &mut ScreenRecManager, publish_saved: bool) {
     crate::log_info!("screenrec", "stopped pid={} out={}", sess.pid, sess.out_path);
     if publish_saved && Path::new(&sess.out_path).exists() {
         write_state(&format!("saved {}", sess.out_path));
+        trigger_media_scan(&sess.out_path);
     } else {
         write_state("idle");
     }
@@ -409,6 +434,7 @@ pub fn tick() {
         if status.success() && Path::new(&sess.out_path).exists() {
             crate::log_info!("screenrec", "process exited cleanly pid={}", sess.pid);
             write_state(&format!("saved {}", sess.out_path));
+            trigger_media_scan(&sess.out_path);
         } else {
             let hint = fs::read_to_string(SCREENREC_LOG_PATH)
                 .ok()
