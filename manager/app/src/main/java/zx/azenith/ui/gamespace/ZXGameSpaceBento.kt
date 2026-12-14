@@ -742,13 +742,25 @@ private fun MorphedProfileTile(
     val padV = lerp(restPadV, 16.dp, p)
     val gap = lerp(10.dp, 18.dp, p)
 
+    var showHoldTip by remember { mutableStateOf(false) }
+    LaunchedEffect(showHoldTip) {
+        if (showHoldTip) {
+            delay(1400L)
+            showHoldTip = false
+        }
+    }
+    LaunchedEffect(isManualMode) {
+        if (isManualMode) showHoldTip = false
+    }
+
     val effectiveClick = if (p < 0.35f) {
         if (isManualMode && onClick != null) onClick else onExpandClick
     } else {
-        // In auto mode there is no profile dropdown, but the tile must stay a
-        // focus target so d-pad can reach it. A no-op click keeps it focusable
-        // without opening anything.
-        onClick ?: {}
+        // In auto mode there is no profile dropdown; keep the tile focusable
+        // and briefly show the "Hold" hint in ModePill when tapped.
+        onClick ?: {
+            if (!isManualMode && onLongClick != null) showHoldTip = true
+        }
     }
 
     BentoTile(
@@ -842,36 +854,103 @@ private fun MorphedProfileTile(
                         ModePill(
                             isManualMode = isManualMode,
                             engaged = engaged,
-                            showHoldHint = onLongClick != null
+                            showHoldHint = onLongClick != null,
+                            showHoldTip = showHoldTip
                         )
                     }
                 }
             }
 
-            if (p < 0.35f && isManualMode) {
-                NudgeChevron(
-                    engaged = engaged,
-                    tint = scheme.onPrimaryContainer.copy(alpha = (1f - p * 2.8f).coerceIn(0f, 0.75f))
-                )
+            if (p < 0.35f) {
+                val compactAlpha = (1f - p * 2.8f).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier.graphicsLayer { alpha = compactAlpha },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    CompactModeChip(isManualMode = isManualMode)
+                    if (isManualMode) {
+                        NudgeChevron(
+                            engaged = engaged,
+                            tint = scheme.onPrimaryContainer.copy(alpha = 0.75f)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ModePill(isManualMode: Boolean, engaged: () -> Float, showHoldHint: Boolean = false) {
+private fun CompactModeChip(isManualMode: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val fill by animateColorAsState(
-        targetValue = if (isManualMode) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.10f),
+        targetValue = if (isManualMode) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.14f),
         animationSpec = motion.defaultEffectsSpec(),
-        label = "ModePillFill"
+        label = "CompactModeChipFill"
     )
     val ink by animateColorAsState(
         targetValue = if (isManualMode) scheme.onPrimary else scheme.onPrimaryContainer,
         animationSpec = motion.defaultEffectsSpec(),
+        label = "CompactModeChipInk"
+    )
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(fill)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = if (isManualMode) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(11.dp)
+        )
+        AnimatedContent(
+            targetState = if (isManualMode) "M" else "A",
+            transitionSpec = {
+                (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
+            },
+            label = "CompactModeChipLabel"
+        ) { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = ink,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModePill(
+    isManualMode: Boolean,
+    engaged: () -> Float,
+    showHoldHint: Boolean = false,
+    showHoldTip: Boolean = false
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val fill by animateColorAsState(
+        targetValue = if (isManualMode || showHoldTip) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.10f),
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "ModePillFill"
+    )
+    val ink by animateColorAsState(
+        targetValue = if (isManualMode || showHoldTip) scheme.onPrimary else scheme.onPrimaryContainer,
+        animationSpec = motion.defaultEffectsSpec(),
         label = "ModePillInk"
     )
+    val labelText = when {
+        showHoldTip -> stringResource(R.string.hold_hint)
+        isManualMode -> stringResource(R.string.gamespace_mode_manual)
+        else -> stringResource(R.string.str_auto_mode)
+    }
     Row(
         modifier = Modifier
             .clip(CircleShape)
@@ -887,12 +966,21 @@ private fun ModePill(isManualMode: Boolean, engaged: () -> Float, showHoldHint: 
             tint = ink,
             modifier = Modifier.size(16.dp)
         )
-        Text(
-            text = if (isManualMode) stringResource(R.string.gamespace_mode_manual) else stringResource(R.string.str_auto_mode),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = ink,
-            maxLines = 1
-        )
+        AnimatedContent(
+            targetState = labelText,
+            transitionSpec = {
+                (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
+            },
+            label = "ModePillLabel"
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = ink,
+                maxLines = 1
+            )
+        }
         // Subtle hold affordance: restrained alpha so it signals long-press without noise.
         if (showHoldHint) {
             Icon(
