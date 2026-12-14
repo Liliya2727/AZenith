@@ -63,11 +63,13 @@ import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -213,6 +215,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 
+private object FixedMotionDurationScale : MotionDurationScale {
+    override val scaleFactor: Float = 1f
+}
+
 /**
  * Root Composable orchestrating the smooth morph transition between the Edge Bar (`SwipeEdgeHandle`)
  * and the expanded Game Space Workspace (`SidepanelWorkspaceRow`).
@@ -260,22 +266,28 @@ fun SidePanelRoot(
         }
     }
 
-    // Smooth slide progress between 0f (hidden off-edge) and 1f (expanded sidepanel)
-    val openProgress by animateFloatAsState(
-        targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = if (isExpanded) {
-            spring(
-                dampingRatio = 0.78f,
-                stiffness = 400f
+    // Smooth slide progress between 0f (hidden off-edge) and 1f (expanded sidepanel),
+    // pinned to 1.0x MotionDurationScale so system animator scale never breaks or disables it.
+    val openProgressAnim = remember { Animatable(if (isExpanded) 1f else 0f) }
+    LaunchedEffect(isExpanded) {
+        withContext(FixedMotionDurationScale) {
+            openProgressAnim.animateTo(
+                targetValue = if (isExpanded) 1f else 0f,
+                animationSpec = if (isExpanded) {
+                    spring(
+                        dampingRatio = 0.78f,
+                        stiffness = 400f
+                    )
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 460f
+                    )
+                }
             )
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = 460f
-            )
-        },
-        label = "SidePanelSlideProgress"
-    )
+        }
+    }
+    val openProgress = openProgressAnim.value
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize()
@@ -288,20 +300,18 @@ fun SidePanelRoot(
         // Keep the edge handle hidden during full-screen/relayout transitions so SurfaceFlinger
         // never composites it at (0, 0) while moving the window from y=0 to currentVerticalY.
         val isHandleTransitioning = isActuallyExpandedWindow || isWindowFullScreen || isExpanded
-        var handleSettled by remember { mutableStateOf(!isHandleTransitioning) }
+        val handleAlphaAnim = remember { Animatable(if (!isHandleTransitioning) 1f else 0f) }
         LaunchedEffect(isHandleTransitioning) {
             if (isHandleTransitioning) {
-                handleSettled = false
+                handleAlphaAnim.snapTo(0f)
             } else {
                 delay(48L)
-                handleSettled = true
+                withContext(FixedMotionDurationScale) {
+                    handleAlphaAnim.animateTo(1f, tween(durationMillis = 120))
+                }
             }
         }
-        val handleAlpha by animateFloatAsState(
-            targetValue = if (!isHandleTransitioning && handleSettled) 1f else 0f,
-            animationSpec = tween(durationMillis = if (handleSettled && !isHandleTransitioning) 120 else 0),
-            label = "EdgeHandleAlpha"
-        )
+        val handleAlpha = handleAlphaAnim.value
 
         // 1. Outside-tap dismiss scrim when expanded (full screen in editMode or portrait)
         if (isActuallyExpandedWindow && openProgress > 0.02f && (state.editMode || isCompactPortrait)) {
