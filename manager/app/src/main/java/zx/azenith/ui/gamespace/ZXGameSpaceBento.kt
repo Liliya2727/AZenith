@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -74,6 +75,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Water
@@ -171,6 +173,7 @@ internal fun BentoTile(
     contentColor: Color,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     restCorner: Dp = 28.dp,
     engagedCorner: Dp = 14.dp,
     content: @Composable BoxScope.(engaged: () -> Float) -> Unit
@@ -183,6 +186,7 @@ internal fun BentoTile(
     val requester = remember { FocusRequester() }
     val bentoActive = LocalBentoActive.current
     val onClickState = rememberUpdatedState(onClick)
+    val onLongClickState = rememberUpdatedState(onLongClick)
 
     val press = animateFloatAsState(
         targetValue = if (clickPressed || touchPressed) 1f else 0f,
@@ -202,6 +206,7 @@ internal fun BentoTile(
         if (!bentoActive) {
             focused = false
             GamepadShortcuts.clearActivation(requester)
+            GamepadShortcuts.clearHoldActivation(requester)
             // Drop the remembered callback too: restoreFocus() would otherwise
             // reassert the old activation on a tile that no longer belongs to
             // the open wall, which can reopen it from a lower card.
@@ -219,7 +224,7 @@ internal fun BentoTile(
 
     val engaged = { maxOf(press.value, lift.value) }
 
-    val interactive = if (onClick != null) {
+    val interactive = if (onClick != null || onLongClick != null) {
         DisposableEffect(requester) {
             onDispose {
                 GameSpaceHintState.clearFocus(requester)
@@ -236,19 +241,36 @@ internal fun BentoTile(
                     // in GameSpace, the slight lift above is the focus cue. Read the
                     // click through updated state so a recomposition can't leave a stale one.
                     GamepadShortcuts.publishActivation(requester) { onClickState.value?.invoke() }
+                    // Held Cross runs the long action, same contract as touch hold.
+                    GamepadShortcuts.publishHoldActivation(requester) { onLongClickState.value?.invoke() }
                     GameSpaceHintState.setFocus(requester, GameSpaceFocusKind.BentoTile)
                 } else {
                     GamepadShortcuts.clearActivation(requester)
+                    GamepadShortcuts.clearHoldActivation(requester)
                     GameSpaceHintState.clearFocus(requester)
                 }
             }
             .focusRequester(requester)
-            .clickable(
-                interactionSource = interaction,
-                // No ripple: the press squish below is the only feedback, and a
-                // ripple/focus indication would be the unwanted highlight.
-                indication = null,
-                onClick = onClick
+            .then(
+                if (onLongClick != null) {
+                    // The shared interaction source keeps the press squish and
+                    // corner morph engaged for the whole hold, so the bento
+                    // press animation doubles as hold progress feedback.
+                    Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onClickState.value?.invoke() },
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        // No ripple: the press squish below is the only feedback, and a
+                        // ripple/focus indication would be the unwanted highlight.
+                        indication = null,
+                        onClick = onClick ?: {}
+                    )
+                }
             )
     } else {
         // Read-only tiles still answer a touch with the squish, without becoming focus targets.
@@ -552,6 +574,7 @@ internal fun HubBentoGrid(
     isManualMode: Boolean,
     isProfileApplying: Boolean,
     onProfileClick: (() -> Unit)?,
+    onProfileLongClick: (() -> Unit)? = null,
     profileDropDownState: ZXDropDownState? = null,
     deviceName: String,
     chipsetName: String,
@@ -588,6 +611,7 @@ internal fun HubBentoGrid(
             isManualMode = isManualMode,
             isApplying = isProfileApplying,
             onClick = onProfileClick,
+            onLongClick = onProfileLongClick,
             onExpandClick = onExpandRequest,
             modifier = profileDropDownState?.let { Modifier.zxDropDownAnchor(it) } ?: Modifier
         )
@@ -683,6 +707,7 @@ private fun MorphedProfileTile(
     isManualMode: Boolean,
     isApplying: Boolean,
     onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
     onExpandClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -722,6 +747,7 @@ private fun MorphedProfileTile(
         contentColor = scheme.onPrimaryContainer,
         modifier = modifier,
         onClick = effectiveClick,
+        onLongClick = onLongClick,
         restCorner = restCorner,
         engagedCorner = engagedCorner
     ) { engaged ->
@@ -802,7 +828,11 @@ private fun MorphedProfileTile(
                             translationY = (1f - p) * 14.dp.toPx()
                         }
                     ) {
-                        ModePill(isManualMode = isManualMode, engaged = engaged)
+                        ModePill(
+                            isManualMode = isManualMode,
+                            engaged = engaged,
+                            showHoldHint = onLongClick != null
+                        )
                     }
                 }
             }
@@ -818,7 +848,7 @@ private fun MorphedProfileTile(
 }
 
 @Composable
-private fun ModePill(isManualMode: Boolean, engaged: () -> Float) {
+private fun ModePill(isManualMode: Boolean, engaged: () -> Float, showHoldHint: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val fill by animateColorAsState(
@@ -852,6 +882,15 @@ private fun ModePill(isManualMode: Boolean, engaged: () -> Float) {
             color = ink,
             maxLines = 1
         )
+        // Hold affordance: marks the pill's tile as long-pressable.
+        if (showHoldHint) {
+            Icon(
+                imageVector = Icons.Rounded.TouchApp,
+                contentDescription = null,
+                tint = ink.copy(alpha = 0.7f),
+                modifier = Modifier.size(14.dp)
+            )
+        }
         AnimatedVisibility(visible = isManualMode) {
             NudgeChevron(engaged = engaged, tint = ink, modifier = Modifier.size(18.dp))
         }

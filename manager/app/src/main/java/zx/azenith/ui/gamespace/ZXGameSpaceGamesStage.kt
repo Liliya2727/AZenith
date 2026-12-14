@@ -787,6 +787,7 @@ internal fun WelcomeHubStage(
     val scheme = MaterialTheme.colorScheme
     val wordmark = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
     val expandedNow = rememberUpdatedState(expanded)
     val notifyExpanded = rememberUpdatedState(onExpandedChange)
     var dragExpandDistance by remember { mutableStateOf(0f) }
@@ -1035,6 +1036,19 @@ internal fun WelcomeHubStage(
                         onProfileClick = if (isManualMode && !isProfileApplying) {
                             { profileDropDown.show() }
                         } else null,
+                        onProfileLongClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch(Dispatchers.IO) {
+                                val nextAuto = !ConfigUtils.load().autoMode
+                                val state = if (nextAuto) "1" else "0"
+                                ConfigUtils.setBool("auto_mode", nextAuto)
+                                AutoModeBus.notify(state)
+                                RootUtils.writeRootFile(
+                                    "/data/adb/.config/AZenith/API/current_modes",
+                                    "$state\n"
+                                )
+                            }
+                        },
                         profileDropDownState = profileDropDown,
                         deviceName = deviceName,
                         chipsetName = chipsetName,
