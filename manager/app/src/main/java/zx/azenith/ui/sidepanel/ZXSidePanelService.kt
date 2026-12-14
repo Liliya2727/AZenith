@@ -3052,8 +3052,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     recW = (recW * ratio).roundToInt()
                     recH = (recH * ratio).roundToInt()
                 }
-                recW = (recW and 1.inv()).coerceAtLeast(360)
-                recH = (recH and 1.inv()).coerceAtLeast(360)
+                recW = (recW and 15.inv()).coerceAtLeast(352)
+                recH = (recH and 15.inv()).coerceAtLeast(352)
 
                 val fps = panelState.screenRecFps.coerceIn(30, 120)
                 val bitrate = panelState.screenRecBitrateMbps.coerceIn(4, 24) * 1_000_000
