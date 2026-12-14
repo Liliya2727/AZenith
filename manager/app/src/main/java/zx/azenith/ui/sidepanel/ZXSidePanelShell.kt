@@ -276,9 +276,12 @@ fun SidePanelRoot(
         val configuration = LocalConfiguration.current
         val isCompactPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        // Sync handle offset & panel layout with the actual resized WindowManager surface height
+        // rather than the logical isWindowFullScreen flag, avoiding 1-frame flicker/top-corner jumps.
+        val isActuallyExpandedWindow = maxHeight > (barHeightDp + 64f).dp
 
         // 1. Outside-tap dismiss scrim when expanded (full screen in editMode or portrait)
-        if (openProgress > 0.02f && (state.editMode || isCompactPortrait)) {
+        if (isActuallyExpandedWindow && openProgress > 0.02f && (state.editMode || isCompactPortrait)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -306,19 +309,15 @@ fun SidePanelRoot(
                 modifier = Modifier
                     .align(if (isLeft) Alignment.TopStart else Alignment.TopEnd)
                     .offset {
-                        // When full-screen, position at currentVerticalY so it never jumps when switching window layout
-                        IntOffset(0, if (isWindowFullScreen) currentVerticalY else 0)
+                        // Position at currentVerticalY only on the exact layout pass where the window is expanded
+                        IntOffset(0, if (isActuallyExpandedWindow) currentVerticalY else 0)
                     }
             )
         }
 
         // 3. Sidepanel Workspace Row (morphs out of / back into the exact vertical position of the edge bar)
-        if (openProgress > 0.01f) {
-            val pivotYFraction = if (isWindowFullScreen) {
-                ((currentVerticalY + 40f) / screenHeightPx).coerceIn(0.12f, 0.88f)
-            } else {
-                0.5f
-            }
+        if (isActuallyExpandedWindow && openProgress > 0.01f) {
+            val pivotYFraction = ((currentVerticalY + 40f) / screenHeightPx).coerceIn(0.12f, 0.88f)
             val horizPad = if (isCompactPortrait) 8.dp else 12.dp
             val availableWidthDp = (maxWidth - horizPad * 2).coerceAtLeast(280.dp)
 
