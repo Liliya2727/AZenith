@@ -157,7 +157,6 @@ class ZXSidePanelStateHolder {
     var resetConfirm by mutableStateOf<ResetConfirmSpec?>(null)
     var activeScrollCategory by mutableStateOf("overview")
     var panelSide by mutableStateOf("left")
-    var panelSensitivity by mutableIntStateOf(65)
     var panelBarLength by mutableIntStateOf(50)
     var panelBarThickness by mutableIntStateOf(5)
     var panelOpacity by mutableIntStateOf(96)
@@ -498,7 +497,6 @@ class ZXSidePanelStateHolder {
     fun bindPreferences(prefs: SharedPreferences) {
         boundPrefs = prefs
         panelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-        panelSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
         panelBarLength = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
         panelBarThickness = prefs.getInt("gamespace_sidepanel_thickness", 5).coerceIn(3, 10)
         panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 96).coerceIn(55, 100)
@@ -530,7 +528,6 @@ class ZXSidePanelStateHolder {
     fun updatePanelPreference(key: String, value: Int) {
         val prefs = boundPrefs ?: return
         when (key) {
-            "gamespace_sidepanel_sensitivity" -> panelSensitivity = value.coerceIn(20, 100)
             "gamespace_sidepanel_length" -> panelBarLength = value.coerceIn(20, 100)
             "gamespace_sidepanel_thickness" -> panelBarThickness = value.coerceIn(3, 10)
             "gamespace_sidepanel_opacity" -> panelOpacity = value.coerceIn(55, 100)

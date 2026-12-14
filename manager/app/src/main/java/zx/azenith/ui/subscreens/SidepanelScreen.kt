@@ -92,9 +92,6 @@ fun SidepanelScreen(navController: NavController) {
     var sidePanelSide by remember {
         mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
     }
-    var sidePanelSensitivity by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100))
-    }
     var sidePanelLength by remember {
         mutableIntStateOf(prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100))
     }
@@ -108,7 +105,6 @@ fun SidepanelScreen(navController: NavController) {
             when (key) {
                 "gamespace_sidepanel_enabled" -> sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
                 "gamespace_sidepanel_side" -> sidePanelSide = sp.getString("gamespace_sidepanel_side", "left") ?: "left"
-                "gamespace_sidepanel_sensitivity" -> sidePanelSensitivity = sp.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
                 "gamespace_sidepanel_length" -> sidePanelLength = sp.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
@@ -206,25 +202,6 @@ fun SidepanelScreen(navController: NavController) {
                                         val chosen = sideKeys.getOrElse(idx) { "left" }
                                         sidePanelSide = chosen
                                         prefs.edit().putString("gamespace_sidepanel_side", chosen).apply()
-                                    }
-                                )
-                            },
-                            {
-                                ExpressiveSliderItem(
-                                    icon = Icons.Rounded.TouchApp,
-                                    title = stringResource(R.string.sidepanel_sensitivity),
-                                    badgeText = "${sidePanelSensitivity}%",
-                                    sliderPosition = sidePanelSensitivity.toFloat(),
-                                    valueRange = 20f..100f,
-                                    steps = 15,
-                                    onValueChange = { raw ->
-                                        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                        if (snapped != sidePanelSensitivity) {
-                                            sidePanelSensitivity = snapped
-                                        }
-                                    },
-                                    onValueChangeFinished = {
-                                        prefs.edit().putInt("gamespace_sidepanel_sensitivity", sidePanelSensitivity).apply()
                                     }
                                 )
                             },

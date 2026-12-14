@@ -2338,9 +2338,6 @@ private fun PanelCustomizationContent(
             PanelSettingSlider("Collapsed bar length", state.panelBarLength, 20..100, "%") {
                 state.updatePanelPreference("gamespace_sidepanel_length", it)
             }
-            PanelSettingSlider("Gesture sensitivity", state.panelSensitivity, 20..100, "%") {
-                state.updatePanelPreference("gamespace_sidepanel_sensitivity", it)
-            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

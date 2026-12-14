@@ -401,7 +401,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var recTargetVisible by mutableStateOf(false)
     private var isHandlePressed by mutableStateOf(false)
     private var sideSetting by mutableStateOf("left")
-    private var barSensitivity by mutableIntStateOf(65)
+    // Swipe-in sensitivity is fixed at the default (65 -> ~10.9dp trigger);
+    // no UI exposes it anymore, and any stale pref value is ignored.
+    private val barSensitivity = 65
     private var barLengthPref by mutableIntStateOf(50)
     private var activeGamePackage by mutableStateOf<String?>(null)
     private var activeGameLabel by mutableStateOf<String?>(null)
@@ -434,10 +436,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 if (isWindowFullScreen) {
                     updateExpandedWindowAppearance()
                 }
-            }
-            "gamespace_sidepanel_sensitivity" -> {
-                barSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
-                panelState.panelSensitivity = barSensitivity
             }
             "gamespace_sidepanel_length" -> {
                 barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
@@ -497,7 +495,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (savedHudY >= 0f) panelState.hudOffsetY = savedHudY
 
         sideSetting = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-        barSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
         barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
 
@@ -600,7 +597,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val pkg = intent?.getStringExtra(EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() && it != packageName }
                 val label = intent?.getStringExtra(EXTRA_APP_LABEL)
                 sideSetting = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-                barSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
                 barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
 
                 if (pkg != null) {
