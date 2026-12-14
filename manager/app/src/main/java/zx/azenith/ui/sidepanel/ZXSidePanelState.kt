@@ -119,6 +119,17 @@ data class ResetConfirmSpec(
     val onConfirm: () -> Unit
 )
 
+/**
+ * Edge-bar length is a 3-option setting now (Compact 30 / Balance 50 / Long 80).
+ * Legacy free-slider values snap to the nearest preset using the thresholds
+ * the old preset pills used for their selected state.
+ */
+internal fun snapSidePanelLength(value: Int): Int = when {
+    value <= 38 -> 30
+    value >= 68 -> 80
+    else -> 50
+}
+
 @Stable
 class ZXSidePanelStateHolder {
     companion object {
@@ -497,7 +508,7 @@ class ZXSidePanelStateHolder {
     fun bindPreferences(prefs: SharedPreferences) {
         boundPrefs = prefs
         panelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-        panelBarLength = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+        panelBarLength = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
         panelBarThickness = prefs.getInt("gamespace_sidepanel_thickness", 5).coerceIn(3, 10)
         panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 96).coerceIn(55, 100)
         panelBlur = prefs.getInt("gamespace_sidepanel_blur", 24).coerceIn(0, 60)
@@ -528,7 +539,7 @@ class ZXSidePanelStateHolder {
     fun updatePanelPreference(key: String, value: Int) {
         val prefs = boundPrefs ?: return
         when (key) {
-            "gamespace_sidepanel_length" -> panelBarLength = value.coerceIn(20, 100)
+            "gamespace_sidepanel_length" -> panelBarLength = snapSidePanelLength(value)
             "gamespace_sidepanel_thickness" -> panelBarThickness = value.coerceIn(3, 10)
             "gamespace_sidepanel_opacity" -> panelOpacity = value.coerceIn(55, 100)
             "gamespace_sidepanel_blur" -> panelBlur = value.coerceIn(0, 60)

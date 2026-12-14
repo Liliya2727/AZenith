@@ -25,13 +25,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -56,6 +61,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlin.math.roundToInt
 import zx.azenith.R
+import zx.azenith.ui.component.ConnectedToggleRow
 import zx.azenith.ui.component.ExpressiveDropdownItem
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
@@ -77,6 +84,7 @@ import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.sidepanel.ZXSidePanelService
+import zx.azenith.ui.sidepanel.snapSidePanelLength
 
 @Composable
 fun SidepanelScreen(navController: NavController) {
@@ -93,7 +101,7 @@ fun SidepanelScreen(navController: NavController) {
         mutableStateOf(prefs.getString("gamespace_sidepanel_side", "left") ?: "left")
     }
     var sidePanelLength by remember {
-        mutableIntStateOf(prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100))
+        mutableIntStateOf(snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50)))
     }
     val screenRecSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     var recResolution by remember { mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p") }
@@ -105,7 +113,7 @@ fun SidepanelScreen(navController: NavController) {
             when (key) {
                 "gamespace_sidepanel_enabled" -> sidepanelOn = sp.getBoolean("gamespace_sidepanel_enabled", false)
                 "gamespace_sidepanel_side" -> sidePanelSide = sp.getString("gamespace_sidepanel_side", "left") ?: "left"
-                "gamespace_sidepanel_length" -> sidePanelLength = sp.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+                "gamespace_sidepanel_length" -> sidePanelLength = snapSidePanelLength(sp.getInt("gamespace_sidepanel_length", 50))
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
@@ -206,23 +214,43 @@ fun SidepanelScreen(navController: NavController) {
                                 )
                             },
                             {
-                                ExpressiveSliderItem(
-                                    icon = Icons.Rounded.Height,
-                                    title = stringResource(R.string.sidepanel_edge_length),
-                                    badgeText = "${sidePanelLength}%",
-                                    sliderPosition = sidePanelLength.toFloat(),
-                                    valueRange = 20f..100f,
-                                    steps = 15,
-                                    onValueChange = { raw ->
-                                        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(20, 100)
-                                        if (snapped != sidePanelLength) {
-                                            sidePanelLength = snapped
-                                        }
-                                    },
-                                    onValueChangeFinished = {
-                                        prefs.edit().putInt("gamespace_sidepanel_length", sidePanelLength).apply()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Height,
+                                            contentDescription = stringResource(R.string.sidepanel_edge_length)
+                                        )
+                                        Spacer(modifier = Modifier.width(16.dp))
+                                        Text(
+                                            text = stringResource(R.string.sidepanel_edge_length),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
-                                )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    ConnectedToggleRow(
+                                        options = listOf(30, 50, 80),
+                                        selected = sidePanelLength,
+                                        label = { value ->
+                                            stringResource(
+                                                when (value) {
+                                                    30 -> R.string.sidepanel_length_compact
+                                                    80 -> R.string.sidepanel_length_long
+                                                    else -> R.string.sidepanel_length_balanced
+                                                }
+                                            )
+                                        },
+                                        onSelect = { value ->
+                                            sidePanelLength = value
+                                            prefs.edit().putInt("gamespace_sidepanel_length", value).apply()
+                                        },
+                                        focusKeyPrefix = "sidepanel.edge_length"
+                                    )
+                                }
                             }
                         )
                     )

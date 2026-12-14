@@ -438,7 +438,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
             "gamespace_sidepanel_length" -> {
-                barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+                barLengthPref = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
                 panelState.panelBarLength = barLengthPref
                 updateHandleWindowIfCollapsed()
             }
@@ -495,7 +495,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (savedHudY >= 0f) panelState.hudOffsetY = savedHudY
 
         sideSetting = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-        barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+        barLengthPref = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -597,7 +597,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val pkg = intent?.getStringExtra(EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() && it != packageName }
                 val label = intent?.getStringExtra(EXTRA_APP_LABEL)
                 sideSetting = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-                barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+                barLengthPref = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
 
                 if (pkg != null) {
                     registerAppOpenedFromAzenith(pkg)

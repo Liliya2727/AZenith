@@ -2335,8 +2335,31 @@ private fun PanelCustomizationContent(
             PanelSettingSlider("Collapsed bar thickness", state.panelBarThickness, 3..10, "dp") {
                 state.updatePanelPreference("gamespace_sidepanel_thickness", it)
             }
-            PanelSettingSlider("Collapsed bar length", state.panelBarLength, 20..100, "%") {
-                state.updatePanelPreference("gamespace_sidepanel_length", it)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Collapsed bar length",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(30 to "Compact", 50 to "Balance", 80 to "Long").forEach { (value, label) ->
+                        val isSelected = state.panelBarLength == value
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                            contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { state.updatePanelPreference("gamespace_sidepanel_length", value) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
             }
         }
 
