@@ -250,5 +250,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Hold action on the home profile tile: flip between auto and manual mode
+     * through the same writes Settings uses, so every observer (home state,
+     * sidepanel, gamespace) converges via AutoModeBus / the modes file.
+     */
+    fun toggleAutoMode() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val nextAuto = !ConfigUtils.load().autoMode
+            val state = if (nextAuto) "1" else "0"
+            ConfigUtils.setBool("auto_mode", nextAuto)
+            AutoModeBus.notify(state)
+            RootUtils.writeRootFile("/data/adb/.config/AZenith/API/current_modes", "$state\n")
+            _uiState.update { it.copy(autoMode = state) }
+        }
+    }
+
 }
 

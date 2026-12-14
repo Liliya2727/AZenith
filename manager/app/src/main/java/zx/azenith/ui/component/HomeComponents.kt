@@ -54,6 +54,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -104,6 +105,7 @@ import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zx.azenith.R
+import zx.azenith.ui.gamespace.springPressBounce
 import zx.azenith.ui.util.MediaBannerProcessor
 import zx.azenith.ui.util.MediaBannerTransform
 import zx.azenith.ui.util.getAppVersion
@@ -724,6 +726,7 @@ fun InfoTile(
     iconOverride: ImageVector? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     expandIconBox: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -765,13 +768,22 @@ fun InfoTile(
     Surface(
         modifier = modifier
             .clip(cardShape)
+            // Bento-style squish while the tile is held, matching gamespace tiles.
+            .then(if (onLongClick != null) Modifier.springPressBounce(pressedScale = 0.96f) else Modifier)
             .gamepadFocusOutline(
                 shape = cardShape,
                 onActivate = onClick,
+                onHoldActivate = onLongClick,
                 register = true,
                 horizontalNav = horizontalNav
             )
-            .clickable { onClick() },
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable { onClick() }
+                }
+            ),
         color = cardBgColor,
         shape = cardShape
     ) {
@@ -834,6 +846,20 @@ fun InfoTile(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .size(20.dp), 
+                        tint = iconColor.copy(alpha = 0.6f)
+                    )
+                }
+
+                // Hold affordance: a small touch glyph opposite the arrow corner
+                // marks this tile as long-pressable (touch hold / held Cross).
+                if (onLongClick != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.TouchApp,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .size(18.dp),
                         tint = iconColor.copy(alpha = 0.6f)
                     )
                 }

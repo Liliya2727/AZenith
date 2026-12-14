@@ -59,7 +59,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -97,6 +99,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
 
     var showRebootSheet by remember { mutableStateOf(false) }
     var requestHideRebootSheet by remember { mutableStateOf(false) }
@@ -294,7 +297,11 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         showArrow = uiState.autoMode == "0",
                                         isLoading = uiState.isProfileApplying,
                                         horizontalNav = HorizontalNav.PASS_BOTH,
-                                        expandIconBox = true
+                                        expandIconBox = true,
+                                        onLongClick = {
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.toggleAutoMode()
+                                        }
                                     ) { if (uiState.autoMode == "0") showProfileDialog = true }
                                 }
 
@@ -420,7 +427,11 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     highlight = (uiState.currentProfileRes != R.string.status_initializing),
                                     showArrow = uiState.autoMode == "0",
                                     isLoading = uiState.isProfileApplying,
-                                    horizontalNav = HorizontalNav.BLOCK_LEFT
+                                    horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    onLongClick = {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.toggleAutoMode()
+                                    }
                                 ) { if (uiState.autoMode == "0") showProfileDialog = true }
                             }
 
