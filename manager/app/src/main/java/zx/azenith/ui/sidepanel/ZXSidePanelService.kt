@@ -2282,9 +2282,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             brightnessObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
                     super.onChange(selfChange)
+                    if (android.os.SystemClock.uptimeMillis() - lastSelfBrightnessWriteMs < 350L) return
                     runCatching {
                         val rawBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-                        panelState.brightness = ((rawBrightness * 100f) / 255f).roundToInt().coerceIn(5, 100)
+                        val maxB = resolveMaxScreenBrightness(rawBrightness)
+                        panelState.brightness = ((rawBrightness * 100f) / maxB.toFloat()).roundToInt().coerceIn(5, 100)
                     }
                 }
             }
@@ -2309,10 +2311,58 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    @Volatile
+    private var cachedMaxScreenBrightness: Int = 0
+    @Volatile
+    private var lastSelfBrightnessWriteMs: Long = 0L
+
+    private fun resolveMaxScreenBrightness(observedRaw: Int = 0): Int {
+        var maxVal = cachedMaxScreenBrightness
+        if (maxVal <= 0) {
+            // 1. Display.getBrightnessInfo().brightnessMaximum (returns 8191f/4095f on Oplus/Xiaomi extended panels, or 1f on AOSP)
+            val displayMax = runCatching {
+                val dm = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                val info = display?.javaClass?.getMethod("getBrightnessInfo")?.invoke(display)
+                val f = info?.javaClass?.getField("brightnessMaximum")?.getFloat(info) ?: 0f
+                if (f > 1.5f) f.roundToInt() else 0
+            }.getOrDefault(0)
+
+            // 2. PowerManager.getMaximumScreenBrightnessSetting() (hidden API)
+            val pmMax = if (displayMax > 0) displayMax else runCatching {
+                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                (pm?.javaClass?.getMethod("getMaximumScreenBrightnessSetting")?.invoke(pm) as? Int) ?: 0
+            }.getOrDefault(0)
+
+            // 3. Framework resource config_screenBrightnessSettingMaximum
+            val resMax = if (pmMax > 0) pmMax else runCatching {
+                val sysRes = android.content.res.Resources.getSystem()
+                val resId = sysRes.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+                if (resId != 0) sysRes.getInteger(resId) else 0
+            }.getOrDefault(0)
+
+            maxVal = if (resMax >= 255) resMax else 255
+            cachedMaxScreenBrightness = maxVal
+        }
+        // Safety promotion if device reports raw brightness higher than detected max
+        if (observedRaw > maxVal) {
+            maxVal = when {
+                observedRaw <= 1023 -> 1023
+                observedRaw <= 2047 -> 2047
+                observedRaw <= 4095 -> 4095
+                observedRaw <= 8191 -> 8191
+                else -> 16383
+            }
+            cachedMaxScreenBrightness = maxVal
+        }
+        return maxVal
+    }
+
     private fun syncInitialAudioAndBrightness() {
         runCatching {
             val rawBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 200)
-            panelState.brightness = ((rawBrightness * 100f) / 255f).roundToInt().coerceIn(5, 100)
+            val maxB = resolveMaxScreenBrightness(rawBrightness)
+            panelState.brightness = ((rawBrightness * 100f) / maxB.toFloat()).roundToInt().coerceIn(5, 100)
         }
         runCatching {
             val am = audioManager ?: return@runCatching
@@ -2326,19 +2376,26 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var brightnessApplyJob: Job? = null
     private fun applySystemBrightness(pct: Int, isCommit: Boolean = false) {
         val fraction = (pct.coerceIn(5, 100) / 100f)
-        val sysVal = (fraction * 255f).roundToInt().coerceIn(10, 255)
+        val maxB = resolveMaxScreenBrightness()
+        val minB = (maxB * 0.02f).roundToInt().coerceAtLeast(1)
+        val sysVal = (fraction * maxB.toFloat()).roundToInt().coerceIn(minB, maxB)
+        lastSelfBrightnessWriteMs = android.os.SystemClock.uptimeMillis()
 
-        runCatching {
+        val wroteDirect = runCatching {
             if (Settings.System.canWrite(this@ZXSidePanelService)) {
                 Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, sysVal)
+            } else {
+                false
             }
-        }
+        }.getOrDefault(false)
 
-        brightnessApplyJob?.cancel()
-        brightnessApplyJob = serviceScope.launch(Dispatchers.IO) {
-            if (!isCommit) delay(16)
-            if (checkRootGranted()) {
-                Shell.cmd("cmd display set-brightness $fraction").submit()
+        if (!wroteDirect) {
+            brightnessApplyJob?.cancel()
+            brightnessApplyJob = serviceScope.launch(Dispatchers.IO) {
+                if (!isCommit) delay(24)
+                if (checkRootGranted()) {
+                    Shell.cmd("settings put system screen_brightness $sysVal").submit()
+                }
             }
         }
     }
@@ -3017,7 +3074,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     }
                 }
                 serviceScope.launch(Dispatchers.Main) {
-                    delay(1500L)
+                    delay(500L)
                     if (isPanelExpanded || isWindowFullScreen) {
                         collapsePanel()
                     }
