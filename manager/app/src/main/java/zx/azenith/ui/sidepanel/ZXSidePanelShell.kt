@@ -325,6 +325,7 @@ fun SidePanelRoot(
         if (isActuallyExpandedWindow && openProgress > 0.01f) {
             val horizPad = if (isCompactPortrait) 8.dp else 12.dp
             val availableWidthDp = (maxWidth - horizPad * 2).coerceAtLeast(280.dp)
+            val availableHeightDp = (maxHeight - 16.dp).coerceAtLeast(240.dp)
 
             Box(
                 modifier = Modifier
@@ -343,6 +344,7 @@ fun SidePanelRoot(
                     clockTime = clockTime,
                     isLeft = isLeft,
                     availableWidthDp = availableWidthDp,
+                    availableHeightDp = availableHeightDp,
                     isCompactPortrait = isCompactPortrait
                 )
             }
@@ -461,6 +463,7 @@ private fun SidepanelWorkspaceRow(
     clockTime: String,
     isLeft: Boolean,
     availableWidthDp: Dp,
+    availableHeightDp: Dp,
     isCompactPortrait: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -597,9 +600,15 @@ private fun SidepanelWorkspaceRow(
         if (state.editMode) 332.dp else 354.dp
     }
 
+    val targetHeight = if (isCompactPortrait) {
+        (availableHeightDp * 0.60f).coerceAtMost(520.dp).coerceAtLeast(360.dp.coerceAtMost(availableHeightDp))
+    } else {
+        (availableHeightDp * 0.86f).coerceAtMost(740.dp)
+    }
+
     Box(
         modifier = Modifier
-            .then(if (state.editMode) Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface) else Modifier.fillMaxHeight(if (isCompactPortrait) 0.90f else 0.86f).heightIn(max = if (isCompactPortrait) 820.dp else 740.dp))
+            .then(if (state.editMode) Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface) else Modifier.height(targetHeight))
             .onGloballyPositioned { coords ->
                 workspaceRootOrigin = coords.positionInRoot()
             }
