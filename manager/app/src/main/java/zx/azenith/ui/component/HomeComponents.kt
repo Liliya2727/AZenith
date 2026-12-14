@@ -42,6 +42,8 @@ import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -50,11 +52,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +76,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -105,6 +112,8 @@ import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import zx.azenith.R
+import zx.azenith.ui.gamespace.BentoShapes
+import zx.azenith.ui.gamespace.MorphBadge
 import zx.azenith.ui.gamespace.springPressBounce
 import zx.azenith.ui.util.MediaBannerProcessor
 import zx.azenith.ui.util.MediaBannerTransform
@@ -726,10 +735,13 @@ fun InfoTile(
     iconOverride: ImageVector? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     expandIconBox: Boolean = false,
+    bentoProfileValue: String? = null,
+    isManualMode: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val granted = grantedPalette()
 
     val cardBgColor = colorScheme.surfaceContainerLow
@@ -765,11 +777,34 @@ fun InfoTile(
 
     val pers = currentPersonalization()
     val cardShape = pers.widgetCorner(26.dp)
+    val useBento = bentoProfileValue != null
+    val interactionSource = remember { MutableInteractionSource() }
+    val isTouchPressed by interactionSource.collectIsPressedAsState()
+    var isFocused by remember { mutableStateOf(false) }
+    val isGamepadHolding = isFocused && onLongClick != null && GamepadShortcuts.isConfirmHolding
+    val bentoPress by animateFloatAsState(
+        targetValue = if (isTouchPressed || isGamepadHolding) 1f else 0f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "InfoTileBentoPress"
+    )
+
     Surface(
         modifier = modifier
+            .then(
+                if (useBento) {
+                    Modifier.graphicsLayer {
+                        val s = 1f - 0.04f * bentoPress
+                        scaleX = s
+                        scaleY = s
+                    }
+                } else if (onLongClick != null) {
+                    Modifier.springPressBounce(pressedScale = 0.96f)
+                } else {
+                    Modifier
+                }
+            )
             .clip(cardShape)
-            // Bento-style squish while the tile is held, matching gamespace tiles.
-            .then(if (onLongClick != null) Modifier.springPressBounce(pressedScale = 0.96f) else Modifier)
+            .onFocusChanged { isFocused = it.isFocused }
             .gamepadFocusOutline(
                 shape = cardShape,
                 onActivate = onClick,
@@ -779,9 +814,18 @@ fun InfoTile(
             )
             .then(
                 if (onLongClick != null) {
-                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
                 } else {
-                    Modifier.clickable { onClick() }
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = onClick
+                    )
                 }
             ),
         color = cardBgColor,
@@ -803,64 +847,109 @@ fun InfoTile(
                     .background(iconBoxBgColor),
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedContent(
-                    targetState = isLoading,
-                    transitionSpec = {
-                        fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
-                    },
-                    label = "TileIconLoadingAnim"
-                ) { loading ->
-                    if (loading) {
-                        ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
-                    } else {
+                if (useBento) {
+                    val (bentoShape, bentoIcon) = when (bentoProfileValue) {
+                        "1" -> BentoShapes.SoftBurst to Icons.Rounded.OfflineBolt
+                        "3" -> BentoShapes.Clover4 to Icons.Rounded.EnergySavingsLeaf
+                        else -> BentoShapes.Cookie9 to Icons.Rounded.Water
+                    }
+                    MorphBadge(
+                        shape = bentoShape,
+                        color = colorScheme.primary,
+                        size = 54.dp,
+                        pressedShape = BentoShapes.Sunny,
+                        engaged = { bentoPress },
+                        spin = 25f,
+                        spinTrigger = isManualMode
+                    ) {
                         AnimatedContent(
-                            targetState = iconOverride ?: icon,
+                            targetState = if (isLoading) null else bentoIcon,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(260)) +
-                                        scaleIn(initialScale = 0.7f, animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )))
-                                    .togetherWith(
-                                        fadeOut(animationSpec = tween(120)) +
-                                                scaleOut(targetScale = 1.25f, animationSpec = tween(120))
-                                    )
+                                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.4f))
+                                    .togetherWith(fadeOut(motion.defaultEffectsSpec()) + scaleOut(motion.defaultSpatialSpec(), targetScale = 0.4f))
                             },
-                            label = "TileIconSwap"
-                        ) { targetIcon ->
-                            Icon(
-                                imageVector = targetIcon,
-                                contentDescription = null,
-                                tint = iconColor,
-                                modifier = Modifier.size(36.dp)
-                            )
+                            label = "TileBentoBadgeContent"
+                        ) { glyph ->
+                            if (glyph == null) {
+                                LoadingIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    color = colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = glyph,
+                                    contentDescription = null,
+                                    tint = colorScheme.onPrimary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = isLoading,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(120))
+                        },
+                        label = "TileIconLoadingAnim"
+                    ) { loading ->
+                        if (loading) {
+                            ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
+                        } else {
+                            AnimatedContent(
+                                targetState = iconOverride ?: icon,
+                                transitionSpec = {
+                                    (fadeIn(animationSpec = tween(260)) +
+                                            scaleIn(initialScale = 0.7f, animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )))
+                                        .togetherWith(
+                                            fadeOut(animationSpec = tween(120)) +
+                                                    scaleOut(targetScale = 1.25f, animationSpec = tween(120))
+                                        )
+                                },
+                                label = "TileIconSwap"
+                            ) { targetIcon ->
+                                Icon(
+                                    imageVector = targetIcon,
+                                    contentDescription = null,
+                                    tint = iconColor,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                if (showArrow) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showArrow,
+                    enter = fadeIn(motion.defaultEffectsSpec()),
+                    exit = fadeOut(motion.defaultEffectsSpec()),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight, 
+                        imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(20.dp), 
+                            .size(20.dp)
+                            .graphicsLayer { translationX = bentoPress * 4.dp.toPx() },
                         tint = iconColor.copy(alpha = 0.6f)
                     )
                 }
 
-                // Hold affordance: a small touch glyph opposite the arrow corner
-                // marks this tile as long-pressable (touch hold / held Cross).
-                if (onLongClick != null) {
+                // Fallback hold affordance when no mode pill is rendered.
+                if (onLongClick != null && isManualMode == null) {
                     Icon(
                         imageVector = Icons.Rounded.TouchApp,
                         contentDescription = null,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
-                            .size(18.dp),
-                        tint = iconColor.copy(alpha = 0.6f)
+                            .size(16.dp),
+                        tint = iconColor.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -887,8 +976,74 @@ fun InfoTile(
                     overflow = TextOverflow.Ellipsis
                 )
 
+                if (isManualMode != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HomeModePill(
+                        isManualMode = isManualMode,
+                        showHoldHint = onLongClick != null
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun HomeModePill(
+    isManualMode: Boolean,
+    showHoldHint: Boolean
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val fill by animateColorAsState(
+        targetValue = if (isManualMode) scheme.primary else scheme.primaryContainer,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "HomeModePillFill"
+    )
+    val ink by animateColorAsState(
+        targetValue = if (isManualMode) scheme.onPrimary else scheme.onPrimaryContainer,
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "HomeModePillInk"
+    )
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(fill)
+            .animateContentSize(motion.defaultSpatialSpec())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = if (isManualMode) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(13.dp)
+        )
+        AnimatedContent(
+            targetState = isManualMode,
+            transitionSpec = {
+                (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
+            },
+            label = "HomeModePillLabel"
+        ) { manual ->
+            Text(
+                text = if (manual) stringResource(R.string.gamespace_mode_manual) else stringResource(R.string.str_auto_mode),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (showHoldHint) {
+            Icon(
+                imageVector = Icons.Rounded.TouchApp,
+                contentDescription = null,
+                tint = ink.copy(alpha = 0.5f),
+                modifier = Modifier.size(12.dp)
+            )
         }
     }
 }

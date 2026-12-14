@@ -298,6 +298,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         isLoading = uiState.isProfileApplying,
                                         horizontalNav = HorizontalNav.PASS_BOTH,
                                         expandIconBox = true,
+                                        bentoProfileValue = uiState.currentProfileValue,
+                                        isManualMode = uiState.autoMode == "0",
                                         onLongClick = {
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                             viewModel.toggleAutoMode()
@@ -428,6 +430,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     showArrow = uiState.autoMode == "0",
                                     isLoading = uiState.isProfileApplying,
                                     horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    bentoProfileValue = uiState.currentProfileValue,
+                                    isManualMode = uiState.autoMode == "0",
                                     onLongClick = {
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                         viewModel.toggleAutoMode()
