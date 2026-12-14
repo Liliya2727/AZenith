@@ -120,6 +120,72 @@ fn ensure_file_bytes(path: &str, expected: &[u8], mode: u32) -> std::io::Result<
     Ok(())
 }
 
+fn load_android_runtime_env() -> Vec<(String, String)> {
+    const KEEP_KEYS: &[&str] = &[
+        "ANDROID_ROOT",
+        "ANDROID_ASSETS",
+        "ANDROID_DATA",
+        "ANDROID_STORAGE",
+        "ANDROID_ART_ROOT",
+        "ANDROID_I18N_ROOT",
+        "ANDROID_TZDATA_ROOT",
+        "EXTERNAL_STORAGE",
+        "DOWNLOAD_CACHE",
+        "BOOTCLASSPATH",
+        "DEX2OATBOOTCLASSPATH",
+    ];
+
+    // archdaemon starts from a minimal init/service.sh environment (PATH only).
+    // Inherit ART's BOOTCLASSPATH and ANDROID_* variables from system_server/zygote
+    // so app_process64/32 initializes the VM cleanly.
+    if let Ok(rd) = fs::read_dir("/proc") {
+        for entry in rd.flatten() {
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+                continue;
+            };
+            let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) else {
+                continue;
+            };
+            let first = cmdline.split(|&b| b == 0).next().unwrap_or(&[]);
+            if first != b"system_server" && first != b"zygote64" && first != b"zygote" {
+                continue;
+            }
+            if let Ok(raw_env) = fs::read(format!("/proc/{pid}/environ")) {
+                let mut vars = Vec::new();
+                for kv in raw_env.split(|&b| b == 0) {
+                    if let Some(eq) = kv.iter().position(|&b| b == b'=') {
+                        let k = String::from_utf8_lossy(&kv[..eq]);
+                        if KEEP_KEYS.contains(&k.as_ref()) {
+                            let v = String::from_utf8_lossy(&kv[eq + 1..]);
+                            vars.push((k.into_owned(), v.into_owned()));
+                        }
+                    }
+                }
+                if vars.iter().any(|(k, _)| k == "BOOTCLASSPATH") {
+                    return vars;
+                }
+            }
+        }
+    }
+
+    // Fallback: parse /init.environ.rc
+    let mut vars = Vec::new();
+    if let Ok(rc) = fs::read_to_string("/init.environ.rc") {
+        for line in rc.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("export ") {
+                let mut it = rest.split_whitespace();
+                if let (Some(k), Some(v)) = (it.next(), it.next()) {
+                    if KEEP_KEYS.contains(&k) {
+                        vars.push((k.to_string(), v.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    vars
+}
+
 fn ensure_runtime_assets() -> std::io::Result<()> {
     fs::create_dir_all(RUNTIME_DIR)?;
     chmod_path(RUNTIME_DIR, 0o755);
@@ -236,6 +302,9 @@ fn start_locked(
     };
 
     let mut cmd = Command::new(APP_PROCESS_BIN);
+    for (k, v) in load_android_runtime_env() {
+        cmd.env(k, v);
+    }
     cmd.arg("/system/bin")
         .arg("zx.azenith.screenrec.ScreenRecMain")
         .arg(RUNTIME_SO)
@@ -337,7 +406,7 @@ pub fn tick() {
 
     if let Some(status) = exited_status {
         let sess = mgr.active.take().unwrap();
-        if status.success() {
+        if status.success() && Path::new(&sess.out_path).exists() {
             crate::log_info!("screenrec", "process exited cleanly pid={}", sess.pid);
             write_state(&format!("saved {}", sess.out_path));
         } else {
@@ -345,7 +414,7 @@ pub fn tick() {
                 .ok()
                 .and_then(|s| s.lines().last().map(|l| l.trim().to_string()))
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("exit {status}"));
+                .unwrap_or_else(|| format!("exit {status} (no output)"));
             crate::log_warn!("screenrec", "process died pid={} hint={}", sess.pid, hint);
             write_state(&format!("error {hint}"));
         }
