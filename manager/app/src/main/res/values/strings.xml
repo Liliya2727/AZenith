@@ -254,6 +254,7 @@
     <string name="gamespace_spec_patch">Security Patch</string>
     <string name="gamespace_mode_manual">Manual</string>
     <string name="hold_hint">Hold</string>
+    <string name="hold_to_switch_mode">Hold to switch Mode</string>
     <string name="gamespace_app_settings">App Settings</string>
     <string name="gamespace_library_close">Close library</string>
     <string name="gamespace_library_loading">Loading apps…</string>
