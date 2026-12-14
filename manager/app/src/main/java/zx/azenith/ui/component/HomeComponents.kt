@@ -786,18 +786,6 @@ fun InfoTile(
         label = "InfoTileBentoPress"
     )
 
-    // Brief "Hold" expansion inside the A/M pill when the user taps the tile in Auto mode.
-    var showHoldTip by remember { mutableStateOf(false) }
-    LaunchedEffect(showHoldTip) {
-        if (showHoldTip) {
-            delay(1400L)
-            showHoldTip = false
-        }
-    }
-    LaunchedEffect(isManualMode) {
-        if (isManualMode == true) showHoldTip = false
-    }
-
     // Thin progress bar along the bottom edge of the icon box while holding.
     val holdProgress = remember { Animatable(0f) }
     val isHoldingNow = (isTouchPressed || isGamepadHolding) && onLongClick != null
@@ -811,13 +799,6 @@ fun InfoTile(
         } else {
             holdProgress.animateTo(0f, animationSpec = tween(durationMillis = 140))
         }
-    }
-
-    val effectiveClick: () -> Unit = {
-        if (isManualMode == false && onLongClick != null) {
-            showHoldTip = true
-        }
-        onClick()
     }
 
     Surface(
@@ -839,7 +820,7 @@ fun InfoTile(
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadFocusOutline(
                 shape = cardShape,
-                onActivate = effectiveClick,
+                onActivate = onClick,
                 onHoldActivate = onLongClick,
                 register = true,
                 horizontalNav = horizontalNav
@@ -849,14 +830,14 @@ fun InfoTile(
                     Modifier.combinedClickable(
                         interactionSource = interactionSource,
                         indication = ripple(),
-                        onClick = effectiveClick,
+                        onClick = onClick,
                         onLongClick = onLongClick
                     )
                 } else {
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = ripple(),
-                        onClick = effectiveClick
+                        onClick = onClick
                     )
                 }
             ),
@@ -954,44 +935,30 @@ fun InfoTile(
                     }
                 }
 
+                if (isManualMode != null) {
+                    HomeModeTag(
+                        isManualMode = isManualMode,
+                        tint = iconColor.copy(alpha = 0.78f),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(8.dp)
+                    )
+                }
+
+                // Strip-3 indicator at bottom-end when Manual mode can open the profile dialog.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showArrow,
+                    visible = isManualMode == true,
                     enter = fadeIn(motion.defaultEffectsSpec()),
                     exit = fadeOut(motion.defaultEffectsSpec()),
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.BottomEnd)
                         .padding(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = Icons.Rounded.Menu,
                         contentDescription = null,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer { translationX = bentoPress * 4.dp.toPx() },
+                        modifier = Modifier.size(16.dp),
                         tint = iconColor.copy(alpha = 0.6f)
-                    )
-                }
-
-                if (isManualMode != null) {
-                    HomeModePill(
-                        isManualMode = isManualMode,
-                        showHoldTip = showHoldTip,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(7.dp)
-                    )
-                }
-
-                // Subtle hold affordance at the opposite bottom corner.
-                if (onLongClick != null) {
-                    Icon(
-                        imageVector = Icons.Rounded.TouchApp,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .align(if (isManualMode != null) Alignment.BottomEnd else Alignment.TopStart)
-                            .padding(8.dp)
-                            .size(if (isManualMode != null) 12.dp else 16.dp),
-                        tint = iconColor.copy(alpha = if (isManualMode != null) 0.42f else 0.5f)
                     )
                 }
 
@@ -1035,55 +1002,35 @@ fun InfoTile(
 }
 
 @Composable
-private fun HomeModePill(
+private fun HomeModeTag(
     isManualMode: Boolean,
-    showHoldTip: Boolean,
+    tint: Color,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val fill by animateColorAsState(
-        targetValue = if (isManualMode || showHoldTip) scheme.primary else scheme.onPrimaryContainer.copy(alpha = 0.14f),
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "HomeModePillFill"
-    )
-    val ink by animateColorAsState(
-        targetValue = if (isManualMode || showHoldTip) scheme.onPrimary else scheme.onPrimaryContainer,
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "HomeModePillInk"
-    )
-    val labelText = when {
-        showHoldTip -> stringResource(R.string.hold_hint)
-        isManualMode -> "M"
-        else -> "A"
-    }
     Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(fill)
-            .animateContentSize(motion.defaultSpatialSpec())
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(
             imageVector = if (isManualMode) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
             contentDescription = null,
-            tint = ink,
-            modifier = Modifier.size(11.dp)
+            tint = tint,
+            modifier = Modifier.size(12.dp)
         )
         AnimatedContent(
-            targetState = labelText,
+            targetState = if (isManualMode) "M" else "A",
             transitionSpec = {
                 (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(motion.defaultEffectsSpec()))
                     .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(motion.defaultEffectsSpec()))
             },
-            label = "HomeModePillLabel"
+            label = "HomeModeTagLabel"
         ) { text ->
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = ink,
+                color = tint,
                 maxLines = 1
             )
         }

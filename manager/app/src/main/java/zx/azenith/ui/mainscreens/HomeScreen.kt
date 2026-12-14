@@ -294,7 +294,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         label = stringResource(R.string.current_profile),
                                         value = stringResource(uiState.currentProfileRes),
                                         highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                        showArrow = uiState.autoMode == "0",
                                         isLoading = uiState.isProfileApplying,
                                         horizontalNav = HorizontalNav.PASS_BOTH,
                                         expandIconBox = true,
@@ -304,7 +303,18 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                             viewModel.toggleAutoMode()
                                         }
-                                    ) { if (uiState.autoMode == "0") showProfileDialog = true }
+                                    ) {
+                                        if (uiState.autoMode == "0") {
+                                            showProfileDialog = true
+                                        } else {
+                                            coroutineScope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(
+                                                    context.getString(R.string.hold_to_switch_mode)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 InfoTile(
@@ -427,7 +437,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     label = stringResource(R.string.current_profile),
                                     value = stringResource(uiState.currentProfileRes),
                                     highlight = (uiState.currentProfileRes != R.string.status_initializing),
-                                    showArrow = uiState.autoMode == "0",
                                     isLoading = uiState.isProfileApplying,
                                     horizontalNav = HorizontalNav.BLOCK_LEFT,
                                     bentoProfileValue = uiState.currentProfileValue,
@@ -436,7 +445,18 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                         viewModel.toggleAutoMode()
                                     }
-                                ) { if (uiState.autoMode == "0") showProfileDialog = true }
+                                ) {
+                                    if (uiState.autoMode == "0") {
+                                        showProfileDialog = true
+                                    } else {
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(R.string.hold_to_switch_mode)
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             InfoTile(
