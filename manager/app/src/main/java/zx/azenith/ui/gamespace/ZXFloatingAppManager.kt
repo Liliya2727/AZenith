@@ -47,8 +47,13 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -169,6 +174,7 @@ class ZXFloatingAppSession(
     var hasLaunchedApp = false
     var lastActiveTimestampMs by mutableLongStateOf(System.currentTimeMillis())
     var isClosing: Boolean = false
+    var isAnimatedVisible by mutableStateOf(true)
 
     // The app declared a landscape-only orientation in its manifest, so its virtual display is
     // created landscape and the portrait lock is skipped for it.
@@ -418,10 +424,24 @@ class ZXFloatingAppManager(
 
         isStackExpanded = false
         rootClient?.hideIme(session.virtualDisplayId)
-        session.sizeState = FloatingSizeState.MINIMIZED
-        session.lastActiveTimestampMs = System.currentTimeMillis()
-        updateSessionWindowLayout(session)
-        syncMinimizedStackWindow()
+        val wasVisible = session.sizeState != FloatingSizeState.MINIMIZED
+        session.isAnimatedVisible = false
+        val commitMinimize = {
+            if (!session.isClosing && sessions.contains(session)) {
+                session.sizeState = FloatingSizeState.MINIMIZED
+                session.lastActiveTimestampMs = System.currentTimeMillis()
+                updateSessionWindowLayout(session)
+                syncMinimizedStackWindow()
+            }
+        }
+        if (wasVisible) {
+            scope.launch(Dispatchers.Main) {
+                delay(145L)
+                commitMinimize()
+            }
+        } else {
+            commitMinimize()
+        }
     }
 
     fun restoreSessionFromIcon(
@@ -452,6 +472,7 @@ class ZXFloatingAppManager(
             computeDimensionsForState(targetSize, landscape = session.prefersLandscape)
         }
         session.sizeState = targetSize
+        session.isAnimatedVisible = true
         session.widthPx = targetW
         session.heightPx = targetH
         session.windowX = session.windowX.coerceIn(8, (dm.widthPixels - targetW - 8).coerceAtLeast(8))
@@ -488,19 +509,35 @@ class ZXFloatingAppManager(
     }
 
     fun closeSession(session: ZXFloatingAppSession) {
+        if (session.isClosing) return
         session.isClosing = true
+        val wasVisible = session.sizeState != FloatingSizeState.MINIMIZED && session.hostView != null
+        session.isAnimatedVisible = false
         orientationWatchJobs.remove(session.sessionId)?.cancel()
-        sessions.remove(session)
-        releaseSessionDisplay(session)
-        session.hostView?.let { view ->
-            runCatching { windowManager.removeView(view) }
+        rootClient?.hideIme(session.virtualDisplayId)
+
+        val finishClose = {
+            sessions.remove(session)
+            releaseSessionDisplay(session)
+            session.hostView?.let { view ->
+                runCatching { windowManager.removeView(view) }
+            }
+            session.hostView = null
+            session.layoutParams = null
+            if (sessions.count { it.sizeState == FloatingSizeState.MINIMIZED } <= 1) {
+                isStackExpanded = false
+            }
+            syncMinimizedStackWindow()
         }
-        session.hostView = null
-        session.layoutParams = null
-        if (sessions.count { it.sizeState == FloatingSizeState.MINIMIZED } <= 1) {
-            isStackExpanded = false
+
+        if (wasVisible) {
+            scope.launch(Dispatchers.Main) {
+                delay(145L)
+                finishClose()
+            }
+        } else {
+            finishClose()
         }
-        syncMinimizedStackWindow()
     }
 
     fun destroyAllSessions() {
@@ -1688,6 +1725,10 @@ class ZXFloatingAppManager(
     }
 }
 
+private object FixedFloatingMotionScale : MotionDurationScale {
+    override val scaleFactor: Float = 1f
+}
+
 @SuppressLint("ClickableViewAccessibility")
 @Composable
 private fun FloatingAppWindowContent(
@@ -1714,10 +1755,30 @@ private fun FloatingAppWindowContent(
         targetValue = if (isPendingIcon) 2.5.dp else 2.dp,
         label = "floatingBorderThickness"
     )
+    val isShown = session.isAnimatedVisible && session.sizeState != FloatingSizeState.MINIMIZED
+    val windowProgress = remember { Animatable(0f) }
+    LaunchedEffect(isShown) {
+        withContext(FixedFloatingMotionScale) {
+            windowProgress.animateTo(
+                targetValue = if (isShown) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (isShown) 180 else 140,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        }
+    }
+    val animP = windowProgress.value
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val s = 0.88f + 0.12f * animP
+                scaleX = s
+                scaleY = s
+                alpha = animP
+            }
             .clip(RoundedCornerShape(cornerRadius))
             .background(scheme.surfaceContainerLowest)
             .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
