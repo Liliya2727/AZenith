@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
@@ -822,25 +823,40 @@ private fun MorphedProfileTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                AnimatedContent(
-                    targetState = profile,
-                    transitionSpec = {
-                        (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(effects))
-                            .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(effects))
-                    },
-                    label = "MorphedProfileName"
-                ) { name ->
-                    Text(
-                        text = name,
-                        style = if (p < 0.4f) {
-                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        } else {
-                            MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = profile,
+                        modifier = Modifier.weight(1f, fill = false),
+                        transitionSpec = {
+                            (slideInVertically(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(effects))
+                                .togetherWith(slideOutVertically(motion.defaultSpatialSpec()) { -it / 2 } + fadeOut(effects))
                         },
-                        color = scheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        label = "MorphedProfileName"
+                    ) { name ->
+                        Text(
+                            text = name,
+                            style = if (p < 0.4f) {
+                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            } else {
+                                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            },
+                            color = scheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (p < 0.35f) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                alpha = (1f - p * 2.8f).coerceIn(0f, 1f)
+                            }
+                        ) {
+                            CompactModeChip(isManualMode = isManualMode)
+                        }
+                    }
                 }
 
                 if (p > 0.15f) {
@@ -861,21 +877,15 @@ private fun MorphedProfileTile(
                 }
             }
 
-            if (p < 0.35f) {
-                val compactAlpha = (1f - p * 2.8f).coerceIn(0f, 1f)
-                Row(
-                    modifier = Modifier.graphicsLayer { alpha = compactAlpha },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    CompactModeChip(isManualMode = isManualMode)
-                    if (isManualMode) {
-                        NudgeChevron(
-                            engaged = engaged,
-                            tint = scheme.onPrimaryContainer.copy(alpha = 0.75f)
-                        )
-                    }
-                }
+            if (p < 0.35f && isManualMode) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = null,
+                    tint = scheme.onPrimaryContainer.copy(alpha = (1f - p * 2.8f).coerceIn(0f, 0.75f)),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { translationX = engaged() * 4.dp.toPx() }
+                )
             }
         }
     }
