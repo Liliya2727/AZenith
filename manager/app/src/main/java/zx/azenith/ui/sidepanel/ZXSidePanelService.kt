@@ -1284,6 +1284,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             y = initHudY
             alpha = (panelState.liveMonitor.opacity / 100f).coerceIn(0.2f, 1f)
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
         hudLayoutParams = hudParams
         val hudComposeView = ComposeView(this).apply {
@@ -1311,6 +1312,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             private var startRawY = 0f
             private var origX = 0
             private var origY = 0
+            private var isDraggingHud = false
 
             init {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -1326,7 +1328,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
 
             private fun syncWindowSizeAndPosition(w: Int, h: Int) {
-                if (!isAttachedToWindow || w <= 0 || h <= 0) return
+                if (!isAttachedToWindow || isDraggingHud || w <= 0 || h <= 0) return
                 val bounds = getScreenBounds()
                 val targetW = w.coerceIn(1, bounds.width())
                 val targetH = h.coerceIn(1, bounds.height())
@@ -1387,6 +1389,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         startRawY = ev.rawY
                         origX = hudParams.x
                         origY = hudParams.y
+                        isDraggingHud = true
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -1405,6 +1408,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        isDraggingHud = false
                         if (isAttachedToWindow) {
                             runCatching { wm.updateViewLayout(this, hudParams) }
                         }
@@ -1475,6 +1479,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             x = (recInitBounds.width() - (136 * recDensity).roundToInt()).coerceAtLeast(16)
             y = (28 * recDensity).roundToInt()
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
         screenRecIndicatorParams = recParams
 
