@@ -82,7 +82,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isBannerEnabled = context.isBannerImageEnabled()) }
         
         observeRootUtils()
+        observeAutoModeBus()
         fetchInitialSystemData()
+    }
+
+    private fun observeAutoModeBus() {
+        viewModelScope.launch {
+            AutoModeBus.changes.collect { state ->
+                _uiState.update { it.copy(autoMode = state) }
+            }
+        }
     }
 
     private fun observeRootUtils() {

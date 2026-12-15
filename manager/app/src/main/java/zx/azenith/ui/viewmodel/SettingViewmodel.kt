@@ -51,6 +51,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     init {
         loadProps()
+        observeAutoModeBus()
+    }
+
+    private fun observeAutoModeBus() {
+        viewModelScope.launch {
+            AutoModeBus.changes.collect { state ->
+                // state "1" = auto mode active, "0" = manual. The toggle is
+                // "Disable Auto Mode", so it is checked when auto is off.
+                val disableAuto = state != "1"
+                _uiState.value = _uiState.value.copy(autoMode = disableAuto)
+            }
+        }
     }
 
     private fun loadProps() {
