@@ -130,6 +130,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1086,31 +1087,39 @@ fun NetworkClockWidget(
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
+                    val pingContentColor = when {
+                        state.pingMs < 50 -> scheme.onPrimary
+                        state.pingMs < 100 -> Color.Black
+                        else -> scheme.onError
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = clockText,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Surface(
                             shape = CircleShape,
-                            color = pingColor.copy(alpha = 0.22f),
-                            modifier = Modifier.padding(start = 2.dp)
+                            color = pingColor.copy(alpha = 0.85f)
                         ) {
                             Text(
                                 text = "${state.pingMs} ms",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = pingColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = pingContentColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
                     Text(
                         text = "$networkLabel • Battery ${state.batteryLevel}%",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
