@@ -381,14 +381,24 @@ fun M3WidgetCard(
     cornerRadius: Dp = 20.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(cornerRadius)
     Surface(
-        shape = RoundedCornerShape(cornerRadius),
+        shape = shape,
         color = scheme.surfaceContainerHigh,
         contentColor = scheme.onSurface,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(shape)
+                        .clickable(onClick = onClick)
+                } else Modifier
+            )
     ) {
         Column(
             modifier = Modifier

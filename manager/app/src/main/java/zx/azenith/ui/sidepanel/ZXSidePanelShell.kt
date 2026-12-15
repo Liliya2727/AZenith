@@ -618,9 +618,9 @@ private fun SidepanelWorkspaceRow(
     }
 
     val targetHeight = if (isCompactPortrait) {
-        (availableHeightDp * 0.60f).coerceAtMost(520.dp).coerceAtLeast(360.dp.coerceAtMost(availableHeightDp))
+        (availableHeightDp * 0.66f).coerceAtMost(560.dp).coerceAtLeast(380.dp.coerceAtMost(availableHeightDp))
     } else {
-        (availableHeightDp * 0.86f).coerceAtMost(740.dp)
+        (availableHeightDp * 0.92f).coerceAtMost(780.dp)
     }
 
     Box(

@@ -199,6 +199,13 @@ internal fun FpsMeterWidget(
     }
     val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
     val lastTap = if (isRecording) "Stop recording" else "Start recording"
+    val triggerFpsRecord: () -> Unit = {
+        if (!state.recordGameActive && !isRecording) {
+            state.showToast("No active game")
+        } else {
+            state.onToggleRecord?.invoke()
+        }
+    }
 
     val inner: @Composable () -> Unit = {
         Column(
@@ -274,18 +281,9 @@ internal fun FpsMeterWidget(
                     val isDisabled = !state.recordGameActive && !isRecording
                     val badgeBg = if (isRecording) recAccent.copy(alpha = 0.16f) else scheme.primaryContainer
                     val badgeFg = if (isRecording) recAccent else scheme.onPrimaryContainer
-                    val triggerFpsRecord: () -> Unit = {
-                        if (!state.recordGameActive && !isRecording) {
-                            state.showToast("No active game")
-                        } else {
-                            state.onToggleRecord?.invoke()
-                        }
-                    }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = triggerFpsRecord),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -422,7 +420,9 @@ internal fun FpsMeterWidget(
     if (isMerged) {
         inner()
     } else {
-        M3WidgetCard {
+        M3WidgetCard(
+            onClick = if (!finished) triggerFpsRecord else null
+        ) {
             inner()
         }
     }

@@ -142,17 +142,17 @@ fun ScreenRecordWidget(
     }
 
     val resLabel = when (state.screenRecResolution) {
-        "1080p" -> "1080p"
+        "1080p" -> "1080"
         "native" -> "Native"
-        else -> "720p"
+        else -> "720"
     }
-    val specText = "$resLabel • ${state.screenRecFps} FPS • ${state.screenRecBitrateMbps} Mbps"
+    val specText = "$resLabel@${state.screenRecFps} ${state.screenRecBitrateMbps}Mbps"
 
-    M3WidgetCard {
+    M3WidgetCard(
+        onClick = { state.openSubscreen("screenRecord") }
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { state.toggleScreenRecord() },
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
