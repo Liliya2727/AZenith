@@ -141,8 +141,7 @@ class ZXSidePanelStateHolder {
             add("speedometers")
             add("profileSwitch")
             if (isScreenRecordSupported) add("screenRecord")
-            add("brightnessSlider")
-            add("volumeSlider")
+            add("sliders")
         }
 
         val DEFAULT_LIBRARY_WIDGETS = listOf(
@@ -405,18 +404,11 @@ class ZXSidePanelStateHolder {
             icon = "videocam",
             category = "overview"
         ),
-        "brightnessSlider" to SidePanelWidgetMeta(
-            id = "brightnessSlider",
-            title = "Brightness slider",
-            subtitle = "Quick screen brightness control",
-            icon = "light_mode",
-            category = "overview"
-        ),
-        "volumeSlider" to SidePanelWidgetMeta(
-            id = "volumeSlider",
-            title = "Volume slider",
-            subtitle = "Game audio level & mute toggle",
-            icon = "volume_up",
+        "sliders" to SidePanelWidgetMeta(
+            id = "sliders",
+            title = "Brightness & Volume",
+            subtitle = "Screen brightness and game audio sliders",
+            icon = "tune",
             category = "overview"
         ),
         "quickTools" to SidePanelWidgetMeta(

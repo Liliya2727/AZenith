@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -144,8 +145,7 @@ fun SidePanelWidgetContent(
         "speedometers" -> SpeedometersWidget(state, isMerged, span, overrideTier)
         "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span, overrideTier)
         "screenRecord" -> ScreenRecordWidget(state, span, overrideTier)
-        "brightnessSlider" -> BrightnessSliderWidget(state, isMerged, span, overrideTier)
-        "volumeSlider" -> VolumeSliderWidget(state, isMerged, span, overrideTier)
+        "sliders" -> BrightnessVolumeSliderWidget(state, span, overrideTier)
         "quickTools" -> QuickToolsWidget(state, span, overrideTier)
         "antiInterference" -> AntiInterferenceWidget(state, span, overrideTier)
         "liveMonitor" -> LiveMonitorWidget(state, span, overrideTier)
@@ -354,6 +354,120 @@ private fun ProfileSegmentedWidget(
             contentPadding = PaddingValues(10.dp)
         ) {
             inner()
+        }
+    }
+}
+
+@Composable
+private fun BrightnessVolumeSliderWidget(
+    state: ZXSidePanelStateHolder,
+    span: Int = 3,
+    overrideTier: Int? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    if (span == 1) {
+        val brightnessPercent = state.brightness.coerceIn(5, 100)
+        val brightnessIcon = when {
+            brightnessPercent < 33 -> Icons.Rounded.BrightnessLow
+            brightnessPercent < 66 -> Icons.Rounded.BrightnessMedium
+            else -> Icons.Rounded.BrightnessHigh
+        }
+        val volumePercent = if (state.muted) 0 else state.volume.coerceIn(0, 100)
+        val volumeIcon = when {
+            state.muted || volumePercent <= 1 -> Icons.AutoMirrored.Rounded.VolumeMute
+            volumePercent < 50 -> Icons.AutoMirrored.Rounded.VolumeDown
+            else -> Icons.AutoMirrored.Rounded.VolumeUp
+        }
+        M3WidgetCard(
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val next = when {
+                                state.brightness < 40 -> 60
+                                state.brightness < 80 -> 100
+                                else -> 25
+                            }
+                            state.updateHorizontalBrightness(next)
+                            state.commitHorizontalBrightness(next)
+                        }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = brightnessIcon,
+                        contentDescription = null,
+                        tint = scheme.tertiary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "$brightnessPercent%",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.tertiary
+                    )
+                }
+                HorizontalDivider(
+                    color = scheme.outlineVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { state.toggleMuteAudio() }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = volumeIcon,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (state.muted) "Mute" else "$volumePercent%",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.primary
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    M3WidgetCard(
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BrightnessSliderWidget(
+                state = state,
+                isMerged = true,
+                span = span,
+                overrideTier = overrideTier
+            )
+            HorizontalDivider(
+                color = scheme.outlineVariant.copy(alpha = 0.25f),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            VolumeSliderWidget(
+                state = state,
+                isMerged = true,
+                span = span,
+                overrideTier = overrideTier
+            )
         }
     }
 }
