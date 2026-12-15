@@ -1597,7 +1597,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             screenRecObserverJob?.cancel()
             screenRecObserverJob = serviceScope.launch {
                 snapshotFlow {
-                    panelState.screenRecFloatingIndicator &&
+                    !panelState.editMode &&
+                        panelState.screenRecFloatingIndicator &&
                         (panelState.isScreenRecording || panelState.screenRecSavedFeedback)
                 }.collect { active ->
                     withContext(Dispatchers.Main) {

@@ -74,6 +74,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
@@ -242,12 +244,12 @@ fun SidePanelRoot(
     var clockTime by remember { mutableStateOf("04:05") }
 
     // Sync single floating HUD and crosshair window visibilities regardless of sidepanel expand/collapse state
-    LaunchedEffect(isHandleVisible, state.floatingHudVisible) {
-        onHudVisibilityChanged(isHandleVisible && state.floatingHudVisible)
+    LaunchedEffect(isHandleVisible, state.floatingHudVisible, state.editMode) {
+        onHudVisibilityChanged(isHandleVisible && state.floatingHudVisible && !state.editMode)
     }
 
-    LaunchedEffect(isHandleVisible, state.crosshair.enabled) {
-        onCrosshairVisibilityChanged(isHandleVisible && state.crosshair.enabled)
+    LaunchedEffect(isHandleVisible, state.crosshair.enabled, state.editMode) {
+        onCrosshairVisibilityChanged(isHandleVisible && state.crosshair.enabled && !state.editMode)
     }
 
     // Clock update (telemetry is driven by ZXSidePanelService.startRealTelemetryMonitor)
@@ -765,123 +767,134 @@ private fun SidepanelWorkspaceRow(
             libraryAddBtnBoundsMap[wId] = addBtnRect
         }
 
-        if (state.editMode) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = scheme.surfaceContainerLowest.copy(alpha = 0.98f),
-                shadowElevation = 24.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 18.dp)
+        AnimatedContent(
+            targetState = state.editMode,
+            transitionSpec = {
+                (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                    (fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
+            },
+            label = "EditModeWorkspaceTransition"
+        ) { inEditMode ->
+            if (inEditMode) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = scheme.surfaceContainerLowest.copy(alpha = 0.98f),
+                    shadowElevation = 24.dp
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 18.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "Configure widgets",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = scheme.onSurface
-                            )
-                            Text(
-                                text = "Drag to reorder placed widgets or add from library",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant
-                            )
-                        }
-                        Button(
-                            onClick = { state.toggleEditMode(false) },
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.primary,
-                                contentColor = scheme.onPrimary
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("check"),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                            Column {
+                                Text(
+                                    text = "Configure widgets",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = scheme.onSurface
+                                )
+                                Text(
+                                    text = "Drag to reorder placed widgets or add from library",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = { state.toggleEditMode(false) },
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.primary,
+                                    contentColor = scheme.onPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get("check"),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Done", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            MainSidepanelContent(
+                                state = state,
+                                clockTime = clockTime,
+                                panelWidth = availableWidthDp * 0.55f,
+                                dashboardBlocks = dashboardBlocks,
+                                feedListState = feedListState,
+                                onFeedBoundsChanged = { mainFeedRootBounds = it },
+                                onReportActiveCardBounds = reportActiveCardBounds,
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .fillMaxHeight()
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Done", style = MaterialTheme.typography.labelLarge)
+                            RightWidgetDrawer(
+                                state = state,
+                                drawerWidth = availableWidthDp * 0.45f,
+                                onDrawerBoundsChanged = { rightDrawerRootBounds = it },
+                                onReportLibraryCardBounds = reportLibraryCardBounds,
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .fillMaxHeight()
+                            )
                         }
                     }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isLeft) {
+                        DetachedLeftRail(
+                            state = state,
+                            railWidth = railWidth,
+                            onDestinationSelected = onSelectDestination
+                        )
+
                         MainSidepanelContent(
                             state = state,
                             clockTime = clockTime,
-                            panelWidth = availableWidthDp * 0.55f,
+                            panelWidth = targetMainWidth,
                             dashboardBlocks = dashboardBlocks,
                             feedListState = feedListState,
                             onFeedBoundsChanged = { mainFeedRootBounds = it },
                             onReportActiveCardBounds = reportActiveCardBounds,
-                            modifier = Modifier
-                                .weight(1.15f)
-                                .fillMaxHeight()
+                            modifier = Modifier.fillMaxHeight()
                         )
-                        RightWidgetDrawer(
+                    } else {
+                        MainSidepanelContent(
                             state = state,
-                            drawerWidth = availableWidthDp * 0.45f,
-                            onDrawerBoundsChanged = { rightDrawerRootBounds = it },
-                            onReportLibraryCardBounds = reportLibraryCardBounds,
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .fillMaxHeight()
+                            clockTime = clockTime,
+                            panelWidth = targetMainWidth,
+                            dashboardBlocks = dashboardBlocks,
+                            feedListState = feedListState,
+                            onFeedBoundsChanged = { mainFeedRootBounds = it },
+                            onReportActiveCardBounds = reportActiveCardBounds,
+                            modifier = Modifier.fillMaxHeight()
+                        )
+
+                        DetachedLeftRail(
+                            state = state,
+                            railWidth = railWidth,
+                            onDestinationSelected = onSelectDestination
                         )
                     }
                 }
-            }
-        } else Row(
-            modifier = Modifier.fillMaxHeight(),
-            horizontalArrangement = Arrangement.spacedBy(rowSpacing),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isLeft) {
-                DetachedLeftRail(
-                    state = state,
-                    railWidth = railWidth,
-                    onDestinationSelected = onSelectDestination
-                )
-
-                MainSidepanelContent(
-                    state = state,
-                    clockTime = clockTime,
-                    panelWidth = targetMainWidth,
-                    dashboardBlocks = dashboardBlocks,
-                    feedListState = feedListState,
-                    onFeedBoundsChanged = { mainFeedRootBounds = it },
-                    onReportActiveCardBounds = reportActiveCardBounds,
-                    modifier = Modifier.fillMaxHeight()
-                )
-            } else {
-                MainSidepanelContent(
-                    state = state,
-                    clockTime = clockTime,
-                    panelWidth = targetMainWidth,
-                    dashboardBlocks = dashboardBlocks,
-                    feedListState = feedListState,
-                    onFeedBoundsChanged = { mainFeedRootBounds = it },
-                    onReportActiveCardBounds = reportActiveCardBounds,
-                    modifier = Modifier.fillMaxHeight()
-                )
-
-                DetachedLeftRail(
-                    state = state,
-                    railWidth = railWidth,
-                    onDestinationSelected = onSelectDestination
-                )
             }
         }
 
