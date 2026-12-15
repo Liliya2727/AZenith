@@ -572,6 +572,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onMediaActionRequest = { action ->
             handleMediaAction(action)
         }
+        panelState.onMediaSeekRequest = { posMs ->
+            handleMediaSeek(posMs)
+        }
 
         syncInitialAudioAndBrightness()
         registerHardwareSyncObservers()
@@ -2427,9 +2430,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val artist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)).orEmpty().trim()
-        val pbState = controller.playbackState?.state ?: PlaybackState.STATE_NONE
+        val pb = controller.playbackState
+        val pbState = pb?.state ?: PlaybackState.STATE_NONE
         val isPlaying = pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING
         val hasMedia = title.isNotEmpty() || isPlaying
+        val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+        val positionMs = pb?.position?.coerceAtLeast(0L) ?: 0L
+        val positionUpdateTimeMs = pb?.lastPositionUpdateTime?.takeIf { it > 0L }
+            ?: android.os.SystemClock.elapsedRealtime()
+        val playbackSpeed = (pb?.playbackSpeed ?: 1f).let { if (it <= 0f) 1f else it }
         val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
@@ -2457,7 +2466,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             isPlaying = isPlaying,
             artwork = scaledArt,
             packageName = controller.packageName.orEmpty(),
-            listenerEnabled = true
+            listenerEnabled = true,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            positionUpdateTimeMs = positionUpdateTimeMs,
+            playbackSpeed = playbackSpeed
         )
     }
 
@@ -2514,6 +2527,18 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
             am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
         }
+    }
+
+    private fun handleMediaSeek(posMs: Long) {
+        val target = posMs.coerceAtLeast(0L)
+        val controller = activeMediaController ?: return
+        runCatching {
+            controller.transportControls.seekTo(target)
+        }
+        panelState.nowPlaying = panelState.nowPlaying.copy(
+            positionMs = target,
+            positionUpdateTimeMs = android.os.SystemClock.elapsedRealtime()
+        )
     }
 
     @Volatile

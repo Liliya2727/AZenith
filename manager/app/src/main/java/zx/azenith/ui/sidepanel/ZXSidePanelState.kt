@@ -119,7 +119,11 @@ data class SidePanelNowPlayingState(
     val isPlaying: Boolean = false,
     val artwork: ImageBitmap? = null,
     val packageName: String = "",
-    val listenerEnabled: Boolean = true
+    val listenerEnabled: Boolean = true,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val positionUpdateTimeMs: Long = 0L,
+    val playbackSpeed: Float = 1f
 )
 
 data class ResetConfirmSpec(
@@ -377,6 +381,7 @@ class ZXSidePanelStateHolder {
     var onAntiInterferenceChangedRequest: ((String, Boolean) -> Unit)? = null
     var onDisplayFilterChangedRequest: (() -> Unit)? = null
     var onMediaActionRequest: ((String) -> Unit)? = null
+    var onMediaSeekRequest: ((Long) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)

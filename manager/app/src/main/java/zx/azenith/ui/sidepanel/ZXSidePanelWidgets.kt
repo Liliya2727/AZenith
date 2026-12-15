@@ -133,6 +133,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -420,117 +421,246 @@ private fun NowPlayingWidget(
         label = "NowPlayingPlayFg"
     )
 
+    val canSeek = np.hasMedia && np.durationMs > 0L
+    var isDraggingSeek by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var livePositionMs by remember { mutableLongStateOf(np.positionMs) }
+
+    LaunchedEffect(np.positionMs, np.positionUpdateTimeMs, np.isPlaying, np.durationMs, np.playbackSpeed) {
+        fun computePos(): Long {
+            if (!np.hasMedia || np.durationMs <= 0L) return 0L
+            val base = np.positionMs
+            val computed = if (np.isPlaying && np.positionUpdateTimeMs > 0L) {
+                val delta = (android.os.SystemClock.elapsedRealtime() - np.positionUpdateTimeMs).coerceAtLeast(0L)
+                base + (delta * np.playbackSpeed).toLong()
+            } else {
+                base
+            }
+            return computed.coerceIn(0L, np.durationMs)
+        }
+        livePositionMs = computePos()
+        if (np.isPlaying && np.durationMs > 0L) {
+            while (isActive) {
+                delay(500L)
+                if (!isDraggingSeek) {
+                    livePositionMs = computePos()
+                }
+            }
+        }
+    }
+
+    val displayFraction = if (isDraggingSeek) {
+        dragFraction
+    } else if (canSeek) {
+        (livePositionMs.toFloat() / np.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val displayPosMs = if (isDraggingSeek && canSeek) {
+        (dragFraction * np.durationMs).toLong().coerceIn(0L, np.durationMs)
+    } else {
+        livePositionMs
+    }
+
     M3WidgetCard(
         onClick = if (!np.hasMedia && !np.listenerEnabled) {
             { state.onMediaActionRequest?.invoke("open_access") }
         } else null
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = scheme.primaryContainer,
-                modifier = Modifier.size(40.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (np.artwork != null && np.hasMedia) {
-                    Image(
-                        bitmap = np.artwork,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("music_note"),
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    if (np.artwork != null && np.hasMedia) {
+                        Image(
+                            bitmap = np.artwork,
                             contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("music_note"),
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = if (np.hasMedia) np.title.ifBlank { "Unknown track" } else "Nothing playing",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            np.hasMedia -> np.artist.ifBlank { if (np.isPlaying) "Playing" else "Paused" }
+                            !np.listenerEnabled -> "Tap to allow media access"
+                            else -> "No active media"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { state.onMediaActionRequest?.invoke("prev") },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("skip_previous"),
+                            contentDescription = "Previous",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(playBtnCorner),
+                        color = playBtnContainer,
+                        contentColor = playBtnContent,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(playBtnCorner))
+                            .clickable { state.onMediaActionRequest?.invoke("play_pause") }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
+                                contentDescription = if (np.isPlaying) "Pause" else "Play",
+                                tint = playBtnContent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { state.onMediaActionRequest?.invoke("next") },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("skip_next"),
+                            contentDescription = "Next",
+                            tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                Text(
-                    text = if (np.hasMedia) np.title.ifBlank { "Unknown track" } else "Nothing playing",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = when {
-                        np.hasMedia -> np.artist.ifBlank { if (np.isPlaying) "Playing" else "Paused" }
-                        !np.listenerEnabled -> "Tap to allow media access"
-                        else -> "No active media"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
+                Text(
+                    text = formatMediaTime(displayPosMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                BoxWithConstraints(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable { state.onMediaActionRequest?.invoke("prev") },
-                    contentAlignment = Alignment.Center
+                        .weight(1f)
+                        .height(18.dp)
+                        .pointerInput(canSeek, np.durationMs) {
+                            if (!canSeek) return@pointerInput
+                            detectTapGestures { offset ->
+                                val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val targetMs = (frac * np.durationMs).toLong()
+                                livePositionMs = targetMs
+                                state.onMediaSeekRequest?.invoke(targetMs)
+                            }
+                        }
+                        .pointerInput(canSeek, np.durationMs) {
+                            if (!canSeek) return@pointerInput
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    isDraggingSeek = true
+                                    dragFraction = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    dragFraction = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                },
+                                onDragEnd = {
+                                    val targetMs = (dragFraction * np.durationMs).toLong()
+                                    livePositionMs = targetMs
+                                    isDraggingSeek = false
+                                    state.onMediaSeekRequest?.invoke(targetMs)
+                                },
+                                onDragCancel = {
+                                    isDraggingSeek = false
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("skip_previous"),
-                        contentDescription = "Previous",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(playBtnCorner),
-                    color = playBtnContainer,
-                    contentColor = playBtnContent,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(playBtnCorner))
-                        .clickable { state.onMediaActionRequest?.invoke("play_pause") }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
-                            contentDescription = if (np.isPlaying) "Pause" else "Play",
-                            tint = playBtnContent,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    val trackWidth = maxWidth
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surfaceContainerHighest)
+                    ) {
+                        val fillWidth = trackWidth * displayFraction
+                        if (fillWidth > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .width(fillWidth)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(scheme.primary)
+                            )
+                        }
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable { state.onMediaActionRequest?.invoke("next") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("skip_next"),
-                        contentDescription = "Next",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Text(
+                    text = formatMediaTime(if (canSeek) np.durationMs else 0L),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
+}
+
+private fun formatMediaTime(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%d:%02d", mins, secs)
 }
 
 @Composable
