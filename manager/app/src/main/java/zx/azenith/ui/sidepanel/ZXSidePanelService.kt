@@ -18,9 +18,11 @@
 
 package zx.azenith.ui.sidepanel
 
+import zx.azenith.RefreshRateReceiver
 import zx.azenith.ui.gamespace.ZXFloatingAppManager
 import zx.azenith.ui.livemonitor.FloatingMonitorPill
 import zx.azenith.ui.livemonitor.LiveMonitorSubscreen
+import zx.azenith.ui.util.getSupportedRefreshRatesPicker
 
 import android.app.ActivityManager
 import android.app.NotificationChannel
@@ -46,6 +48,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -575,10 +578,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onMediaSeekRequest = { posMs ->
             handleMediaSeek(posMs)
         }
+        panelState.onRefreshRateSelectedRequest = { hz ->
+            applyRefreshRate(hz)
+        }
 
         syncInitialAudioAndBrightness()
         registerHardwareSyncObservers()
         startMediaSessionMonitor()
+        startRefreshRateMonitor()
         loadInstalledLauncherApps()
         startAppMonitorWatcher()
         startRealTelemetryMonitor()
@@ -714,6 +721,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onDestroy() {
         isServiceActive = false
+        stopRefreshRateMonitor()
         stopMediaSessionMonitor()
         unregisterHardwareSyncObservers()
         stopFpsChoreographer()
@@ -2539,6 +2547,68 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             positionMs = target,
             positionUpdateTimeMs = android.os.SystemClock.elapsedRealtime()
         )
+    }
+
+    private var displayManager: DisplayManager? = null
+    private var refreshRateDisplayListener: DisplayManager.DisplayListener? = null
+
+    private fun startRefreshRateMonitor() {
+        displayManager = runCatching {
+            getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        }.getOrNull()
+
+        val rates = runCatching {
+            getSupportedRefreshRatesPicker(this)
+                .mapNotNull { it.toIntOrNull() }
+                .distinct()
+                .sorted()
+        }.getOrDefault(listOf(60, 90, 120))
+
+        panelState.supportedRefreshRates.clear()
+        panelState.supportedRefreshRates.addAll(rates.ifEmpty { listOf(60, 90, 120) })
+
+        fun syncCurrentHz() {
+            val hz = runCatching {
+                displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
+            }.getOrNull()
+            if (hz != null && hz > 0) {
+                panelState.currentRefreshRate = hz
+            }
+        }
+        syncCurrentHz()
+
+        if (refreshRateDisplayListener == null) {
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayRemoved(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+                        syncCurrentHz()
+                    }
+                }
+            }
+            runCatching {
+                displayManager?.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+                refreshRateDisplayListener = listener
+            }
+        }
+    }
+
+    private fun stopRefreshRateMonitor() {
+        refreshRateDisplayListener?.let { listener ->
+            runCatching { displayManager?.unregisterDisplayListener(listener) }
+        }
+        refreshRateDisplayListener = null
+    }
+
+    private fun applyRefreshRate(hz: Int) {
+        runCatching {
+            val intent = Intent(this, RefreshRateReceiver::class.java).apply {
+                action = "zx.azenith.SET_FPS"
+                putExtra("fps", hz)
+            }
+            sendBroadcast(intent)
+        }
     }
 
     @Volatile

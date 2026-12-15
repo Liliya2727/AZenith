@@ -149,6 +149,7 @@ fun SidePanelWidgetContent(
         "fpsHeader" -> FpsMeterWidget(state, isMerged, span, overrideTier)
         "speedometers" -> SpeedometersWidget(state, isMerged, span, overrideTier)
         "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span, overrideTier)
+        "refreshRate" -> RefreshRateWidget(state, span, overrideTier)
         "nowPlaying" -> NowPlayingWidget(state, span, overrideTier)
         "screenRecord" -> ScreenRecordWidget(state, span, overrideTier)
         "sliders" -> BrightnessVolumeSliderWidget(state, span, overrideTier)
@@ -357,6 +358,144 @@ private fun ProfileSegmentedWidget(
     } else {
         M3WidgetCard {
             inner()
+        }
+    }
+}
+
+@Composable
+private fun RefreshRateWidget(
+    state: ZXSidePanelStateHolder,
+    span: Int = 3,
+    overrideTier: Int? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    val rates = state.supportedRefreshRates.ifEmpty { listOf(60, 90, 120) }
+    val currentHz = state.currentRefreshRate
+
+    if (span == 1) {
+        M3WidgetCard(
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            onClick = {
+                val idx = rates.indexOfFirst { kotlin.math.abs(it - currentHz) <= 2 }
+                val next = rates[(idx + 1) % rates.size]
+                state.selectRefreshRate(next)
+            }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = ZXSidePanelIcons.get("speed"),
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${currentHz}Hz",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.primary
+                )
+                Text(
+                    text = "Refresh",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+        }
+        return
+    }
+
+    M3WidgetCard {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("speed"),
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Refresh Rate",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHighest
+                ) {
+                    Text(
+                        text = "$currentHz Hz",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            val rowModifier = if (rates.size > 4) {
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
+
+            Row(
+                modifier = rowModifier,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rates.forEach { hz ->
+                    val isSelected = kotlin.math.abs(hz - currentHz) <= 2
+                    val containerColor by animateColorAsState(
+                        targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "RefreshRateChipBg"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "RefreshRateChipFg"
+                    )
+                    val shape = RoundedCornerShape(12.dp)
+                    Surface(
+                        shape = shape,
+                        color = containerColor,
+                        contentColor = contentColor,
+                        modifier = (if (rates.size <= 4) Modifier.weight(1f) else Modifier.widthIn(min = 56.dp))
+                            .clip(shape)
+                            .clickable { state.selectRefreshRate(hz) }
+                    ) {
+                        Text(
+                            text = "${hz}Hz",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

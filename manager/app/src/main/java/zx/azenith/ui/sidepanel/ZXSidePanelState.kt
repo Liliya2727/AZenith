@@ -154,6 +154,7 @@ class ZXSidePanelStateHolder {
             add("speedometers")
             add("fpsHeader")
             add("profileSwitch")
+            add("refreshRate")
             add("nowPlaying")
             if (isScreenRecordSupported) add("screenRecord")
             add("sliders")
@@ -364,6 +365,8 @@ class ZXSidePanelStateHolder {
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
     var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
+    var currentRefreshRate by mutableIntStateOf(60)
+    val supportedRefreshRates = mutableStateListOf<Int>()
 
     val installedApps = mutableStateListOf<SidePanelAppItem>()
     val quickApps = mutableStateListOf<String>()
@@ -382,6 +385,7 @@ class ZXSidePanelStateHolder {
     var onDisplayFilterChangedRequest: (() -> Unit)? = null
     var onMediaActionRequest: ((String) -> Unit)? = null
     var onMediaSeekRequest: ((Long) -> Unit)? = null
+    var onRefreshRateSelectedRequest: ((Int) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -411,6 +415,13 @@ class ZXSidePanelStateHolder {
             title = "Performance mode",
             subtitle = "Power saving, Balanced, Performance",
             icon = "bolt",
+            category = "overview"
+        ),
+        "refreshRate" to SidePanelWidgetMeta(
+            id = "refreshRate",
+            title = "Refresh Rate",
+            subtitle = "Switch display refresh rate",
+            icon = "speed",
             category = "overview"
         ),
         "nowPlaying" to SidePanelWidgetMeta(
@@ -982,6 +993,12 @@ class ZXSidePanelStateHolder {
         } else {
             showToast("Manual Mode enabled — select profile below", "tune")
         }
+    }
+
+    fun selectRefreshRate(hz: Int) {
+        currentRefreshRate = hz
+        onRefreshRateSelectedRequest?.invoke(hz)
+        showToast("Refresh rate: ${hz} Hz", "speed")
     }
 
     fun selectPerformanceProfile(profileId: String) {
