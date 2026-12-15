@@ -389,24 +389,21 @@ class ZXSidePanelStateHolder {
             title = "FPS counter",
             subtitle = "Real-time frame rate readout",
             icon = "speed",
-            category = "overview",
-            mergeGroup = "telemetry"
+            category = "overview"
         ),
         "speedometers" to SidePanelWidgetMeta(
             id = "speedometers",
             title = "CPU & GPU speedometers",
             subtitle = "Dual radial load gauges",
             icon = "donut_large",
-            category = "overview",
-            mergeGroup = "telemetry"
+            category = "overview"
         ),
         "profileSwitch" to SidePanelWidgetMeta(
             id = "profileSwitch",
             title = "Performance mode",
             subtitle = "Power saving, Balanced, Performance",
             icon = "bolt",
-            category = "overview",
-            mergeGroup = "telemetry"
+            category = "overview"
         ),
         "screenRecord" to SidePanelWidgetMeta(
             id = "screenRecord",
@@ -420,16 +417,14 @@ class ZXSidePanelStateHolder {
             title = "Brightness slider",
             subtitle = "Quick screen brightness control",
             icon = "light_mode",
-            category = "overview",
-            mergeGroup = "sliders"
+            category = "overview"
         ),
         "volumeSlider" to SidePanelWidgetMeta(
             id = "volumeSlider",
             title = "Volume slider",
             subtitle = "Game audio level & mute toggle",
             icon = "volume_up",
-            category = "overview",
-            mergeGroup = "sliders"
+            category = "overview"
         ),
         "quickTools" to SidePanelWidgetMeta(
             id = "quickTools",
@@ -485,8 +480,7 @@ class ZXSidePanelStateHolder {
             title = "Network & Clock",
             subtitle = "Wi-Fi, cellular, latency & system time",
             icon = "schedule",
-            category = "overview",
-            mergeGroup = "telemetry"
+            category = "overview"
         ),
         "customImage" to SidePanelWidgetMeta(
             id = "customImage",
