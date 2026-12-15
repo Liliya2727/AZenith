@@ -2671,6 +2671,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val rawBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 200)
             val maxB = resolveMaxScreenBrightness(rawBrightness)
             panelState.brightness = ((rawBrightness * 100f) / maxB.toFloat()).roundToInt().coerceIn(5, 100)
+            val mode = Settings.System.getInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            )
+            val isManualLocked = mode == Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            val idx = panelState.antiInterference.indexOfFirst { it.id == "autobright" }
+            if (idx != -1 && panelState.antiInterference[idx].active != isManualLocked) {
+                panelState.antiInterference[idx] = panelState.antiInterference[idx].copy(active = isManualLocked)
+            }
         }
         runCatching {
             val am = audioManager ?: return@runCatching
@@ -2875,19 +2885,37 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
             "autobright" -> {
-                serviceScope.launch(Dispatchers.IO) {
-                    if (!checkRootGranted()) return@launch
-                    if (active) {
-                        if (savedBrightnessMode == null) {
-                            savedBrightnessMode = runCatching {
-                                Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 1)
-                            }.getOrDefault(1)
-                        }
-                        Shell.cmd("settings put system screen_brightness_mode 0").submit()
+                val targetMode = if (active) {
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                } else {
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                }
+                if (active && savedBrightnessMode == null) {
+                    savedBrightnessMode = runCatching {
+                        Settings.System.getInt(
+                            contentResolver,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                        )
+                    }.getOrDefault(Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+                } else if (!active) {
+                    savedBrightnessMode = null
+                }
+
+                val wroteDirect = runCatching {
+                    if (Settings.System.canWrite(this@ZXSidePanelService)) {
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, targetMode) &&
+                            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1) == targetMode
                     } else {
-                        val restoreMode = savedBrightnessMode ?: 1
-                        savedBrightnessMode = null
-                        Shell.cmd("settings put system screen_brightness_mode $restoreMode").submit()
+                        false
+                    }
+                }.getOrDefault(false)
+
+                if (!wroteDirect) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        if (checkRootGranted()) {
+                            Shell.cmd("settings put --user current system screen_brightness_mode $targetMode").submit()
+                        }
                     }
                 }
             }
