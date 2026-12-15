@@ -18,7 +18,6 @@
 
 package zx.azenith.ui.sidepanel
 
-import zx.azenith.ui.gamespace.BentoSliderCard
 import zx.azenith.ui.livemonitor.LiveMonitorWidget
 
 import androidx.compose.animation.animateColorAsState
@@ -38,15 +37,19 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +106,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -130,7 +135,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import zx.azenith.ui.component.ZenithSlider
 
 @Composable
 fun SidePanelWidgetContent(
@@ -445,313 +449,221 @@ private fun BrightnessVolumeSliderWidget(
         return
     }
 
-    M3WidgetCard(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            BrightnessSliderWidget(
-                state = state,
-                isMerged = true,
-                span = span,
-                overrideTier = overrideTier
-            )
-            HorizontalDivider(
-                color = scheme.outlineVariant.copy(alpha = 0.25f),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-            )
-            VolumeSliderWidget(
-                state = state,
-                isMerged = true,
-                span = span,
-                overrideTier = overrideTier
-            )
-        }
-    }
-}
-
-@Composable
-private fun BrightnessSliderWidget(
-    state: ZXSidePanelStateHolder,
-    isMerged: Boolean,
-    span: Int = 3,
-    overrideTier: Int? = null
-) {
-    val scheme = MaterialTheme.colorScheme
-    var isDragging by remember { mutableStateOf(false) }
-    var localFraction by remember {
+    var isDraggingBrightness by remember { mutableStateOf(false) }
+    var brightnessFraction by remember {
         mutableFloatStateOf((state.brightness / 100f).coerceIn(0.05f, 1f))
     }
-
     LaunchedEffect(state.brightness) {
-        if (!isDragging) {
-            localFraction = (state.brightness / 100f).coerceIn(0.05f, 1f)
+        if (!isDraggingBrightness) {
+            brightnessFraction = (state.brightness / 100f).coerceIn(0.05f, 1f)
         }
     }
-
-    val displayPercent = (localFraction * 100).roundToInt().coerceIn(5, 100)
+    val brightnessPercent = (brightnessFraction * 100).roundToInt().coerceIn(5, 100)
     val brightnessIcon = when {
-        localFraction < 0.33f -> Icons.Rounded.BrightnessLow
-        localFraction < 0.66f -> Icons.Rounded.BrightnessMedium
+        brightnessFraction < 0.33f -> Icons.Rounded.BrightnessLow
+        brightnessFraction < 0.66f -> Icons.Rounded.BrightnessMedium
         else -> Icons.Rounded.BrightnessHigh
     }
 
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val next = when {
-                            state.brightness < 40 -> 60
-                            state.brightness < 80 -> 100
-                            else -> 25
-                        }
-                        localFraction = next / 100f
-                        state.updateHorizontalBrightness(next)
-                        state.commitHorizontalBrightness(next)
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = brightnessIcon,
-                    contentDescription = null,
-                    tint = scheme.tertiary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "$displayPercent%",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.tertiary
-                )
-                Text(
-                    text = "Brightness",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
+    var isDraggingVolume by remember { mutableStateOf(false) }
+    var volumeFraction by remember {
+        mutableFloatStateOf(if (state.muted) 0f else (state.volume / 100f).coerceIn(0f, 1f))
+    }
+    LaunchedEffect(state.volume, state.muted) {
+        if (!isDraggingVolume) {
+            volumeFraction = if (state.muted) 0f else (state.volume / 100f).coerceIn(0f, 1f)
         }
-        return
+    }
+    val volumePercent = if (state.muted) 0 else (volumeFraction * 100).roundToInt().coerceIn(0, 100)
+    val volumeIcon = when {
+        state.muted || volumeFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeMute
+        volumeFraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
     }
 
-    if (isMerged) {
+    M3WidgetCard(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = brightnessIcon,
-                        contentDescription = null,
-                        tint = scheme.tertiary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Brightness",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
-                    )
-                }
-                Text(
-                    text = "$displayPercent%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.tertiary
-                )
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            ZenithSlider(
-                value = localFraction,
+            ConnectedFilledSlider(
+                icon = brightnessIcon,
+                label = "Brightness",
+                valueText = "$brightnessPercent%",
+                value = brightnessFraction,
+                minFraction = 0.05f,
+                accent = scheme.tertiary,
+                onAccent = scheme.onTertiary,
                 onValueChange = { newFraction ->
-                    isDragging = true
-                    localFraction = newFraction.coerceIn(0.05f, 1f)
-                    state.updateHorizontalBrightness((newFraction * 100).roundToInt().coerceIn(5, 100))
+                    isDraggingBrightness = true
+                    brightnessFraction = newFraction.coerceIn(0.05f, 1f)
+                    state.updateHorizontalBrightness((brightnessFraction * 100).roundToInt().coerceIn(5, 100))
                 },
                 onValueChangeFinished = {
-                    isDragging = false
-                    state.commitHorizontalBrightness((localFraction * 100).roundToInt().coerceIn(5, 100))
+                    isDraggingBrightness = false
+                    state.commitHorizontalBrightness((brightnessFraction * 100).roundToInt().coerceIn(5, 100))
+                }
+            )
+            ConnectedFilledSlider(
+                icon = volumeIcon,
+                label = "Volume",
+                valueText = if (state.muted) "Muted" else "$volumePercent%",
+                value = volumeFraction,
+                minFraction = 0f,
+                accent = scheme.primary,
+                onAccent = scheme.onPrimary,
+                onIconClick = { state.toggleMuteAudio() },
+                onValueChange = { newFraction ->
+                    isDraggingVolume = true
+                    volumeFraction = newFraction.coerceIn(0f, 1f)
+                    if (state.muted && volumeFraction > 0.01f) {
+                        state.muted = false
+                    }
+                    state.updateHorizontalVolume((volumeFraction * 100).roundToInt().coerceIn(0, 100))
                 },
-                accent = scheme.tertiary,
-                modifier = Modifier.fillMaxWidth()
+                onValueChangeFinished = {
+                    isDraggingVolume = false
+                    state.commitHorizontalVolume((volumeFraction * 100).roundToInt().coerceIn(0, 100))
+                }
             )
         }
-    } else {
-        BentoSliderCard(
-            icon = brightnessIcon,
-            title = "Brightness",
-            valuePercent = displayPercent,
-            accent = scheme.tertiary,
-            value = localFraction,
-            onValueChange = { newFraction ->
-                isDragging = true
-                localFraction = newFraction.coerceIn(0.05f, 1f)
-                state.updateHorizontalBrightness((newFraction * 100).roundToInt().coerceIn(5, 100))
-            },
-            onValueChangeFinished = {
-                isDragging = false
-                state.commitHorizontalBrightness((localFraction * 100).roundToInt().coerceIn(5, 100))
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
 @Composable
-private fun VolumeSliderWidget(
-    state: ZXSidePanelStateHolder,
-    isMerged: Boolean,
-    span: Int = 3,
-    overrideTier: Int? = null
+private fun ConnectedFilledSlider(
+    icon: ImageVector,
+    label: String,
+    valueText: String,
+    value: Float,
+    minFraction: Float,
+    accent: Color,
+    onAccent: Color,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    onIconClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
-    var isDragging by remember { mutableStateOf(false) }
-    var localFraction by remember {
-        mutableFloatStateOf(if (state.muted) 0f else (state.volume / 100f).coerceIn(0f, 1f))
-    }
+    val haptic = LocalHapticFeedback.current
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+    val clamped = value.coerceIn(0f, 1f)
 
-    LaunchedEffect(state.volume, state.muted) {
-        if (!isDragging) {
-            localFraction = if (state.muted) 0f else (state.volume / 100f).coerceIn(0f, 1f)
+    val iconTint by animateColorAsState(
+        targetValue = if (clamped >= 0.14f) onAccent else accent,
+        animationSpec = tween(150),
+        label = "ConnectedSliderIconTint"
+    )
+    val labelTint by animateColorAsState(
+        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
+        animationSpec = tween(150),
+        label = "ConnectedSliderLabelTint"
+    )
+    val valueTint by animateColorAsState(
+        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "ConnectedSliderValueTint"
+    )
+
+    fun emitFromX(x: Float, widthPx: Float) {
+        if (widthPx <= 0f) return
+        val next = (x / widthPx).coerceIn(minFraction, 1f)
+        val bucket = (next * 20f).roundToInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
+        onValueChange(next)
     }
 
-    val displayPercent = if (state.muted) 0 else (localFraction * 100).roundToInt().coerceIn(0, 100)
-    val volumeIcon = when {
-        state.muted || localFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeMute
-        localFraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
-        else -> Icons.AutoMirrored.Rounded.VolumeUp
-    }
-
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.toggleMuteAudio() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = volumeIcon,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (state.muted) "Muted" else "$displayPercent%",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
-                Text(
-                    text = "Volume",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
-    if (isMerged) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { state.toggleMuteAudio() }
-                    )
-                ) {
-                    Icon(
-                        imageVector = volumeIcon,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Volume",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
-                    )
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest)
+            .pointerInput(minFraction) {
+                detectTapGestures { offset ->
+                    emitFromX(offset.x, size.width.toFloat())
+                    onValueChangeFinished()
                 }
-                Text(
-                    text = if (state.muted) "0%" else "$displayPercent%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
             }
-
-            Spacer(Modifier.height(4.dp))
-
-            ZenithSlider(
-                value = localFraction,
-                onValueChange = { newFraction ->
-                    isDragging = true
-                    localFraction = newFraction.coerceIn(0f, 1f)
-                    if (state.muted && newFraction > 0.01f) {
-                        state.muted = false
-                    }
-                    state.updateHorizontalVolume((newFraction * 100).roundToInt().coerceIn(0, 100))
-                },
-                onValueChangeFinished = {
-                    isDragging = false
-                    state.commitHorizontalVolume((localFraction * 100).roundToInt().coerceIn(0, 100))
-                },
-                accent = scheme.primary,
-                modifier = Modifier.fillMaxWidth()
+            .pointerInput(minFraction) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        emitFromX(offset.x, size.width.toFloat())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitFromX(change.position.x, size.width.toFloat())
+                    },
+                    onDragEnd = { onValueChangeFinished() },
+                    onDragCancel = { onValueChangeFinished() }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val fillWidth = maxWidth * clamped
+        if (fillWidth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accent)
             )
         }
-    } else {
-        BentoSliderCard(
-            icon = volumeIcon,
-            title = "Volume",
-            valuePercent = displayPercent,
-            accent = scheme.primary,
-            value = localFraction,
-            onValueChange = { newFraction ->
-                isDragging = true
-                localFraction = newFraction.coerceIn(0f, 1f)
-                if (state.muted && newFraction > 0.01f) {
-                    state.muted = false
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (onIconClick != null) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onIconClick
+                                )
+                            } else Modifier
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
-                state.updateHorizontalVolume((newFraction * 100).roundToInt().coerceIn(0, 100))
-            },
-            onValueChangeFinished = {
-                isDragging = false
-                state.commitHorizontalVolume((localFraction * 100).roundToInt().coerceIn(0, 100))
-            },
-            onHeaderClick = { state.toggleMuteAudio() },
-            modifier = Modifier.fillMaxWidth()
-        )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = labelTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = valueTint,
+                maxLines = 1
+            )
+        }
     }
 }
 
