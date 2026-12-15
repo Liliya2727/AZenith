@@ -141,6 +141,13 @@ fun ScreenRecordWidget(
         return
     }
 
+    val resLabel = when (state.screenRecResolution) {
+        "1080p" -> "1080p"
+        "native" -> "Native"
+        else -> "720p"
+    }
+    val specText = "$resLabel • ${state.screenRecFps} FPS • ${state.screenRecBitrateMbps} Mbps"
+
     M3WidgetCard {
         Row(
             modifier = Modifier
@@ -177,7 +184,7 @@ fun ScreenRecordWidget(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isRec) "Recording • $timerText" else "Tap to record gameplay",
+                        text = if (isRec) "Recording • $timerText" else specText,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isRec) recAccent else scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -186,51 +193,29 @@ fun ScreenRecordWidget(
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                shape = CircleShape,
+                color = if (isRec) recAccent else scheme.primaryContainer,
+                contentColor = if (isRec) scheme.onError else scheme.onPrimaryContainer,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { state.toggleScreenRecord() }
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (isRec) recAccent else scheme.primaryContainer,
-                    contentColor = if (isRec) scheme.onError else scheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { state.toggleScreenRecord() }
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (isRec) scheme.onError else recAccent)
-                        )
-                        Text(
-                            text = if (isRec) "Stop" else "Start",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable { state.openSubscreen("screenRecord") }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("chevron_right"),
-                            contentDescription = "Screen record settings",
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (isRec) scheme.onError else recAccent)
+                    )
+                    Text(
+                        text = if (isRec) "Stop" else "Start",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    )
                 }
             }
         }

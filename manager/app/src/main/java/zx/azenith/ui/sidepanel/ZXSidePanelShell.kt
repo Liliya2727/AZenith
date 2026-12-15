@@ -1868,8 +1868,14 @@ private fun SidePanelQuickSettingsGrid(
                     key = "qt_${tool.id}",
                     label = shortLabel,
                     icon = tool.icon,
-                    active = tool.active,
-                    onClick = { state.triggerQuickTool(tool.id) }
+                    active = if (tool.id == "record") state.isScreenRecording else tool.active,
+                    onClick = {
+                        if (tool.id == "record") {
+                            state.openSubscreen("screenRecord")
+                        } else {
+                            state.triggerQuickTool(tool.id)
+                        }
+                    }
                 )
             )
         }

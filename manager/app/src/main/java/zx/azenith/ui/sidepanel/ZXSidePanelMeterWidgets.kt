@@ -269,75 +269,90 @@ internal fun FpsMeterWidget(
                         }
                     }
                 } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (isMerged) Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)
-                        else Modifier
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("speed"),
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Frame rate",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "FPS",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                        Text(
-                            text = fpsText,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.primary,
-                            modifier = Modifier.semantics { contentDescription = "Frame rate $fpsText" },
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    val recAccent = scheme.error
+                    val isDisabled = !state.recordGameActive && !isRecording
+                    val badgeBg = if (isRecording) recAccent.copy(alpha = 0.16f) else scheme.primaryContainer
+                    val badgeFg = if (isRecording) recAccent else scheme.onPrimaryContainer
+                    val triggerFpsRecord: () -> Unit = {
+                        if (!state.recordGameActive && !isRecording) {
+                            state.showToast("No active game")
+                        } else {
+                            state.onToggleRecord?.invoke()
+                        }
                     }
-                    FpsRecordPill(
-                        isRecording = isRecording,
-                        isDisabled = !state.recordGameActive,
-                        elapsedText = elapsedText,
-                        contentDescription = lastTap,
-                        onTap = {
-                            if (!state.recordGameActive && !isRecording) {
-                                state.showToast("No active game")
-                            } else {
-                                state.onToggleRecord?.invoke()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = triggerFpsRecord),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = badgeBg,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("videocam"),
+                                        contentDescription = null,
+                                        tint = badgeFg,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "FPS Record",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isRecording) "Recording • $elapsedText" else "Record gameplay data",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isRecording) recAccent else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                    )
-                }
-            }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isRecording) recAccent else scheme.primaryContainer,
+                            contentColor = if (isRecording) scheme.onError else scheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .alpha(if (isDisabled) 0.5f else 1f)
+                                .clip(CircleShape)
+                                .clickable(onClick = triggerFpsRecord)
+                                .semantics { contentDescription = lastTap }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isRecording) scheme.onError else recAccent)
+                                )
+                                Text(
+                                    text = if (isRecording) "Stop" else "Start",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (heightTier >= 2) {
@@ -1022,6 +1037,7 @@ fun NetworkClockWidget(
     val context = LocalContext.current
     val bannerUri = remember { context.getHeaderImage() }
     val gradientAlpha = remember { context.getBannerGradientAlpha() }
+    val fpsText = heldFpsText(state)
 
     M3WidgetCard(
         contentPadding = PaddingValues(0.dp)
@@ -1052,7 +1068,7 @@ fun NetworkClockWidget(
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
@@ -1098,6 +1114,25 @@ fun NetworkClockWidget(
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.semantics { contentDescription = "Frame rate $fpsText" }
+                ) {
+                    Text(
+                        text = fpsText,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.primary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "FPS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 3.dp)
                     )
                 }
             }
