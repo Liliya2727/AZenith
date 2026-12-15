@@ -936,7 +936,7 @@ private fun DetachedLeftRail(
         listOf(
             Triple("dashboard", "Dashboard", "space_dashboard"),
             Triple("quickSettings", "Quick", "grid_view"),
-            Triple("widgets", "Widgets", "widgets")
+            Triple("settings", "Settings", "tune")
         )
     }
 
@@ -1623,7 +1623,7 @@ private fun MainSidepanelContent(
                                 }
                             }
                         } else {
-                            val destinationOrder = remember { listOf("dashboard", "quickSettings", "widgets") }
+                            val destinationOrder = remember { listOf("dashboard", "quickSettings", "settings") }
                             val quickSettingsListState = rememberLazyListState()
                             val pagerState = rememberPagerState(
                                 initialPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
@@ -1666,11 +1666,10 @@ private fun MainSidepanelContent(
                                         )
                                     }
                                     2 -> {
-                                        CompactPanelWidgets(
+                                        PanelCustomizationContent(
                                             state = state,
-                                            onOpenCustomization = {
-                                                state.openSubscreen("panelCustomization")
-                                            }
+                                            blurSupported = state.blurSupported,
+                                            onConfigureWidgets = { state.toggleEditMode(true) }
                                         )
                                     }
                                 }
@@ -1849,8 +1848,13 @@ private fun SidePanelQuickSettingsGrid(
         }
     }
 
+    val topAddonOrder = listOf("liveMonitor", "crosshair", "displayTouch")
+    val widgetIdSet = widgetIds.toSet()
+    val orderedWidgetIds = topAddonOrder.filter { it in widgetIdSet } +
+        widgetIds.filter { it !in topAddonOrder }
+
     val tiles = buildList {
-        for (widgetId in widgetIds) {
+        for (widgetId in orderedWidgetIds) {
             when (widgetId) {
                 "quickTools" -> {
                     state.quickTools.forEach { tool ->
@@ -1898,7 +1902,7 @@ private fun SidePanelQuickSettingsGrid(
                         label = "Monitor",
                         icon = "monitoring",
                         active = state.liveMonitor.enabled,
-                        onClick = { state.toggleFloatingHud() }
+                        onClick = { state.openSubscreen("liveMonitor") }
                     )
                 )
                 "crosshair" -> add(
@@ -1907,7 +1911,7 @@ private fun SidePanelQuickSettingsGrid(
                         label = "Crosshair",
                         icon = "my_location",
                         active = state.crosshair.enabled,
-                        onClick = { state.toggleCrosshairQuick() }
+                        onClick = { state.openSubscreen("crosshair") }
                     )
                 )
                 "displayTouch" -> add(
@@ -2061,150 +2065,6 @@ private fun CompactQuickSettingTile(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-        }
-    }
-}
-
-@Composable
-private fun CompactPanelWidgets(
-    state: ZXSidePanelStateHolder,
-    onOpenCustomization: () -> Unit
-) {
-    val widgets = state.activeWidgets.filter {
-        val cat = state.widgetCatalog[it]?.category
-        (cat != "overview" || (it == "screenRecord" && ZXSidePanelStateHolder.isScreenRecordSupported))
-    }
-    val scheme = MaterialTheme.colorScheme
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(vertical = 8.dp)
-    ) {
-        items(widgets, key = { it }) { id ->
-            val meta = state.widgetCatalog[id] ?: return@items
-            Surface(
-                onClick = { state.openSubscreen(if (id == "displayTouch") "display" else id) },
-                shape = MaterialTheme.shapes.large,
-                color = scheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(meta.icon),
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = meta.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = meta.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("chevron_right"),
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        // Permanent, pinned Customize Widget at the bottom that cannot be removed
-        item(key = "customize_permanent_widget") {
-            Surface(
-                onClick = onOpenCustomization,
-                shape = MaterialTheme.shapes.large,
-                color = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.primary,
-                            contentColor = scheme.onPrimary,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("tune"),
-                                    contentDescription = null,
-                                    tint = scheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Customize",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Styles, blur, sliders & configure widgets",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("chevron_right"),
-                        contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
         }
     }
 }
