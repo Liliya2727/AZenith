@@ -1761,7 +1761,7 @@ private fun SidePanelNormalFeedList(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 2.dp),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = PaddingValues(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(
@@ -1819,6 +1819,7 @@ private data class QuickSettingTileSpec(
     val label: String,
     val icon: String,
     val active: Boolean,
+    val opensSettings: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -1827,103 +1828,117 @@ private fun SidePanelQuickSettingsGrid(
     state: ZXSidePanelStateHolder,
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
-    val tiles = buildList {
-        add(
-            QuickSettingTileSpec(
-                key = "addon_liveMonitor",
-                label = "Monitor",
-                icon = "monitoring",
-                active = state.liveMonitor.enabled,
-                onClick = { state.openSubscreen("liveMonitor") }
-            )
+    val scheme = MaterialTheme.colorScheme
+    val overlayTiles = listOf(
+        QuickSettingTileSpec(
+            key = "addon_liveMonitor",
+            label = "Monitor",
+            icon = "monitoring",
+            active = state.liveMonitor.enabled,
+            opensSettings = true,
+            onClick = { state.openSubscreen("liveMonitor") }
+        ),
+        QuickSettingTileSpec(
+            key = "addon_crosshair",
+            label = "Crosshair",
+            icon = "my_location",
+            active = state.crosshair.enabled,
+            opensSettings = true,
+            onClick = { state.openSubscreen("crosshair") }
+        ),
+        QuickSettingTileSpec(
+            key = "addon_displayTouch",
+            label = "Color",
+            icon = "display_settings",
+            active = state.visualFilter != "standard",
+            opensSettings = true,
+            onClick = { state.openSubscreen("display") }
         )
-        add(
-            QuickSettingTileSpec(
-                key = "addon_crosshair",
-                label = "Crosshair",
-                icon = "my_location",
-                active = state.crosshair.enabled,
-                onClick = { state.openSubscreen("crosshair") }
-            )
-        )
-        add(
-            QuickSettingTileSpec(
-                key = "addon_displayTouch",
-                label = "Color",
-                icon = "display_settings",
-                active = state.visualFilter != "standard",
-                onClick = { state.openSubscreen("display") }
-            )
-        )
-        state.quickTools.forEach { tool ->
-            val shortLabel = when (tool.id) {
-                "screenshot" -> "Screenshot"
-                "record" -> "Record"
-                "bypass_charging" -> "Standby"
-                "cleanup" -> "Cleanup"
-                else -> tool.name
-            }
-            add(
-                QuickSettingTileSpec(
-                    key = "qt_${tool.id}",
-                    label = shortLabel,
-                    icon = tool.icon,
-                    active = if (tool.id == "record") state.isScreenRecording else tool.active,
-                    onClick = {
-                        if (tool.id == "record") {
-                            state.openSubscreen("screenRecord")
-                        } else {
-                            state.triggerQuickTool(tool.id)
-                        }
-                    }
-                )
-            )
+    )
+
+    val toolTiles = state.quickTools.map { tool ->
+        val shortLabel = when (tool.id) {
+            "screenshot" -> "Screenshot"
+            "record" -> "Record"
+            "bypass_charging" -> "Standby"
+            "cleanup" -> "Cleanup"
+            else -> tool.name
         }
-        state.antiInterference.forEach { item ->
-            val shortLabel = when (item.id) {
-                "dnd" -> "Mute Notif"
-                "calls" -> "No Calls"
-                "gestures" -> "Lock Swipe"
-                "autobright" -> "Lock Bright"
-                else -> item.name
+        QuickSettingTileSpec(
+            key = "qt_${tool.id}",
+            label = shortLabel,
+            icon = tool.icon,
+            active = if (tool.id == "record") state.isScreenRecording else tool.active,
+            opensSettings = tool.id == "record",
+            onClick = {
+                if (tool.id == "record") {
+                    state.openSubscreen("screenRecord")
+                } else {
+                    state.triggerQuickTool(tool.id)
+                }
             }
-            add(
-                QuickSettingTileSpec(
-                    key = "ai_${item.id}",
-                    label = shortLabel,
-                    icon = item.icon,
-                    active = item.active,
-                    onClick = { state.toggleAntiInterference(item.id) }
-                )
-            )
-        }
+        )
     }
 
-    val tileRows = tiles.chunked(3)
+    val antiTiles = state.antiInterference.map { item ->
+        val shortLabel = when (item.id) {
+            "dnd" -> "Mute Notif"
+            "calls" -> "No Calls"
+            "gestures" -> "Lock Swipe"
+            "autobright" -> "Lock Bright"
+            else -> item.name
+        }
+        QuickSettingTileSpec(
+            key = "ai_${item.id}",
+            label = shortLabel,
+            icon = item.icon,
+            active = item.active,
+            onClick = { state.toggleAntiInterference(item.id) }
+        )
+    }
+
+    val sections = listOf(
+        "Overlays" to overlayTiles,
+        "Quick Tools" to toolTiles,
+        "Anti-Interference" to antiTiles
+    ).filter { it.second.isNotEmpty() }
+
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 2.dp),
-        contentPadding = PaddingValues(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        contentPadding = PaddingValues(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(
-            items = tileRows,
-            key = { row -> row.joinToString("_") { it.key } }
-        ) { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                row.forEach { tile ->
-                    CompactQuickSettingTile(
-                        tile = tile,
-                        modifier = Modifier.weight(1f)
+        sections.forEach { (sectionTitle, sectionTiles) ->
+            item(key = "section_$sectionTitle") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
                     )
-                }
-                repeat(3 - row.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+                    sectionTiles.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { tile ->
+                                CompactQuickSettingTile(
+                                    tile = tile,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - row.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1936,40 +1951,72 @@ private fun CompactQuickSettingTile(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bgColor = if (tile.active) scheme.primaryContainer else scheme.surfaceContainer
-    val contentColor = if (tile.active) scheme.onPrimaryContainer else scheme.onSurface
+    val bgColor by animateColorAsState(
+        targetValue = if (tile.active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        animationSpec = tween(200),
+        label = "QuickTileBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (tile.active) scheme.onPrimaryContainer else scheme.onSurface,
+        animationSpec = tween(200),
+        label = "QuickTileFg"
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (tile.active) scheme.onPrimaryContainer else scheme.primary,
+        animationSpec = tween(200),
+        label = "QuickTileIcon"
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (tile.active) 24.dp else 18.dp,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "QuickTileCorner"
+    )
+    val shape = RoundedCornerShape(cornerRadius)
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = bgColor,
         contentColor = contentColor,
         modifier = modifier
-            .height(60.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(62.dp)
+            .clip(shape)
             .clickable(onClick = tile.onClick)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = ZXSidePanelIcons.get(tile.icon),
-                contentDescription = tile.label,
-                tint = if (tile.active) scheme.onPrimaryContainer else scheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = tile.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (tile.opensSettings) {
+                Icon(
+                    imageVector = ZXSidePanelIcons.get("chevron_right"),
+                    contentDescription = null,
+                    tint = contentColor.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(11.dp)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = ZXSidePanelIcons.get(tile.icon),
+                    contentDescription = tile.label,
+                    tint = iconColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = tile.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
