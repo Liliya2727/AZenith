@@ -49,9 +49,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -112,6 +116,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -129,7 +134,6 @@ import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.RegisterGamepadActions
-import zx.azenith.ui.component.ZenithSlider
 import zx.azenith.ui.component.gamepadFocusOutline
 
 /**
@@ -531,6 +535,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             title = stringResource(R.string.quick_settings_volume),
                             valuePercent = (volFraction * 100).roundToInt(),
                             accent = scheme.primary,
+                            onAccent = scheme.onPrimary,
                             value = volFraction,
                             onValueChange = { newFraction ->
                                 volFraction = newFraction
@@ -553,7 +558,9 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             title = stringResource(R.string.quick_settings_brightness),
                             valuePercent = (brightnessFraction * 100).roundToInt(),
                             accent = scheme.tertiary,
+                            onAccent = scheme.onTertiary,
                             value = brightnessFraction,
+                            minFraction = 0.01f,
                             onValueChange = { newFraction ->
                                 brightnessFraction = newFraction
                                 activity?.window?.let { window ->
@@ -812,8 +819,7 @@ internal fun BentoInputHeroCard(
 }
 
 /**
- * Pure Material 3 Slider Bento Card.
- * Borderless filled container with real-time value percentage and haptic ZenithSlider.
+ * Connected filled pill slider card with real-time value percentage, haptics, and D-pad support.
  */
 @Composable
 internal fun BentoSliderCard(
@@ -824,63 +830,144 @@ internal fun BentoSliderCard(
     value: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onAccent: Color = MaterialTheme.colorScheme.onPrimary,
+    minFraction: Float = 0f,
     onValueChangeFinished: () -> Unit = {},
     onHeaderClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.surfaceContainerHighest,
+    val haptic = LocalHapticFeedback.current
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+    val clamped = value.coerceIn(0f, 1f)
+
+    val iconTint by animateColorAsState(
+        targetValue = if (clamped >= 0.14f) onAccent else accent,
+        animationSpec = tween(150),
+        label = "BentoSliderIconTint"
+    )
+    val labelTint by animateColorAsState(
+        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
+        animationSpec = tween(150),
+        label = "BentoSliderLabelTint"
+    )
+    val valueTint by animateColorAsState(
+        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "BentoSliderValueTint"
+    )
+
+    fun emitFromX(x: Float, widthPx: Float) {
+        if (widthPx <= 0f) return
+        val next = (x / widthPx).coerceIn(minFraction, 1f)
+        val bucket = (next * 20f).roundToInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onValueChange(next)
+    }
+
+    BoxWithConstraints(
         modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .gamepadFocusOutline(CircleShape)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        val next = (clamped - 0.05f).coerceIn(minFraction, 1f)
+                        if (next != clamped) {
+                            onValueChange(next)
+                            onValueChangeFinished()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val next = (clamped + 0.05f).coerceIn(minFraction, 1f)
+                        if (next != clamped) {
+                            onValueChange(next)
+                            onValueChangeFinished()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest)
+            .pointerInput(minFraction) {
+                detectTapGestures { offset ->
+                    emitFromX(offset.x, size.width.toFloat())
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(minFraction) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        emitFromX(offset.x, size.width.toFloat())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitFromX(change.position.x, size.width.toFloat())
+                    },
+                    onDragEnd = { onValueChangeFinished() },
+                    onDragCancel = { onValueChangeFinished() }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
     ) {
-        Column(
+        val fillWidth = maxWidth * clamped
+        if (fillWidth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = if (onHeaderClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onHeaderClick
+                    )
+                } else Modifier
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = if (onHeaderClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onHeaderClick
-                        )
-                    } else Modifier
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
                 Text(
-                    text = "$valuePercent%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = accent
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = labelTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(Modifier.height(4.dp))
-
-            ZenithSlider(
-                value = value,
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
-                accent = accent,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                text = "$valuePercent%",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = valueTint,
+                maxLines = 1
             )
         }
     }
