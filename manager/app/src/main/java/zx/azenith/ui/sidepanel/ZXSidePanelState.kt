@@ -146,8 +146,6 @@ class ZXSidePanelStateHolder {
         }
 
         val DEFAULT_LIBRARY_WIDGETS = listOf(
-            "networkPing",
-            "thermalBattery",
             "customImage"
         )
     }
@@ -461,14 +459,14 @@ class ZXSidePanelStateHolder {
             title = "Network & ping stabilizer",
             subtitle = "Dual Wi-Fi acceleration & live latency",
             icon = "wifi_tethering",
-            category = "overview"
+            category = "addons"
         ),
         "thermalBattery" to SidePanelWidgetMeta(
             id = "thermalBattery",
             title = "Thermal & bypass charging",
             subtitle = "Direct power delivery & core temp",
             icon = "thermostat",
-            category = "overview"
+            category = "addons"
         ),
         "networkClock" to SidePanelWidgetMeta(
             id = "networkClock",
