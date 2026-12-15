@@ -56,10 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import zx.azenith.ui.sidepanel.M3ExpressiveLinearSlider
 import zx.azenith.ui.sidepanel.M3ExpressiveSwitch
 import zx.azenith.ui.sidepanel.M3ToggleTile
 import zx.azenith.ui.sidepanel.M3WidgetCard
+import zx.azenith.ui.sidepanel.SidePanelFilledSlider
 import zx.azenith.ui.sidepanel.ZXSidePanelIcons
 import zx.azenith.ui.sidepanel.ZXSidePanelStateHolder
 import kotlin.math.roundToInt
@@ -264,12 +264,11 @@ fun LiveMonitorSubscreen(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Live Monitor Preview & Main Toggle
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -296,8 +295,8 @@ fun LiveMonitorSubscreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp)
@@ -316,8 +315,7 @@ fun LiveMonitorSubscreen(
 
         // 2. Layout Style Selection
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Monitor layout",
@@ -360,8 +358,7 @@ fun LiveMonitorSubscreen(
 
         // 3. Telemetry Metrics to Display
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Telemetry to show",
@@ -427,27 +424,15 @@ fun LiveMonitorSubscreen(
             }
         }
 
-        // 4. Opacity Slider
+        // 4. Appearance Sliders (Opacity & Size Scale)
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Overlay opacity",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${lm.opacity}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.primary
-                )
-            }
+            Text(
+                text = "Appearance",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
             var sliderDirty by remember { mutableStateOf(false) }
             LaunchedEffect(lm.opacity, lm.scalePercent, sliderDirty) {
                 if (!sliderDirty) return@LaunchedEffect
@@ -455,7 +440,9 @@ fun LiveMonitorSubscreen(
                 state.persistLiveMonitorPreferences()
                 sliderDirty = false
             }
-            M3ExpressiveLinearSlider(
+            SidePanelFilledSlider(
+                label = "Overlay opacity",
+                valueText = "${lm.opacity}%",
                 value = lm.opacity.toFloat(),
                 min = 40f,
                 max = 100f,
@@ -465,43 +452,15 @@ fun LiveMonitorSubscreen(
                     state.updateLiveMonitorOpacity(it.roundToInt(), persist = false)
                 }
             )
-        }
-
-        // 5. Size Scale Slider
-        M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Monitor size",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${lm.scalePercent}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.primary
-                )
-            }
-            var scaleDirty by remember { mutableStateOf(false) }
-            LaunchedEffect(lm.scalePercent, scaleDirty) {
-                if (!scaleDirty) return@LaunchedEffect
-                delay(250L)
-                state.persistLiveMonitorPreferences()
-                scaleDirty = false
-            }
-            M3ExpressiveLinearSlider(
+            SidePanelFilledSlider(
+                label = "Monitor size",
+                valueText = "${lm.scalePercent}%",
                 value = lm.scalePercent.toFloat(),
                 min = 75f,
                 max = 140f,
                 step = 1f,
                 onValueChange = {
-                    scaleDirty = true
+                    sliderDirty = true
                     state.updateLiveMonitorScale(it.roundToInt(), persist = false)
                 }
             )
@@ -518,8 +477,7 @@ fun LiveMonitorSubscreen(
             )
         }
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Temperature sensor",

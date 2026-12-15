@@ -163,12 +163,11 @@ fun CrosshairSubscreen(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Active Reticle Preview Card
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -196,8 +195,8 @@ fun CrosshairSubscreen(
 
             // Preview Box (h-32 = 128.dp, rounded-[24px], md-surface-high)
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(128.dp)
@@ -281,8 +280,7 @@ fun CrosshairSubscreen(
 
         // 2. Reticle Layers Card
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Reticle layers",
@@ -342,8 +340,7 @@ fun CrosshairSubscreen(
 
         // 3. Geometry & Thickness Card
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Geometry & thickness",
@@ -351,97 +348,38 @@ fun CrosshairSubscreen(
                 color = scheme.onSurfaceVariant
             )
 
-            // Stroke thickness
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Stroke thickness",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    val thickText = if (ch.thickness % 1f == 0f) {
-                        "${ch.thickness.toInt()} px"
-                    } else {
-                        "${ch.thickness} px"
-                    }
-                    Text(
-                        text = thickText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.primary
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = ch.thickness,
-                    min = 1f,
-                    max = 8f,
-                    step = 0.5f,
-                    onValueChange = { state.updateCrosshairThickness(it) }
-                )
+            val thickText = if (ch.thickness % 1f == 0f) {
+                "${ch.thickness.toInt()} px"
+            } else {
+                "${ch.thickness} px"
             }
-
-            // Line length
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Line length",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${ch.size.roundToInt()} dp",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.primary
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = ch.size,
-                    min = 8f,
-                    max = 56f,
-                    step = 1f,
-                    onValueChange = { state.updateCrosshairSize(it) }
-                )
-            }
-
-            // Center gap
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Center gap",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${ch.gap.roundToInt()} dp",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.primary
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = ch.gap,
-                    min = 0f,
-                    max = 28f,
-                    step = 1f,
-                    onValueChange = { state.updateCrosshairGap(it) }
-                )
-            }
+            SidePanelFilledSlider(
+                label = "Stroke thickness",
+                valueText = thickText,
+                value = ch.thickness,
+                min = 1f,
+                max = 8f,
+                step = 0.5f,
+                onValueChange = { state.updateCrosshairThickness(it) }
+            )
+            SidePanelFilledSlider(
+                label = "Line length",
+                valueText = "${ch.size.roundToInt()} dp",
+                value = ch.size,
+                min = 8f,
+                max = 56f,
+                step = 1f,
+                onValueChange = { state.updateCrosshairSize(it) }
+            )
+            SidePanelFilledSlider(
+                label = "Center gap",
+                valueText = "${ch.gap.roundToInt()} dp",
+                value = ch.gap,
+                min = 0f,
+                max = 28f,
+                step = 1f,
+                onValueChange = { state.updateCrosshairGap(it) }
+            )
         }
     }
 }
@@ -464,12 +402,11 @@ fun DisplaySubscreen(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Visual Presets Card
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Visual presets",
@@ -519,8 +456,7 @@ fun DisplaySubscreen(
 
         // 2. RGB Channel Balance Card
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "RGB balance",
@@ -528,101 +464,41 @@ fun DisplaySubscreen(
                 color = scheme.onSurfaceVariant
             )
 
-            // Red channel
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Red channel",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${state.rgbRed}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFFF6B6B)
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = state.rgbRed.toFloat(),
-                    min = 50f,
-                    max = 150f,
-                    step = 1f,
-                    variant = M3SliderVariant.Red,
-                    onValueChange = { state.updateRgbRedChannel(it.roundToInt()) }
-                )
-            }
-
-            // Green channel
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Green channel",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${state.rgbGreen}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF51CF66)
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = state.rgbGreen.toFloat(),
-                    min = 50f,
-                    max = 150f,
-                    step = 1f,
-                    variant = M3SliderVariant.Green,
-                    onValueChange = { state.updateRgbGreenChannel(it.roundToInt()) }
-                )
-            }
-
-            // Blue channel
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Blue channel",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${state.rgbBlue}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF4DABF7)
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = state.rgbBlue.toFloat(),
-                    min = 50f,
-                    max = 150f,
-                    step = 1f,
-                    variant = M3SliderVariant.Blue,
-                    onValueChange = { state.updateRgbBlueChannel(it.roundToInt()) }
-                )
-            }
+            SidePanelFilledSlider(
+                label = "Red channel",
+                valueText = "${state.rgbRed}%",
+                value = state.rgbRed.toFloat(),
+                min = 50f,
+                max = 150f,
+                step = 1f,
+                variant = M3SliderVariant.Red,
+                onValueChange = { state.updateRgbRedChannel(it.roundToInt()) }
+            )
+            SidePanelFilledSlider(
+                label = "Green channel",
+                valueText = "${state.rgbGreen}%",
+                value = state.rgbGreen.toFloat(),
+                min = 50f,
+                max = 150f,
+                step = 1f,
+                variant = M3SliderVariant.Green,
+                onValueChange = { state.updateRgbGreenChannel(it.roundToInt()) }
+            )
+            SidePanelFilledSlider(
+                label = "Blue channel",
+                valueText = "${state.rgbBlue}%",
+                value = state.rgbBlue.toFloat(),
+                min = 50f,
+                max = 150f,
+                step = 1f,
+                variant = M3SliderVariant.Blue,
+                onValueChange = { state.updateRgbBlueChannel(it.roundToInt()) }
+            )
         }
 
         // 3. Saturation & Contrast Card
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Display tuning",
@@ -630,63 +506,26 @@ fun DisplaySubscreen(
                 color = scheme.onSurfaceVariant
             )
 
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Saturation",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${state.saturation}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.primary
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = state.saturation.toFloat(),
-                    min = 0f,
-                    max = 200f,
-                    step = 1f,
-                    variant = M3SliderVariant.Primary,
-                    onValueChange = { state.updateDisplaySaturation(it.roundToInt()) }
-                )
-            }
-
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Contrast",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${state.contrast}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.secondary
-                    )
-                }
-                M3ExpressiveLinearSlider(
-                    value = state.contrast.toFloat(),
-                    min = 50f,
-                    max = 150f,
-                    step = 1f,
-                    variant = M3SliderVariant.Secondary,
-                    onValueChange = { state.updateDisplayContrast(it.roundToInt()) }
-                )
-            }
+            SidePanelFilledSlider(
+                label = "Saturation",
+                valueText = "${state.saturation}%",
+                value = state.saturation.toFloat(),
+                min = 0f,
+                max = 200f,
+                step = 1f,
+                variant = M3SliderVariant.Primary,
+                onValueChange = { state.updateDisplaySaturation(it.roundToInt()) }
+            )
+            SidePanelFilledSlider(
+                label = "Contrast",
+                valueText = "${state.contrast}%",
+                value = state.contrast.toFloat(),
+                min = 50f,
+                max = 150f,
+                step = 1f,
+                variant = M3SliderVariant.Secondary,
+                onValueChange = { state.updateDisplayContrast(it.roundToInt()) }
+            )
         }
     }
 }

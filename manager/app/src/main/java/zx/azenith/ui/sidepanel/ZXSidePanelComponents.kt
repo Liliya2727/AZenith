@@ -92,10 +92,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -111,6 +114,117 @@ enum class M3SliderVariant {
     Red,
     Green,
     Blue
+}
+
+@Composable
+fun SidePanelFilledSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    min: Float,
+    max: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    step: Float = 1f,
+    variant: M3SliderVariant = M3SliderVariant.Primary
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val (accent, onAccent) = when (variant) {
+        M3SliderVariant.Primary -> scheme.primary to scheme.onPrimary
+        M3SliderVariant.Secondary -> scheme.secondary to scheme.onSecondary
+        M3SliderVariant.Red -> Color(0xFFFF6B6B) to Color.White
+        M3SliderVariant.Green -> Color(0xFF51CF66) to Color.Black
+        M3SliderVariant.Blue -> Color(0xFF4DABF7) to Color.White
+    }
+    val range = (max - min).coerceAtLeast(0.001f)
+    val clamped = ((value - min) / range).coerceIn(0f, 1f)
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+
+    val labelTint by animateColorAsState(
+        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
+        animationSpec = tween(150),
+        label = "FilledSliderLabelTint"
+    )
+    val valueTint by animateColorAsState(
+        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "FilledSliderValueTint"
+    )
+
+    fun emitFromX(x: Float, widthPx: Float) {
+        if (widthPx <= 0f) return
+        val frac = (x / widthPx).coerceIn(0f, 1f)
+        val rawVal = min + frac * range
+        val snapped = if (step > 0f) {
+            (Math.round((rawVal - min) / step) * step + min).coerceIn(min, max)
+        } else {
+            rawVal.coerceIn(min, max)
+        }
+        val bucket = (frac * 20f).toInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onValueChange(snapped)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest)
+            .pointerInput(min, max, step) {
+                detectTapGestures { offset ->
+                    emitFromX(offset.x, size.width.toFloat())
+                }
+            }
+            .pointerInput(min, max, step) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        emitFromX(offset.x, size.width.toFloat())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitFromX(change.position.x, size.width.toFloat())
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val fillWidth = maxWidth * clamped
+        if (fillWidth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = labelTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = valueTint,
+                maxLines = 1
+            )
+        }
+    }
 }
 
 @Composable

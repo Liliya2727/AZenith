@@ -1484,7 +1484,7 @@ private fun MainSidepanelContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 4.dp)
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             LiveMonitorSubscreen(state = state)
@@ -1494,7 +1494,7 @@ private fun MainSidepanelContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 4.dp)
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             ScreenRecordSubscreen(state = state)
@@ -1504,7 +1504,7 @@ private fun MainSidepanelContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 4.dp)
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             CrosshairSubscreen(state = state)
@@ -1514,7 +1514,7 @@ private fun MainSidepanelContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 4.dp)
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             DisplaySubscreen(state = state)
@@ -1524,7 +1524,7 @@ private fun MainSidepanelContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 4.dp)
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             AppsManagerSubscreen(state = state)
