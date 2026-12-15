@@ -144,9 +144,7 @@ class ZXSidePanelStateHolder {
             add("sliders")
         }
 
-        val DEFAULT_LIBRARY_WIDGETS = listOf(
-            "customImage"
-        )
+        val DEFAULT_LIBRARY_WIDGETS = emptyList<String>()
     }
 
     private var boundPrefs: SharedPreferences? = null
@@ -465,13 +463,6 @@ class ZXSidePanelStateHolder {
             title = "Network & Clock",
             subtitle = "Wi-Fi, cellular, latency & system time",
             icon = "schedule",
-            category = "overview"
-        ),
-        "customImage" to SidePanelWidgetMeta(
-            id = "customImage",
-            title = "Image Widget",
-            subtitle = "Display customizable artwork or photo",
-            icon = "image",
             category = "overview"
         )
     ).filterKeys { it != "screenRecord" || isScreenRecordSupported }

@@ -1356,7 +1356,6 @@ private fun MainSidepanelContent(
                     "screenRecord" -> "Screen Record"
                     "crosshair" -> "Crosshair settings"
                     "display" -> "Color Scheme"
-                    "customImage" -> "Image Widget"
                     "panelCustomization" -> "Panel Customization"
                     "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
                     else -> "Settings"
@@ -1474,7 +1473,7 @@ private fun MainSidepanelContent(
                 label = "MainFeedSubscreenTransition"
             ) { currentSubscreen ->
                 when (currentSubscreen) {
-                    "quickTools", "antiInterference", "networkPing", "thermalBattery", "customImage" -> {
+                    "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             SidePanelWidgetContent(widgetId = currentSubscreen, state = state, span = 3)
                         }
@@ -2195,54 +2194,6 @@ private fun PanelCustomizationContent(
                                     tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant
                                 )
                             }
-                            Text(label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Image widget photo", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            val hasCustomImage = !state.customImageUri.isNullOrEmpty()
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = if (hasCustomImage) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                contentColor = if (hasCustomImage) scheme.onSecondaryContainer else scheme.onSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable {
-                        if (hasCustomImage) {
-                            state.updateCustomImage(null)
-                        } else {
-                            state.updateCustomImage("android.resource://zx.azenith/drawable/ic_launcher_monochrome")
-                        }
-                    }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (hasCustomImage) "Remove Image (Use Default)" else "Load Sample Art",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Crop", 1 to "Fit", 2 to "Fill").forEach { (scale, label) ->
-                    val isSelected = state.customImageScaleType == scale
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updateCustomImageScale(scale) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
                             Text(label, style = MaterialTheme.typography.labelSmall)
                         }
                     }

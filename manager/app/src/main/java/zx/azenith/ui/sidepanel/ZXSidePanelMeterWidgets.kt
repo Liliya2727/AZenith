@@ -94,6 +94,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -112,6 +113,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import zx.azenith.R
+import zx.azenith.ui.component.MediaBannerRenderer
+import zx.azenith.ui.util.getBannerGradientAlpha
+import zx.azenith.ui.util.getHeaderImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1015,19 +1019,45 @@ fun NetworkClockWidget(
         return
     }
 
-    M3WidgetCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    val context = LocalContext.current
+    val bannerUri = remember { context.getHeaderImage() }
+    val gradientAlpha = remember { context.getBannerGradientAlpha() }
+
+    M3WidgetCard(
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(96.dp)
         ) {
+            MediaBannerRenderer(
+                uriString = bannerUri,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                scheme.surfaceContainerLow.copy(alpha = gradientAlpha.coerceAtLeast(0.78f))
+                            )
+                        )
+                    )
+            )
             Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = scheme.primaryContainer,
+                    color = scheme.primaryContainer.copy(alpha = 0.9f),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1039,7 +1069,7 @@ fun NetworkClockWidget(
                         )
                     }
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1051,7 +1081,7 @@ fun NetworkClockWidget(
                         )
                         Surface(
                             shape = CircleShape,
-                            color = pingColor.copy(alpha = 0.16f),
+                            color = pingColor.copy(alpha = 0.22f),
                             modifier = Modifier.padding(start = 2.dp)
                         ) {
                             Text(
@@ -1068,105 +1098,6 @@ fun NetworkClockWidget(
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = scheme.surfaceContainerHighest,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { state.openSubscreen("networkPing") }
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "Network",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.primary
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CustomImageWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
-) {
-    val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val imageUri = state.customImageUri
-    val heightTier = overrideTier ?: state.getWidgetHeightTier("customImage")
-    val cardHeight = when (heightTier) {
-        1 -> 96.dp
-        2 -> 148.dp
-        else -> 200.dp
-    }
-    val contentScale = when (state.customImageScaleType) {
-        1 -> ContentScale.Fit
-        2 -> ContentScale.FillBounds
-        else -> ContentScale.Crop
-    }
-
-    M3WidgetCard(
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(cardHeight)
-                .clip(MaterialTheme.shapes.large)
-                .background(scheme.surfaceContainerHigh)
-        ) {
-            if (!imageUri.isNullOrEmpty()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(imageUri)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "Custom Image Widget",
-                    contentScale = contentScale,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primaryContainer,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("image"),
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Image Widget",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Set photo in Customize menu",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant
                     )
                 }
             }

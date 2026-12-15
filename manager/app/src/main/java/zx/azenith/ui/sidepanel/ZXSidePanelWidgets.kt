@@ -158,7 +158,6 @@ fun SidePanelWidgetContent(
         "networkPing" -> NetworkPingWidget(state, span, overrideTier)
         "thermalBattery" -> ThermalBatteryWidget(state, span, overrideTier)
         "networkClock" -> NetworkClockWidget(state, span, overrideTier)
-        "customImage" -> CustomImageWidget(state, span, overrideTier)
     }
 }
 
