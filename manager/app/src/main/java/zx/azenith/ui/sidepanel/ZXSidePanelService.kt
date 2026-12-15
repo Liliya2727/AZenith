@@ -47,6 +47,10 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -565,9 +569,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onDisplayFilterChangedRequest = {
             applyDisplayFilterDebounced()
         }
+        panelState.onMediaActionRequest = { action ->
+            handleMediaAction(action)
+        }
 
         syncInitialAudioAndBrightness()
         registerHardwareSyncObservers()
+        startMediaSessionMonitor()
         loadInstalledLauncherApps()
         startAppMonitorWatcher()
         startRealTelemetryMonitor()
@@ -703,6 +711,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onDestroy() {
         isServiceActive = false
+        stopMediaSessionMonitor()
         unregisterHardwareSyncObservers()
         stopFpsChoreographer()
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
@@ -2310,6 +2319,200 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         brightnessObserver?.let {
             runCatching { contentResolver.unregisterContentObserver(it) }
             brightnessObserver = null
+        }
+    }
+
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var activeMediaController: MediaController? = null
+    private var activeSessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private val mediaControllerCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            updateNowPlayingFromController(activeMediaController)
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            updateNowPlayingFromController(activeMediaController)
+        }
+
+        override fun onSessionDestroyed() {
+            refreshActiveMediaSessions()
+        }
+    }
+
+    private fun startMediaSessionMonitor() {
+        mediaSessionManager = runCatching {
+            getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        }.getOrNull()
+        serviceScope.launch(Dispatchers.IO) {
+            if (!ZXSidePanelMediaListenerService.isEnabled(this@ZXSidePanelService) && checkRootGranted()) {
+                runCatching {
+                    Shell.cmd(
+                        "cmd notification allow_listener ${ZXSidePanelMediaListenerService.COMPONENT_FLAT}"
+                    ).exec()
+                }
+                delay(250L)
+            }
+            withContext(Dispatchers.Main) {
+                attachMediaSessionsListener()
+            }
+        }
+    }
+
+    private fun attachMediaSessionsListener() {
+        val msm = mediaSessionManager ?: return
+        val enabled = ZXSidePanelMediaListenerService.isEnabled(this)
+        if (!enabled) {
+            panelState.nowPlaying = SidePanelNowPlayingState(hasMedia = false, listenerEnabled = false)
+            return
+        }
+        val component = ZXSidePanelMediaListenerService.componentName(this)
+        if (activeSessionsListener == null) {
+            val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+                bindBestMediaController(controllers.orEmpty())
+            }
+            val registered = runCatching {
+                msm.addOnActiveSessionsChangedListener(listener, component, Handler(Looper.getMainLooper()))
+                true
+            }.getOrDefault(false)
+            if (registered) {
+                activeSessionsListener = listener
+            } else {
+                panelState.nowPlaying = SidePanelNowPlayingState(hasMedia = false, listenerEnabled = false)
+                return
+            }
+        }
+        refreshActiveMediaSessions()
+    }
+
+    private fun refreshActiveMediaSessions() {
+        val msm = mediaSessionManager ?: return
+        val component = ZXSidePanelMediaListenerService.componentName(this)
+        val controllers = runCatching { msm.getActiveSessions(component) }.getOrNull()
+        if (controllers == null) {
+            panelState.nowPlaying = SidePanelNowPlayingState(
+                hasMedia = false,
+                listenerEnabled = ZXSidePanelMediaListenerService.isEnabled(this)
+            )
+            return
+        }
+        bindBestMediaController(controllers)
+    }
+
+    private fun bindBestMediaController(controllers: List<MediaController>) {
+        val chosen = controllers.firstOrNull { c ->
+            c.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull { c ->
+            val meta = c.metadata
+            !meta?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+        } ?: controllers.firstOrNull()
+
+        if (activeMediaController?.sessionToken != chosen?.sessionToken) {
+            runCatching { activeMediaController?.unregisterCallback(mediaControllerCallback) }
+            activeMediaController = chosen
+            runCatching { chosen?.registerCallback(mediaControllerCallback, Handler(Looper.getMainLooper())) }
+        }
+        updateNowPlayingFromController(chosen)
+    }
+
+    private fun updateNowPlayingFromController(controller: MediaController?) {
+        if (controller == null) {
+            panelState.nowPlaying = SidePanelNowPlayingState(
+                hasMedia = false,
+                listenerEnabled = ZXSidePanelMediaListenerService.isEnabled(this)
+            )
+            return
+        }
+        val meta = controller.metadata
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
+        val artist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)).orEmpty().trim()
+        val pbState = controller.playbackState?.state ?: PlaybackState.STATE_NONE
+        val isPlaying = pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING
+        val hasMedia = title.isNotEmpty() || isPlaying
+        val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val scaledArt = rawArt?.let { bmp ->
+            runCatching {
+                val maxDim = 128
+                if (bmp.width > maxDim || bmp.height > maxDim) {
+                    val scale = maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat()
+                    Bitmap.createScaledBitmap(
+                        bmp,
+                        (bmp.width * scale).roundToInt().coerceAtLeast(1),
+                        (bmp.height * scale).roundToInt().coerceAtLeast(1),
+                        true
+                    ).asImageBitmap()
+                } else {
+                    bmp.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+
+        panelState.nowPlaying = SidePanelNowPlayingState(
+            hasMedia = hasMedia,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            artwork = scaledArt,
+            packageName = controller.packageName.orEmpty(),
+            listenerEnabled = true
+        )
+    }
+
+    private fun stopMediaSessionMonitor() {
+        runCatching { activeMediaController?.unregisterCallback(mediaControllerCallback) }
+        activeMediaController = null
+        activeSessionsListener?.let { listener ->
+            runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(listener) }
+        }
+        activeSessionsListener = null
+    }
+
+    private fun handleMediaAction(action: String) {
+        if (action == "open_access") {
+            runCatching {
+                val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                collapsePanel()
+            }
+            return
+        }
+
+        if (activeMediaController == null && ZXSidePanelMediaListenerService.isEnabled(this)) {
+            attachMediaSessionsListener()
+        }
+
+        val controller = activeMediaController
+        if (controller != null) {
+            runCatching {
+                when (action) {
+                    "prev" -> controller.transportControls.skipToPrevious()
+                    "play_pause" -> {
+                        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+                        if (playing) controller.transportControls.pause()
+                        else controller.transportControls.play()
+                    }
+                    "next" -> controller.transportControls.skipToNext()
+                }
+            }
+            return
+        }
+
+        val keyCode = when (action) {
+            "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            else -> return
+        }
+        val am = audioManager ?: return
+        runCatching {
+            val now = android.os.SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
         }
     }
 

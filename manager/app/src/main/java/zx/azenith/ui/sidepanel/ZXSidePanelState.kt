@@ -112,6 +112,16 @@ sealed interface SidePanelFeedBlock {
 }
 
 /** What the shared reset-confirmation modal should ask before running [onConfirm]. */
+data class SidePanelNowPlayingState(
+    val hasMedia: Boolean = false,
+    val title: String = "",
+    val artist: String = "",
+    val isPlaying: Boolean = false,
+    val artwork: ImageBitmap? = null,
+    val packageName: String = "",
+    val listenerEnabled: Boolean = true
+)
+
 data class ResetConfirmSpec(
     val title: String,
     val message: String,
@@ -140,6 +150,7 @@ class ZXSidePanelStateHolder {
             add("speedometers")
             add("fpsHeader")
             add("profileSwitch")
+            add("nowPlaying")
             if (isScreenRecordSupported) add("screenRecord")
             add("sliders")
         }
@@ -348,6 +359,7 @@ class ZXSidePanelStateHolder {
     )
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
+    var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
 
     val installedApps = mutableStateListOf<SidePanelAppItem>()
     val quickApps = mutableStateListOf<String>()
@@ -364,6 +376,7 @@ class ZXSidePanelStateHolder {
     var onQuickToolActionRequest: ((String, Boolean) -> Unit)? = null
     var onAntiInterferenceChangedRequest: ((String, Boolean) -> Unit)? = null
     var onDisplayFilterChangedRequest: (() -> Unit)? = null
+    var onMediaActionRequest: ((String) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -393,6 +406,13 @@ class ZXSidePanelStateHolder {
             title = "Performance mode",
             subtitle = "Power saving, Balanced, Performance",
             icon = "bolt",
+            category = "overview"
+        ),
+        "nowPlaying" to SidePanelWidgetMeta(
+            id = "nowPlaying",
+            title = "Now Playing",
+            subtitle = "Active music info & playback controls",
+            icon = "music_note",
             category = "overview"
         ),
         "screenRecord" to SidePanelWidgetMeta(

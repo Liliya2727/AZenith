@@ -89,7 +89,11 @@ object ZXSidePanelIcons {
         "signal_cellular_alt" to "M17 4h3v16h-3V4ZM5 14h3v6H5v-6Zm6-5h3v11h-3V9Z",
         "block" to "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2ZM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 0 1 4 12Zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0 1 20 12c0 4.42-3.58 8-8 8Z",
         "warning" to "M1 21h22L12 2 1 21Zm12-3h-2v-2h2v2Zm0-4h-2v-4h2v4Z",
-        "widgets" to "M13 13v8h8v-8h-8ZM3 21h8v-8H3v8ZM3 3v8h8V3H3Zm13.66-1.31L11 7.34 16.66 13l5.66-5.66-5.66-5.65Z"
+        "widgets" to "M13 13v8h8v-8h-8ZM3 21h8v-8H3v8ZM3 3v8h8V3H3Zm13.66-1.31L11 7.34 16.66 13l5.66-5.66-5.66-5.65Z",
+        "play_arrow" to "M8 5v14l11-7L8 5Z",
+        "pause" to "M6 19h4V5H6v14Zm8-14v14h4V5h-4Z",
+        "skip_previous" to "M6 6h2v12H6V6Zm3.5 6 8.5 6V6l-8.5 6Z",
+        "skip_next" to "M6 18l8.5-6L6 6v12ZM16 6v12h2V6h-2Z"
     )
 
     private val cache = mutableMapOf<String, ImageVector>()

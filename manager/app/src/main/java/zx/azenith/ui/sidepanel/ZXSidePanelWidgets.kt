@@ -148,6 +148,7 @@ fun SidePanelWidgetContent(
         "fpsHeader" -> FpsMeterWidget(state, isMerged, span, overrideTier)
         "speedometers" -> SpeedometersWidget(state, isMerged, span, overrideTier)
         "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span, overrideTier)
+        "nowPlaying" -> NowPlayingWidget(state, span, overrideTier)
         "screenRecord" -> ScreenRecordWidget(state, span, overrideTier)
         "sliders" -> BrightnessVolumeSliderWidget(state, span, overrideTier)
         "quickTools" -> QuickToolsWidget(state, span, overrideTier)
@@ -355,6 +356,179 @@ private fun ProfileSegmentedWidget(
     } else {
         M3WidgetCard {
             inner()
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingWidget(
+    state: ZXSidePanelStateHolder,
+    span: Int = 3,
+    overrideTier: Int? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    val np = state.nowPlaying
+
+    if (span == 1) {
+        M3WidgetCard(
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+            onClick = {
+                if (!np.hasMedia && !np.listenerEnabled) {
+                    state.onMediaActionRequest?.invoke("open_access")
+                } else {
+                    state.onMediaActionRequest?.invoke("play_pause")
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (np.hasMedia) np.title.ifBlank { "Music" } else "Nothing",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        return
+    }
+
+    val playBtnCorner by animateDpAsState(
+        targetValue = if (np.isPlaying) 10.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "NowPlayingPlayCorner"
+    )
+    val playBtnContainer by animateColorAsState(
+        targetValue = if (np.isPlaying) scheme.primary else scheme.primaryContainer,
+        animationSpec = tween(180),
+        label = "NowPlayingPlayBg"
+    )
+    val playBtnContent by animateColorAsState(
+        targetValue = if (np.isPlaying) scheme.onPrimary else scheme.onPrimaryContainer,
+        animationSpec = tween(180),
+        label = "NowPlayingPlayFg"
+    )
+
+    M3WidgetCard(
+        onClick = if (!np.hasMedia && !np.listenerEnabled) {
+            { state.onMediaActionRequest?.invoke("open_access") }
+        } else null
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = scheme.primaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                if (np.artwork != null && np.hasMedia) {
+                    Image(
+                        bitmap = np.artwork,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("music_note"),
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = if (np.hasMedia) np.title.ifBlank { "Unknown track" } else "Nothing playing",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = when {
+                        np.hasMedia -> np.artist.ifBlank { if (np.isPlaying) "Playing" else "Paused" }
+                        !np.listenerEnabled -> "Tap to allow media access"
+                        else -> "No active media"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { state.onMediaActionRequest?.invoke("prev") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("skip_previous"),
+                        contentDescription = "Previous",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(playBtnCorner),
+                    color = playBtnContainer,
+                    contentColor = playBtnContent,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(playBtnCorner))
+                        .clickable { state.onMediaActionRequest?.invoke("play_pause") }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
+                            contentDescription = if (np.isPlaying) "Pause" else "Play",
+                            tint = playBtnContent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { state.onMediaActionRequest?.invoke("next") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("skip_next"),
+                        contentDescription = "Next",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }
