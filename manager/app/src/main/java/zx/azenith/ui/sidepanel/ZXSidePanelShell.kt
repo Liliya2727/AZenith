@@ -778,78 +778,123 @@ private fun SidepanelWorkspaceRow(
             if (inEditMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = scheme.surfaceContainerLowest.copy(alpha = 0.98f),
-                    shadowElevation = 24.dp
+                    shape = RoundedCornerShape(0.dp),
+                    color = scheme.surfaceContainerLowest.copy(alpha = 0.98f)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 24.dp, vertical = 18.dp)
+                            .padding(
+                                horizontal = if (isCompactPortrait) 12.dp else 16.dp,
+                                vertical = if (isCompactPortrait) 10.dp else 12.dp
+                            )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 14.dp),
+                                .padding(bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
                                     text = "Configure widgets",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = scheme.onSurface
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Drag to reorder placed widgets or add from library",
+                                    text = "Hold & drag to reorder or add from library",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Button(
-                                onClick = { state.toggleEditMode(false) },
-                                shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = scheme.primary,
-                                    contentColor = scheme.onPrimary
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.primary,
+                                contentColor = scheme.onPrimary,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { state.toggleEditMode(false) }
                             ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("check"),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Done", style = MaterialTheme.typography.labelLarge)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("check"),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Done",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
                             }
                         }
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            MainSidepanelContent(
-                                state = state,
-                                clockTime = clockTime,
-                                panelWidth = availableWidthDp * 0.55f,
-                                dashboardBlocks = dashboardBlocks,
-                                feedListState = feedListState,
-                                onFeedBoundsChanged = { mainFeedRootBounds = it },
-                                onReportActiveCardBounds = reportActiveCardBounds,
+                        if (isCompactPortrait) {
+                            Column(
                                 modifier = Modifier
-                                    .weight(1.15f)
-                                    .fillMaxHeight()
-                            )
-                            RightWidgetDrawer(
-                                state = state,
-                                drawerWidth = availableWidthDp * 0.45f,
-                                onDrawerBoundsChanged = { rightDrawerRootBounds = it },
-                                onReportLibraryCardBounds = reportLibraryCardBounds,
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                MainSidepanelContent(
+                                    state = state,
+                                    clockTime = clockTime,
+                                    panelWidth = availableWidthDp - 24.dp,
+                                    dashboardBlocks = dashboardBlocks,
+                                    feedListState = feedListState,
+                                    onFeedBoundsChanged = { mainFeedRootBounds = it },
+                                    onReportActiveCardBounds = reportActiveCardBounds,
+                                    modifier = Modifier
+                                        .weight(1.35f)
+                                        .fillMaxWidth()
+                                )
+                                RightWidgetDrawer(
+                                    state = state,
+                                    drawerWidth = availableWidthDp - 24.dp,
+                                    onDrawerBoundsChanged = { rightDrawerRootBounds = it },
+                                    onReportLibraryCardBounds = reportLibraryCardBounds,
+                                    modifier = Modifier
+                                        .weight(0.65f)
+                                        .fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            Row(
                                 modifier = Modifier
-                                    .weight(0.85f)
-                                    .fillMaxHeight()
-                            )
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MainSidepanelContent(
+                                    state = state,
+                                    clockTime = clockTime,
+                                    panelWidth = availableWidthDp * 0.58f,
+                                    dashboardBlocks = dashboardBlocks,
+                                    feedListState = feedListState,
+                                    onFeedBoundsChanged = { mainFeedRootBounds = it },
+                                    onReportActiveCardBounds = reportActiveCardBounds,
+                                    modifier = Modifier
+                                        .weight(1.25f)
+                                        .fillMaxHeight()
+                                )
+                                RightWidgetDrawer(
+                                    state = state,
+                                    drawerWidth = availableWidthDp * 0.42f,
+                                    onDrawerBoundsChanged = { rightDrawerRootBounds = it },
+                                    onReportLibraryCardBounds = reportLibraryCardBounds,
+                                    modifier = Modifier
+                                        .weight(0.85f)
+                                        .fillMaxHeight()
+                                )
+                            }
                         }
                     }
                 }
@@ -2354,14 +2399,14 @@ private fun RightWidgetDrawer(
         state.isHoveringLibraryDropZone
 
     Surface(
-        shape = RoundedCornerShape(32.dp),
+        shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
         border = if (isDropTargetHighlighted) {
             BorderStroke(2.dp, scheme.primary)
         } else {
             null
         },
-        shadowElevation = 24.dp,
+        shadowElevation = 12.dp,
         modifier = modifier
             .then(if (state.editMode) Modifier else Modifier.width(drawerWidth))
             .onGloballyPositioned { coords ->
@@ -2384,7 +2429,7 @@ private fun RightWidgetDrawer(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp)
+                    .padding(12.dp)
             ) {
             // Drawer Header
             Row(
@@ -2448,7 +2493,7 @@ private fun RightWidgetDrawer(
             // Library Widgets Container
             if (state.libraryWidgets.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = scheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {

@@ -38,6 +38,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.LocalIndication
@@ -165,7 +167,7 @@ fun EditModeWidgetCard(
                 scaleY = if (isBeingDragged) 0.96f else 1f
             }
     ) {
-        // Inner Widget with live resizing preview
+        // Inner Widget with live resizing preview + touch shield so child controls cannot be clicked in edit mode
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -177,6 +179,18 @@ fun EditModeWidgetCard(
                 isMerged = false,
                 span = span,
                 overrideTier = previewTier
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(widgetId) {
+                        detectTapGestures { }
+                    }
+                    .pointerInput(widgetId) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                        }
+                    }
             )
         }
 
