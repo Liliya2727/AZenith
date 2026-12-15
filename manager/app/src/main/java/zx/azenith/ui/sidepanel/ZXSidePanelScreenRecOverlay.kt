@@ -141,9 +141,7 @@ fun ScreenRecordWidget(
         return
     }
 
-    M3WidgetCard(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-    ) {
+    M3WidgetCard {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -154,19 +152,19 @@ fun ScreenRecordWidget(
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = badgeBg,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("videocam"),
                             contentDescription = null,
                             tint = badgeFg,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

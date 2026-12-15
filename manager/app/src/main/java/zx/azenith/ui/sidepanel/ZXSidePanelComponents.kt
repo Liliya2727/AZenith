@@ -378,16 +378,17 @@ fun M3ToggleTile(
 @Composable
 fun M3WidgetCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
-    contentPadding: PaddingValues = PaddingValues(10.dp),
+    cornerRadius: Dp = 22.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(cornerRadius),
-        color = scheme.surfaceContainer,
+        color = scheme.surfaceContainerHigh,
         contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.22f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(

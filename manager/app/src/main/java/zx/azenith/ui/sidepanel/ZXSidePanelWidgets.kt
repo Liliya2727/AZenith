@@ -354,9 +354,7 @@ private fun ProfileSegmentedWidget(
     if (isMerged) {
         inner()
     } else {
-        M3WidgetCard(
-            contentPadding = PaddingValues(10.dp)
-        ) {
+        M3WidgetCard {
             inner()
         }
     }
@@ -481,12 +479,10 @@ private fun BrightnessVolumeSliderWidget(
         else -> Icons.AutoMirrored.Rounded.VolumeUp
     }
 
-    M3WidgetCard(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
-    ) {
+    M3WidgetCard {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ConnectedFilledSlider(
                 icon = brightnessIcon,

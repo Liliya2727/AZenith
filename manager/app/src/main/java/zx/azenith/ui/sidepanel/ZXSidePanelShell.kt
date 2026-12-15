@@ -612,9 +612,9 @@ private fun SidepanelWorkspaceRow(
     val railWidth = if (isCompactPortrait) 54.dp else 64.dp
     val rowSpacing = if (isCompactPortrait) 6.dp else 8.dp
     val targetMainWidth = if (isCompactPortrait) {
-        (availableWidthDp - railWidth - rowSpacing).coerceAtMost(354.dp)
+        (availableWidthDp - railWidth - rowSpacing).coerceAtMost(304.dp)
     } else {
-        if (state.editMode) 332.dp else 340.dp
+        if (state.editMode) 304.dp else 296.dp
     }
 
     val targetHeight = if (isCompactPortrait) {
@@ -1763,7 +1763,7 @@ private fun SidePanelNormalFeedList(
                 .fillMaxSize()
                 .padding(horizontal = 2.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(
                 items = rows,
@@ -1779,7 +1779,7 @@ private fun SidePanelNormalFeedList(
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         ),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     row.items.forEach { item ->

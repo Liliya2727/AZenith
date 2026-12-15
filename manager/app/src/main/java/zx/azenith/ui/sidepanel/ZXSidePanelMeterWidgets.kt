@@ -372,8 +372,8 @@ internal fun FpsMeterWidget(
 
             if (heightTier >= 3) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -402,9 +402,7 @@ internal fun FpsMeterWidget(
     if (isMerged) {
         inner()
     } else {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-        ) {
+        M3WidgetCard {
             inner()
         }
     }
@@ -778,9 +776,7 @@ internal fun SpeedometersWidget(
     if (isMerged) {
         inner()
     } else {
-        M3WidgetCard(
-            contentPadding = PaddingValues(10.dp)
-        ) {
+        M3WidgetCard {
             inner()
         }
     }
@@ -1019,9 +1015,7 @@ fun NetworkClockWidget(
         return
     }
 
-    M3WidgetCard(
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-    ) {
+    M3WidgetCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1032,16 +1026,16 @@ fun NetworkClockWidget(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = scheme.primaryContainer,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get(networkIcon),
                             contentDescription = null,
                             tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -1071,14 +1065,16 @@ fun NetworkClockWidget(
                     Text(
                         text = "$networkLabel • Battery ${state.batteryLevel}%",
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Surface(
                 shape = CircleShape,
-                color = scheme.surfaceContainerHigh,
+                color = scheme.surfaceContainerHighest,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable { state.openSubscreen("networkPing") }
