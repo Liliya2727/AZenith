@@ -330,7 +330,7 @@ fun WidgetDropLandingPlaceholder(
         modifier = modifier
             .fillMaxWidth()
             .height(targetHeight)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(scheme.primaryContainer.copy(alpha = 0.18f))
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -339,7 +339,7 @@ fun WidgetDropLandingPlaceholder(
             val gapPx = 6.dp.toPx()
             drawRoundRect(
                 color = scheme.primary.copy(alpha = 0.85f),
-                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
                 style = Stroke(
                     width = strokePx,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashPx, gapPx), 0f)
@@ -403,7 +403,7 @@ fun DroppingWidgetAnimationOverlay(
     val dropYShift = progress * 16.dp.value
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
         color = scheme.surfaceContainerHighest.copy(alpha = 0.96f),
         border = BorderStroke(
             width = (2.dp.value * (1f - progress)).coerceAtLeast(0.5f).dp,
@@ -481,7 +481,7 @@ fun DraggedWidgetMockupOverlay(
     val isHoverLibrary = state.isHoveringLibraryDropZone
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
         color = scheme.surfaceContainerHighest.copy(alpha = 0.96f),
         border = BorderStroke(
             width = 2.dp,

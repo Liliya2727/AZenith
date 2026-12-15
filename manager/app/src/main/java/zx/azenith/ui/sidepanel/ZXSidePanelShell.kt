@@ -671,7 +671,7 @@ private fun SidepanelWorkspaceRow(
 
                     val pointerId = down.id
                     val slopPx = viewConfiguration.touchSlop
-                    val holdDurationMs = 1000L
+                    val holdDurationMs = 350L
                     val startTime = System.currentTimeMillis()
                     var cancelled = false
 
@@ -2590,7 +2590,7 @@ private fun RightWidgetDrawer(
                         key = { it }
                     ) { widgetId ->
                         val meta = state.widgetCatalog[widgetId] ?: return@items
-                        val cardShape = RoundedCornerShape(24.dp)
+                        val cardShape = RoundedCornerShape(20.dp)
                         var cardBounds by remember { mutableStateOf(Rect.Zero) }
                         var addBtnBounds by remember { mutableStateOf(Rect.Zero) }
                         val isBeingDragged = state.draggingWidgetId == widgetId && state.draggingFromLibrary
