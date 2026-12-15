@@ -378,9 +378,9 @@ fun M3ToggleTile(
 @Composable
 fun M3WidgetCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
+    cornerRadius: Dp = 20.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -388,7 +388,6 @@ fun M3WidgetCard(
         shape = RoundedCornerShape(cornerRadius),
         color = scheme.surfaceContainerHigh,
         contentColor = scheme.onSurface,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.22f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -426,11 +425,11 @@ fun M3ExpressiveRadialGauge(
         label = "GaugeSweepPercent"
     )
 
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(16.dp)
 
     Surface(
         shape = shape,
-        color = scheme.surfaceContainerHigh,
+        color = scheme.surfaceContainer,
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -446,7 +445,7 @@ fun M3ExpressiveRadialGauge(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             val inactiveStrokeColor = scheme.surfaceContainerHighest
@@ -455,16 +454,16 @@ fun M3ExpressiveRadialGauge(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(140f / 132f)
+                    .aspectRatio(140f / 116f)
             ) {
                 val scaleX = size.width / 140f
-                val scaleY = size.height / 132f
+                val scaleY = size.height / 116f
                 val s = min(scaleX, scaleY)
 
                 val cx = size.width / 2f
-                val cy = 70f * s
-                val radius = 52f * s
-                val strokeW = 12f * s
+                val cy = 62f * s
+                val radius = 48f * s
+                val strokeW = 10f * s
 
                 val totalSweepLen = 217.82f
                 val gapLength = 14f
@@ -527,7 +526,7 @@ fun M3ExpressiveRadialGauge(
 
             // Center Readout Overlay
             Column(
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(top = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -536,7 +535,7 @@ fun M3ExpressiveRadialGauge(
                 ) {
                     Text(
                         text = "$percent",
-                        style = MaterialTheme.typography.headlineSmall.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp
                         ),
@@ -544,13 +543,13 @@ fun M3ExpressiveRadialGauge(
                     )
                     Text(
                         text = "%",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = activeColor,
-                        modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)
+                        modifier = Modifier.padding(start = 1.dp, bottom = 3.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Surface(
                     shape = CircleShape,
@@ -560,7 +559,7 @@ fun M3ExpressiveRadialGauge(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = badgeContentColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
                     )
                 }
             }

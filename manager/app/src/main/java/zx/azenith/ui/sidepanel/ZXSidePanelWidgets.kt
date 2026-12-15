@@ -240,7 +240,7 @@ private fun ProfileSegmentedWidget(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val autoChipContainer by animateColorAsState(
-                    targetValue = if (state.isAutoMode) scheme.tertiaryContainer else scheme.surfaceContainerHigh,
+                    targetValue = if (state.isAutoMode) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
                     animationSpec = tween(durationMillis = 220),
                     label = "AutoModeChipContainer"
                 )
@@ -280,11 +280,11 @@ private fun ProfileSegmentedWidget(
 
                 Surface(
                     shape = CircleShape,
-                    color = scheme.surfaceContainerHigh,
+                    color = scheme.surfaceContainerHighest,
                     contentColor = scheme.onSurfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -292,10 +292,10 @@ private fun ProfileSegmentedWidget(
                             imageVector = ZXSidePanelIcons.get("schedule"),
                             contentDescription = null,
                             tint = scheme.primary,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = "${state.currentProfileDisplayName} • ${state.profileDurationText}",
+                            text = state.profileDurationText,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = scheme.onSurface,
                             maxLines = 1,
@@ -312,7 +312,7 @@ private fun ProfileSegmentedWidget(
                 profiles.forEach { (id, label) ->
                     val isSelected = state.activeProfile == id
                     val containerColor by animateColorAsState(
-                        targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
                         animationSpec = tween(durationMillis = 250),
                         label = "ProfileContainerColor"
                     )
@@ -342,7 +342,7 @@ private fun ProfileSegmentedWidget(
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
                         )
                     }
                 }
@@ -576,7 +576,7 @@ private fun ConnectedFilledSlider(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(36.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .pointerInput(minFraction) {
@@ -614,17 +614,17 @@ private fun ConnectedFilledSlider(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
                         .then(
                             if (onIconClick != null) {
@@ -641,7 +641,7 @@ private fun ConnectedFilledSlider(
                         imageVector = icon,
                         contentDescription = label,
                         tint = iconTint,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 Text(

@@ -137,8 +137,8 @@ class ZXSidePanelStateHolder {
 
         val DEFAULT_ACTIVE_WIDGETS = buildList {
             add("networkClock")
-            add("fpsHeader")
             add("speedometers")
+            add("fpsHeader")
             add("profileSwitch")
             if (isScreenRecordSupported) add("screenRecord")
             add("sliders")
