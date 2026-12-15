@@ -62,6 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -99,6 +100,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -134,8 +136,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun SidePanelWidgetContent(
@@ -727,10 +731,31 @@ private fun NowPlayingWidget(
                     color = scheme.onSurfaceVariant,
                     maxLines = 1
                 )
-                BoxWithConstraints(
+                val waveAmplitudeDp by animateDpAsState(
+                    targetValue = if (np.isPlaying && !isDraggingSeek && canSeek) 2.2.dp else 0.dp,
+                    animationSpec = tween(durationMillis = 260),
+                    label = "NowPlayingWaveAmp"
+                )
+                val handleHeightDp by animateDpAsState(
+                    targetValue = if (isDraggingSeek) 16.dp else 13.dp,
+                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                    label = "NowPlayingHandleHeight"
+                )
+                val waveTransition = rememberInfiniteTransition(label = "NowPlayingWavePhase")
+                val wavePhase by waveTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = (2.0 * PI).toFloat(),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "NowPlayingWavePhaseVal"
+                )
+
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(18.dp)
+                        .height(22.dp)
                         .pointerInput(canSeek, np.durationMs) {
                             if (!canSeek) return@pointerInput
                             detectTapGestures { offset ->
@@ -762,26 +787,73 @@ private fun NowPlayingWidget(
                                 }
                             )
                         },
-                    contentAlignment = Alignment.CenterStart
+                    contentAlignment = Alignment.Center
                 ) {
-                    val trackWidth = maxWidth
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceContainerHighest)
-                    ) {
-                        val fillWidth = trackWidth * displayFraction
-                        if (fillWidth > 0.dp) {
-                            Box(
-                                modifier = Modifier
-                                    .width(fillWidth)
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(scheme.primary)
+                    val activeColor = scheme.primary
+                    val inactiveColor = scheme.surfaceContainerHighest
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val centerY = size.height / 2f
+                        val strokePx = 3.dp.toPx()
+                        val handleW = 3.5.dp.toPx()
+                        val handleH = handleHeightDp.toPx()
+                        val gapPx = 3.5.dp.toPx()
+                        val minX = handleW / 2f
+                        val maxX = (size.width - handleW / 2f).coerceAtLeast(minX)
+                        val handleX = minX + (maxX - minX) * displayFraction
+
+                        // Active wavy track (left of handle)
+                        val activeEndX = (handleX - handleW / 2f - gapPx).coerceAtLeast(0f)
+                        if (activeEndX > strokePx) {
+                            val ampPx = waveAmplitudeDp.toPx()
+                            val wavelengthPx = 18.dp.toPx()
+                            val wavePath = Path()
+                            val stepPx = 2.dp.toPx().coerceAtLeast(1f)
+                            var x = strokePx / 2f
+                            var first = true
+                            while (x <= activeEndX) {
+                                val fade = ((activeEndX - x) / (6.dp.toPx())).coerceIn(0f, 1f)
+                                val y = centerY + sin((x / wavelengthPx) * (2.0 * PI) - wavePhase).toFloat() * ampPx * fade
+                                if (first) {
+                                    wavePath.moveTo(x, y)
+                                    first = false
+                                } else {
+                                    wavePath.lineTo(x, y)
+                                }
+                                x += stepPx
+                            }
+                            if (!first) {
+                                wavePath.lineTo(activeEndX, centerY)
+                                drawPath(
+                                    path = wavePath,
+                                    color = activeColor,
+                                    style = Stroke(
+                                        width = strokePx,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
+                        }
+
+                        // Inactive straight track (right of handle)
+                        val inactiveStartX = (handleX + handleW / 2f + gapPx).coerceAtMost(size.width)
+                        if (size.width - inactiveStartX > strokePx) {
+                            drawLine(
+                                color = inactiveColor,
+                                start = Offset(inactiveStartX, centerY),
+                                end = Offset(size.width - strokePx / 2f, centerY),
+                                strokeWidth = strokePx,
+                                cap = StrokeCap.Round
                             )
                         }
+
+                        // Vertical rounded bar handle
+                        drawRoundRect(
+                            color = activeColor,
+                            topLeft = Offset(handleX - handleW / 2f, centerY - handleH / 2f),
+                            size = Size(handleW, handleH),
+                            cornerRadius = CornerRadius(handleW / 2f, handleW / 2f)
+                        )
                     }
                 }
                 Text(
