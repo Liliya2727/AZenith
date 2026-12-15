@@ -745,6 +745,14 @@ pub fn grant_app_permissions() {
     }
 
     binder_add_whitelist(pkg, user_id);
+    crate::shell::run_tool(
+        "cmd",
+        &[
+            "notification",
+            "allow_listener",
+            "zx.azenith/zx.azenith.ui.sidepanel.ZXSidePanelMediaListenerService",
+        ],
+    );
 
     log_info!("cli", "app permissions granted");
 }
