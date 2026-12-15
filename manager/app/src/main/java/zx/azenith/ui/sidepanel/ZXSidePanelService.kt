@@ -543,10 +543,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             applySystemBrightness(pct, isCommit = true)
         }
         panelState.onVolumeChangedRequest = { pct, isMuted ->
-            applySystemVolume(pct, isMuted)
+            applySystemVolume(pct, isMuted, isCommit = false)
         }
         panelState.onVolumeCommittedRequest = { pct, isMuted ->
-            applySystemVolume(pct, isMuted)
+            applySystemVolume(pct, isMuted, isCommit = true)
         }
         panelState.onToggleAutoModeRequest = { enableAuto ->
             applyAutoModeToggle(enableAuto)
@@ -2258,6 +2258,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             volumeReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                        if (android.os.SystemClock.uptimeMillis() - lastSelfVolumeWriteMs < 350L) return
                         val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
                         if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
                             val am = audioManager ?: return
@@ -2316,6 +2317,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var cachedMaxScreenBrightness: Int = 0
     @Volatile
     private var lastSelfBrightnessWriteMs: Long = 0L
+    private var lastSelfVolumeWriteMs: Long = 0L
 
     private fun resolveMaxScreenBrightness(observedRaw: Int = 0): Int {
         var maxVal = cachedMaxScreenBrightness
@@ -2401,12 +2403,38 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    private fun applySystemVolume(pct: Int, isMuted: Boolean) {
+    private var volumeApplyJob: Job? = null
+    private fun applySystemVolume(pct: Int, isMuted: Boolean, isCommit: Boolean = false) {
         val am = audioManager ?: return
         val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val targetVol = if (isMuted) 0 else ((pct.coerceIn(0, 100) / 100f) * maxVol).roundToInt()
-        runCatching {
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol.coerceIn(0, maxVol), 0)
+        val clampedTarget = if (isMuted) {
+            0
+        } else {
+            ((pct.coerceIn(0, 100) / 100f) * maxVol).roundToInt().coerceIn(0, maxVol)
+        }
+        lastSelfVolumeWriteMs = android.os.SystemClock.uptimeMillis()
+
+        val appliedDirectly = runCatching {
+            if (!isMuted && clampedTarget > 0 && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, clampedTarget, 0)
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) == clampedTarget &&
+                (isMuted || clampedTarget == 0 || !am.isStreamMute(AudioManager.STREAM_MUSIC))
+        }.getOrDefault(false)
+
+        if (!appliedDirectly) {
+            volumeApplyJob?.cancel()
+            volumeApplyJob = serviceScope.launch(Dispatchers.IO) {
+                if (!isCommit) delay(24)
+                if (checkRootGranted()) {
+                    lastSelfVolumeWriteMs = android.os.SystemClock.uptimeMillis()
+                    Shell.cmd(
+                        "cmd media_session volume --stream 3 --set $clampedTarget 2>/dev/null || " +
+                            "media volume --stream 3 --set $clampedTarget 2>/dev/null"
+                    ).submit()
+                }
+            }
         }
     }
 
