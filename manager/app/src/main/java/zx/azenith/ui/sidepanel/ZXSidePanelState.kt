@@ -175,9 +175,9 @@ class ZXSidePanelStateHolder {
     var activeScrollCategory by mutableStateOf("overview")
     var panelSide by mutableStateOf("left")
     var panelBarLength by mutableIntStateOf(50)
-    var panelBarThickness by mutableIntStateOf(5)
-    var panelOpacity by mutableIntStateOf(96)
-    var panelBlur by mutableIntStateOf(24)
+    var panelBarThickness by mutableIntStateOf(3)
+    var panelOpacity by mutableIntStateOf(100)
+    var panelBlur by mutableIntStateOf(0)
     var panelStyle by mutableIntStateOf(0)
     var blurSupported by mutableStateOf(false)
     var colorMode by mutableIntStateOf(3)
@@ -515,9 +515,9 @@ class ZXSidePanelStateHolder {
         boundPrefs = prefs
         panelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
         panelBarLength = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
-        panelBarThickness = prefs.getInt("gamespace_sidepanel_thickness", 5).coerceIn(3, 10)
-        panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 96).coerceIn(55, 100)
-        panelBlur = prefs.getInt("gamespace_sidepanel_blur", 24).coerceIn(0, 60)
+        panelBarThickness = prefs.getInt("gamespace_sidepanel_thickness", 3).coerceIn(3, 10)
+        panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 100).coerceIn(55, 100)
+        panelBlur = prefs.getInt("gamespace_sidepanel_blur", 0).coerceIn(0, 60)
         panelStyle = prefs.getInt("gamespace_sidepanel_style", 0).coerceIn(0, 1)
         screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
         screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)

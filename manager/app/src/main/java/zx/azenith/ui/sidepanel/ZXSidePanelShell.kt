@@ -88,6 +88,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
@@ -2032,222 +2034,303 @@ private fun PanelCustomizationContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 2.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val heroShape = RoundedCornerShape(20.dp)
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = heroShape,
             color = scheme.primaryContainer,
             contentColor = scheme.onPrimaryContainer,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
+                .clip(heroShape)
                 .clickable(onClick = onConfigureWidgets)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(12.dp),
                         color = scheme.primary,
                         contentColor = scheme.onPrimary,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = ZXSidePanelIcons.get("widgets"),
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
                     Column {
                         Text(
                             text = "Configure widgets",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onPrimaryContainer
                         )
                         Text(
                             text = "Rearrange, add, or remove widgets",
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Icon(
                     imageVector = ZXSidePanelIcons.get("chevron_right"),
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = scheme.onPrimaryContainer
                 )
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Panel position", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("left" to "Left", "right" to "Right").forEach { (value, label) ->
-                    val isSelected = state.panelSide == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelSide(value) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Corner style", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Rounded", 1 to "Compact").forEach { (value, label) ->
-                    val isSelected = state.panelStyle == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelPreference("gamespace_sidepanel_style", value) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            PanelSettingSlider("Opacity", state.panelOpacity, 55..100, "%") {
-                state.updatePanelPreference("gamespace_sidepanel_opacity", it)
-            }
-            PanelSettingSlider("Background blur", state.panelBlur, 0..60, "dp", enabled = blurSupported) {
-                state.updatePanelPreference("gamespace_sidepanel_blur", it)
-            }
-            PanelSettingSlider("Collapsed bar thickness", state.panelBarThickness, 3..10, "dp") {
-                state.updatePanelPreference("gamespace_sidepanel_thickness", it)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "Collapsed bar length",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurface
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(30 to "Compact", 50 to "Balance", 80 to "Long").forEach { (value, label) ->
-                        val isSelected = state.panelBarLength == value
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                            contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { state.updatePanelPreference("gamespace_sidepanel_length", value) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Theme mode", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(3 to "System", 4 to "Light", 5 to "Dark", 6 to "AMOLED").forEach { (value, label) ->
-                    val isSelected = state.colorMode == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelPreference("color_mode", value) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Accent color", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Layout Card: Panel position & Corner style
+        M3WidgetCard {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val colorOptions = listOf(
-                    0 to "Dynamic",
-                    0xFF3F51B5.toInt() to "Indigo",
-                    0xFF009688.toInt() to "Teal",
-                    0xFFFFC107.toInt() to "Amber",
-                    0xFFF44336.toInt() to "Crimson",
-                    0xFF2196F3.toInt() to "Azure",
-                    0xFF4FAF50.toInt() to "Emerald",
-                    0xFFFF9CA8.toInt() to "Blossom"
-                )
-                colorOptions.forEach { (value, label) ->
-                    val isSelected = state.keyColor == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelPreference("key_color", value) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (value != 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(value))
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("palette"),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant
-                                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Panel position",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("left" to "Left", "right" to "Right").forEach { (value, label) ->
+                            val isSelected = state.panelSide == value
+                            val pillShape = RoundedCornerShape(12.dp)
+                            Surface(
+                                shape = pillShape,
+                                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(pillShape)
+                                    .clickable { state.updatePanelSide(value) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    )
+                                }
                             }
-                            Text(label, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Corner style",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Rounded", 1 to "Compact").forEach { (value, label) ->
+                            val isSelected = state.panelStyle == value
+                            val pillShape = RoundedCornerShape(12.dp)
+                            Surface(
+                                shape = pillShape,
+                                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(pillShape)
+                                    .clickable { state.updatePanelPreference("gamespace_sidepanel_style", value) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Appearance Card: Opacity, Background blur (connected filled sliders) & Collapsed bar length
+        M3WidgetCard {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Appearance",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 2.dp)
+                )
+                PanelSettingSlider("Opacity", state.panelOpacity, 55..100, "%") {
+                    state.updatePanelPreference("gamespace_sidepanel_opacity", it)
+                }
+                PanelSettingSlider("Background blur", state.panelBlur, 0..60, "dp", enabled = blurSupported) {
+                    state.updatePanelPreference("gamespace_sidepanel_blur", it)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Collapsed bar length",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(30 to "Compact", 50 to "Balance", 80 to "Long").forEach { (value, label) ->
+                            val isSelected = state.panelBarLength == value
+                            val pillShape = RoundedCornerShape(12.dp)
+                            Surface(
+                                shape = pillShape,
+                                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(pillShape)
+                                    .clickable { state.updatePanelPreference("gamespace_sidepanel_length", value) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Theme & Accent Card
+        M3WidgetCard {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Theme mode",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(3 to "System", 4 to "Light", 5 to "Dark", 6 to "AMOLED").forEach { (value, label) ->
+                            val isSelected = state.colorMode == value
+                            val pillShape = RoundedCornerShape(12.dp)
+                            Surface(
+                                shape = pillShape,
+                                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(pillShape)
+                                    .clickable { state.updatePanelPreference("color_mode", value) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Accent color",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val colorOptions = listOf(
+                            0 to "Dynamic",
+                            0xFF3F51B5.toInt() to "Indigo",
+                            0xFF009688.toInt() to "Teal",
+                            0xFFFFC107.toInt() to "Amber",
+                            0xFFF44336.toInt() to "Crimson",
+                            0xFF2196F3.toInt() to "Azure",
+                            0xFF4FAF50.toInt() to "Emerald",
+                            0xFFFF9CA8.toInt() to "Blossom"
+                        )
+                        colorOptions.forEach { (value, label) ->
+                            val isSelected = state.keyColor == value
+                            val pillShape = CircleShape
+                            Surface(
+                                shape = pillShape,
+                                color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(pillShape)
+                                    .clickable { state.updatePanelPreference("key_color", value) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (value != 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(value))
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = ZXSidePanelIcons.get("palette"),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp),
+                                            tint = if (isSelected) scheme.onPrimaryContainer else scheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2266,40 +2349,92 @@ private fun PanelSettingSlider(
     onValueChanged: (Int) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    val haptic = LocalHapticFeedback.current
+    val span = (range.last - range.first).coerceAtLeast(1)
+    val clamped = ((value - range.first).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    var lastHapticVal by remember { mutableIntStateOf(value) }
+
+    val labelTint by animateColorAsState(
+        targetValue = if (!enabled) scheme.onSurfaceVariant.copy(alpha = 0.5f)
+        else if (clamped >= 0.34f) scheme.onPrimary else scheme.onSurface,
+        animationSpec = tween(150),
+        label = "PanelSliderLabelTint"
+    )
+    val valueTint by animateColorAsState(
+        targetValue = if (!enabled) scheme.onSurfaceVariant.copy(alpha = 0.5f)
+        else if (clamped >= 0.84f) scheme.onPrimary else scheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "PanelSliderValueTint"
+    )
+
+    fun emitFromX(x: Float, widthPx: Float) {
+        if (!enabled || widthPx <= 0f) return
+        val frac = (x / widthPx).coerceIn(0f, 1f)
+        val next = (range.first + (frac * span).roundToInt()).coerceIn(range.first, range.last)
+        if (next != lastHapticVal) {
+            lastHapticVal = next
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onValueChanged(next)
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest.copy(alpha = if (enabled) 1f else 0.5f))
+            .pointerInput(enabled, range) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    emitFromX(offset.x, size.width.toFloat())
+                }
+            }
+            .pointerInput(enabled, range) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        emitFromX(offset.x, size.width.toFloat())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitFromX(change.position.x, size.width.toFloat())
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val fillWidth = maxWidth * clamped
+        if (fillWidth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.25f))
+            )
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = labelTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = if (unit.isEmpty()) "$value" else "$value$unit",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = valueTint,
+                maxLines = 1
             )
         }
-        val sliderState = rememberSliderState(
-            value = value.toFloat(),
-            trackRange = range.first.toFloat()..range.last.toFloat()
-        )
-        LaunchedEffect(value) {
-            val target = value.toFloat()
-            if (sliderState.value != target) sliderState.value = target
-        }
-        Slider(
-            state = sliderState,
-            onValueChange = {
-                sliderState.value = it
-                onValueChanged(it.roundToInt())
-            },
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
