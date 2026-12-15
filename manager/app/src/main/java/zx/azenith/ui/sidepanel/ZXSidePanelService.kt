@@ -65,6 +65,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.widget.Toast
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
@@ -580,6 +581,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         panelState.onRefreshRateSelectedRequest = { hz ->
             applyRefreshRate(hz)
+        }
+        panelState.onShowToastRequest = { msg ->
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this@ZXSidePanelService, msg, Toast.LENGTH_SHORT).show()
+            }
         }
 
         syncInitialAudioAndBrightness()

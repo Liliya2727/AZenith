@@ -262,14 +262,6 @@ fun SidePanelRoot(
         }
     }
 
-    // Auto-hide toast after 2200ms
-    LaunchedEffect(state.toastSequence) {
-        if (state.toastVisible) {
-            delay(2200L)
-            state.toastVisible = false
-        }
-    }
-
     // Smooth slide progress between 0f (hidden off-edge) and 1f (expanded sidepanel),
     // pinned to 1.0x MotionDurationScale so system animator scale never breaks or disables it.
     val openProgressAnim = remember { Animatable(if (isExpanded) 1f else 0f) }
@@ -377,17 +369,7 @@ fun SidePanelRoot(
             }
         }
 
-        // 4. Snackbar (#m3Toast)
-        M3ToastSnackbar(
-            visible = isExpanded && state.toastVisible,
-            message = state.toastMessage,
-            iconName = state.toastIcon,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 20.dp)
-        )
-
-        // 5. Reset confirmation modal — hosted at the root so the scrim covers the whole
+        // 4. Reset confirmation modal — hosted at the root so the scrim covers the whole
         // window; the workspace node is panel-sized and carries the morph graphicsLayer
         val resetSpec = state.resetConfirm
         if (resetSpec != null) {

@@ -386,6 +386,7 @@ class ZXSidePanelStateHolder {
     var onMediaActionRequest: ((String) -> Unit)? = null
     var onMediaSeekRequest: ((Long) -> Unit)? = null
     var onRefreshRateSelectedRequest: ((Int) -> Unit)? = null
+    var onShowToastRequest: ((String) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -502,11 +503,6 @@ class ZXSidePanelStateHolder {
             category = "overview"
         )
     ).filterKeys { it != "screenRecord" || isScreenRecordSupported }
-
-    var toastMessage by mutableStateOf("Updated")
-    var toastIcon by mutableStateOf("check_circle")
-    var toastVisible by mutableStateOf(false)
-    var toastSequence by mutableIntStateOf(0)
 
     var customImageUri by mutableStateOf<String?>(null)
     var customImageScaleType by mutableIntStateOf(0)
@@ -726,10 +722,7 @@ class ZXSidePanelStateHolder {
     }
 
     fun showToast(message: String, iconName: String = "check_circle") {
-        toastMessage = message
-        toastIcon = iconName
-        toastVisible = true
-        toastSequence++
+        onShowToastRequest?.invoke(message)
     }
 
     fun buildFeedBlocks(): List<SidePanelFeedBlock> {
@@ -916,7 +909,6 @@ class ZXSidePanelStateHolder {
                     saveWidgetLayoutPreferences()
                     droppingWidgetId = wId
                     droppingWidgetOffset = finalOffset
-                    showToast("Placed $title", "add_circle")
                 }
             }
         } else {
@@ -926,7 +918,6 @@ class ZXSidePanelStateHolder {
                 if (srcIdx != dstIdx) {
                     moveActiveWidget(srcIdx, dstIdx)
                     saveWidgetLayoutPreferences()
-                    showToast("Moved $title", "drag_indicator")
                 }
                 droppingWidgetId = wId
                 droppingWidgetOffset = finalOffset
@@ -948,8 +939,6 @@ class ZXSidePanelStateHolder {
                 libraryWidgets.add(0, widgetId)
             }
             saveWidgetLayoutPreferences()
-            val title = widgetCatalog[widgetId]?.title ?: widgetId
-            showToast("Moved $title to library", "inventory_2")
         }
     }
 
@@ -960,8 +949,6 @@ class ZXSidePanelStateHolder {
                 activeWidgets.add(idx, widgetId)
             }
             saveWidgetLayoutPreferences()
-            val title = widgetCatalog[widgetId]?.title ?: widgetId
-            showToast("Added $title", "add_circle")
         }
     }
 
@@ -981,24 +968,17 @@ class ZXSidePanelStateHolder {
         widgetSpans.clear()
         widgetHeightTiers.clear()
         saveWidgetLayoutPreferences()
-        showToast("Restored default widget order", "restart_alt")
     }
 
     fun toggleAutoMode() {
         val nextAuto = !isAutoMode
         isAutoMode = nextAuto
         onToggleAutoModeRequest?.invoke(nextAuto)
-        if (nextAuto) {
-            showToast("Auto Mode enabled — dynamic game profile active", "auto_fix_high")
-        } else {
-            showToast("Manual Mode enabled — select profile below", "tune")
-        }
     }
 
     fun selectRefreshRate(hz: Int) {
         currentRefreshRate = hz
         onRefreshRateSelectedRequest?.invoke(hz)
-        showToast("Refresh rate: ${hz} Hz", "speed")
     }
 
     fun selectPerformanceProfile(profileId: String) {
@@ -1016,20 +996,10 @@ class ZXSidePanelStateHolder {
         profileSessionStartMs = System.currentTimeMillis()
         profileDurationText = "00:00:00"
         onSelectProfileRequest?.invoke(code)
-        val label = when (profileId) {
-            "saving" -> "ECO Mode"
-            "balanced" -> "Balanced"
-            else -> if (isLiteMode) "Performance Lite" else "Performance"
-        }
-        showToast("Applying $label profile", "bolt")
     }
 
     fun nudgeGaugeLoad(target: String) {
-        if (target == "cpu") {
-            showToast("CPU Load: $cpuLoad% • Temp: ${tempCelsius}°C", "donut_large")
-        } else {
-            showToast("GPU Load: $gpuLoad% • ${currentFps} FPS", "donut_large")
-        }
+        // No-op: live load is already visible on the gauge.
     }
 
     private var unmutedVolumeCache = 40
@@ -1101,7 +1071,6 @@ class ZXSidePanelStateHolder {
                 quickTools[idx] = updated
                 saveCurrentAppPreferences()
                 onQuickToolActionRequest?.invoke(toolId, updated.active)
-                showToast("${updated.name} ${if (updated.active) "enabled" else "disabled"}", updated.icon)
             }
         }
     }
