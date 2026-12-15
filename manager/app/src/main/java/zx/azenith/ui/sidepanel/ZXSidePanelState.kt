@@ -466,14 +466,14 @@ class ZXSidePanelStateHolder {
             title = "Network & ping stabilizer",
             subtitle = "Dual Wi-Fi acceleration & live latency",
             icon = "wifi_tethering",
-            category = "addons"
+            category = "overview"
         ),
         "thermalBattery" to SidePanelWidgetMeta(
             id = "thermalBattery",
             title = "Thermal & bypass charging",
             subtitle = "Direct power delivery & core temp",
             icon = "thermostat",
-            category = "addons"
+            category = "overview"
         ),
         "networkClock" to SidePanelWidgetMeta(
             id = "networkClock",
@@ -487,7 +487,7 @@ class ZXSidePanelStateHolder {
             title = "Image Widget",
             subtitle = "Display customizable artwork or photo",
             icon = "image",
-            category = "addons"
+            category = "overview"
         )
     ).filterKeys { it != "screenRecord" || isScreenRecordSupported }
 
