@@ -166,7 +166,7 @@ fun LiveMonitorWidget(
 
                 Surface(
                     shape = CircleShape,
-                    color = scheme.surfaceContainerHigh,
+                    color = scheme.surfaceContainerHighest,
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
@@ -196,7 +196,7 @@ fun LiveMonitorWidget(
                     label = "LiveMonitorStyleScale"
                 )
                 val containerColor by animateColorAsState(
-                    targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
                     animationSpec = tween(durationMillis = 250),
                     label = "LiveMonitorStyleContainer"
                 )

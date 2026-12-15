@@ -450,7 +450,7 @@ fun M3ToggleTile(
         label = "ToggleTileCorner"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
         animationSpec = tween(durationMillis = 250),
         label = "ToggleTileContainer"
     )

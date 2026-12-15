@@ -666,7 +666,7 @@ fun AppsManagerSubscreen(
                                         targetValue = when {
                                             isActiveGame -> scheme.surfaceContainerHighest.copy(alpha = 0.5f)
                                             state.appsPickMode && isAdded -> scheme.primaryContainer
-                                            else -> scheme.surfaceContainerHigh
+                                            else -> scheme.surfaceContainerHighest
                                         },
                                         animationSpec = tween(durationMillis = 200),
                                         label = "AppCellContainer"
