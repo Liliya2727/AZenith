@@ -499,12 +499,6 @@ private fun SidepanelWorkspaceRow(
             state.buildFeedBlocks().filter { it.category == "overview" }
         }
     }
-    val quickSettingsBlocks by remember {
-        derivedStateOf {
-            val quickCategories = setOf("quickTools", "antiInterference", "addons")
-            state.buildFeedBlocks().filter { it.category in quickCategories }
-        }
-    }
 
     var workspaceRootOrigin by remember { mutableStateOf(Offset.Zero) }
     var mainFeedRootBounds by remember { mutableStateOf(Rect.Zero) }
@@ -828,7 +822,6 @@ private fun SidepanelWorkspaceRow(
                             clockTime = clockTime,
                             panelWidth = availableWidthDp * 0.55f,
                             dashboardBlocks = dashboardBlocks,
-                            quickSettingsBlocks = quickSettingsBlocks,
                             feedListState = feedListState,
                             onFeedBoundsChanged = { mainFeedRootBounds = it },
                             onReportActiveCardBounds = reportActiveCardBounds,
@@ -865,7 +858,6 @@ private fun SidepanelWorkspaceRow(
                     clockTime = clockTime,
                     panelWidth = targetMainWidth,
                     dashboardBlocks = dashboardBlocks,
-                    quickSettingsBlocks = quickSettingsBlocks,
                     feedListState = feedListState,
                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                     onReportActiveCardBounds = reportActiveCardBounds,
@@ -877,7 +869,6 @@ private fun SidepanelWorkspaceRow(
                     clockTime = clockTime,
                     panelWidth = targetMainWidth,
                     dashboardBlocks = dashboardBlocks,
-                    quickSettingsBlocks = quickSettingsBlocks,
                     feedListState = feedListState,
                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                     onReportActiveCardBounds = reportActiveCardBounds,
@@ -1248,7 +1239,6 @@ private fun MainSidepanelContent(
     clockTime: String,
     panelWidth: Dp,
     dashboardBlocks: List<SidePanelFeedBlock>,
-    quickSettingsBlocks: List<SidePanelFeedBlock>,
     feedListState: androidx.compose.foundation.lazy.LazyListState,
     onFeedBoundsChanged: (Rect) -> Unit,
     onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
@@ -1660,7 +1650,6 @@ private fun MainSidepanelContent(
                                     }
                                     1 -> {
                                         SidePanelQuickSettingsGrid(
-                                            blocks = quickSettingsBlocks,
                                             state = state,
                                             listState = quickSettingsListState
                                         )
@@ -1836,162 +1825,73 @@ private data class QuickSettingTileSpec(
 
 @Composable
 private fun SidePanelQuickSettingsGrid(
-    blocks: List<SidePanelFeedBlock>,
     state: ZXSidePanelStateHolder,
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val widgetIds = blocks.flatMap { block ->
-        when (block) {
-            is SidePanelFeedBlock.Single -> listOf(block.widgetId)
-            is SidePanelFeedBlock.Merged -> block.groupIds
-        }
-    }
-
-    val topAddonOrder = listOf("liveMonitor", "crosshair", "displayTouch")
-    val widgetIdSet = widgetIds.toSet()
-    val orderedWidgetIds = topAddonOrder.filter { it in widgetIdSet } +
-        widgetIds.filter { it !in topAddonOrder }
-
     val tiles = buildList {
-        for (widgetId in orderedWidgetIds) {
-            when (widgetId) {
-                "quickTools" -> {
-                    state.quickTools.forEach { tool ->
-                        val shortLabel = when (tool.id) {
-                            "screenshot" -> "Screenshot"
-                            "record" -> "Record"
-                            "bypass_charging" -> "Standby"
-                            "cleanup" -> "Cleanup"
-                            else -> tool.name
-                        }
-                        add(
-                            QuickSettingTileSpec(
-                                key = "qt_${tool.id}",
-                                label = shortLabel,
-                                icon = tool.icon,
-                                active = tool.active,
-                                onClick = { state.triggerQuickTool(tool.id) }
-                            )
-                        )
-                    }
-                }
-                "antiInterference" -> {
-                    state.antiInterference.forEach { item ->
-                        val shortLabel = when (item.id) {
-                            "dnd" -> "Mute Notif"
-                            "calls" -> "No Calls"
-                            "gestures" -> "Lock Swipe"
-                            "autobright" -> "Lock Bright"
-                            else -> item.name
-                        }
-                        add(
-                            QuickSettingTileSpec(
-                                key = "ai_${item.id}",
-                                label = shortLabel,
-                                icon = item.icon,
-                                active = item.active,
-                                onClick = { state.toggleAntiInterference(item.id) }
-                            )
-                        )
-                    }
-                }
-                "liveMonitor" -> add(
-                    QuickSettingTileSpec(
-                        key = "addon_liveMonitor",
-                        label = "Monitor",
-                        icon = "monitoring",
-                        active = state.liveMonitor.enabled,
-                        onClick = { state.openSubscreen("liveMonitor") }
-                    )
-                )
-                "crosshair" -> add(
-                    QuickSettingTileSpec(
-                        key = "addon_crosshair",
-                        label = "Crosshair",
-                        icon = "my_location",
-                        active = state.crosshair.enabled,
-                        onClick = { state.openSubscreen("crosshair") }
-                    )
-                )
-                "displayTouch" -> add(
-                    QuickSettingTileSpec(
-                        key = "addon_displayTouch",
-                        label = "Color",
-                        icon = "display_settings",
-                        active = state.visualFilter != "standard",
-                        onClick = { state.openSubscreen("display") }
-                    )
-                )
-                "networkPing" -> add(
-                    QuickSettingTileSpec(
-                        key = "addon_networkPing",
-                        label = "${state.pingMs}ms",
-                        icon = "wifi_tethering",
-                        active = false,
-                        onClick = { state.openSubscreen("networkPing") }
-                    )
-                )
-                "thermalBattery" -> add(
-                    QuickSettingTileSpec(
-                        key = "addon_thermalBattery",
-                        label = "${state.tempCelsius}°C",
-                        icon = "thermostat",
-                        active = state.isBypassChargingActive,
-                        onClick = { state.openSubscreen("thermalBattery") }
-                    )
-                )
-                "customImage" -> add(
-                    QuickSettingTileSpec(
-                        key = "addon_customImage",
-                        label = "Image",
-                        icon = "image",
-                        active = !state.customImageUri.isNullOrBlank(),
-                        onClick = { state.openSubscreen("customImage") }
-                    )
-                )
+        add(
+            QuickSettingTileSpec(
+                key = "addon_liveMonitor",
+                label = "Monitor",
+                icon = "monitoring",
+                active = state.liveMonitor.enabled,
+                onClick = { state.openSubscreen("liveMonitor") }
+            )
+        )
+        add(
+            QuickSettingTileSpec(
+                key = "addon_crosshair",
+                label = "Crosshair",
+                icon = "my_location",
+                active = state.crosshair.enabled,
+                onClick = { state.openSubscreen("crosshair") }
+            )
+        )
+        add(
+            QuickSettingTileSpec(
+                key = "addon_displayTouch",
+                label = "Color",
+                icon = "display_settings",
+                active = state.visualFilter != "standard",
+                onClick = { state.openSubscreen("display") }
+            )
+        )
+        state.quickTools.forEach { tool ->
+            val shortLabel = when (tool.id) {
+                "screenshot" -> "Screenshot"
+                "record" -> "Record"
+                "bypass_charging" -> "Standby"
+                "cleanup" -> "Cleanup"
+                else -> tool.name
             }
+            add(
+                QuickSettingTileSpec(
+                    key = "qt_${tool.id}",
+                    label = shortLabel,
+                    icon = tool.icon,
+                    active = tool.active,
+                    onClick = { state.triggerQuickTool(tool.id) }
+                )
+            )
         }
-    }
-
-    if (tiles.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 2.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            M3WidgetCard(
-                contentPadding = PaddingValues(20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("grid_view"),
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        text = "No quick settings",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = "Add quick tools or add-ons from the widget library",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
+        state.antiInterference.forEach { item ->
+            val shortLabel = when (item.id) {
+                "dnd" -> "Mute Notif"
+                "calls" -> "No Calls"
+                "gestures" -> "Lock Swipe"
+                "autobright" -> "Lock Bright"
+                else -> item.name
             }
+            add(
+                QuickSettingTileSpec(
+                    key = "ai_${item.id}",
+                    label = shortLabel,
+                    icon = item.icon,
+                    active = item.active,
+                    onClick = { state.toggleAntiInterference(item.id) }
+                )
+            )
         }
-        return
     }
 
     val tileRows = tiles.chunked(3)

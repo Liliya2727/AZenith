@@ -143,11 +143,6 @@ class ZXSidePanelStateHolder {
             if (isScreenRecordSupported) add("screenRecord")
             add("brightnessSlider")
             add("volumeSlider")
-            add("quickTools")
-            add("antiInterference")
-            add("liveMonitor")
-            add("crosshair")
-            add("displayTouch")
         }
 
         val DEFAULT_LIBRARY_WIDGETS = listOf(
@@ -559,12 +554,12 @@ class ZXSidePanelStateHolder {
         if (savedActive != null && savedLib != null) {
             val activeList = savedActive.split(",")
                 .map { it.trim() }
-                .filter { it.isNotEmpty() && widgetCatalog.containsKey(it) }
+                .filter { it.isNotEmpty() && widgetCatalog[it]?.category == "overview" }
                 .distinct()
                 .toMutableList()
             val libList = savedLib.split(",")
                 .map { it.trim() }
-                .filter { it.isNotEmpty() && widgetCatalog.containsKey(it) && !activeList.contains(it) }
+                .filter { it.isNotEmpty() && widgetCatalog[it]?.category == "overview" && !activeList.contains(it) }
                 .distinct()
                 .toMutableList()
 
