@@ -2655,11 +2655,27 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - onRecordLastTapMs < 500L) return
         onRecordLastTapMs = now
+        val wasRecording = panelState.recordState.startsWith("recording")
+        // Optimistic UI flip so the pill responds immediately; the telemetry loop
+        // reconciles with the daemon's real record_state.
+        if (wasRecording) {
+            panelState.recordState = "idle"
+        } else {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            panelState.recordState = "recording FPS_optimistic_${stamp}.csv"
+            panelState.recordFinishedOutcome = null
+            panelState.recordFinishedUntilMs = 0L
+            // Match screen recording: collapse the panel shortly after starting.
+            serviceScope.launch(Dispatchers.Main) {
+                delay(500L)
+                if (isPanelExpanded || isWindowFullScreen) {
+                    collapsePanel()
+                }
+            }
+        }
         serviceScope.launch(Dispatchers.IO) {
             val rootGranted = checkRootGranted()
-            val stateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
-                ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim().orEmpty()
-            val cmd = if (stateText.startsWith("recording")) "stop\n" else "start\n"
+            val cmd = if (wasRecording) "stop\n" else "start\n"
             if (rootGranted) {
                 RootUtils.writeRootFile(DAEMON_RECORD_CMD_PATH, cmd)
             }
@@ -2696,6 +2712,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             var lastPingAtMs = 0L
             var lastObservedProfileCode = ""
             var lastParsedStartTimeStr = ""
+            var lastObservedRecordState = ""
 
             while (isActive) {
                 if (isHandleVisible || panelState.floatingHudVisible) {
@@ -2801,7 +2818,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     var nextRecordOutcome: String? = null
                     var nextRecordFinishedUntilMs = 0L
                     if (!recordStateText.isNullOrEmpty()) {
-                        val previous = panelState.recordState
+                        val previous = lastObservedRecordState
                         val isRecording = recordStateText.startsWith("recording")
                         if (previous.startsWith("recording") && !isRecording) {
                             val lastFile = previous.removePrefix("recording ").trim()
@@ -2818,6 +2835,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             nextRecordFinishedUntilMs = 0L
                         }
                         nextRecordState = recordStateText
+                        lastObservedRecordState = recordStateText
                     }
                     val nextRecordGameActive = isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
                         isGameInfoFileActive(DAEMON_GAMEINFO_PATH, rootGranted)
