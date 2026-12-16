@@ -20,9 +20,13 @@ package zx.azenith.ui.subscreens
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +47,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -81,6 +86,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -104,9 +112,12 @@ import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
 import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.sidepanel.CrosshairReticleCanvas
 import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
+import zx.azenith.ui.sidepanel.PerAppColorSchemeConfig
 import zx.azenith.ui.sidepanel.PerAppColorSchemeHeroIllustration
 import zx.azenith.ui.sidepanel.PerAppCrosshairHeroIllustration
+import zx.azenith.ui.sidepanel.SidePanelCrosshairState
 import zx.azenith.ui.sidepanel.SidePanelTouchRecordItem
 import zx.azenith.ui.sidepanel.TouchMacrosHeroIllustration
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
@@ -429,7 +440,9 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
                         content = items.map { entry ->
                             {
                                 ExpressiveListItem(
-                                    onClick = {},
+                                    onClick = {
+                                        navController.navigate("sidepanelcolorapp/${Uri.encode(entry.packageName)}")
+                                    },
                                     leadingContent = {
                                         LeadingIcon(
                                             icon = Icons.Rounded.Palette,
@@ -444,13 +457,19 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
                                         Text(entry.summary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     },
                                     trailingContent = {
-                                        TextButton(
-                                            onClick = {
-                                                ZXSidePanelConfigStore.disablePerAppColorScheme(prefs, entry.packageName)
-                                                items = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(
+                                                onClick = {
+                                                    ZXSidePanelConfigStore.disablePerAppColorScheme(prefs, entry.packageName)
+                                                    items = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs)
+                                                }
+                                            ) {
+                                                Text("Reset")
                                             }
-                                        ) {
-                                            Text("Reset")
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null
+                                            )
                                         }
                                     }
                                 )
@@ -557,7 +576,9 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
                         content = items.map { entry ->
                             {
                                 ExpressiveListItem(
-                                    onClick = {},
+                                    onClick = {
+                                        navController.navigate("sidepanelcrosshairapp/${Uri.encode(entry.packageName)}")
+                                    },
                                     leadingContent = {
                                         LeadingIcon(
                                             icon = Icons.Rounded.MyLocation,
@@ -572,13 +593,19 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
                                         Text(entry.summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     },
                                     trailingContent = {
-                                        TextButton(
-                                            onClick = {
-                                                ZXSidePanelConfigStore.disablePerAppCrosshair(prefs, entry.packageName)
-                                                items = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(
+                                                onClick = {
+                                                    ZXSidePanelConfigStore.disablePerAppCrosshair(prefs, entry.packageName)
+                                                    items = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs)
+                                                }
+                                            ) {
+                                                Text("Disable")
                                             }
-                                        ) {
-                                            Text("Disable")
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null
+                                            )
                                         }
                                     }
                                 )
@@ -857,5 +884,389 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
                 }
             }
         )
+    }
+}
+
+@Composable
+fun SidepanelColorSchemeAppDetailScreen(
+    navController: NavController,
+    packageName: String
+) {
+    val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val appLabel = remember(packageName) { ZXSidePanelConfigStore.resolveAppLabel(context, packageName) }
+    var cfg by remember(packageName) { mutableStateOf(ZXSidePanelConfigStore.loadPerAppColorSchemeConfig(prefs, packageName)) }
+
+    fun updateCfg(next: PerAppColorSchemeConfig) {
+        cfg = next
+        ZXSidePanelConfigStore.savePerAppColorSchemeConfig(prefs, packageName, next)
+    }
+
+    RegisterGamepadActions(
+        enabled = true,
+        onBack = { navController.safePopBackStack(); true },
+        scrollState = listState
+    )
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            AboutTopAppBar(
+                title = appLabel,
+                onBack = { navController.safePopBackStack() },
+                scrollBehavior = scrollBehavior
+            )
+        },
+        contentColor = ScaffoldContentColor(),
+        containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .hazePageSource()
+                .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_color_app_detail"),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
+            }
+
+            item {
+                val presetKeys = remember { listOf("standard", "hdr", "night", "warm") }
+                ExpressiveList(
+                    title = if (cfg.visualFilter == "custom") "Visual Presets • Custom" else "Visual Presets",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                ConnectedToggleRow(
+                                    options = presetKeys,
+                                    selected = cfg.visualFilter,
+                                    label = { id ->
+                                        when (id) {
+                                            "hdr" -> "Vivid"
+                                            "night" -> "Night"
+                                            "warm" -> "Warm"
+                                            else -> "Standard"
+                                        }
+                                    },
+                                    onSelect = { id -> updateCfg(cfg.withPreset(id)) }
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "RGB Balance",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Red", style = MaterialTheme.typography.titleSmall)
+                                    Text("${cfg.rgbRed}%", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = cfg.rgbRed.toFloat(),
+                                    onValueChange = { v -> updateCfg(cfg.copy(rgbRed = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                                    valueRange = 50f..150f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Green", style = MaterialTheme.typography.titleSmall)
+                                    Text("${cfg.rgbGreen}%", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = cfg.rgbGreen.toFloat(),
+                                    onValueChange = { v -> updateCfg(cfg.copy(rgbGreen = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                                    valueRange = 50f..150f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Blue", style = MaterialTheme.typography.titleSmall)
+                                    Text("${cfg.rgbBlue}%", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = cfg.rgbBlue.toFloat(),
+                                    onValueChange = { v -> updateCfg(cfg.copy(rgbBlue = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                                    valueRange = 50f..150f
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "Display Tuning",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Saturation", style = MaterialTheme.typography.titleSmall)
+                                    Text("${cfg.saturation}%", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = cfg.saturation.toFloat(),
+                                    onValueChange = { v -> updateCfg(cfg.copy(saturation = v.roundToInt().coerceIn(0, 200)).syncedFilter()) },
+                                    valueRange = 0f..200f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Contrast", style = MaterialTheme.typography.titleSmall)
+                                    Text("${cfg.contrast}%", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = cfg.contrast.toFloat(),
+                                    onValueChange = { v -> updateCfg(cfg.copy(contrast = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                                    valueRange = 50f..150f
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+
+            if (cfg.isModified) {
+                item {
+                    FilledTonalButton(
+                        onClick = { updateCfg(cfg.withPreset("standard")) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Reset to Standard")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SidepanelCrosshairAppDetailScreen(
+    navController: NavController,
+    packageName: String
+) {
+    val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val appLabel = remember(packageName) { ZXSidePanelConfigStore.resolveAppLabel(context, packageName) }
+    var ch by remember(packageName) { mutableStateOf(ZXSidePanelConfigStore.loadPerAppCrosshairConfig(prefs, packageName)) }
+
+    fun updateCh(transform: (SidePanelCrosshairState) -> SidePanelCrosshairState) {
+        val next = transform(ch)
+        ch = next
+        ZXSidePanelConfigStore.savePerAppCrosshairConfig(prefs, packageName, next)
+    }
+
+    val colorPresets = remember {
+        listOf("#d0bcff", "#66ff66", "#ff5252", "#40c4ff", "#ffd740", "#ffffff")
+    }
+
+    RegisterGamepadActions(
+        enabled = true,
+        onBack = { navController.safePopBackStack(); true },
+        scrollState = listState
+    )
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            AboutTopAppBar(
+                title = appLabel,
+                onBack = { navController.safePopBackStack() },
+                scrollBehavior = scrollBehavior
+            )
+        },
+        contentColor = ScaffoldContentColor(),
+        containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .hazePageSource()
+                .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_crosshair_app_detail"),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                val scheme = MaterialTheme.colorScheme
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(144.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val dotColor = scheme.onSurface.copy(alpha = 0.16f)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stepPx = 16.dp.toPx()
+                            val dotR = 1.15.dp.toPx()
+                            var y = stepPx / 2f
+                            while (y < size.height) {
+                                var x = stepPx / 2f
+                                while (x < size.width) {
+                                    drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
+                                    x += stepPx
+                                }
+                                y += stepPx
+                            }
+                        }
+                        CrosshairReticleCanvas(crosshair = ch)
+                    }
+                }
+            }
+
+            item {
+                ExpressiveList(
+                    content = listOf(
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.MyLocation,
+                                title = "Enable Crosshair",
+                                summary = "Show reticle overlay in $appLabel",
+                                checked = ch.enabled,
+                                onCheckedChange = { v -> updateCh { it.copy(enabled = v) } }
+                            )
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Tune,
+                                title = "Outline",
+                                summary = "Dark border around reticle for visibility",
+                                checked = ch.outline,
+                                onCheckedChange = { v -> updateCh { it.copy(outline = v) } }
+                            )
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "Reticle Style & Color",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ConnectedToggleRow(
+                                    options = listOf("cross", "dot", "circle", "angle"),
+                                    selected = ch.style,
+                                    label = { it.replaceFirstChar { c -> c.uppercase() } },
+                                    onSelect = { style ->
+                                        updateCh {
+                                            it.copy(
+                                                style = style,
+                                                showCross = style == "cross",
+                                                showDot = style == "dot" || style == "cross",
+                                                showCircle = style == "circle",
+                                                showAngle = style == "angle"
+                                            )
+                                        }
+                                    }
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    colorPresets.forEach { hex ->
+                                        val selected = ch.colorHex.equals(hex, ignoreCase = true)
+                                        val swatch = Color(android.graphics.Color.parseColor(hex))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = swatch,
+                                            border = BorderStroke(
+                                                width = if (selected) 3.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .clickable { updateCh { it.copy(colorHex = hex) } }
+                                        ) {}
+                                    }
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "Geometry",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Size", style = MaterialTheme.typography.titleSmall)
+                                    Text("${ch.size.roundToInt()}dp", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = ch.size,
+                                    onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } },
+                                    valueRange = 8f..56f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Thickness", style = MaterialTheme.typography.titleSmall)
+                                    Text("${ch.thickness.roundToInt()}dp", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = ch.thickness,
+                                    onValueChange = { v -> updateCh { it.copy(thickness = v.coerceIn(1f, 8f)) } },
+                                    valueRange = 1f..8f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Center Gap", style = MaterialTheme.typography.titleSmall)
+                                    Text("${ch.gap.roundToInt()}dp", color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = ch.gap,
+                                    onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } },
+                                    valueRange = 0f..28f
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+        }
     }
 }

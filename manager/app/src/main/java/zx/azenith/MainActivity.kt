@@ -974,9 +974,27 @@ fun MainScreen(fromTileType: String? = null) {
                             SidepanelColorSchemeAppsScreen(navController)
                         }
                     }
+                    composable(
+                        route = "sidepanelcolorapp/{pkg}",
+                        arguments = listOf(navArgument("pkg") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val pkg = android.net.Uri.decode(backStackEntry.arguments?.getString("pkg").orEmpty())
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelColorSchemeAppDetailScreen(navController, pkg)
+                        }
+                    }
                     composable("sidepanelcrosshairapps") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             SidepanelCrosshairAppsScreen(navController)
+                        }
+                    }
+                    composable(
+                        route = "sidepanelcrosshairapp/{pkg}",
+                        arguments = listOf(navArgument("pkg") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val pkg = android.net.Uri.decode(backStackEntry.arguments?.getString("pkg").orEmpty())
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelCrosshairAppDetailScreen(navController, pkg)
                         }
                     }
                     composable("sidepaneltouchmacros") {
