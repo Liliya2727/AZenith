@@ -380,7 +380,7 @@ fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
     }
 }
 
-fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10], emit_btn_touch: bool) {
+fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10], force_btn_touch_up: bool) {
     let mut released_any = false;
     for (slot, active) in active_slots.iter_mut().enumerate() {
         if *active {
@@ -390,8 +390,8 @@ fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10], emit_btn_touch
             released_any = true;
         }
     }
-    if released_any {
-        if emit_btn_touch {
+    if released_any || force_btn_touch_up {
+        if force_btn_touch_up {
             write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
         }
         write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
@@ -588,10 +588,10 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             let code_u16 = code as u16;
             let mut out_val = val as i32;
 
-            // Skip all BTN_TOUCH events (both 1 and 0) when using shifted slots:
-            // Android MT Protocol B tracks contacts via ABS_MT_TRACKING_ID, and skipping
-            // both avoids leaving BTN_TOUCH stuck at 1 or cancelling slot 0.
-            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH {
+            // Keep BTN_TOUCH=1 (required by InputReader on many devices) and only skip
+            // BTN_TOUCH=0 mid-playback when using shifted slots; BTN_TOUCH=0 is always
+            // emitted cleanly on playback exit.
+            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH && out_val == 0 {
                 continue;
             }
 
@@ -640,7 +640,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
         }
     }
 
-    release_active_slots(fd, &mut active_slots, emit_btn_touch);
+    release_active_slots(fd, &mut active_slots, true);
     if let Some(sf) = stop_flag_path {
         let _ = fs::remove_file(sf);
     }
