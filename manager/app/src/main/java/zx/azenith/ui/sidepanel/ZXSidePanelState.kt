@@ -308,6 +308,10 @@ class ZXSidePanelStateHolder {
     var rgbBlue by mutableIntStateOf(100)
     var saturation by mutableIntStateOf(100)
     var contrast by mutableIntStateOf(100)
+    val isDisplayFilterModified: Boolean
+        get() = visualFilter != "standard" ||
+            rgbRed != 100 || rgbGreen != 100 || rgbBlue != 100 ||
+            saturation != 100 || contrast != 100
     var sharpness by mutableIntStateOf(35)
     var shadowBoost by mutableIntStateOf(20)
     var touchSampling by mutableIntStateOf(720)
@@ -717,6 +721,7 @@ class ZXSidePanelStateHolder {
                 quickTools[i] = tool.copy(active = savedActive)
             }
         }
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun saveCurrentAppPreferences() {
@@ -880,6 +885,7 @@ class ZXSidePanelStateHolder {
                 touchSampling = 720
                 touchSensitivity = 7
                 saveCurrentAppPreferences()
+                onDisplayFilterChangedRequest?.invoke()
                 showToast("Display & RGB balance reset", "restart_alt")
             }
             "appsManager" -> {
@@ -1267,36 +1273,69 @@ class ZXSidePanelStateHolder {
 
     fun selectVisualFilter(filterId: String) {
         visualFilter = filterId
+        when (filterId) {
+            "standard" -> {
+                rgbRed = 100; rgbGreen = 100; rgbBlue = 100
+                saturation = 100; contrast = 100
+            }
+            "hdr" -> {
+                rgbRed = 104; rgbGreen = 103; rgbBlue = 102
+                saturation = 125; contrast = 108
+            }
+            "night" -> {
+                rgbRed = 106; rgbGreen = 108; rgbBlue = 104
+                saturation = 95; contrast = 106
+            }
+            "warm" -> {
+                rgbRed = 106; rgbGreen = 98; rgbBlue = 82
+                saturation = 95; contrast = 100
+            }
+        }
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
+    private fun syncVisualFilterFromSliders() {
+        visualFilter = when {
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 && contrast == 100 -> "standard"
+            rgbRed == 104 && rgbGreen == 103 && rgbBlue == 102 && saturation == 125 && contrast == 108 -> "hdr"
+            rgbRed == 106 && rgbGreen == 108 && rgbBlue == 104 && saturation == 95 && contrast == 106 -> "night"
+            rgbRed == 106 && rgbGreen == 98 && rgbBlue == 82 && saturation == 95 && contrast == 100 -> "warm"
+            else -> "custom"
+        }
+    }
+
     fun updateRgbRedChannel(value: Int) {
         rgbRed = value.coerceIn(50, 150)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbGreenChannel(value: Int) {
         rgbGreen = value.coerceIn(50, 150)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbBlueChannel(value: Int) {
         rgbBlue = value.coerceIn(50, 150)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateDisplaySaturation(value: Int) {
         saturation = value.coerceIn(0, 200)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateDisplayContrast(value: Int) {
         contrast = value.coerceIn(50, 150)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }

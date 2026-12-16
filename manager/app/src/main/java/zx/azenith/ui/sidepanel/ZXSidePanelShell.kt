@@ -1962,7 +1962,7 @@ private fun SidePanelQuickSettingsGrid(
             key = "addon_displayTouch",
             label = "Color",
             icon = "display_settings",
-            active = state.visualFilter != "standard",
+            active = state.isDisplayFilterModified,
             opensSettings = true,
             onClick = { state.openSubscreen("display") }
         ),

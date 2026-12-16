@@ -408,11 +408,28 @@ fun DisplaySubscreen(
         M3WidgetCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Visual presets",
-                style = MaterialTheme.typography.titleSmall,
-                color = scheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (state.visualFilter == "custom") "Visual presets • Custom" else "Visual presets",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurfaceVariant
+                )
+                if (state.isDisplayFilterModified) {
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { state.selectVisualFilter("standard") }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),

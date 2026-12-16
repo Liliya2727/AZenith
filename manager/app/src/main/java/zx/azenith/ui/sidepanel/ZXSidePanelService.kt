@@ -3085,6 +3085,37 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private fun buildRestoreGlobalColorSchemeCmds(): List<String> {
+        val raw = runCatching { ConfigUtils.load().schemeConfig.trim() }.getOrDefault("")
+        if (raw.isNotEmpty()) {
+            val parts = raw.split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
+            if (parts.size >= 4) {
+                val rRaw = parts[0].toInt()
+                val gRaw = parts[1].toInt()
+                val bRaw = parts[2].toInt()
+                val sRaw = parts[3].toInt()
+                if (rRaw != 1000 || gRaw != 1000 || bRaw != 1000 || sRaw != 1000) {
+                    val r = (parts[0] / 1000f).coerceIn(0.2f, 1.5f)
+                    val g = (parts[1] / 1000f).coerceIn(0.2f, 1.5f)
+                    val b = (parts[2] / 1000f).coerceIn(0.2f, 1.5f)
+                    val s = (parts[3] / 1000f).coerceIn(0f, 2.0f)
+                    return listOf(
+                        String.format(
+                            Locale.US,
+                            "service call SurfaceFlinger 1015 i32 1 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f 1",
+                            r, g, b
+                        ),
+                        String.format(Locale.US, "service call SurfaceFlinger 1022 f %.3f", s)
+                    )
+                }
+            }
+        }
+        return listOf(
+            "service call SurfaceFlinger 1015 i32 0",
+            "service call SurfaceFlinger 1022 f 1.0"
+        )
+    }
+
     private fun applyDisplayFilterDebounced() {
         displayFilterJob?.cancel()
         displayFilterJob = serviceScope.launch(Dispatchers.IO) {
@@ -3097,40 +3128,23 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val satPct = panelState.saturation
             val conPct = panelState.contrast
 
-            val isDefault = filter == "standard" &&
-                rPct == 100 && gPct == 100 && bPct == 100 &&
-                satPct == 100 && conPct == 100
-
+            val isDefault = !panelState.isDisplayFilterModified
             if (isDefault) {
                 if (displayFilterApplied) {
-                    Shell.cmd(
-                        "service call SurfaceFlinger 1015 i32 0",
-                        "service call SurfaceFlinger 1022 f 1.0"
-                    ).submit()
+                    val restoreCmds = buildRestoreGlobalColorSchemeCmds()
+                    Shell.cmd(*restoreCmds.toTypedArray()).submit()
                     displayFilterApplied = false
                 }
                 return@launch
             }
 
-            val pr: Float
-            val pg: Float
-            val pb: Float
-            val pCon: Float
-            val pSat: Float
-            val lift: Float
-            when (filter) {
-                "hdr" -> { pr = 1.05f; pg = 1.04f; pb = 1.03f; pCon = 1.08f; pSat = 1.22f; lift = 0f }
-                "night" -> { pr = 1.06f; pg = 1.08f; pb = 1.04f; pCon = 1.06f; pSat = 0.95f; lift = 0.04f }
-                "warm" -> { pr = 1.06f; pg = 0.98f; pb = 0.82f; pCon = 1.00f; pSat = 0.95f; lift = 0f }
-                else -> { pr = 1.00f; pg = 1.00f; pb = 1.00f; pCon = 1.00f; pSat = 1.00f; lift = 0f }
-            }
-
-            val c = ((conPct / 100f) * pCon).coerceIn(0.5f, 1.8f)
-            val r = ((rPct / 100f) * pr * c).coerceIn(0.2f, 2.0f)
-            val g = ((gPct / 100f) * pg * c).coerceIn(0.2f, 2.0f)
-            val b = ((bPct / 100f) * pb * c).coerceIn(0.2f, 2.0f)
-            val offset = (((1f - c) * 0.5f) + lift).coerceIn(-0.4f, 0.4f)
-            val sat = ((satPct / 100f) * pSat).coerceIn(0f, 2.0f)
+            val lift = if (filter == "night") 0.04f else 0f
+            val c = (conPct / 100f).coerceIn(0.5f, 1.5f)
+            val r = ((rPct / 100f) * c).coerceIn(0.25f, 1.8f)
+            val g = ((gPct / 100f) * c).coerceIn(0.25f, 1.8f)
+            val b = ((bPct / 100f) * c).coerceIn(0.25f, 1.8f)
+            val offset = (((1f - c) * 0.5f) + lift).coerceIn(-0.3f, 0.3f)
+            val sat = (satPct / 100f).coerceIn(0f, 2.0f)
 
             val matrixCmd = String.format(
                 Locale.US,
@@ -3156,13 +3170,20 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             savedBrightnessMode = null
             cmds.add("settings put system screen_brightness_mode $mode")
         }
-        if (displayFilterApplied) {
+        val shouldRestoreDisplay = displayFilterApplied
+        if (shouldRestoreDisplay) {
             displayFilterApplied = false
-            cmds.add("service call SurfaceFlinger 1015 i32 0")
-            cmds.add("service call SurfaceFlinger 1022 f 1.0")
         }
-        if (cmds.isNotEmpty()) {
-            runCatching { Shell.cmd(*cmds.toTypedArray()).submit() }
+        if (cmds.isNotEmpty() || shouldRestoreDisplay) {
+            Thread {
+                val allCmds = cmds.toMutableList()
+                if (shouldRestoreDisplay) {
+                    allCmds.addAll(buildRestoreGlobalColorSchemeCmds())
+                }
+                if (allCmds.isNotEmpty()) {
+                    runCatching { Shell.cmd(*allCmds.toTypedArray()).submit() }
+                }
+            }.start()
         }
     }
 
