@@ -88,6 +88,8 @@ struct UinputUserDev {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TouchRecording {
+    #[serde(default)]
+    pub event_path: Option<String>,
     pub max_x: i32,
     pub max_y: i32,
     pub duration_ms: u64,
@@ -304,6 +306,7 @@ pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Opt
     let duration_ms = ((total_us as u64) / 1000).max(start_instant.elapsed().as_millis().min(1) as u64);
 
     let rec = TouchRecording {
+        event_path: Some(dev.path),
         max_x: dev.max_x,
         max_y: dev.max_y,
         duration_ms,
@@ -363,7 +366,7 @@ fn trim_trailing_stop_tap(events: &mut Vec<[i64; 4]>) {
     }
 }
 
-fn write_uinput_event(fd: RawFd, ty: u16, code: u16, value: i32) {
+fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
     let mut ev: libc::input_event = unsafe { mem::zeroed() };
     ev.type_ = ty;
     ev.code = code;
@@ -377,13 +380,45 @@ fn write_uinput_event(fd: RawFd, ty: u16, code: u16, value: i32) {
     }
 }
 
-fn release_all_slots(fd: RawFd) {
-    for slot in 0..10 {
-        write_uinput_event(fd, EV_ABS, ABS_MT_SLOT, slot);
-        write_uinput_event(fd, EV_ABS, ABS_MT_TRACKING_ID, -1);
+fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10]) {
+    let mut released_any = false;
+    for (slot, active) in active_slots.iter_mut().enumerate() {
+        if *active {
+            write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, slot as i32);
+            write_evdev_event(fd, EV_ABS, ABS_MT_TRACKING_ID, -1);
+            *active = false;
+            released_any = true;
+        }
     }
-    write_uinput_event(fd, EV_KEY, BTN_TOUCH, 0);
-    write_uinput_event(fd, EV_SYN, SYN_REPORT, 0);
+    if released_any {
+        write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
+        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+        write_evdev_event(fd, EV_SYN, SYN_REPORT, 0);
+    } else {
+        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+    }
+}
+
+fn open_physical_touchscreen(preferred_path: Option<&str>) -> Option<(RawFd, i32, i32)> {
+    let detected = find_touchscreen();
+    let (path, max_x, max_y) = match (preferred_path, detected) {
+        (Some(p), Some(d)) if d.path == p => (p.to_string(), d.max_x, d.max_y),
+        (Some(p), Some(d)) if Path::new(p).exists() => (p.to_string(), d.max_x, d.max_y),
+        (_, Some(d)) => (d.path, d.max_x, d.max_y),
+        (Some(p), None) if Path::new(p).exists() => (p.to_string(), 0, 0),
+        _ => return None,
+    };
+
+    let cpath = std::ffi::CString::new(path.as_str()).ok()?;
+    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
+    if fd < 0 {
+        let fd_wo = unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY) };
+        if fd_wo < 0 {
+            return None;
+        }
+        return Some((fd_wo, max_x, max_y));
+    }
+    Some((fd, max_x, max_y))
 }
 
 fn create_uinput_touchscreen(max_x: i32, max_y: i32) -> Option<RawFd> {
@@ -446,7 +481,9 @@ fn create_uinput_touchscreen(max_x: i32, max_y: i32) -> Option<RawFd> {
     Some(fd)
 }
 
-/// Replay a recorded JSON touch stream via `/dev/uinput`.
+/// Replay a recorded JSON touch stream.
+/// Primary target: physical touchscreen `/dev/input/eventX` (already bound to display in InputReader).
+/// Fallback: virtual `/dev/uinput` touchscreen.
 /// `loop_count == 0` loops continuously until SIGTERM/SIGINT.
 pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
     let raw = match fs::read_to_string(json_path) {
@@ -467,19 +504,35 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
         return 0;
     }
 
-    let Some(fd) = create_uinput_touchscreen(rec.max_x, rec.max_y) else {
-        eprintln!("touchrec: failed to create /dev/uinput touchscreen");
-        return 1;
-    };
+    let (fd, is_uinput, target_max_x, target_max_y) =
+        if let Some((phys_fd, mx, my)) = open_physical_touchscreen(rec.event_path.as_deref()) {
+            (phys_fd, false, mx, my)
+        } else if let Some(u_fd) = create_uinput_touchscreen(rec.max_x, rec.max_y) {
+            (u_fd, true, rec.max_x, rec.max_y)
+        } else {
+            eprintln!("touchrec: failed to open touchscreen evdev or /dev/uinput");
+            return 1;
+        };
 
     let stop = install_stop_flag();
     let clamped_speed = speed.clamp(0.25, 4.0) as f64;
 
-    // Allow Android InputReader to register the new virtual input device.
-    thread::sleep(Duration::from_millis(120));
+    if is_uinput {
+        // Allow Android InputReader to register the virtual input device.
+        sleep_interruptible(Duration::from_millis(250), &stop);
+    } else {
+        // Let the user's tap on the floating trigger overlay finish lifting.
+        sleep_interruptible(Duration::from_millis(50), &stop);
+    }
 
     let mut iteration: u32 = 0;
+    let mut next_tracking_id: i32 = 1000;
+    let mut active_slots = [false; 10];
+
     while !stop.load(Ordering::Relaxed) {
+        let mut current_slot: usize = 0;
+        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+
         for &[dt_us, ty, code, val] in &rec.events {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -493,9 +546,47 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            write_uinput_event(fd, ty as u16, code as u16, val as i32);
+
+            let ty_u16 = ty as u16;
+            let code_u16 = code as u16;
+            let mut out_val = val as i32;
+
+            if ty_u16 == EV_ABS {
+                match code_u16 {
+                    ABS_MT_SLOT => {
+                        current_slot = (out_val.clamp(0, 9)) as usize;
+                        out_val = current_slot as i32;
+                    }
+                    ABS_MT_TRACKING_ID => {
+                        if out_val >= 0 {
+                            next_tracking_id = if next_tracking_id >= 60_000 { 1000 } else { next_tracking_id + 1 };
+                            out_val = next_tracking_id;
+                            active_slots[current_slot] = true;
+                        } else {
+                            out_val = -1;
+                            active_slots[current_slot] = false;
+                        }
+                    }
+                    ABS_MT_POSITION_X => {
+                        if target_max_x > 0 && rec.max_x > 0 && target_max_x != rec.max_x {
+                            out_val = ((out_val as i64 * target_max_x as i64) / rec.max_x as i64)
+                                .clamp(0, target_max_x as i64) as i32;
+                        }
+                    }
+                    ABS_MT_POSITION_Y => {
+                        if target_max_y > 0 && rec.max_y > 0 && target_max_y != rec.max_y {
+                            out_val = ((out_val as i64 * target_max_y as i64) / rec.max_y as i64)
+                                .clamp(0, target_max_y as i64) as i32;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            write_evdev_event(fd, ty_u16, code_u16, out_val);
         }
-        release_all_slots(fd);
+
+        release_active_slots(fd, &mut active_slots);
         iteration = iteration.saturating_add(1);
         if loop_count > 0 && iteration >= loop_count {
             break;
@@ -505,9 +596,11 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
         }
     }
 
-    release_all_slots(fd);
+    release_active_slots(fd, &mut active_slots);
     unsafe {
-        libc::ioctl(fd, UI_DEV_DESTROY as _);
+        if is_uinput {
+            libc::ioctl(fd, UI_DEV_DESTROY as _);
+        }
         libc::close(fd);
     }
     let _ = std::io::stdout().flush();
