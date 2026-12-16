@@ -391,6 +391,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var activeTouchRecStopFlagPath: String? = null
     @Volatile
     private var activeTouchRecOutPath: String? = null
+    @Volatile
+    private var activeTouchPlayStopFlagPath: String? = null
+    @Volatile
+    private var activeTouchRecProcess: Process? = null
+    @Volatile
+    private var activeTouchPlayProcess: Process? = null
     private var touchRecPillTargetVisible by mutableStateOf(false)
     private val touchTriggerViews = mutableMapOf<String, Pair<View, WindowManager.LayoutParams>>()
     @Volatile
@@ -3752,6 +3758,23 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         return n
     }
 
+    private fun runDedicatedRootCommand(
+        cmd: String,
+        onStarted: (Process) -> Unit
+    ): Pair<Int, String> {
+        return try {
+            val proc = ProcessBuilder("su", "-c", cmd).start()
+            onStarted(proc)
+            val errText = runCatching {
+                proc.errorStream.bufferedReader().use { it.readText().trim() }
+            }.getOrDefault("")
+            val code = proc.waitFor()
+            code to errText
+        } catch (e: Exception) {
+            -1 to (e.message ?: "su failed")
+        }
+    }
+
     private fun startTouchRecord() {
         if (panelState.touchRecPhase != TouchRecPhase.IDLE) return
         stopTouchPlayback()
@@ -3790,9 +3813,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
 
             val procJob = launch {
-                Shell.cmd(
+                runDedicatedRootCommand(
                     "$DAEMON_BIN --touchrec record '${outFile.absolutePath}' '${statusFile.absolutePath}' '${stopFlagFile.absolutePath}'"
-                ).exec()
+                ) { activeTouchRecProcess = it }
+                activeTouchRecProcess = null
             }
 
             var enteredRecording = false
@@ -3877,30 +3901,33 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun stopTouchRecord(cancel: Boolean) {
         val stopPath = activeTouchRecStopFlagPath
         val outPath = activeTouchRecOutPath
+        val proc = activeTouchRecProcess
+        if (stopPath != null) {
+            runCatching { File(stopPath).createNewFile() }
+        }
         if (cancel) {
             touchRecJob?.cancel()
             touchRecJob = null
             activeTouchRecStopFlagPath = null
             activeTouchRecOutPath = null
+            activeTouchRecProcess = null
             panelState.touchRecPhase = TouchRecPhase.IDLE
             panelState.touchRecStartMs = 0L
             serviceScope.launch(Dispatchers.IO) {
+                runCatching { proc?.destroy() }
                 Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
                 if (stopPath != null) {
+                    runCatching { File(stopPath).delete() }
                     Shell.cmd("rm -f '$stopPath' 2>/dev/null").exec()
                 }
                 if (outPath != null) {
+                    runCatching { File(outPath).delete() }
                     Shell.cmd("rm -f '$outPath' 2>/dev/null").exec()
                 }
             }
-        } else {
+        } else if (stopPath == null) {
             serviceScope.launch(Dispatchers.IO) {
-                if (stopPath != null) {
-                    runCatching { File(stopPath).createNewFile() }
-                    Shell.cmd("touch '$stopPath' 2>/dev/null").exec()
-                } else {
-                    Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
-                }
+                Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
             }
         }
     }
@@ -3923,6 +3950,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             collapsePanel()
         }
 
+        val playStopFile = File(touchRecordDir(), "play_${System.currentTimeMillis()}.stop")
+        runCatching { playStopFile.delete() }
+        activeTouchPlayStopFlagPath = playStopFile.absolutePath
         panelState.playingTouchRecordId = item.id
         touchPlayJob?.cancel()
         touchPlayJob = serviceScope.launch(Dispatchers.IO) {
@@ -3931,12 +3961,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             val speedStr = String.format(Locale.US, "%.2f", item.speed.coerceIn(0.5f, 2.0f))
             val loopArg = if (item.loopMode) 0 else 1
-            val res = Shell.cmd("$DAEMON_BIN --touchrec play '${item.filePath}' $speedStr $loopArg").exec()
+            val (exitCode, errText) = runDedicatedRootCommand(
+                "$DAEMON_BIN --touchrec play '${item.filePath}' $speedStr $loopArg '${playStopFile.absolutePath}'"
+            ) { activeTouchPlayProcess = it }
+            activeTouchPlayProcess = null
+            if (activeTouchPlayStopFlagPath == playStopFile.absolutePath) {
+                activeTouchPlayStopFlagPath = null
+            }
+            runCatching { playStopFile.delete() }
             withContext(Dispatchers.Main) {
                 if (panelState.playingTouchRecordId == item.id) {
                     panelState.playingTouchRecordId = null
-                    if (!res.isSuccess && isActive) {
-                        val errMsg = res.err.firstOrNull { it.isNotBlank() }
+                    if (exitCode != 0 && isActive) {
+                        val errMsg = errText.lineSequence().firstOrNull { it.isNotBlank() }
                             ?: "Touch playback failed"
                         panelState.showToast(errMsg, "touch_app")
                     }
@@ -3946,13 +3983,29 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun stopTouchPlayback() {
-        val wasPlaying = panelState.playingTouchRecordId != null || touchPlayJob?.isActive == true
+        val wasPlaying = panelState.playingTouchRecordId != null ||
+            touchPlayJob?.isActive == true ||
+            activeTouchPlayProcess != null
+        val stopPath = activeTouchPlayStopFlagPath
+        val proc = activeTouchPlayProcess
+        if (stopPath != null) {
+            runCatching { File(stopPath).createNewFile() }
+        }
         touchPlayJob?.cancel()
         touchPlayJob = null
+        activeTouchPlayStopFlagPath = null
+        activeTouchPlayProcess = null
         panelState.playingTouchRecordId = null
         if (wasPlaying) {
             serviceScope.launch(Dispatchers.IO) {
+                delay(60L)
+                if (proc != null && runCatching { proc.isAlive }.getOrDefault(false)) {
+                    runCatching { proc.destroy() }
+                }
                 Shell.cmd("pkill -TERM -f 'touchrec play' 2>/dev/null").exec()
+                if (stopPath != null) {
+                    runCatching { File(stopPath).delete() }
+                }
             }
         }
     }
