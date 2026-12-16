@@ -757,6 +757,25 @@ pub fn grant_app_permissions() {
     log_info!("cli", "app permissions granted");
 }
 
+pub fn set_display_brightness(fraction: f32) -> bool {
+    let clamped = fraction.clamp(0.01, 1.0);
+    let code = crate::codes::code(crate::codes::Q_DISPLAY_SET_BRIGHTNESS);
+    if code != 0 {
+        if let Some(svc) = crate::rbinder::service("display") {
+            if crate::rbinder::transact("display", &svc, code, |parcel| {
+                let _ = parcel.write_i32(0); // Display.DEFAULT_DISPLAY
+                let _ = parcel.write(&clamped);
+            })
+            .is_some()
+            {
+                return true;
+            }
+        }
+    }
+    let val_str = format!("{clamped:.4}");
+    crate::shell::run_tool("cmd", &["display", "set-brightness", &val_str])
+}
+
 fn chmod(path: &str, mode: u32) {
     use std::ffi::CString;
     let c = match CString::new(path) {

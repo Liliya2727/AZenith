@@ -36,6 +36,8 @@ pub(crate) const Q_DEVICEIDLE_WL_LEGACY: &str =
     "android.os.IDeviceIdleController.Stub::TRANSACTION_addPowerSaveWhitelist";
 pub(crate) const Q_AM_FORCESTOP: &str =
     "android.app.IActivityManager.Stub::TRANSACTION_forceStopPackage";
+pub(crate) const Q_DISPLAY_SET_BRIGHTNESS: &str =
+    "android.hardware.display.IDisplayManager.Stub::TRANSACTION_setBrightness";
 
 /// `AppOpsManager` op-code fields, keyed by the op string `appops set`
 /// accepts. Queried as static ints from the same VDEX/DEX resolver.
@@ -50,13 +52,14 @@ pub(crate) const OP_QUERIES: [(&str, &str); 8] = [
     ("android:get_installed_apps", "android.app.AppOpsManager::OP_GET_INSTALLED_APPS"),
 ];
 
-const CORE_QUERIES: [&str; 6] = [
+const CORE_QUERIES: [&str; 7] = [
     Q_NOTIF_SET_DND,
     Q_PM_GRANT,
     Q_APPOPS_SETMODE,
     Q_DEVICEIDLE_WL,
     Q_DEVICEIDLE_WL_LEGACY,
     Q_AM_FORCESTOP,
+    Q_DISPLAY_SET_BRIGHTNESS,
 ];
 
 static CODES: OnceLock<HashMap<&'static str, u32>> = OnceLock::new();

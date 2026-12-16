@@ -51,6 +51,7 @@ use crate::bypass::{
 use crate::cli::{
     clearlogs, expose_telemetry_access,
     grant_app_permissions, handle_add_rules, handle_config_get, handle_config_set,
+    set_display_brightness,
     handle_generate_game_list, handle_log,
     handle_utility_call,
     handle_prelaunch, handle_verboselog, handle_profile, hidenotifications, print_help,
@@ -252,6 +253,17 @@ fn real_main() -> c_int {
         expose_telemetry_access();
         grant_app_permissions();
         return 0;
+    }
+    if is_cmd!(cmd, "--set-brightness", "-sb") {
+        let Some(raw) = args.get(2) else {
+            eprintln!("Usage: {} --set-brightness <0.01..1.0>", args[0]);
+            return 1;
+        };
+        let Ok(val) = raw.parse::<f32>() else {
+            eprintln!("Invalid brightness value: {raw}");
+            return 1;
+        };
+        return if set_display_brightness(val) { 0 } else { 1 };
     }
     // First-install applist generation: writes gamelist only when missing.
     // Like --config-*, needs root (checked above) but not the daemon.
