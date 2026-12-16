@@ -2699,20 +2699,38 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val sysVal = (fraction * maxB.toFloat()).roundToInt().coerceIn(minB, maxB)
         lastSelfBrightnessWriteMs = android.os.SystemClock.uptimeMillis()
 
-        val wroteDirect = runCatching {
-            if (Settings.System.canWrite(this@ZXSidePanelService)) {
-                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, sysVal)
-            } else {
-                false
-            }
+        val isAutoBrightness = runCatching {
+            Settings.System.getInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
         }.getOrDefault(false)
 
+        val wroteDirect = if (isAutoBrightness) {
+            false
+        } else {
+            runCatching {
+                if (Settings.System.canWrite(this@ZXSidePanelService)) {
+                    Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, sysVal)
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+        }
+
         if (!wroteDirect) {
+            val fracStr = String.format(Locale.US, "%.4f", fraction.coerceIn(0.01f, 1f))
             brightnessApplyJob?.cancel()
             brightnessApplyJob = serviceScope.launch(Dispatchers.IO) {
                 if (!isCommit) delay(24)
                 if (checkRootGranted()) {
-                    Shell.cmd("settings put system screen_brightness $sysVal").submit()
+                    lastSelfBrightnessWriteMs = android.os.SystemClock.uptimeMillis()
+                    Shell.cmd(
+                        "$DAEMON_BIN --set-brightness $fracStr 2>/dev/null || " +
+                            "cmd display set-brightness $fracStr 2>/dev/null || " +
+                            "settings put --user current system screen_brightness $sysVal"
+                    ).submit()
                 }
             }
         }
