@@ -126,6 +126,27 @@ data class SidePanelNowPlayingState(
     val playbackSpeed: Float = 1f
 )
 
+enum class TouchRecPhase {
+    IDLE,
+    STANDBY,
+    RECORDING
+}
+
+data class SidePanelTouchRecordItem(
+    val id: String,
+    val name: String,
+    val filePath: String,
+    val durationMs: Long = 0L,
+    val overlayVisible: Boolean = true,
+    val overlayX: Float = 0.82f,
+    val overlayY: Float = 0.45f,
+    val sizeDp: Int = 44,
+    val opacity: Int = 85,
+    val label: String = "R1",
+    val speed: Float = 1.0f,
+    val loopMode: Boolean = false
+)
+
 data class ResetConfirmSpec(
     val title: String,
     val message: String,
@@ -366,6 +387,11 @@ class ZXSidePanelStateHolder {
     var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
     var currentRefreshRate by mutableIntStateOf(60)
     val supportedRefreshRates = mutableStateListOf<Int>()
+    val touchRecords = mutableStateListOf<SidePanelTouchRecordItem>()
+    var touchRecPhase by mutableStateOf(TouchRecPhase.IDLE)
+    var touchRecStartMs by mutableLongStateOf(0L)
+    var playingTouchRecordId by mutableStateOf<String?>(null)
+    var editingTouchRecordId by mutableStateOf<String?>(null)
 
     val installedApps = mutableStateListOf<SidePanelAppItem>()
     val quickApps = mutableStateListOf<String>()
@@ -386,6 +412,11 @@ class ZXSidePanelStateHolder {
     var onMediaSeekRequest: ((Long) -> Unit)? = null
     var onRefreshRateSelectedRequest: ((Int) -> Unit)? = null
     var onShowToastRequest: ((String) -> Unit)? = null
+    var onStartTouchRecordRequest: (() -> Unit)? = null
+    var onStopTouchRecordRequest: ((Boolean) -> Unit)? = null
+    var onTogglePlayTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
+    var onTouchRecordsChanged: (() -> Unit)? = null
+    var onDeleteTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -973,6 +1004,24 @@ class ZXSidePanelStateHolder {
         val nextAuto = !isAutoMode
         isAutoMode = nextAuto
         onToggleAutoModeRequest?.invoke(nextAuto)
+    }
+
+    fun updateTouchRecord(updated: SidePanelTouchRecordItem) {
+        val idx = touchRecords.indexOfFirst { it.id == updated.id }
+        if (idx != -1) {
+            touchRecords[idx] = updated
+            onTouchRecordsChanged?.invoke()
+        }
+    }
+
+    fun deleteTouchRecord(id: String) {
+        val idx = touchRecords.indexOfFirst { it.id == id }
+        if (idx != -1) {
+            val removed = touchRecords.removeAt(idx)
+            if (editingTouchRecordId == id) editingTouchRecordId = null
+            onDeleteTouchRecordRequest?.invoke(removed)
+            onTouchRecordsChanged?.invoke()
+        }
     }
 
     fun selectRefreshRate(hz: Int) {

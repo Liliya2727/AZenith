@@ -1398,6 +1398,7 @@ private fun MainSidepanelContent(
                     "screenRecord" -> "Screen Record"
                     "crosshair" -> "Crosshair settings"
                     "display" -> "Color Scheme"
+                    "touchRecord" -> "Touch Record"
                     "panelCustomization" -> "Panel Customization"
                     "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
                     else -> "Settings"
@@ -1558,6 +1559,16 @@ private fun MainSidepanelContent(
                                 .verticalScroll(rememberScrollState())
                         ) {
                             DisplaySubscreen(state = state)
+                        }
+                    }
+                    "touchRecord" -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            TouchRecordSubscreen(state = state)
                         }
                     }
                     "appsManager" -> {
@@ -1895,6 +1906,16 @@ private fun SidePanelQuickSettingsGrid(
             active = state.visualFilter != "standard",
             opensSettings = true,
             onClick = { state.openSubscreen("display") }
+        ),
+        QuickSettingTileSpec(
+            key = "addon_touchRecord",
+            label = "Touch Rec",
+            icon = "touch_app",
+            active = state.touchRecPhase != TouchRecPhase.IDLE ||
+                state.playingTouchRecordId != null ||
+                state.touchRecords.any { it.overlayVisible },
+            opensSettings = true,
+            onClick = { state.openSubscreen("touchRecord") }
         )
     )
 

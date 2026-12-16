@@ -58,6 +58,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.Gravity
@@ -204,6 +205,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import zx.azenith.ui.theme.AZenithTheme
 import zx.azenith.ui.component.ResetConfirmDialog
@@ -380,6 +382,17 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var screenRecIndicatorView: View? = null
     private var screenRecIndicatorParams: WindowManager.LayoutParams? = null
     private var screenRecObserverJob: Job? = null
+    private var touchRecPillView: View? = null
+    private var touchRecPillParams: WindowManager.LayoutParams? = null
+    private var touchRecObserverJob: Job? = null
+    private var touchRecJob: Job? = null
+    private var touchPlayJob: Job? = null
+    @Volatile
+    private var activeTouchRecStopFlagPath: String? = null
+    @Volatile
+    private var activeTouchRecOutPath: String? = null
+    private var touchRecPillTargetVisible by mutableStateOf(false)
+    private val touchTriggerViews = mutableMapOf<String, Pair<View, WindowManager.LayoutParams>>()
     @Volatile
     private var lastObservedScreenRecState: String = "idle"
     @Volatile
@@ -587,6 +600,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 Toast.makeText(this@ZXSidePanelService, msg, Toast.LENGTH_SHORT).show()
             }
         }
+        loadTouchRecords()
+        panelState.onStartTouchRecordRequest = { startTouchRecord() }
+        panelState.onStopTouchRecordRequest = { cancel -> stopTouchRecord(cancel) }
+        panelState.onTogglePlayTouchRecordRequest = { item -> togglePlayTouchRecord(item) }
+        panelState.onTouchRecordsChanged = {
+            saveTouchRecords()
+            syncTouchTriggerOverlays()
+        }
+        panelState.onDeleteTouchRecordRequest = { item -> handleDeleteTouchRecord(item) }
 
         syncInitialAudioAndBrightness()
         registerHardwareSyncObservers()
@@ -738,6 +760,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (panelState.isScreenRecording) {
             stopScreenRecording(showToast = false)
         }
+        if (panelState.touchRecPhase != TouchRecPhase.IDLE) {
+            stopTouchRecord(cancel = true)
+        }
+        stopTouchPlayback()
         floatingAppManager?.destroyAllSessions()
         floatingAppManager = null
         detachOverlay()
@@ -1570,10 +1596,126 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
+        val touchRecComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            setContent {
+                AZenithTheme {
+                    FloatingOverlayScaleFade(
+                        visible = touchRecPillTargetVisible,
+                        onHidden = {
+                            if (!touchRecPillTargetVisible) {
+                                touchRecPillView?.visibility = View.GONE
+                            }
+                        }
+                    ) {
+                        TouchRecordFloatingPill(
+                            state = panelState,
+                            onStop = { stopTouchRecord(cancel = false) },
+                            onCancel = { stopTouchRecord(cancel = true) }
+                        )
+                    }
+                }
+            }
+        }
+
+        val touchPillParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            hudParams.type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ((recInitBounds.width() - (200 * recDensity).roundToInt()) / 2).coerceAtLeast(16)
+            y = (24 * recDensity).roundToInt()
+            applyFullCutoutMode()
+            disableWindowMoveAnimation()
+        }
+        touchRecPillParams = touchPillParams
+
+        val touchPillView = object : FrameLayout(this) {
+            private var startRawX = 0f
+            private var startRawY = 0f
+            private var origX = 0
+            private var origY = 0
+            private var dragging = false
+            private val touchSlopPx = 8f * resources.displayMetrics.density
+
+            init {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startRawX = ev.rawX
+                        startRawY = ev.rawY
+                        origX = touchPillParams.x
+                        origY = touchPillParams.y
+                        dragging = false
+                        return false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - startRawX
+                        val dy = ev.rawY - startRawY
+                        if (!dragging && (dx * dx + dy * dy) > touchSlopPx * touchSlopPx) {
+                            dragging = true
+                            return true
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                    }
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val bounds = getCurrentScreenBounds()
+                        val maxX = (bounds.width() - width).coerceAtLeast(0)
+                        val maxY = (bounds.height() - height).coerceAtLeast(0)
+                        val targetX = (origX + (ev.rawX - startRawX)).roundToInt().coerceIn(0, maxX)
+                        val targetY = (origY + (ev.rawY - startRawY)).roundToInt().coerceIn(0, maxY)
+                        if (targetX != touchPillParams.x || targetY != touchPillParams.y) {
+                            touchPillParams.x = targetX
+                            touchPillParams.y = targetY
+                            runCatching { wm.updateViewLayout(this, touchPillParams) }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        return true
+                    }
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            visibility = if (panelState.touchRecPhase != TouchRecPhase.IDLE) View.VISIBLE else View.GONE
+            addView(
+                touchRecComposeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         var mainAdded = false
         var chAdded = false
         var hudAdded = false
         var recAdded = false
+        var touchPillAdded = false
         try {
             // Fade in sidepanel, crosshair, and live monitor when they appear
             val fadeDuration = zx.azenith.ui.util.FixedMotion.fixedAnimDuration(this, 450L)
@@ -1589,10 +1731,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             hudAdded = true
             wm.addView(recView, recParams)
             recAdded = true
+            wm.addView(touchPillView, touchPillParams)
+            touchPillAdded = true
             rootOverlayView = mainContainer
             crosshairView = chView
             hudView = hView
             screenRecIndicatorView = recView
+            touchRecPillView = touchPillView
             isViewAttached = true
 
             mainContainer.animate().alpha(1f).setDuration(fadeDuration).start()
@@ -1612,6 +1757,28 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         if (active) {
                             screenRecIndicatorView?.visibility = View.VISIBLE
                         }
+                    }
+                }
+            }
+
+            // Show/hide floating touch recording pill and trigger overlays
+            touchRecObserverJob?.cancel()
+            touchRecObserverJob = serviceScope.launch {
+                snapshotFlow {
+                    Triple(
+                        panelState.touchRecPhase,
+                        panelState.editMode,
+                        isHandleVisible
+                    ) to panelState.touchRecords.map { it.id to it.overlayVisible }
+                }.collect { (flags, _) ->
+                    val phase = flags.first
+                    withContext(Dispatchers.Main) {
+                        val pillActive = phase != TouchRecPhase.IDLE
+                        touchRecPillTargetVisible = pillActive
+                        if (pillActive) {
+                            touchRecPillView?.visibility = View.VISIBLE
+                        }
+                        syncTouchTriggerOverlays()
                     }
                 }
             }
@@ -1651,12 +1818,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            if (touchPillAdded) runCatching { wm.removeView(touchPillView) }
             if (recAdded) runCatching { wm.removeView(recView) }
             if (hudAdded) runCatching { wm.removeView(hView) }
             if (chAdded) runCatching { wm.removeView(chView) }
             if (mainAdded) runCatching { wm.removeView(mainContainer) }
             hudLayoutParams = null
             screenRecIndicatorParams = null
+            touchRecPillParams = null
         }
     }
 
@@ -1669,12 +1838,18 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         liveMonitorObserverJob = null
         screenRecObserverJob?.cancel()
         screenRecObserverJob = null
+        touchRecObserverJob?.cancel()
+        touchRecObserverJob = null
 
+        removeAllTouchTriggerOverlays()
         if (!isViewAttached) return
+        touchRecPillView?.let { view -> runCatching { windowManager?.removeView(view) } }
         screenRecIndicatorView?.let { view -> runCatching { windowManager?.removeView(view) } }
         crosshairView?.let { view -> runCatching { windowManager?.removeView(view) } }
         hudView?.let { view -> runCatching { windowManager?.removeView(view) } }
         rootOverlayView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        touchRecPillView = null
+        touchRecPillParams = null
         screenRecIndicatorView = null
         screenRecIndicatorParams = null
         crosshairView = null
@@ -1705,6 +1880,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (panelState.isScreenRecording) {
             stopScreenRecording(showToast = false)
         }
+        if (panelState.touchRecPhase != TouchRecPhase.IDLE) {
+            stopTouchRecord(cancel = true)
+        }
+        stopTouchPlayback()
         detachOverlay()
         floatingAppManager?.destroyAllSessions()
         runCatching {
@@ -3492,6 +3671,451 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             writeScreenRecCmd("stop")
             if (!showToast) {
                 lastObservedScreenRecState = "idle"
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Touch Recording & Playback (evdev / uinput via archdaemon --touchrec)
+    // -------------------------------------------------------------------------
+
+    private fun touchRecordDir(): File =
+        File(filesDir, "touch_records").apply { if (!exists()) mkdirs() }
+
+    private fun loadTouchRecords() {
+        val indexFile = File(touchRecordDir(), "index.json")
+        if (!indexFile.exists()) return
+        runCatching {
+            val arr = JSONArray(indexFile.readText())
+            val loaded = mutableListOf<SidePanelTouchRecordItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val filePath = obj.optString("filePath", "")
+                if (filePath.isBlank() || !File(filePath).exists()) continue
+                loaded.add(
+                    SidePanelTouchRecordItem(
+                        id = obj.optString("id", "rec_$i"),
+                        name = obj.optString("name", "Record ${i + 1}"),
+                        filePath = filePath,
+                        durationMs = obj.optLong("durationMs", 0L),
+                        label = obj.optString("label", "R${i + 1}"),
+                        overlayVisible = obj.optBoolean("overlayVisible", true),
+                        overlayX = obj.optDouble("overlayX", 0.85).toFloat().coerceIn(0f, 1f),
+                        overlayY = obj.optDouble("overlayY", 0.45).toFloat().coerceIn(0f, 1f),
+                        sizeDp = obj.optInt("sizeDp", 44).coerceIn(34, 64),
+                        opacity = obj.optInt("opacity", 85).coerceIn(35, 100),
+                        speed = obj.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+                        loopMode = obj.optBoolean("loopMode", false)
+                    )
+                )
+            }
+            panelState.touchRecords.clear()
+            panelState.touchRecords.addAll(loaded)
+        }
+    }
+
+    private fun saveTouchRecords() {
+        val snapshot = panelState.touchRecords.toList()
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = JSONArray()
+                for (item in snapshot) {
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", item.id)
+                            put("name", item.name)
+                            put("filePath", item.filePath)
+                            put("durationMs", item.durationMs)
+                            put("label", item.label)
+                            put("overlayVisible", item.overlayVisible)
+                            put("overlayX", item.overlayX.toDouble())
+                            put("overlayY", item.overlayY.toDouble())
+                            put("sizeDp", item.sizeDp)
+                            put("opacity", item.opacity)
+                            put("speed", item.speed.toDouble())
+                            put("loopMode", item.loopMode)
+                        }
+                    )
+                }
+                File(touchRecordDir(), "index.json").writeText(arr.toString())
+            }
+        }
+    }
+
+    private fun nextTouchRecordNumber(): Int {
+        val used = panelState.touchRecords.mapNotNull { rec ->
+            val trimmed = rec.name.removePrefix("Record ").trim()
+            trimmed.toIntOrNull()
+        }.toSet()
+        var n = 1
+        while (n in used) n++
+        return n
+    }
+
+    private fun startTouchRecord() {
+        if (panelState.touchRecPhase != TouchRecPhase.IDLE) return
+        stopTouchPlayback()
+        if (isPanelExpanded || isWindowFullScreen) {
+            collapsePanel()
+        }
+
+        val nextNum = nextTouchRecordNumber()
+        val id = "rec_${System.currentTimeMillis()}"
+        val dir = touchRecordDir()
+        val outFile = File(dir, "$id.json")
+        val statusFile = File(dir, "$id.status")
+        val stopFlagFile = File(dir, "$id.stop")
+        activeTouchRecStopFlagPath = stopFlagFile.absolutePath
+        activeTouchRecOutPath = outFile.absolutePath
+        panelState.touchRecStartMs = 0L
+        panelState.touchRecPhase = TouchRecPhase.STANDBY
+
+        touchRecJob?.cancel()
+        touchRecJob = serviceScope.launch(Dispatchers.IO) {
+            val hasRoot = runCatching { Shell.isAppGrantedRoot() ?: Shell.getShell().isRoot }.getOrDefault(false)
+            if (!hasRoot) {
+                activeTouchRecStopFlagPath = null
+                activeTouchRecOutPath = null
+                withContext(Dispatchers.Main) {
+                    panelState.touchRecPhase = TouchRecPhase.IDLE
+                    panelState.showToast("Root access required for Touch Record", "touch_app")
+                }
+                return@launch
+            }
+
+            runCatching {
+                statusFile.delete()
+                stopFlagFile.delete()
+                outFile.delete()
+            }
+
+            val procJob = launch {
+                Shell.cmd(
+                    "$DAEMON_BIN --touchrec record '${outFile.absolutePath}' '${statusFile.absolutePath}' '${stopFlagFile.absolutePath}'"
+                ).exec()
+            }
+
+            var enteredRecording = false
+            while (procJob.isActive && isActive) {
+                delay(60L)
+                if (!enteredRecording) {
+                    val st = runCatching {
+                        if (statusFile.exists() && statusFile.canRead()) statusFile.readText().trim() else ""
+                    }.getOrDefault("")
+                    if (st == "recording") {
+                        enteredRecording = true
+                        withContext(Dispatchers.Main) {
+                            if (panelState.touchRecPhase == TouchRecPhase.STANDBY) {
+                                panelState.touchRecStartMs = SystemClock.elapsedRealtime()
+                                panelState.touchRecPhase = TouchRecPhase.RECORDING
+                            }
+                        }
+                    }
+                }
+            }
+
+            val finalStatus = runCatching {
+                if (statusFile.exists()) {
+                    if (!statusFile.canRead()) {
+                        Shell.cmd("chmod 644 '${statusFile.absolutePath}' 2>/dev/null").exec()
+                    }
+                    statusFile.readText().trim()
+                } else ""
+            }.getOrDefault("")
+
+            runCatching {
+                statusFile.delete()
+                stopFlagFile.delete()
+                Shell.cmd("rm -f '${statusFile.absolutePath}' '${stopFlagFile.absolutePath}' 2>/dev/null").exec()
+            }
+            activeTouchRecStopFlagPath = null
+            activeTouchRecOutPath = null
+
+            if (finalStatus == "done") {
+                Shell.cmd("chmod 644 '${outFile.absolutePath}' 2>/dev/null").exec()
+                if (outFile.exists() && outFile.length() > 2L) {
+                    val durationMs = runCatching {
+                        JSONObject(outFile.readText()).optLong("duration_ms", 0L)
+                    }.getOrDefault(0L)
+                    withContext(Dispatchers.Main) {
+                        val idx = panelState.touchRecords.size
+                        val newItem = SidePanelTouchRecordItem(
+                            id = id,
+                            name = "Record $nextNum",
+                            filePath = outFile.absolutePath,
+                            durationMs = durationMs,
+                            label = "R$nextNum",
+                            overlayVisible = true,
+                            overlayX = 0.85f,
+                            overlayY = (0.28f + (idx % 5) * 0.11f).coerceIn(0.15f, 0.82f)
+                        )
+                        panelState.touchRecords.add(newItem)
+                        panelState.touchRecPhase = TouchRecPhase.IDLE
+                        panelState.touchRecStartMs = 0L
+                        saveTouchRecords()
+                        syncTouchTriggerOverlays()
+                        panelState.showToast("Saved ${newItem.name}", "touch_app")
+                    }
+                    return@launch
+                }
+            }
+
+            runCatching {
+                outFile.delete()
+                Shell.cmd("rm -f '${outFile.absolutePath}' 2>/dev/null").exec()
+            }
+            withContext(Dispatchers.Main) {
+                panelState.touchRecPhase = TouchRecPhase.IDLE
+                panelState.touchRecStartMs = 0L
+                if (finalStatus.startsWith("error:")) {
+                    panelState.showToast(finalStatus.removePrefix("error:").trim(), "touch_app")
+                }
+            }
+        }
+    }
+
+    private fun stopTouchRecord(cancel: Boolean) {
+        val stopPath = activeTouchRecStopFlagPath
+        val outPath = activeTouchRecOutPath
+        if (cancel) {
+            touchRecJob?.cancel()
+            touchRecJob = null
+            activeTouchRecStopFlagPath = null
+            activeTouchRecOutPath = null
+            panelState.touchRecPhase = TouchRecPhase.IDLE
+            panelState.touchRecStartMs = 0L
+            serviceScope.launch(Dispatchers.IO) {
+                Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
+                if (stopPath != null) {
+                    Shell.cmd("rm -f '$stopPath' 2>/dev/null").exec()
+                }
+                if (outPath != null) {
+                    Shell.cmd("rm -f '$outPath' 2>/dev/null").exec()
+                }
+            }
+        } else {
+            serviceScope.launch(Dispatchers.IO) {
+                if (stopPath != null) {
+                    runCatching { File(stopPath).createNewFile() }
+                    Shell.cmd("touch '$stopPath' 2>/dev/null").exec()
+                } else {
+                    Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
+                }
+            }
+        }
+    }
+
+    private fun togglePlayTouchRecord(item: SidePanelTouchRecordItem) {
+        if (panelState.touchRecPhase != TouchRecPhase.IDLE) return
+        val currentlyPlaying = panelState.playingTouchRecordId
+        if (currentlyPlaying != null) {
+            stopTouchPlayback()
+            if (currentlyPlaying == item.id) return
+        }
+
+        if (!File(item.filePath).exists()) {
+            panelState.showToast("Recording file missing", "touch_app")
+            return
+        }
+
+        panelState.playingTouchRecordId = item.id
+        touchPlayJob?.cancel()
+        touchPlayJob = serviceScope.launch(Dispatchers.IO) {
+            val speedStr = String.format(Locale.US, "%.2f", item.speed.coerceIn(0.5f, 2.0f))
+            val loopArg = if (item.loopMode) 0 else 1
+            Shell.cmd("$DAEMON_BIN --touchrec play '${item.filePath}' $speedStr $loopArg").exec()
+            withContext(Dispatchers.Main) {
+                if (panelState.playingTouchRecordId == item.id) {
+                    panelState.playingTouchRecordId = null
+                }
+            }
+        }
+    }
+
+    private fun stopTouchPlayback() {
+        val wasPlaying = panelState.playingTouchRecordId != null || touchPlayJob?.isActive == true
+        touchPlayJob?.cancel()
+        touchPlayJob = null
+        panelState.playingTouchRecordId = null
+        if (wasPlaying) {
+            serviceScope.launch(Dispatchers.IO) {
+                Shell.cmd("pkill -TERM -f 'touchrec play' 2>/dev/null").exec()
+            }
+        }
+    }
+
+    private fun handleDeleteTouchRecord(item: SidePanelTouchRecordItem) {
+        if (panelState.playingTouchRecordId == item.id) {
+            stopTouchPlayback()
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { File(item.filePath).delete() }
+            Shell.cmd("rm -f '${item.filePath}' 2>/dev/null").exec()
+        }
+        saveTouchRecords()
+        syncTouchTriggerOverlays()
+    }
+
+    private fun removeAllTouchTriggerOverlays() {
+        val wm = windowManager
+        touchTriggerViews.values.forEach { (view, _) ->
+            runCatching { wm?.removeView(view) }
+        }
+        touchTriggerViews.clear()
+    }
+
+    private fun syncTouchTriggerOverlays() {
+        val wm = windowManager ?: return
+        val showTriggers = isViewAttached &&
+            isHandleVisible &&
+            !panelState.editMode &&
+            panelState.touchRecPhase == TouchRecPhase.IDLE
+
+        val desired = if (showTriggers) {
+            panelState.touchRecords.filter { it.overlayVisible }
+        } else {
+            emptyList()
+        }
+        val desiredIds = desired.map { it.id }.toSet()
+
+        val staleIds = touchTriggerViews.keys.filter { it !in desiredIds }
+        for (id in staleIds) {
+            val removed = touchTriggerViews.remove(id)
+            if (removed != null) {
+                runCatching { wm.removeView(removed.first) }
+            }
+        }
+
+        val bounds = getCurrentScreenBounds()
+        val density = resources.displayMetrics.density
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        for (rec in desired) {
+            if (touchTriggerViews.containsKey(rec.id)) continue
+            val recId = rec.id
+            val sizePx = (rec.sizeDp * density).roundToInt().coerceAtLeast(1)
+            val maxX = (bounds.width() - sizePx).coerceAtLeast(0)
+            val maxY = (bounds.height() - sizePx).coerceAtLeast(0)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (rec.overlayX.coerceIn(0f, 1f) * maxX).roundToInt()
+                y = (rec.overlayY.coerceIn(0f, 1f) * maxY).roundToInt()
+                applyFullCutoutMode()
+                disableWindowMoveAnimation()
+            }
+
+            val composeView = ComposeView(this).apply {
+                setViewTreeLifecycleOwner(this@ZXSidePanelService)
+                setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+                setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+                setContent {
+                    val liveRec = panelState.touchRecords.firstOrNull { it.id == recId } ?: rec
+                    val playing = panelState.playingTouchRecordId == recId
+                    AZenithTheme {
+                        TouchRecordTriggerBubble(
+                            record = liveRec,
+                            isPlaying = playing
+                        )
+                    }
+                }
+            }
+
+            val container = object : FrameLayout(this) {
+                private var startRawX = 0f
+                private var startRawY = 0f
+                private var origX = 0
+                private var origY = 0
+                private var dragging = false
+                private val touchSlopPx = 8f * resources.displayMetrics.density
+
+                init {
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                }
+
+                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            startRawX = ev.rawX
+                            startRawY = ev.rawY
+                            origX = params.x
+                            origY = params.y
+                            dragging = false
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = ev.rawX - startRawX
+                            val dy = ev.rawY - startRawY
+                            if (!dragging && (dx * dx + dy * dy) > touchSlopPx * touchSlopPx) {
+                                dragging = true
+                            }
+                            if (dragging) {
+                                val b = getCurrentScreenBounds()
+                                val mx = (b.width() - width).coerceAtLeast(0)
+                                val my = (b.height() - height).coerceAtLeast(0)
+                                val nx = (origX + dx).roundToInt().coerceIn(0, mx)
+                                val ny = (origY + dy).roundToInt().coerceIn(0, my)
+                                if (nx != params.x || ny != params.y) {
+                                    params.x = nx
+                                    params.y = ny
+                                    runCatching { wm.updateViewLayout(this, params) }
+                                }
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val liveRec = panelState.touchRecords.firstOrNull { it.id == recId }
+                            if (dragging && liveRec != null) {
+                                val b = getCurrentScreenBounds()
+                                val mx = (b.width() - width).coerceAtLeast(1)
+                                val my = (b.height() - height).coerceAtLeast(1)
+                                val normX = (params.x.toFloat() / mx.toFloat()).coerceIn(0f, 1f)
+                                val normY = (params.y.toFloat() / my.toFloat()).coerceIn(0f, 1f)
+                                panelState.updateTouchRecord(
+                                    liveRec.copy(overlayX = normX, overlayY = normY)
+                                )
+                            } else if (liveRec != null) {
+                                togglePlayTouchRecord(liveRec)
+                            }
+                            dragging = false
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            dragging = false
+                            return true
+                        }
+                    }
+                    return super.dispatchTouchEvent(ev)
+                }
+            }.apply {
+                setViewTreeLifecycleOwner(this@ZXSidePanelService)
+                setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+                setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+                addView(
+                    composeView,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+
+            runCatching {
+                wm.addView(container, params)
+                touchTriggerViews[recId] = container to params
             }
         }
     }
