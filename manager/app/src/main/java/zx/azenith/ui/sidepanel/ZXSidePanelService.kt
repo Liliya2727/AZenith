@@ -1728,6 +1728,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             screenRecIndicatorView = recView
             touchRecPillView = touchPillView
             isViewAttached = true
+            if (panelState.isDisplayFilterModified) {
+                applyDisplayFilterDebounced()
+            }
 
             mainContainer.animate().alpha(1f).setDuration(fadeDuration).start()
             chView.animate().alpha(1f).setDuration(fadeDuration).start()

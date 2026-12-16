@@ -40,6 +40,39 @@ data class EnabledPerAppCrosshair(
     val summary: String
 )
 
+data class PerAppColorSchemeConfig(
+    val visualFilter: String = "standard",
+    val rgbRed: Int = 100,
+    val rgbGreen: Int = 100,
+    val rgbBlue: Int = 100,
+    val saturation: Int = 100,
+    val contrast: Int = 100
+) {
+    val isModified: Boolean
+        get() = visualFilter != "standard" ||
+            rgbRed != 100 || rgbGreen != 100 || rgbBlue != 100 ||
+            saturation != 100 || contrast != 100
+
+    fun withPreset(filterId: String): PerAppColorSchemeConfig = when (filterId) {
+        "standard" -> copy(visualFilter = "standard", rgbRed = 100, rgbGreen = 100, rgbBlue = 100, saturation = 100, contrast = 100)
+        "hdr" -> copy(visualFilter = "hdr", rgbRed = 104, rgbGreen = 103, rgbBlue = 102, saturation = 125, contrast = 108)
+        "night" -> copy(visualFilter = "night", rgbRed = 106, rgbGreen = 108, rgbBlue = 104, saturation = 95, contrast = 106)
+        "warm" -> copy(visualFilter = "warm", rgbRed = 106, rgbGreen = 98, rgbBlue = 82, saturation = 95, contrast = 100)
+        else -> copy(visualFilter = filterId)
+    }
+
+    fun syncedFilter(): PerAppColorSchemeConfig {
+        val synced = when {
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 && contrast == 100 -> "standard"
+            rgbRed == 104 && rgbGreen == 103 && rgbBlue == 102 && saturation == 125 && contrast == 108 -> "hdr"
+            rgbRed == 106 && rgbGreen == 108 && rgbBlue == 104 && saturation == 95 && contrast == 106 -> "night"
+            rgbRed == 106 && rgbGreen == 98 && rgbBlue == 82 && saturation == 95 && contrast == 100 -> "warm"
+            else -> "custom"
+        }
+        return copy(visualFilter = synced)
+    }
+}
+
 object ZXSidePanelConfigStore {
     const val PREF_TOUCH_RECORDS_REV = "gs_touch_records_rev"
     const val PREF_PERAPP_REV = "gs_perapp_sidepanel_rev"
@@ -238,7 +271,7 @@ object ZXSidePanelConfigStore {
         }
     }
 
-    private fun resolveAppLabel(context: Context, pkg: String): String {
+    fun resolveAppLabel(context: Context, pkg: String): String {
         if (pkg == "default") return "Default"
         return runCatching {
             val pm = context.packageManager
@@ -323,6 +356,66 @@ object ZXSidePanelConfigStore {
         val p = "gs_app_${pkg}_"
         prefs.edit()
             .putBoolean("${p}ch_enabled", false)
+            .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun loadPerAppColorSchemeConfig(prefs: SharedPreferences, pkg: String): PerAppColorSchemeConfig {
+        val p = "gs_app_${pkg}_"
+        return PerAppColorSchemeConfig(
+            visualFilter = prefs.getString("${p}disp_filter", "standard") ?: "standard",
+            rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(50, 150),
+            rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(50, 150),
+            rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(50, 150),
+            saturation = prefs.getInt("${p}disp_sat", 100).coerceIn(0, 200),
+            contrast = prefs.getInt("${p}disp_con", 100).coerceIn(50, 150)
+        )
+    }
+
+    fun savePerAppColorSchemeConfig(prefs: SharedPreferences, pkg: String, cfg: PerAppColorSchemeConfig) {
+        val p = "gs_app_${pkg}_"
+        prefs.edit()
+            .putString("${p}disp_filter", cfg.visualFilter)
+            .putInt("${p}disp_r", cfg.rgbRed.coerceIn(50, 150))
+            .putInt("${p}disp_g", cfg.rgbGreen.coerceIn(50, 150))
+            .putInt("${p}disp_b", cfg.rgbBlue.coerceIn(50, 150))
+            .putInt("${p}disp_sat", cfg.saturation.coerceIn(0, 200))
+            .putInt("${p}disp_con", cfg.contrast.coerceIn(50, 150))
+            .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun loadPerAppCrosshairConfig(prefs: SharedPreferences, pkg: String): SidePanelCrosshairState {
+        val p = "gs_app_${pkg}_"
+        return SidePanelCrosshairState(
+            enabled = prefs.getBoolean("${p}ch_enabled", false),
+            style = prefs.getString("${p}ch_style", "cross") ?: "cross",
+            showDot = prefs.getBoolean("${p}ch_dot", true),
+            showCross = prefs.getBoolean("${p}ch_cross", true),
+            showCircle = prefs.getBoolean("${p}ch_circle", false),
+            showAngle = prefs.getBoolean("${p}ch_angle", false),
+            outline = prefs.getBoolean("${p}ch_outline", true),
+            colorHex = prefs.getString("${p}ch_color", "#d0bcff") ?: "#d0bcff",
+            size = prefs.getFloat("${p}ch_size", 28f).coerceIn(8f, 56f),
+            thickness = prefs.getFloat("${p}ch_thick", 3f).coerceIn(1f, 8f),
+            gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 28f)
+        )
+    }
+
+    fun savePerAppCrosshairConfig(prefs: SharedPreferences, pkg: String, ch: SidePanelCrosshairState) {
+        val p = "gs_app_${pkg}_"
+        prefs.edit()
+            .putBoolean("${p}ch_enabled", ch.enabled)
+            .putString("${p}ch_style", ch.style)
+            .putBoolean("${p}ch_dot", ch.showDot)
+            .putBoolean("${p}ch_cross", ch.showCross)
+            .putBoolean("${p}ch_circle", ch.showCircle)
+            .putBoolean("${p}ch_angle", ch.showAngle)
+            .putBoolean("${p}ch_outline", ch.outline)
+            .putString("${p}ch_color", ch.colorHex)
+            .putFloat("${p}ch_size", ch.size.coerceIn(8f, 56f))
+            .putFloat("${p}ch_thick", ch.thickness.coerceIn(1f, 8f))
+            .putFloat("${p}ch_gap", ch.gap.coerceIn(0f, 28f))
             .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
             .apply()
     }
