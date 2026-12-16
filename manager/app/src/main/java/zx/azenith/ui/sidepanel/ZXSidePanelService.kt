@@ -397,6 +397,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var activeTouchRecProcess: Process? = null
     @Volatile
     private var activeTouchPlayProcess: Process? = null
+
+    @Volatile
+    private var touchPlayStoppedByUser: Boolean = false
     private var pendingTouchRecId: String? = null
     private var pendingTouchRecFilePath: String? = null
     private var pendingTouchRecNumber: Int = 1
@@ -3994,6 +3997,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         val playStopFile = File(touchRecordDir(), "play_${System.currentTimeMillis()}.stop")
         runCatching { playStopFile.delete() }
+        touchPlayStoppedByUser = false
         activeTouchPlayStopFlagPath = playStopFile.absolutePath
         panelState.playingTouchRecordId = item.id
         panelState.playingTouchRecordStartMs = SystemClock.elapsedRealtime() + (if (wasExpanded) 220L else 50L)
@@ -4001,6 +4005,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         touchPlayJob = serviceScope.launch(Dispatchers.IO) {
             if (wasExpanded) {
                 delay(220L)
+            }
+            if (touchPlayStoppedByUser) {
+                runCatching { playStopFile.delete() }
+                return@launch
             }
             val speedStr = String.format(Locale.US, "%.2f", item.speed.coerceIn(0.5f, 2.0f))
             val loopArg = if (item.loopMode) 0 else 1
@@ -4012,11 +4020,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 activeTouchPlayStopFlagPath = null
             }
             runCatching { playStopFile.delete() }
+            val stoppedByUser = touchPlayStoppedByUser
             withContext(Dispatchers.Main) {
                 if (panelState.playingTouchRecordId == item.id) {
                     panelState.playingTouchRecordId = null
                     panelState.playingTouchRecordStartMs = 0L
-                    if (exitCode != 0 && isActive) {
+                    if (exitCode != 0 && !stoppedByUser && isActive) {
                         val errMsg = errText.lineSequence().firstOrNull { it.isNotBlank() }
                             ?: "Touch playback failed"
                         panelState.showToast(errMsg, "touch_app")
@@ -4032,10 +4041,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             activeTouchPlayProcess != null
         val stopPath = activeTouchPlayStopFlagPath
         val proc = activeTouchPlayProcess
+        val prevJob = touchPlayJob
+        touchPlayStoppedByUser = true
         if (stopPath != null) {
             runCatching { File(stopPath).createNewFile() }
         }
-        touchPlayJob?.cancel()
         touchPlayJob = null
         activeTouchPlayStopFlagPath = null
         activeTouchPlayProcess = null
@@ -4043,15 +4053,24 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.playingTouchRecordStartMs = 0L
         if (wasPlaying) {
             serviceScope.launch(Dispatchers.IO) {
-                delay(60L)
+                // Give archdaemon --touchrec time to observe the stop flag and emit
+                // clean MT slot + BTN_TOUCH=0 release before falling back to SIGTERM.
+                var waitedMs = 0L
+                while (waitedMs < 350L && proc != null && runCatching { proc.isAlive }.getOrDefault(false)) {
+                    delay(25L)
+                    waitedMs += 25L
+                }
                 if (proc != null && runCatching { proc.isAlive }.getOrDefault(false)) {
                     runCatching { proc.destroy() }
+                    Shell.cmd("pkill -TERM -f 'touchrec play' 2>/dev/null").exec()
                 }
-                Shell.cmd("pkill -TERM -f 'touchrec play' 2>/dev/null").exec()
+                prevJob?.cancel()
                 if (stopPath != null) {
                     runCatching { File(stopPath).delete() }
                 }
             }
+        } else {
+            prevJob?.cancel()
         }
     }
 
