@@ -104,7 +104,11 @@ import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
 import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
+import zx.azenith.ui.sidepanel.PerAppColorSchemeHeroIllustration
+import zx.azenith.ui.sidepanel.PerAppCrosshairHeroIllustration
 import zx.azenith.ui.sidepanel.SidePanelTouchRecordItem
+import zx.azenith.ui.sidepanel.TouchMacrosHeroIllustration
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 
 @Composable
@@ -162,6 +166,11 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                 bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             )
         ) {
+            item {
+                LiveMonitorHeroIllustration(lm = lm)
+                Spacer(Modifier.height(14.dp))
+            }
+
             item {
                 ExpressiveList(
                     content = listOf(
@@ -375,6 +384,11 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
                 bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             )
         ) {
+            item {
+                PerAppColorSchemeHeroIllustration(activeCount = items.size)
+                Spacer(Modifier.height(14.dp))
+            }
+
             if (items.isEmpty()) {
                 item {
                     Surface(
@@ -498,6 +512,11 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
                 bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             )
         ) {
+            item {
+                PerAppCrosshairHeroIllustration(activeCount = items.size)
+                Spacer(Modifier.height(14.dp))
+            }
+
             if (items.isEmpty()) {
                 item {
                     Surface(
@@ -639,6 +658,10 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                TouchMacrosHeroIllustration(macroCount = macros.size)
+            }
+
             item {
                 FilledTonalButton(
                     onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
