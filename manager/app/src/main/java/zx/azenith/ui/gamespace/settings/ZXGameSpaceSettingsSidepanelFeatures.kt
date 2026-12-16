@@ -23,6 +23,9 @@ import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +33,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileUpload
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,8 +78,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -86,9 +95,12 @@ import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
+import zx.azenith.ui.sidepanel.CrosshairReticleCanvas
 import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
+import zx.azenith.ui.sidepanel.PerAppColorSchemeConfig
 import zx.azenith.ui.sidepanel.PerAppColorSchemeHeroIllustration
 import zx.azenith.ui.sidepanel.PerAppCrosshairHeroIllustration
+import zx.azenith.ui.sidepanel.SidePanelCrosshairState
 import zx.azenith.ui.sidepanel.SidePanelTouchRecordItem
 import zx.azenith.ui.sidepanel.TouchMacrosHeroIllustration
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
@@ -299,6 +311,7 @@ internal fun PerAppColorSchemeSubPane(
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     var items by remember { mutableStateOf(ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs)) }
+    var selectedPkg by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -308,6 +321,112 @@ internal fun PerAppColorSchemeSubPane(
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val activePkg = selectedPkg
+    if (activePkg != null) {
+        val appLabel = remember(activePkg) { ZXSidePanelConfigStore.resolveAppLabel(context, activePkg) }
+        var cfg by remember(activePkg) { mutableStateOf(ZXSidePanelConfigStore.loadPerAppColorSchemeConfig(prefs, activePkg)) }
+        fun updateCfg(next: PerAppColorSchemeConfig) {
+            cfg = next
+            ZXSidePanelConfigStore.savePerAppColorSchemeConfig(prefs, activePkg, next)
+        }
+        val detailScroll = rememberScrollState()
+        RegisterGamepadActions(
+            columnScrollState = detailScroll,
+            onBack = { selectedPkg = null; true }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(detailScroll)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            SidepanelSubTabHeader(
+                title = appLabel,
+                subtitle = "Per-App Color Scheme",
+                onBackClick = { selectedPkg = null }
+            )
+            PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (cfg.visualFilter == "custom") "Visual Presets • Custom" else "Visual Presets",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("standard" to "Standard", "hdr" to "Vivid", "night" to "Night", "warm" to "Warm").forEach { (id, label) ->
+                            RecPresetPill(
+                                label = label,
+                                selected = cfg.visualFilter == id,
+                                onClick = { updateCfg(cfg.withPreset(id)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Red", style = MaterialTheme.typography.labelLarge)
+                        Text("${cfg.rgbRed}%", color = scheme.primary)
+                    }
+                    Slider(
+                        value = cfg.rgbRed.toFloat(),
+                        onValueChange = { v -> updateCfg(cfg.copy(rgbRed = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                        valueRange = 50f..150f
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Green", style = MaterialTheme.typography.labelLarge)
+                        Text("${cfg.rgbGreen}%", color = scheme.primary)
+                    }
+                    Slider(
+                        value = cfg.rgbGreen.toFloat(),
+                        onValueChange = { v -> updateCfg(cfg.copy(rgbGreen = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                        valueRange = 50f..150f
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Blue", style = MaterialTheme.typography.labelLarge)
+                        Text("${cfg.rgbBlue}%", color = scheme.primary)
+                    }
+                    Slider(
+                        value = cfg.rgbBlue.toFloat(),
+                        onValueChange = { v -> updateCfg(cfg.copy(rgbBlue = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                        valueRange = 50f..150f
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Saturation", style = MaterialTheme.typography.labelLarge)
+                        Text("${cfg.saturation}%", color = scheme.primary)
+                    }
+                    Slider(
+                        value = cfg.saturation.toFloat(),
+                        onValueChange = { v -> updateCfg(cfg.copy(saturation = v.roundToInt().coerceIn(0, 200)).syncedFilter()) },
+                        valueRange = 0f..200f
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Contrast", style = MaterialTheme.typography.labelLarge)
+                        Text("${cfg.contrast}%", color = scheme.primary)
+                    }
+                    Slider(
+                        value = cfg.contrast.toFloat(),
+                        onValueChange = { v -> updateCfg(cfg.copy(contrast = v.roundToInt().coerceIn(50, 150)).syncedFilter()) },
+                        valueRange = 50f..150f
+                    )
+                }
+            }
+            if (cfg.isModified) {
+                FilledTonalButton(
+                    onClick = { updateCfg(cfg.withPreset("standard")) },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reset to Standard")
+                }
+            }
+        }
+        return
     }
 
     RegisterGamepadActions(
@@ -362,6 +481,8 @@ internal fun PerAppColorSchemeSubPane(
                     color = scheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { selectedPkg = entry.packageName }
                         .then(
                             if (idx == 0) {
                                 Modifier
@@ -399,13 +520,16 @@ internal fun PerAppColorSchemeSubPane(
                                 )
                             }
                         }
-                        FilledTonalButton(
-                            onClick = {
-                                ZXSidePanelConfigStore.disablePerAppColorScheme(prefs, entry.packageName)
-                                items = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    ZXSidePanelConfigStore.disablePerAppColorScheme(prefs, entry.packageName)
+                                    items = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs)
+                                }
+                            ) {
+                                Text("Reset")
                             }
-                        ) {
-                            Text("Reset")
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -425,6 +549,7 @@ internal fun PerAppCrosshairSubPane(
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     var items by remember { mutableStateOf(ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs)) }
+    var selectedPkg by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -434,6 +559,153 @@ internal fun PerAppCrosshairSubPane(
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val activePkg = selectedPkg
+    if (activePkg != null) {
+        val appLabel = remember(activePkg) { ZXSidePanelConfigStore.resolveAppLabel(context, activePkg) }
+        var ch by remember(activePkg) { mutableStateOf(ZXSidePanelConfigStore.loadPerAppCrosshairConfig(prefs, activePkg)) }
+        fun updateCh(transform: (SidePanelCrosshairState) -> SidePanelCrosshairState) {
+            val next = transform(ch)
+            ch = next
+            ZXSidePanelConfigStore.savePerAppCrosshairConfig(prefs, activePkg, next)
+        }
+        val colorPresets = remember {
+            listOf("#d0bcff", "#66ff66", "#ff5252", "#40c4ff", "#ffd740", "#ffffff")
+        }
+        val detailScroll = rememberScrollState()
+        RegisterGamepadActions(
+            columnScrollState = detailScroll,
+            onBack = { selectedPkg = null; true }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(detailScroll)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            SidepanelSubTabHeader(
+                title = appLabel,
+                subtitle = "Per-App Crosshair",
+                onBackClick = { selectedPkg = null }
+            )
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = scheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(144.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val dotColor = scheme.onSurface.copy(alpha = 0.16f)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stepPx = 16.dp.toPx()
+                        val dotR = 1.15.dp.toPx()
+                        var y = stepPx / 2f
+                        while (y < size.height) {
+                            var x = stepPx / 2f
+                            while (x < size.width) {
+                                drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
+                                x += stepPx
+                            }
+                            y += stepPx
+                        }
+                    }
+                    CrosshairReticleCanvas(crosshair = ch)
+                }
+            }
+            SettingsSwitchCard(
+                icon = Icons.Rounded.MyLocation,
+                title = "Enable Crosshair",
+                summary = "Show reticle overlay in $appLabel",
+                checked = ch.enabled,
+                onCheckedChange = { v -> updateCh { it.copy(enabled = v) } }
+            )
+            SettingsSwitchCard(
+                icon = Icons.Rounded.Tune,
+                title = "Outline",
+                summary = "Dark border around reticle",
+                checked = ch.outline,
+                onCheckedChange = { v -> updateCh { it.copy(outline = v) } }
+            )
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Style & Color", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("cross" to "Cross", "dot" to "Dot", "circle" to "Circle", "angle" to "Angle").forEach { (style, label) ->
+                            RecPresetPill(
+                                label = label,
+                                selected = ch.style == style,
+                                onClick = {
+                                    updateCh {
+                                        it.copy(
+                                            style = style,
+                                            showCross = style == "cross",
+                                            showDot = style == "dot" || style == "cross",
+                                            showCircle = style == "circle",
+                                            showAngle = style == "angle"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        colorPresets.forEach { hex ->
+                            val selected = ch.colorHex.equals(hex, ignoreCase = true)
+                            val swatch = Color(android.graphics.Color.parseColor(hex))
+                            Surface(
+                                shape = CircleShape,
+                                color = swatch,
+                                border = BorderStroke(
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) scheme.primary else scheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable { updateCh { it.copy(colorHex = hex) } }
+                            ) {}
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Size", style = MaterialTheme.typography.labelLarge)
+                        Text("${ch.size.roundToInt()}dp", color = scheme.primary)
+                    }
+                    Slider(
+                        value = ch.size,
+                        onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } },
+                        valueRange = 8f..56f
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Thickness", style = MaterialTheme.typography.labelLarge)
+                        Text("${ch.thickness.roundToInt()}dp", color = scheme.primary)
+                    }
+                    Slider(
+                        value = ch.thickness,
+                        onValueChange = { v -> updateCh { it.copy(thickness = v.coerceIn(1f, 8f)) } },
+                        valueRange = 1f..8f
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Center Gap", style = MaterialTheme.typography.labelLarge)
+                        Text("${ch.gap.roundToInt()}dp", color = scheme.primary)
+                    }
+                    Slider(
+                        value = ch.gap,
+                        onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } },
+                        valueRange = 0f..28f
+                    )
+                }
+            }
+        }
+        return
     }
 
     RegisterGamepadActions(
@@ -488,6 +760,8 @@ internal fun PerAppCrosshairSubPane(
                     color = scheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { selectedPkg = entry.packageName }
                         .then(
                             if (idx == 0) {
                                 Modifier
@@ -525,13 +799,16 @@ internal fun PerAppCrosshairSubPane(
                                 )
                             }
                         }
-                        FilledTonalButton(
-                            onClick = {
-                                ZXSidePanelConfigStore.disablePerAppCrosshair(prefs, entry.packageName)
-                                items = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalButton(
+                                onClick = {
+                                    ZXSidePanelConfigStore.disablePerAppCrosshair(prefs, entry.packageName)
+                                    items = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs)
+                                }
+                            ) {
+                                Text("Disable")
                             }
-                        ) {
-                            Text("Disable")
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant)
                         }
                     }
                 }
