@@ -481,11 +481,24 @@ fn create_uinput_touchscreen(max_x: i32, max_y: i32) -> Option<RawFd> {
     Some(fd)
 }
 
+fn should_stop(stop: &AtomicBool, stop_flag_path: Option<&str>) -> bool {
+    if stop.load(Ordering::Relaxed) {
+        return true;
+    }
+    if let Some(sf) = stop_flag_path {
+        if Path::new(sf).exists() {
+            stop.store(true, Ordering::Relaxed);
+            return true;
+        }
+    }
+    false
+}
+
 /// Replay a recorded JSON touch stream.
 /// Primary target: physical touchscreen `/dev/input/eventX` (already bound to display in InputReader).
 /// Fallback: virtual `/dev/uinput` touchscreen.
-/// `loop_count == 0` loops continuously until SIGTERM/SIGINT.
-pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
+/// `loop_count == 0` loops continuously until SIGTERM/SIGINT or `stop_flag_path` is created.
+pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Option<&str>) -> i32 {
     let raw = match fs::read_to_string(json_path) {
         Ok(s) => s,
         Err(e) => {
@@ -515,35 +528,38 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
         };
 
     let stop = install_stop_flag();
+    if let Some(sf) = stop_flag_path {
+        let _ = fs::remove_file(sf);
+    }
     let clamped_speed = speed.clamp(0.25, 4.0) as f64;
 
     if is_uinput {
         // Allow Android InputReader to register the virtual input device.
-        sleep_interruptible(Duration::from_millis(250), &stop);
+        sleep_interruptible(Duration::from_millis(250), &stop, stop_flag_path);
     } else {
         // Let the user's tap on the floating trigger overlay finish lifting.
-        sleep_interruptible(Duration::from_millis(50), &stop);
+        sleep_interruptible(Duration::from_millis(50), &stop, stop_flag_path);
     }
 
     let mut iteration: u32 = 0;
     let mut next_tracking_id: i32 = 1000;
     let mut active_slots = [false; 10];
 
-    while !stop.load(Ordering::Relaxed) {
+    while !should_stop(&stop, stop_flag_path) {
         let mut current_slot: usize = 0;
         write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
 
         for &[dt_us, ty, code, val] in &rec.events {
-            if stop.load(Ordering::Relaxed) {
+            if should_stop(&stop, stop_flag_path) {
                 break;
             }
             if dt_us > 0 {
                 let scaled_us = ((dt_us as f64) / clamped_speed).round().max(0.0) as u64;
                 if scaled_us > 0 {
-                    sleep_interruptible(Duration::from_micros(scaled_us), &stop);
+                    sleep_interruptible(Duration::from_micros(scaled_us), &stop, stop_flag_path);
                 }
             }
-            if stop.load(Ordering::Relaxed) {
+            if should_stop(&stop, stop_flag_path) {
                 break;
             }
 
@@ -591,12 +607,15 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
         if loop_count > 0 && iteration >= loop_count {
             break;
         }
-        if !stop.load(Ordering::Relaxed) {
-            sleep_interruptible(Duration::from_millis(80), &stop);
+        if !should_stop(&stop, stop_flag_path) {
+            sleep_interruptible(Duration::from_millis(80), &stop, stop_flag_path);
         }
     }
 
     release_active_slots(fd, &mut active_slots);
+    if let Some(sf) = stop_flag_path {
+        let _ = fs::remove_file(sf);
+    }
     unsafe {
         if is_uinput {
             libc::ioctl(fd, UI_DEV_DESTROY as _);
@@ -607,9 +626,9 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
     0
 }
 
-fn sleep_interruptible(dur: Duration, stop: &AtomicBool) {
+fn sleep_interruptible(dur: Duration, stop: &AtomicBool, stop_flag_path: Option<&str>) {
     let deadline = Instant::now() + dur;
-    while !stop.load(Ordering::Relaxed) {
+    while !should_stop(stop, stop_flag_path) {
         let now = Instant::now();
         if now >= deadline {
             break;
@@ -633,12 +652,13 @@ pub fn handle_touchrec_cli(args: &[String]) -> i32 {
         }
         "play" => {
             let Some(json_path) = args.get(3) else {
-                eprintln!("Usage: {} --touchrec play <json_path> [speed] [loop_count]", args[0]);
+                eprintln!("Usage: {} --touchrec play <json_path> [speed] [loop_count] [stop_flag_file]", args[0]);
                 return 1;
             };
             let speed = args.get(4).and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
             let loops = args.get(5).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
-            cmd_play(json_path, speed, loops)
+            let stop_flag = args.get(6).map(String::as_str);
+            cmd_play(json_path, speed, loops, stop_flag)
         }
         _ => {
             eprintln!("Usage: {} --touchrec <record|play> ...", args[0]);
