@@ -380,13 +380,20 @@ fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
     }
 }
 
-fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10], force_btn_touch_up: bool) {
+fn release_active_slots(
+    fd: RawFd,
+    active_slots: &mut [bool; 10],
+    slot_offset: usize,
+    max_slot: usize,
+    force_btn_touch_up: bool,
+) {
     let mut released_any = false;
-    for (slot, active) in active_slots.iter_mut().enumerate() {
-        if *active {
+    let end = max_slot.min(active_slots.len().saturating_sub(1));
+    for slot in slot_offset..=end {
+        if active_slots[slot] || force_btn_touch_up {
             write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, slot as i32);
             write_evdev_event(fd, EV_ABS, ABS_MT_TRACKING_ID, -1);
-            *active = false;
+            active_slots[slot] = false;
             released_any = true;
         }
     }
@@ -565,6 +572,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     let mut iteration: u32 = 0;
     let mut next_tracking_id: i32 = 1000;
     let mut active_slots = [false; 10];
+    let mut sent_btn_touch_down = false;
 
     while !should_stop(&stop, stop_flag_path) {
         let mut current_slot: usize = slot_offset;
@@ -588,11 +596,15 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             let code_u16 = code as u16;
             let mut out_val = val as i32;
 
-            // Keep BTN_TOUCH=1 (required by InputReader on many devices) and only skip
-            // BTN_TOUCH=0 mid-playback when using shifted slots; BTN_TOUCH=0 is always
-            // emitted cleanly on playback exit.
-            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH && out_val == 0 {
-                continue;
+            if ty_u16 == EV_KEY && code_u16 == BTN_TOUCH {
+                if out_val != 0 {
+                    sent_btn_touch_down = true;
+                } else {
+                    if !emit_btn_touch && active_slots.iter().any(|&a| a) {
+                        continue;
+                    }
+                    sent_btn_touch_down = false;
+                }
             }
 
             if ty_u16 == EV_ABS {
@@ -627,10 +639,16 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
                 }
             }
 
+            if ty_u16 == EV_SYN && code_u16 == SYN_REPORT && sent_btn_touch_down && !active_slots.iter().any(|&a| a) {
+                write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
+                sent_btn_touch_down = false;
+            }
+
             write_evdev_event(fd, ty_u16, code_u16, out_val);
         }
 
-        release_active_slots(fd, &mut active_slots, emit_btn_touch);
+        release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, emit_btn_touch || sent_btn_touch_down);
+        sent_btn_touch_down = false;
         iteration = iteration.saturating_add(1);
         if loop_count > 0 && iteration >= loop_count {
             break;
@@ -640,7 +658,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
         }
     }
 
-    release_active_slots(fd, &mut active_slots, true);
+    release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, true);
     if let Some(sf) = stop_flag_path {
         let _ = fs::remove_file(sf);
     }
@@ -662,7 +680,7 @@ fn sleep_interruptible(dur: Duration, stop: &AtomicBool, stop_flag_path: Option<
             break;
         }
         let rem = deadline - now;
-        thread::sleep(rem.min(Duration::from_millis(15)));
+        thread::sleep(rem.min(Duration::from_millis(5)));
     }
 }
 
