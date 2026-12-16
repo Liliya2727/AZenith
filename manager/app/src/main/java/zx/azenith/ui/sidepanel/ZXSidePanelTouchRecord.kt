@@ -563,10 +563,11 @@ fun TouchMacroEditSubscreen(
 
                 SidePanelFilledSlider(
                     label = "Playback Speed",
-                    valueText = String.format(Locale.US, "%.2gx", record.speed),
+                    valueText = String.format(Locale.US, "%.2fx", record.speed),
                     value = record.speed,
                     min = 0.5f,
                     max = 2.0f,
+                    step = 0.05f,
                     onValueChange = { v ->
                         val snapped = (v * 20f).roundToInt() / 20f
                         state.updateTouchRecord(record.copy(speed = snapped.coerceIn(0.5f, 2.0f)))
