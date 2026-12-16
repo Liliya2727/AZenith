@@ -572,11 +572,13 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     let mut iteration: u32 = 0;
     let mut next_tracking_id: i32 = 1000;
     let mut active_slots = [false; 10];
-    let mut sent_btn_touch_down = false;
 
     while !should_stop(&stop, stop_flag_path) {
         let mut current_slot: usize = slot_offset;
-        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, current_slot as i32);
+        let mut slot_needs_select = !is_uinput && slot_offset > 0;
+        if !slot_needs_select {
+            write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, current_slot as i32);
+        }
 
         for &[dt_us, ty, code, val] in &rec.events {
             if should_stop(&stop, stop_flag_path) {
@@ -596,22 +598,23 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             let code_u16 = code as u16;
             let mut out_val = val as i32;
 
-            if ty_u16 == EV_KEY && code_u16 == BTN_TOUCH {
-                if out_val != 0 {
-                    sent_btn_touch_down = true;
-                } else {
-                    if !emit_btn_touch && active_slots.iter().any(|&a| a) {
-                        continue;
-                    }
-                    sent_btn_touch_down = false;
-                }
+            // Keep BTN_TOUCH=1 during playback when using shifted slots so we never split
+            // or cancel the user's physical finger tapping Stop on slot 0; BTN_TOUCH=0 is
+            // always emitted cleanly on playback exit.
+            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH && out_val == 0 {
+                continue;
             }
 
             if ty_u16 == EV_ABS {
+                if slot_needs_select && code_u16 != ABS_MT_SLOT {
+                    write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, current_slot as i32);
+                    slot_needs_select = false;
+                }
                 match code_u16 {
                     ABS_MT_SLOT => {
                         current_slot = ((out_val.max(0) as usize) + slot_offset).min(max_slot_usize);
                         out_val = current_slot as i32;
+                        slot_needs_select = false;
                     }
                     ABS_MT_TRACKING_ID => {
                         if out_val >= 0 {
@@ -639,16 +642,17 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
                 }
             }
 
-            if ty_u16 == EV_SYN && code_u16 == SYN_REPORT && sent_btn_touch_down && !active_slots.iter().any(|&a| a) {
-                write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
-                sent_btn_touch_down = false;
+            // Always return kernel ABS_MT_SLOT to 0 before SYN_REPORT so the physical
+            // touchscreen driver's slot-0 touches never collide with shifted playback slots.
+            if !is_uinput && slot_offset > 0 && ty_u16 == EV_SYN && code_u16 == SYN_REPORT {
+                write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+                slot_needs_select = true;
             }
 
             write_evdev_event(fd, ty_u16, code_u16, out_val);
         }
 
-        release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, emit_btn_touch || sent_btn_touch_down);
-        sent_btn_touch_down = false;
+        release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, emit_btn_touch);
         iteration = iteration.saturating_add(1);
         if loop_count > 0 && iteration >= loop_count {
             break;
