@@ -4072,6 +4072,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -4106,6 +4107,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 private var origX = 0
                 private var origY = 0
                 private var dragging = false
+                private var stoppedOnDown = false
                 private val touchSlopPx = 8f * resources.displayMetrics.density
 
                 init {
@@ -4120,9 +4122,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             origX = params.x
                             origY = params.y
                             dragging = false
+                            stoppedOnDown = false
+                            if (panelState.playingTouchRecordId == recId) {
+                                stoppedOnDown = true
+                                stopTouchPlayback()
+                            }
                             return true
                         }
                         MotionEvent.ACTION_MOVE -> {
+                            if (stoppedOnDown) return true
                             val dx = ev.rawX - startRawX
                             val dy = ev.rawY - startRawY
                             if (!dragging && (dx * dx + dy * dy) > touchSlopPx * touchSlopPx) {
@@ -4143,6 +4151,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             return true
                         }
                         MotionEvent.ACTION_UP -> {
+                            if (stoppedOnDown) {
+                                stoppedOnDown = false
+                                dragging = false
+                                return true
+                            }
                             val liveRec = panelState.touchRecords.firstOrNull { it.id == recId }
                             if (dragging && liveRec != null) {
                                 val b = getCurrentScreenBounds()
@@ -4160,6 +4173,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             return true
                         }
                         MotionEvent.ACTION_CANCEL -> {
+                            stoppedOnDown = false
                             dragging = false
                             return true
                         }
