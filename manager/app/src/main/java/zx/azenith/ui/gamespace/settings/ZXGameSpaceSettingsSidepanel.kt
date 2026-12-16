@@ -57,7 +57,11 @@ import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -98,13 +102,19 @@ import zx.azenith.ui.gamespace.GameSpaceInputSource
 import zx.azenith.ui.gamespace.GameSpaceOverlayState
 import zx.azenith.ui.gamespace.SettingsActionCard
 import zx.azenith.ui.gamespace.SettingsSwitchCard
+import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
+import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.sidepanel.ZXSidePanelService
 import zx.azenith.ui.sidepanel.snapSidePanelLength
 import zx.azenith.ui.util.AudioUtil
 
 private enum class SidepanelSubTab {
     Main,
-    ScreenRecorder
+    ScreenRecorder,
+    LiveMonitor,
+    ColorSchemeApps,
+    CrosshairApps,
+    TouchMacros
 }
 
 @Composable
@@ -213,6 +223,10 @@ internal fun SettingsSidepanelPane(
     var recFloatingIndicator by remember {
         mutableStateOf(prefs.getBoolean("gs_rec_floating_indicator", true))
     }
+    var lmState by remember { mutableStateOf(loadGlobalLiveMonitorState(prefs)) }
+    var enabledColorCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs).size) }
+    var enabledCrosshairCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs).size) }
+    var touchMacroCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadTouchMacros(context).size) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -240,6 +254,22 @@ internal fun SettingsSidepanelPane(
                 }
                 "gs_rec_floating_indicator" -> {
                     recFloatingIndicator = sp.getBoolean("gs_rec_floating_indicator", true)
+                }
+                ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> {
+                    touchMacroCount = ZXSidePanelConfigStore.loadTouchMacros(context).size
+                }
+                ZXSidePanelConfigStore.PREF_PERAPP_REV -> {
+                    enabledColorCount = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, sp).size
+                    enabledCrosshairCount = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, sp).size
+                }
+                else -> {
+                    if (key != null && key.startsWith("gs_global_lm_")) {
+                        lmState = loadGlobalLiveMonitorState(sp)
+                    } else if (key != null && key.contains("_disp_")) {
+                        enabledColorCount = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, sp).size
+                    } else if (key != null && key.endsWith("_ch_enabled")) {
+                        enabledCrosshairCount = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, sp).size
+                    }
                 }
             }
         }
@@ -324,7 +354,15 @@ internal fun SettingsSidepanelPane(
                         onScreenRecCardPositioned = { screenRecCardAttached = true },
                         onOpenScreenRecorder = {
                             currentSubTab = SidepanelSubTab.ScreenRecorder
-                        }
+                        },
+                        lmEnabled = lmState.enabled,
+                        enabledColorCount = enabledColorCount,
+                        enabledCrosshairCount = enabledCrosshairCount,
+                        touchMacroCount = touchMacroCount,
+                        onOpenLiveMonitor = { currentSubTab = SidepanelSubTab.LiveMonitor },
+                        onOpenColorSchemeApps = { currentSubTab = SidepanelSubTab.ColorSchemeApps },
+                        onOpenCrosshairApps = { currentSubTab = SidepanelSubTab.CrosshairApps },
+                        onOpenTouchMacros = { currentSubTab = SidepanelSubTab.TouchMacros }
                     )
                 }
 
@@ -363,6 +401,54 @@ internal fun SettingsSidepanelPane(
                         }
                     )
                 }
+
+                SidepanelSubTab.LiveMonitor -> {
+                    LiveMonitorSubPane(
+                        prefs = prefs,
+                        firstFocusRequester = subTabFirstRequesters.getValue(SidepanelSubTab.LiveMonitor),
+                        onFirstPositioned = { subTabFirstAttached[SidepanelSubTab.LiveMonitor] = true },
+                        onBackClick = {
+                            AudioUtil.playCancel(context)
+                            currentSubTab = SidepanelSubTab.Main
+                        }
+                    )
+                }
+
+                SidepanelSubTab.ColorSchemeApps -> {
+                    PerAppColorSchemeSubPane(
+                        prefs = prefs,
+                        firstFocusRequester = subTabFirstRequesters.getValue(SidepanelSubTab.ColorSchemeApps),
+                        onFirstPositioned = { subTabFirstAttached[SidepanelSubTab.ColorSchemeApps] = true },
+                        onBackClick = {
+                            AudioUtil.playCancel(context)
+                            currentSubTab = SidepanelSubTab.Main
+                        }
+                    )
+                }
+
+                SidepanelSubTab.CrosshairApps -> {
+                    PerAppCrosshairSubPane(
+                        prefs = prefs,
+                        firstFocusRequester = subTabFirstRequesters.getValue(SidepanelSubTab.CrosshairApps),
+                        onFirstPositioned = { subTabFirstAttached[SidepanelSubTab.CrosshairApps] = true },
+                        onBackClick = {
+                            AudioUtil.playCancel(context)
+                            currentSubTab = SidepanelSubTab.Main
+                        }
+                    )
+                }
+
+                SidepanelSubTab.TouchMacros -> {
+                    TouchMacrosSubPane(
+                        prefs = prefs,
+                        firstFocusRequester = subTabFirstRequesters.getValue(SidepanelSubTab.TouchMacros),
+                        onFirstPositioned = { subTabFirstAttached[SidepanelSubTab.TouchMacros] = true },
+                        onBackClick = {
+                            AudioUtil.playCancel(context)
+                            currentSubTab = SidepanelSubTab.Main
+                        }
+                    )
+                }
             }
         }
     }
@@ -382,7 +468,15 @@ private fun SidepanelMainSubPane(
     recBitrate: Int,
     screenRecCardRequester: FocusRequester,
     onScreenRecCardPositioned: () -> Unit,
-    onOpenScreenRecorder: () -> Unit
+    onOpenScreenRecorder: () -> Unit,
+    lmEnabled: Boolean,
+    enabledColorCount: Int,
+    enabledCrosshairCount: Int,
+    touchMacroCount: Int,
+    onOpenLiveMonitor: () -> Unit,
+    onOpenColorSchemeApps: () -> Unit,
+    onOpenCrosshairApps: () -> Unit,
+    onOpenTouchMacros: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
@@ -438,6 +532,34 @@ private fun SidepanelMainSubPane(
                 onClick = onOpenScreenRecorder
             )
         }
+
+        SettingsActionCard(
+            icon = Icons.Rounded.MonitorHeart,
+            title = "Live Monitor",
+            summary = if (lmEnabled) "Enabled globally for all apps" else "Disabled",
+            onClick = onOpenLiveMonitor
+        )
+
+        SettingsActionCard(
+            icon = Icons.Rounded.Palette,
+            title = "Per-App Color Scheme",
+            summary = if (enabledColorCount > 0) "$enabledColorCount enabled" else "No active overrides",
+            onClick = onOpenColorSchemeApps
+        )
+
+        SettingsActionCard(
+            icon = Icons.Rounded.MyLocation,
+            title = "Per-App Crosshair",
+            summary = if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs",
+            onClick = onOpenCrosshairApps
+        )
+
+        SettingsActionCard(
+            icon = Icons.Rounded.TouchApp,
+            title = "Touch Macros",
+            summary = if (touchMacroCount > 0) "$touchMacroCount saved • Rename, size, share & import" else "Import or manage recorded macros",
+            onClick = onOpenTouchMacros
+        )
     }
 }
 
@@ -597,7 +719,7 @@ private fun ScreenRecorderSubPane(
 }
 
 @Composable
-private fun RecPresetPill(
+internal fun RecPresetPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -642,7 +764,7 @@ private fun RecPresetPill(
 }
 
 @Composable
-private fun SidepanelSubTabHeader(
+internal fun SidepanelSubTabHeader(
     title: String,
     subtitle: String,
     onBackClick: () -> Unit
