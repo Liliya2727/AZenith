@@ -18,33 +18,40 @@ package zx.azenith.ui.livemonitor
 
 import android.content.SharedPreferences
 
+private const val GLOBAL_LM_ENABLED_KEY = "gs_global_lm_enabled"
+
 data class SidePanelLiveMonitorState(
     val enabled: Boolean = false,
     val layoutStyle: String = "line",
     val showFps: Boolean = true,
-    val showCpu: Boolean = true,
-    val showGpu: Boolean = true,
-    val showTemp: Boolean = false,
+    val showCpu: Boolean = false,
+    val showGpu: Boolean = false,
+    val showTemp: Boolean = true,
     val showPing: Boolean = false,
     val showBattery: Boolean = false,
     val showProfile: Boolean = false,
     val opacity: Int = 92,
     val scalePercent: Int = 100,
-    val tempSource: String = "soc"
+    val tempSource: String = "battery"
 )
 
 fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiveMonitorState {
     val showFps = prefs.getBoolean("${prefix}lm_fps", true)
-    val showCpu = prefs.getBoolean("${prefix}lm_cpu", true)
-    val showGpu = prefs.getBoolean("${prefix}lm_gpu", true)
-    val showTemp = prefs.getBoolean("${prefix}lm_temp", false)
+    val showCpu = prefs.getBoolean("${prefix}lm_cpu", false)
+    val showGpu = prefs.getBoolean("${prefix}lm_gpu", false)
+    val showTemp = prefs.getBoolean("${prefix}lm_temp", true)
     val showPing = prefs.getBoolean("${prefix}lm_ping", false)
     val showBattery = prefs.getBoolean("${prefix}lm_battery", false)
     val showProfile = prefs.getBoolean("${prefix}lm_profile", false)
     val anyMetricEnabled = showFps || showCpu || showGpu || showTemp || showPing || showBattery || showProfile
+    val enabled = if (prefs.contains(GLOBAL_LM_ENABLED_KEY)) {
+        prefs.getBoolean(GLOBAL_LM_ENABLED_KEY, false)
+    } else {
+        prefs.getBoolean("${prefix}lm_enabled", false)
+    }
 
     return SidePanelLiveMonitorState(
-        enabled = prefs.getBoolean("${prefix}lm_enabled", false),
+        enabled = enabled,
         layoutStyle = prefs.getString("${prefix}lm_style", "line") ?: "line",
         showFps = if (anyMetricEnabled) showFps else true,
         showCpu = showCpu,
@@ -55,7 +62,7 @@ fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiv
         showProfile = showProfile,
         opacity = prefs.getInt("${prefix}lm_opacity", 92).coerceIn(40, 100),
         scalePercent = prefs.getInt("${prefix}lm_scale", 100).coerceIn(75, 140),
-        tempSource = prefs.getString("${prefix}lm_temp_src", "soc") ?: "soc"
+        tempSource = prefs.getString("${prefix}lm_temp_src", "battery") ?: "battery"
     )
 }
 
@@ -64,6 +71,7 @@ fun saveLiveMonitorState(
     prefix: String,
     state: SidePanelLiveMonitorState
 ) {
+    editor.putBoolean(GLOBAL_LM_ENABLED_KEY, state.enabled)
     editor.putBoolean("${prefix}lm_enabled", state.enabled)
     editor.putString("${prefix}lm_style", state.layoutStyle)
     editor.putBoolean("${prefix}lm_fps", state.showFps)
