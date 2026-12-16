@@ -3918,15 +3918,28 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return
         }
 
+        val wasExpanded = isPanelExpanded || isWindowFullScreen
+        if (wasExpanded) {
+            collapsePanel()
+        }
+
         panelState.playingTouchRecordId = item.id
         touchPlayJob?.cancel()
         touchPlayJob = serviceScope.launch(Dispatchers.IO) {
+            if (wasExpanded) {
+                delay(220L)
+            }
             val speedStr = String.format(Locale.US, "%.2f", item.speed.coerceIn(0.5f, 2.0f))
             val loopArg = if (item.loopMode) 0 else 1
-            Shell.cmd("$DAEMON_BIN --touchrec play '${item.filePath}' $speedStr $loopArg").exec()
+            val res = Shell.cmd("$DAEMON_BIN --touchrec play '${item.filePath}' $speedStr $loopArg").exec()
             withContext(Dispatchers.Main) {
                 if (panelState.playingTouchRecordId == item.id) {
                     panelState.playingTouchRecordId = null
+                    if (!res.isSuccess && isActive) {
+                        val errMsg = res.err.firstOrNull { it.isNotBlank() }
+                            ?: "Touch playback failed"
+                        panelState.showToast(errMsg, "touch_app")
+                    }
                 }
             }
         }
