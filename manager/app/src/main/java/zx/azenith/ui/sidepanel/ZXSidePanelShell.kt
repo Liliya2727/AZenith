@@ -495,18 +495,19 @@ private fun SidepanelWorkspaceRow(
     val editResizeGripBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryAddBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
+    var dropPlaceholderBounds by remember { mutableStateOf(Rect.Zero) }
+
+    LaunchedEffect(state.draggingWidgetId) {
+        if (state.draggingWidgetId == null) {
+            dropPlaceholderBounds = Rect.Zero
+        }
+    }
 
     val updateDragFromRootPointer: (Offset) -> Unit = { pointerInRoot ->
         val pointerInWorkspace = pointerInRoot - workspaceRootOrigin
         val overLibrary = state.editMode &&
             rightDrawerRootBounds.width > 0f &&
             rightDrawerRootBounds.contains(pointerInRoot)
-
-        val edgeZonePx = 72f * density.density
-        val topZone = mainFeedRootBounds.top + edgeZonePx
-        val bottomZone = mainFeedRootBounds.bottom - edgeZonePx
-        val inTopScrollZone = pointerInRoot.y < topZone && feedListState.canScrollBackward
-        val inBottomScrollZone = pointerInRoot.y > bottomZone && feedListState.canScrollForward
 
         val maxIdx = if (state.draggingFromLibrary) {
             state.activeWidgets.size
@@ -516,34 +517,65 @@ private fun SidepanelWorkspaceRow(
 
         val computedIndex = when {
             overLibrary -> -1
-            inTopScrollZone -> 0
-            inBottomScrollZone -> maxIdx
+            // Keep current drop target stable while pointer stays over the active DropPlaceholder
+            // to prevent layout-shift oscillation.
+            state.dropTargetIndex >= 0 &&
+                !state.isHoveringLibraryDropZone &&
+                dropPlaceholderBounds.width > 0f &&
+                dropPlaceholderBounds.height > 0f &&
+                dropPlaceholderBounds.contains(pointerInRoot) -> {
+                state.dropTargetIndex.coerceIn(0, maxIdx)
+            }
             else -> {
-                val candidates = state.activeWidgets.mapNotNull { wId ->
+                val dragId = state.draggingWidgetId
+                val orderedRemaining = if (state.draggingFromLibrary || dragId == null) {
+                    state.activeWidgets.toList()
+                } else {
+                    state.activeWidgets.filter { it != dragId }
+                }
+                val candidates = orderedRemaining.mapIndexedNotNull { remIdx, wId ->
                     val rect = editCardBoundsMap[wId]
-                    if (rect != null && rect.width > 0f) wId to rect else null
+                    if (rect != null && rect.width > 0f && rect.height > 0f) {
+                        Triple(remIdx, wId, rect)
+                    } else {
+                        null
+                    }
                 }
                 if (candidates.isEmpty()) {
                     0
                 } else {
-                    val matching = candidates.firstOrNull { (_, rect) ->
-                        pointerInRoot.y >= rect.top && pointerInRoot.y <= rect.bottom
-                    } ?: candidates.minByOrNull { (_, rect) ->
-                        if (pointerInRoot.y < rect.top) rect.top - pointerInRoot.y
-                        else pointerInRoot.y - rect.bottom
-                    }
-                    if (matching != null) {
-                        val (wId, rect) = matching
-                        val itemIdx = state.activeWidgets.indexOf(wId)
-                        if (itemIdx >= 0) {
-                            if (pointerInRoot.x > rect.center.x) {
-                                (itemIdx + 1).coerceIn(0, maxIdx)
-                            } else {
-                                itemIdx.coerceIn(0, maxIdx)
-                            }
-                        } else {
-                            0
+                    // 1) Exact 2D hit -> 2) Same vertical band, closest in X -> 3) Closest in Y (tie-break X)
+                    val matching = candidates.firstOrNull { (_, _, rect) ->
+                        rect.contains(pointerInRoot)
+                    } ?: candidates
+                        .filter { (_, _, rect) -> pointerInRoot.y >= rect.top && pointerInRoot.y <= rect.bottom }
+                        .minByOrNull { (_, _, rect) -> abs(pointerInRoot.x - rect.center.x) }
+                    ?: candidates.minByOrNull { (_, _, rect) ->
+                        val dy = when {
+                            pointerInRoot.y < rect.top -> rect.top - pointerInRoot.y
+                            pointerInRoot.y > rect.bottom -> pointerInRoot.y - rect.bottom
+                            else -> 0f
                         }
+                        val dx = when {
+                            pointerInRoot.x < rect.left -> rect.left - pointerInRoot.x
+                            pointerInRoot.x > rect.right -> pointerInRoot.x - rect.right
+                            else -> 0f
+                        }
+                        dy * 1000f + dx
+                    }
+
+                    if (matching != null) {
+                        val (remIdx, wId, rect) = matching
+                        val sharesRow = state.getWidgetSpan(wId) < 3 && candidates.any { (otherIdx, _, otherRect) ->
+                            otherIdx != remIdx &&
+                                abs(otherRect.center.y - rect.center.y) < (rect.height * 0.5f).coerceAtLeast(16f)
+                        }
+                        val after = if (sharesRow) {
+                            pointerInRoot.x > rect.center.x
+                        } else {
+                            pointerInRoot.y > rect.center.y
+                        }
+                        (if (after) remIdx + 1 else remIdx).coerceIn(0, maxIdx)
                     } else {
                         0
                     }
@@ -834,6 +866,7 @@ private fun SidepanelWorkspaceRow(
                                     feedListState = feedListState,
                                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                                     onReportActiveCardBounds = reportActiveCardBounds,
+                                    onPlaceholderBoundsChanged = { dropPlaceholderBounds = it },
                                     modifier = Modifier
                                         .weight(1.35f)
                                         .fillMaxWidth()
@@ -858,22 +891,23 @@ private fun SidepanelWorkspaceRow(
                                 MainSidepanelContent(
                                     state = state,
                                     clockTime = clockTime,
-                                    panelWidth = availableWidthDp * 0.58f,
+                                    panelWidth = availableWidthDp * 0.55f,
                                     dashboardBlocks = dashboardBlocks,
                                     feedListState = feedListState,
                                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                                     onReportActiveCardBounds = reportActiveCardBounds,
+                                    onPlaceholderBoundsChanged = { dropPlaceholderBounds = it },
                                     modifier = Modifier
-                                        .weight(1.25f)
+                                        .weight(1.15f)
                                         .fillMaxHeight()
                                 )
                                 RightWidgetDrawer(
                                     state = state,
-                                    drawerWidth = availableWidthDp * 0.42f,
+                                    drawerWidth = availableWidthDp * 0.45f,
                                     onDrawerBoundsChanged = { rightDrawerRootBounds = it },
                                     onReportLibraryCardBounds = reportLibraryCardBounds,
                                     modifier = Modifier
-                                        .weight(0.85f)
+                                        .weight(0.95f)
                                         .fillMaxHeight()
                                 )
                             }
@@ -1284,6 +1318,7 @@ private fun MainSidepanelContent(
     feedListState: androidx.compose.foundation.lazy.LazyListState,
     onFeedBoundsChanged: (Rect) -> Unit,
     onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
+    onPlaceholderBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1614,7 +1649,7 @@ private fun MainSidepanelContent(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 4.dp),
-                                contentPadding = PaddingValues(bottom = 24.dp),
+                                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(
@@ -1651,11 +1686,17 @@ private fun MainSidepanelContent(
                                             ) {
                                                 when (entry) {
                                                     is EditFeedRenderEntry.DropPlaceholder -> {
-                                                        WidgetDropLandingPlaceholder(
-                                                            widgetId = entry.widgetId,
-                                                            state = state,
-                                                            span = span
-                                                        )
+                                                        Box(
+                                                            modifier = Modifier.onGloballyPositioned { coords ->
+                                                                onPlaceholderBoundsChanged(coords.boundsInRoot())
+                                                            }
+                                                        ) {
+                                                            WidgetDropLandingPlaceholder(
+                                                                widgetId = entry.widgetId,
+                                                                state = state,
+                                                                span = span
+                                                            )
+                                                        }
                                                     }
                                                     is EditFeedRenderEntry.ActiveCard -> {
                                                         EditModeWidgetCard(
@@ -2455,9 +2496,9 @@ private fun RightWidgetDrawer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                    .padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -2550,6 +2591,7 @@ private fun RightWidgetDrawer(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(
