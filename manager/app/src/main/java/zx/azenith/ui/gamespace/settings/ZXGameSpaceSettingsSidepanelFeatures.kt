@@ -86,7 +86,11 @@ import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
+import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
+import zx.azenith.ui.sidepanel.PerAppColorSchemeHeroIllustration
+import zx.azenith.ui.sidepanel.PerAppCrosshairHeroIllustration
 import zx.azenith.ui.sidepanel.SidePanelTouchRecordItem
+import zx.azenith.ui.sidepanel.TouchMacrosHeroIllustration
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 
 @Composable
@@ -137,6 +141,8 @@ internal fun LiveMonitorSubPane(
             subtitle = if (lm.enabled) "Enabled globally for all apps" else "Disabled",
             onBackClick = onBackClick
         )
+
+        LiveMonitorHeroIllustration(lm = lm)
 
         Box(
             modifier = Modifier
@@ -322,6 +328,8 @@ internal fun PerAppColorSchemeSubPane(
             onBackClick = onBackClick
         )
 
+        PerAppColorSchemeHeroIllustration(activeCount = items.size)
+
         if (items.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -445,6 +453,8 @@ internal fun PerAppCrosshairSubPane(
             subtitle = if (items.isNotEmpty()) "${items.size} apps with active crosshair" else "Only enabled crosshairs are shown",
             onBackClick = onBackClick
         )
+
+        PerAppCrosshairHeroIllustration(activeCount = items.size)
 
         if (items.isEmpty()) {
             Surface(
@@ -586,6 +596,8 @@ internal fun TouchMacrosSubPane(
             subtitle = if (macros.isNotEmpty()) "${macros.size} saved macros" else "Rename, resize, share & import configs",
             onBackClick = onBackClick
         )
+
+        TouchMacrosHeroIllustration(macroCount = macros.size)
 
         FilledTonalButton(
             onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
