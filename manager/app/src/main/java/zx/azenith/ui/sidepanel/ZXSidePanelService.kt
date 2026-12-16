@@ -400,6 +400,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     @Volatile
     private var touchPlayStoppedByUser: Boolean = false
+
+    @Volatile
+    private var lastTouchPlayStopMs: Long = 0L
     private var pendingTouchRecId: String? = null
     private var pendingTouchRecFilePath: String? = null
     private var pendingTouchRecNumber: Int = 1
@@ -3983,6 +3986,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (currentlyPlaying != null) {
             stopTouchPlayback()
             if (currentlyPlaying == item.id) return
+        } else if (SystemClock.elapsedRealtime() - lastTouchPlayStopMs < 500L) {
+            // Ignore synthetic/residual tap-up right after user stopped playback.
+            return
         }
 
         if (!File(item.filePath).exists()) {
@@ -4043,6 +4049,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val proc = activeTouchPlayProcess
         val prevJob = touchPlayJob
         touchPlayStoppedByUser = true
+        lastTouchPlayStopMs = SystemClock.elapsedRealtime()
         if (stopPath != null) {
             runCatching { File(stopPath).createNewFile() }
         }
@@ -4181,7 +4188,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                 override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                     when (ev.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                             startRawX = ev.rawX
                             startRawY = ev.rawY
                             origX = params.x
@@ -4191,6 +4198,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             if (panelState.playingTouchRecordId == recId) {
                                 stoppedOnDown = true
                                 stopTouchPlayback()
+                            } else if (SystemClock.elapsedRealtime() - lastTouchPlayStopMs < 500L) {
+                                stoppedOnDown = true
                             }
                             return true
                         }
