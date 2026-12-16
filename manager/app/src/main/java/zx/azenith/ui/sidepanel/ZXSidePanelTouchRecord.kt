@@ -407,7 +407,7 @@ fun TouchMacroEditSubscreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     TouchRecordTriggerBubble(
-                        record = record.copy(sizeDp = record.sizeDp.coerceIn(36, 52)),
+                        record = record.copy(sizeDp = 44, opacity = 100),
                         isPlaying = false,
                         playbackStartMs = 0L
                     )
