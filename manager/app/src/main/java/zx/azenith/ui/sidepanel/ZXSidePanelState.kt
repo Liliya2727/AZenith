@@ -359,7 +359,6 @@ class ZXSidePanelStateHolder {
     val antiInterference = mutableStateListOf(
         SidePanelAntiInterferenceItem(id = "dnd", name = "Mute notifications", icon = "notifications_off", active = true),
         SidePanelAntiInterferenceItem(id = "calls", name = "Reject calls", icon = "phone_disabled", active = false),
-        SidePanelAntiInterferenceItem(id = "gestures", name = "Lock gestures", icon = "swipe_vertical", active = true),
         SidePanelAntiInterferenceItem(id = "autobright", name = "Lock brightness", icon = "brightness_lock", active = true)
     )
 

@@ -1926,7 +1926,6 @@ private fun SidePanelQuickSettingsGrid(
         val shortLabel = when (item.id) {
             "dnd" -> "Mute Notif"
             "calls" -> "No Calls"
-            "gestures" -> "Lock Swipe"
             "autobright" -> "Lock Bright"
             else -> item.name
         }

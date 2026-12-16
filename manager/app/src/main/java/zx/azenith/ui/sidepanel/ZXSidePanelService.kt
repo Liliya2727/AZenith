@@ -2937,13 +2937,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     }
                 }
             }
-            "gestures" -> {
-                // Full Hard Lock overlay is implemented in Phase 4.
-                panelState.showToast(
-                    if (active) "Lock gestures enabled" else "Lock gestures disabled",
-                    "swipe_vertical"
-                )
-            }
         }
     }
 
