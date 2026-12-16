@@ -499,6 +499,31 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             "gs_rec_audio" -> panelState.screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
             "gs_rec_floating_indicator" -> panelState.screenRecFloatingIndicator =
                 prefs.getBoolean("gs_rec_floating_indicator", true)
+            ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> {
+                serviceScope.launch(Dispatchers.Main) {
+                    loadTouchRecords()
+                    syncTouchTriggerOverlays()
+                }
+            }
+            ZXSidePanelConfigStore.PREF_PERAPP_REV -> {
+                val pkg = activeGamePackage ?: panelState.currentAppPackage
+                if (pkg.isNotBlank()) {
+                    serviceScope.launch(Dispatchers.Main) {
+                        panelState.loadForApp(pkg)
+                    }
+                }
+            }
+            else -> {
+                if (key != null && key.startsWith("gs_global_lm_")) {
+                    val pkg = activeGamePackage ?: panelState.currentAppPackage
+                    serviceScope.launch(Dispatchers.Main) {
+                        panelState.liveMonitor = zx.azenith.ui.livemonitor.loadLiveMonitorState(
+                            prefs,
+                            if (pkg.isNotBlank()) "gs_app_${pkg}_" else zx.azenith.ui.livemonitor.GLOBAL_LM_PREFIX
+                        )
+                    }
+                }
+            }
         }
     }
 

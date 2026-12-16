@@ -18,6 +18,7 @@ package zx.azenith.ui.livemonitor
 
 import android.content.SharedPreferences
 
+const val GLOBAL_LM_PREFIX = "gs_global_"
 private const val GLOBAL_LM_ENABLED_KEY = "gs_global_lm_enabled"
 
 data class SidePanelLiveMonitorState(
@@ -35,14 +36,45 @@ data class SidePanelLiveMonitorState(
     val tempSource: String = "battery"
 )
 
+fun loadGlobalLiveMonitorState(prefs: SharedPreferences): SidePanelLiveMonitorState =
+    loadLiveMonitorState(prefs, GLOBAL_LM_PREFIX)
+
+fun saveGlobalLiveMonitorState(
+    prefs: SharedPreferences,
+    state: SidePanelLiveMonitorState
+) {
+    val editor = prefs.edit()
+    saveLiveMonitorState(editor, GLOBAL_LM_PREFIX, state)
+    editor.apply()
+}
+
 fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiveMonitorState {
-    val showFps = prefs.getBoolean("${prefix}lm_fps", true)
-    val showCpu = prefs.getBoolean("${prefix}lm_cpu", false)
-    val showGpu = prefs.getBoolean("${prefix}lm_gpu", false)
-    val showTemp = prefs.getBoolean("${prefix}lm_temp", true)
-    val showPing = prefs.getBoolean("${prefix}lm_ping", false)
-    val showBattery = prefs.getBoolean("${prefix}lm_battery", false)
-    val showProfile = prefs.getBoolean("${prefix}lm_profile", false)
+    fun getBool(suffix: String, defaultVal: Boolean): Boolean = when {
+        prefs.contains("${prefix}$suffix") -> prefs.getBoolean("${prefix}$suffix", defaultVal)
+        prefix != GLOBAL_LM_PREFIX && prefs.contains("${GLOBAL_LM_PREFIX}$suffix") ->
+            prefs.getBoolean("${GLOBAL_LM_PREFIX}$suffix", defaultVal)
+        else -> defaultVal
+    }
+    fun getInt(suffix: String, defaultVal: Int): Int = when {
+        prefs.contains("${prefix}$suffix") -> prefs.getInt("${prefix}$suffix", defaultVal)
+        prefix != GLOBAL_LM_PREFIX && prefs.contains("${GLOBAL_LM_PREFIX}$suffix") ->
+            prefs.getInt("${GLOBAL_LM_PREFIX}$suffix", defaultVal)
+        else -> defaultVal
+    }
+    fun getStr(suffix: String, defaultVal: String): String = when {
+        prefs.contains("${prefix}$suffix") -> prefs.getString("${prefix}$suffix", defaultVal) ?: defaultVal
+        prefix != GLOBAL_LM_PREFIX && prefs.contains("${GLOBAL_LM_PREFIX}$suffix") ->
+            prefs.getString("${GLOBAL_LM_PREFIX}$suffix", defaultVal) ?: defaultVal
+        else -> defaultVal
+    }
+
+    val showFps = getBool("lm_fps", true)
+    val showCpu = getBool("lm_cpu", false)
+    val showGpu = getBool("lm_gpu", false)
+    val showTemp = getBool("lm_temp", true)
+    val showPing = getBool("lm_ping", false)
+    val showBattery = getBool("lm_battery", false)
+    val showProfile = getBool("lm_profile", false)
     val anyMetricEnabled = showFps || showCpu || showGpu || showTemp || showPing || showBattery || showProfile
     val enabled = if (prefs.contains(GLOBAL_LM_ENABLED_KEY)) {
         prefs.getBoolean(GLOBAL_LM_ENABLED_KEY, false)
@@ -52,7 +84,7 @@ fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiv
 
     return SidePanelLiveMonitorState(
         enabled = enabled,
-        layoutStyle = prefs.getString("${prefix}lm_style", "line") ?: "line",
+        layoutStyle = getStr("lm_style", "line"),
         showFps = if (anyMetricEnabled) showFps else true,
         showCpu = showCpu,
         showGpu = showGpu,
@@ -60,9 +92,9 @@ fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiv
         showPing = showPing,
         showBattery = showBattery,
         showProfile = showProfile,
-        opacity = prefs.getInt("${prefix}lm_opacity", 92).coerceIn(40, 100),
-        scalePercent = prefs.getInt("${prefix}lm_scale", 100).coerceIn(75, 140),
-        tempSource = prefs.getString("${prefix}lm_temp_src", "battery") ?: "battery"
+        opacity = getInt("lm_opacity", 92).coerceIn(40, 100),
+        scalePercent = getInt("lm_scale", 100).coerceIn(75, 140),
+        tempSource = getStr("lm_temp_src", "battery")
     )
 }
 
