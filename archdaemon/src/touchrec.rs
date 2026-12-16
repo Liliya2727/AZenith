@@ -393,10 +393,10 @@ fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10], emit_btn_touch
     if released_any {
         if emit_btn_touch {
             write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
-            write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
         }
+        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
         write_evdev_event(fd, EV_SYN, SYN_REPORT, 0);
-    } else if emit_btn_touch {
+    } else {
         write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
     }
 }
@@ -588,9 +588,10 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             let code_u16 = code as u16;
             let mut out_val = val as i32;
 
-            // Avoid sending BTN_TOUCH=0 when using shifted slots so we never cancel
-            // a physical finger pressing the floating Stop button on slot 0.
-            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH && out_val == 0 {
+            // Skip all BTN_TOUCH events (both 1 and 0) when using shifted slots:
+            // Android MT Protocol B tracks contacts via ABS_MT_TRACKING_ID, and skipping
+            // both avoids leaving BTN_TOUCH stuck at 1 or cancelling slot 0.
+            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH {
                 continue;
             }
 
