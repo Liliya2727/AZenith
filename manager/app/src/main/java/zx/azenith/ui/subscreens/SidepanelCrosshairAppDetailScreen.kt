@@ -1,0 +1,307 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package zx.azenith.ui.subscreens
+
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import kotlin.math.roundToInt
+import zx.azenith.ui.component.ConnectedToggleRow
+import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.ExpressiveSwitchItem
+import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.ScaffoldContainerColor
+import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.ZenithSlider
+import zx.azenith.ui.component.gamepadScreenEntry
+import zx.azenith.ui.component.hazePageSource
+import zx.azenith.ui.sidepanel.CrosshairReticleCanvas
+import zx.azenith.ui.sidepanel.SidePanelCrosshairState
+import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
+import zx.azenith.ui.navigation.safePopBackStack
+
+@Composable
+fun SidepanelCrosshairAppDetailScreen(
+    navController: NavController,
+    packageName: String
+) {
+    val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val appLabel = remember(packageName) { ZXSidePanelConfigStore.resolveAppLabel(context, packageName) }
+    var ch by remember(packageName) {
+        mutableStateOf(ZXSidePanelConfigStore.loadPerAppCrosshairConfig(prefs, packageName))
+    }
+
+    fun updateCh(transform: (SidePanelCrosshairState) -> SidePanelCrosshairState) {
+        val next = transform(ch)
+        ch = next
+        ZXSidePanelConfigStore.savePerAppCrosshairConfig(prefs, packageName, next)
+    }
+
+    val colorPresets = remember {
+        listOf("#d0bcff", "#66ff66", "#ff5252", "#40c4ff", "#ffd740", "#ffffff")
+    }
+
+    RegisterGamepadActions(
+        enabled = true,
+        onBack = { navController.safePopBackStack(); true },
+        scrollState = listState
+    )
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            AboutTopAppBar(
+                title = appLabel,
+                onBack = { navController.safePopBackStack() },
+                scrollBehavior = scrollBehavior
+            )
+        },
+        contentColor = ScaffoldContentColor(),
+        containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .hazePageSource()
+                .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_crosshair_app_detail"),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                val scheme = MaterialTheme.colorScheme
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(144.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val dotColor = scheme.onSurface.copy(alpha = 0.16f)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stepPx = 16.dp.toPx()
+                            val dotR = 1.15.dp.toPx()
+                            var y = stepPx / 2f
+                            while (y < size.height) {
+                                var x = stepPx / 2f
+                                while (x < size.width) {
+                                    drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
+                                    x += stepPx
+                                }
+                                y += stepPx
+                            }
+                        }
+                        CrosshairReticleCanvas(crosshair = ch)
+                    }
+                }
+            }
+
+            item {
+                ExpressiveList(
+                    content = listOf(
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.MyLocation,
+                                title = "Enable Crosshair",
+                                summary = "Show reticle overlay in $appLabel",
+                                checked = ch.enabled,
+                                onCheckedChange = { v -> updateCh { it.copy(enabled = v) } }
+                            )
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Tune,
+                                title = "Outline",
+                                summary = "Dark border around reticle for visibility",
+                                checked = ch.outline,
+                                onCheckedChange = { v -> updateCh { it.copy(outline = v) } }
+                            )
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "Reticle Style & Color",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ConnectedToggleRow(
+                                    options = listOf("cross", "dot", "circle", "angle"),
+                                    selected = ch.style,
+                                    label = { it.replaceFirstChar { c -> c.uppercase() } },
+                                    onSelect = { style ->
+                                        updateCh {
+                                            it.copy(
+                                                style = style,
+                                                showCross = style == "cross",
+                                                showDot = style == "dot" || style == "cross",
+                                                showCircle = style == "circle",
+                                                showAngle = style == "angle"
+                                            )
+                                        }
+                                    }
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    colorPresets.forEach { hex ->
+                                        val selected = ch.colorHex.equals(hex, ignoreCase = true)
+                                        val swatch = Color(android.graphics.Color.parseColor(hex))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = swatch,
+                                            border = BorderStroke(
+                                                width = if (selected) 3.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .clickable { updateCh { it.copy(colorHex = hex) } }
+                                        ) {}
+                                    }
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "Geometry",
+                    content = listOf(
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Size", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${ch.size.roundToInt()}dp",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                ZenithSlider(
+                                    value = ch.size,
+                                    onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } },
+                                    onValueChangeFinished = {},
+                                    valueRange = 8f..56f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Thickness", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${ch.thickness.roundToInt()}dp",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                ZenithSlider(
+                                    value = ch.thickness,
+                                    onValueChange = { v -> updateCh { it.copy(thickness = v.coerceIn(1f, 8f)) } },
+                                    onValueChangeFinished = {},
+                                    valueRange = 1f..8f
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Center Gap", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${ch.gap.roundToInt()}dp",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                ZenithSlider(
+                                    value = ch.gap,
+                                    onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } },
+                                    onValueChangeFinished = {},
+                                    valueRange = 0f..28f
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+        }
+    }
+}

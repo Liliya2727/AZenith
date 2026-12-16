@@ -1002,6 +1002,15 @@ fun MainScreen(fromTileType: String? = null) {
                             SidepanelTouchMacrosScreen(navController)
                         }
                     }
+                    composable(
+                        route = "sidepaneltouchmacro/{macroId}",
+                        arguments = listOf(navArgument("macroId") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val macroId = android.net.Uri.decode(backStackEntry.arguments?.getString("macroId").orEmpty())
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelTouchMacroDetailScreen(navController, macroId)
+                        }
+                    }
                     composable("fpstelemetryscreen") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             FpsTelemetryScreen(navController)

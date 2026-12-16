@@ -364,11 +364,11 @@ fun SidepanelScreen(navController: NavController) {
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.MyLocation,
-                                        contentDescription = "Per-App Crosshair",
+                                        contentDescription = "Crosshair",
                                         contentColor = MaterialTheme.colorScheme.primary
                                     )
                                 },
-                                headlineContent = { Text("Per-App Crosshair") },
+                                headlineContent = { Text("Crosshair") },
                                 supportingContent = {
                                     Text(if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs")
                                 },
