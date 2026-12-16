@@ -1398,7 +1398,8 @@ private fun MainSidepanelContent(
                     "screenRecord" -> "Screen Record"
                     "crosshair" -> "Crosshair settings"
                     "display" -> "Color Scheme"
-                    "touchRecord" -> "Touch Record"
+                    "touchRecord" -> "Touch Macro"
+                    "touchMacroEdit" -> state.touchRecords.firstOrNull { it.id == state.editingTouchRecordId }?.name ?: "Edit Macro"
                     "panelCustomization" -> "Panel Customization"
                     "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
                     else -> "Settings"
@@ -1422,7 +1423,14 @@ private fun MainSidepanelContent(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .clickable { state.closeSubscreen() }
+                                .clickable {
+                                    if (state.activeSubscreen == "touchMacroEdit") {
+                                        state.editingTouchRecordId = null
+                                        state.openSubscreen("touchRecord")
+                                    } else {
+                                        state.closeSubscreen()
+                                    }
+                                }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -1569,6 +1577,16 @@ private fun MainSidepanelContent(
                                 .verticalScroll(rememberScrollState())
                         ) {
                             TouchRecordSubscreen(state = state)
+                        }
+                    }
+                    "touchMacroEdit" -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            TouchMacroEditSubscreen(state = state)
                         }
                     }
                     "appsManager" -> {
@@ -1909,7 +1927,7 @@ private fun SidePanelQuickSettingsGrid(
         ),
         QuickSettingTileSpec(
             key = "addon_touchRecord",
-            label = "Touch Rec",
+            label = "Touch Macro",
             icon = "touch_app",
             active = state.touchRecPhase != TouchRecPhase.IDLE ||
                 state.playingTouchRecordId != null ||

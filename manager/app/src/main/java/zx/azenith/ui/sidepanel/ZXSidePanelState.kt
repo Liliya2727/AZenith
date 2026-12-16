@@ -129,7 +129,8 @@ data class SidePanelNowPlayingState(
 enum class TouchRecPhase {
     IDLE,
     STANDBY,
-    RECORDING
+    RECORDING,
+    REVIEW
 }
 
 data class SidePanelTouchRecordItem(
@@ -390,7 +391,9 @@ class ZXSidePanelStateHolder {
     val touchRecords = mutableStateListOf<SidePanelTouchRecordItem>()
     var touchRecPhase by mutableStateOf(TouchRecPhase.IDLE)
     var touchRecStartMs by mutableLongStateOf(0L)
+    var pendingTouchRecDurationMs by mutableLongStateOf(0L)
     var playingTouchRecordId by mutableStateOf<String?>(null)
+    var playingTouchRecordStartMs by mutableLongStateOf(0L)
     var editingTouchRecordId by mutableStateOf<String?>(null)
 
     val installedApps = mutableStateListOf<SidePanelAppItem>()
@@ -414,6 +417,9 @@ class ZXSidePanelStateHolder {
     var onShowToastRequest: ((String) -> Unit)? = null
     var onStartTouchRecordRequest: (() -> Unit)? = null
     var onStopTouchRecordRequest: ((Boolean) -> Unit)? = null
+    var onConfirmSaveTouchRecordRequest: (() -> Unit)? = null
+    var onDiscardTouchRecordRequest: (() -> Unit)? = null
+    var onRetryTouchRecordRequest: (() -> Unit)? = null
     var onTogglePlayTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
     var onTouchRecordsChanged: (() -> Unit)? = null
     var onDeleteTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
