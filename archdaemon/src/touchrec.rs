@@ -1,0 +1,555 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Native touchscreen recorder (`/dev/input/eventX` evdev) and playback
+//! engine (`/dev/uinput` virtual multitouch touchscreen).
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Write;
+use std::mem;
+use std::os::unix::io::RawFd;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const EV_SYN: u16 = 0x00;
+const EV_KEY: u16 = 0x01;
+const EV_ABS: u16 = 0x03;
+
+const SYN_REPORT: u16 = 0x00;
+const BTN_TOUCH: u16 = 0x14a;
+
+const ABS_MT_SLOT: u16 = 0x2f;
+const ABS_MT_TOUCH_MAJOR: u16 = 0x30;
+const ABS_MT_POSITION_X: u16 = 0x35;
+const ABS_MT_POSITION_Y: u16 = 0x36;
+const ABS_MT_TRACKING_ID: u16 = 0x39;
+const ABS_MT_PRESSURE: u16 = 0x3a;
+
+const INPUT_PROP_DIRECT: libc::c_ulong = 0x01;
+const ABS_CNT: usize = 64;
+const BUS_VIRTUAL: u16 = 0x06;
+
+const IOC_NONE: u32 = 0;
+const IOC_WRITE: u32 = 1;
+const IOC_READ: u32 = 2;
+
+const fn ioc(dir: u32, ty: u32, nr: u32, size: u32) -> u32 {
+    (dir << 30) | (size << 16) | (ty << 8) | nr
+}
+
+const fn eviocgbit(ev: u32, len: u32) -> u32 {
+    ioc(IOC_READ, b'E' as u32, 0x20 + ev, len)
+}
+
+const fn eviocgabs(abs: u32) -> u32 {
+    ioc(IOC_READ, b'E' as u32, 0x40 + abs, mem::size_of::<libc::input_absinfo>() as u32)
+}
+
+const UI_DEV_CREATE: u32 = ioc(IOC_NONE, b'U' as u32, 1, 0);
+const UI_DEV_DESTROY: u32 = ioc(IOC_NONE, b'U' as u32, 2, 0);
+const UI_SET_EVBIT: u32 = ioc(IOC_WRITE, b'U' as u32, 100, mem::size_of::<libc::c_int>() as u32);
+const UI_SET_KEYBIT: u32 = ioc(IOC_WRITE, b'U' as u32, 101, mem::size_of::<libc::c_int>() as u32);
+const UI_SET_ABSBIT: u32 = ioc(IOC_WRITE, b'U' as u32, 103, mem::size_of::<libc::c_int>() as u32);
+const UI_SET_PROPBIT: u32 = ioc(IOC_WRITE, b'U' as u32, 110, mem::size_of::<libc::c_int>() as u32);
+
+#[repr(C)]
+struct InputId {
+    bustype: u16,
+    vendor: u16,
+    product: u16,
+    version: u16,
+}
+
+#[repr(C)]
+struct UinputUserDev {
+    name: [u8; 80],
+    id: InputId,
+    ff_effects_max: u32,
+    absmax: [i32; ABS_CNT],
+    absmin: [i32; ABS_CNT],
+    absfuzz: [i32; ABS_CNT],
+    absflat: [i32; ABS_CNT],
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct TouchRecording {
+    pub max_x: i32,
+    pub max_y: i32,
+    pub duration_ms: u64,
+    /// Compact tuples: `[dt_us, type, code, value]`
+    pub events: Vec<[i64; 4]>,
+}
+
+struct TouchDeviceInfo {
+    path: String,
+    max_x: i32,
+    max_y: i32,
+}
+
+fn bit_is_set(buf: &[u8], bit: usize) -> bool {
+    let idx = bit / 8;
+    let mask = 1u8 << (bit % 8);
+    buf.get(idx).map(|b| (b & mask) != 0).unwrap_or(false)
+}
+
+fn find_touchscreen() -> Option<TouchDeviceInfo> {
+    let entries = fs::read_dir("/dev/input").ok()?;
+    let mut paths: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            if name.starts_with("event") {
+                Some(format!("/dev/input/{name}"))
+            } else {
+                None
+            }
+        })
+        .collect();
+    paths.sort();
+
+    for path in paths {
+        let cpath = match std::ffi::CString::new(path.as_str()) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK) };
+        if fd < 0 {
+            continue;
+        }
+        let mut ev_bits = [0u8; 8];
+        let mut abs_bits = [0u8; 16];
+        let ok_ev = unsafe { libc::ioctl(fd, eviocgbit(0, ev_bits.len() as u32) as _, ev_bits.as_mut_ptr()) } >= 0;
+        let ok_abs = ok_ev
+            && bit_is_set(&ev_bits, EV_ABS as usize)
+            && unsafe {
+                libc::ioctl(
+                    fd,
+                    eviocgbit(EV_ABS as u32, abs_bits.len() as u32) as _,
+                    abs_bits.as_mut_ptr(),
+                )
+            } >= 0;
+
+        if ok_abs
+            && bit_is_set(&abs_bits, ABS_MT_POSITION_X as usize)
+            && bit_is_set(&abs_bits, ABS_MT_POSITION_Y as usize)
+        {
+            let mut abs_x: libc::input_absinfo = unsafe { mem::zeroed() };
+            let mut abs_y: libc::input_absinfo = unsafe { mem::zeroed() };
+            let gx = unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_POSITION_X as u32) as _, &mut abs_x) } >= 0;
+            let gy = unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_POSITION_Y as u32) as _, &mut abs_y) } >= 0;
+            unsafe { libc::close(fd) };
+            if gx && gy && abs_x.maximum > 0 && abs_y.maximum > 0 {
+                return Some(TouchDeviceInfo {
+                    path,
+                    max_x: abs_x.maximum,
+                    max_y: abs_y.maximum,
+                });
+            }
+        } else {
+            unsafe { libc::close(fd) };
+        }
+    }
+    None
+}
+
+fn write_status(status_path: Option<&str>, text: &str) {
+    if let Some(p) = status_path {
+        let _ = fs::write(p, text);
+    }
+}
+
+fn install_stop_flag() -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let _ = signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&stop));
+    let _ = signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&stop));
+    stop
+}
+
+fn is_recorded_event(ev: &libc::input_event) -> bool {
+    match ev.type_ {
+        EV_SYN => ev.code == SYN_REPORT,
+        EV_KEY => ev.code == BTN_TOUCH,
+        EV_ABS => matches!(
+            ev.code,
+            ABS_MT_SLOT
+                | ABS_MT_TRACKING_ID
+                | ABS_MT_POSITION_X
+                | ABS_MT_POSITION_Y
+                | ABS_MT_TOUCH_MAJOR
+                | ABS_MT_PRESSURE
+        ),
+        _ => false,
+    }
+}
+
+/// Record multitouch events from the physical touchscreen.
+/// Stays in `standby` until the first touch down, then records until SIGTERM/SIGINT
+/// or `stop_flag_path` is created.
+pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Option<&str>) -> i32 {
+    let Some(dev) = find_touchscreen() else {
+        eprintln!("touchrec: no multitouch touchscreen found");
+        write_status(status_path, "error:no_touchscreen");
+        return 1;
+    };
+
+    let cpath = match std::ffi::CString::new(dev.path.as_str()) {
+        Ok(c) => c,
+        Err(_) => return 1,
+    };
+    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK) };
+    if fd < 0 {
+        eprintln!("touchrec: failed to open {}", dev.path);
+        write_status(status_path, "error:open_failed");
+        return 1;
+    }
+
+    let stop = install_stop_flag();
+    if let Some(sf) = stop_flag_path {
+        let _ = fs::remove_file(sf);
+    }
+    write_status(status_path, "standby");
+
+    let mut started = false;
+    let mut start_instant = Instant::now();
+    let mut last_event_instant = Instant::now();
+    let mut events: Vec<[i64; 4]> = Vec::with_capacity(4096);
+    let mut pending_batch: Vec<libc::input_event> = Vec::with_capacity(32);
+
+    let ev_size = mem::size_of::<libc::input_event>();
+    let mut buf = [0u8; mem::size_of::<libc::input_event>() * 64];
+
+    while !stop.load(Ordering::Relaxed) {
+        if let Some(sf) = stop_flag_path {
+            if Path::new(sf).exists() {
+                break;
+            }
+        }
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let pr = unsafe { libc::poll(&mut pfd, 1, 25) };
+        if pr <= 0 {
+            continue;
+        }
+        let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+        if n <= 0 {
+            continue;
+        }
+        let count = (n as usize) / ev_size;
+        let now = Instant::now();
+
+        for i in 0..count {
+            let ev: libc::input_event = unsafe {
+                std::ptr::read_unaligned(buf.as_ptr().add(i * ev_size) as *const libc::input_event)
+            };
+            if !is_recorded_event(&ev) {
+                continue;
+            }
+            if !started {
+                pending_batch.push(ev);
+                if ev.type_ == EV_SYN && ev.code == SYN_REPORT {
+                    let has_touch_down = pending_batch.iter().any(|e| {
+                        (e.type_ == EV_ABS && e.code == ABS_MT_TRACKING_ID && e.value >= 0)
+                            || (e.type_ == EV_KEY && e.code == BTN_TOUCH && e.value == 1)
+                    });
+                    if has_touch_down {
+                        started = true;
+                        start_instant = now;
+                        last_event_instant = now;
+                        write_status(status_path, "recording");
+                        for pe in pending_batch.drain(..) {
+                            events.push([0, pe.type_ as i64, pe.code as i64, pe.value as i64]);
+                        }
+                    } else {
+                        pending_batch.clear();
+                    }
+                }
+            } else {
+                let dt_us = now.duration_since(last_event_instant).as_micros() as i64;
+                last_event_instant = now;
+                events.push([dt_us, ev.type_ as i64, ev.code as i64, ev.value as i64]);
+            }
+        }
+    }
+
+    unsafe { libc::close(fd) };
+
+    if !started || events.is_empty() {
+        write_status(status_path, "cancelled");
+        return 0;
+    }
+
+    // Trim the trailing tap on the floating Stop button (if a short touch occurred
+    // within the last 220ms right before stopping).
+    trim_trailing_stop_tap(&mut events);
+
+    let total_us: i64 = events.iter().map(|e| e[0].max(0)).sum();
+    let duration_ms = ((total_us as u64) / 1000).max(start_instant.elapsed().as_millis().min(1) as u64);
+
+    let rec = TouchRecording {
+        max_x: dev.max_x,
+        max_y: dev.max_y,
+        duration_ms,
+        events,
+    };
+
+    if let Some(parent) = Path::new(out_path).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match serde_json::to_string(&rec) {
+        Ok(json) => {
+            if let Err(e) = fs::write(out_path, json) {
+                eprintln!("touchrec: failed writing {out_path}: {e}");
+                write_status(status_path, "error:write_failed");
+                return 1;
+            }
+        }
+        Err(e) => {
+            eprintln!("touchrec: serialize error: {e}");
+            write_status(status_path, "error:serialize_failed");
+            return 1;
+        }
+    }
+
+    write_status(status_path, "done");
+    0
+}
+
+fn trim_trailing_stop_tap(events: &mut Vec<[i64; 4]>) {
+    // Walk backward up to 220ms looking for a fresh touch-down (ABS_MT_TRACKING_ID >= 0)
+    // that happened right before the user tapped the floating Stop button.
+    let mut accum_us: i64 = 0;
+    let mut cut_idx: Option<usize> = None;
+    for i in (0..events.len()).rev() {
+        let [dt, ty, code, val] = events[i];
+        accum_us += dt.max(0);
+        if accum_us > 220_000 {
+            break;
+        }
+        if ty == EV_ABS as i64 && code == ABS_MT_TRACKING_ID as i64 && val >= 0 {
+            // Cut just after the previous SYN_REPORT before this touch-down.
+            let mut j = i;
+            while j > 0 {
+                j -= 1;
+                if events[j][1] == EV_SYN as i64 && events[j][2] == SYN_REPORT as i64 {
+                    cut_idx = Some(j + 1);
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    if let Some(idx) = cut_idx {
+        if idx > 0 {
+            events.truncate(idx);
+        }
+    }
+}
+
+fn write_uinput_event(fd: RawFd, ty: u16, code: u16, value: i32) {
+    let mut ev: libc::input_event = unsafe { mem::zeroed() };
+    ev.type_ = ty;
+    ev.code = code;
+    ev.value = value;
+    unsafe {
+        libc::write(
+            fd,
+            &ev as *const libc::input_event as *const libc::c_void,
+            mem::size_of::<libc::input_event>(),
+        );
+    }
+}
+
+fn release_all_slots(fd: RawFd) {
+    for slot in 0..10 {
+        write_uinput_event(fd, EV_ABS, ABS_MT_SLOT, slot);
+        write_uinput_event(fd, EV_ABS, ABS_MT_TRACKING_ID, -1);
+    }
+    write_uinput_event(fd, EV_KEY, BTN_TOUCH, 0);
+    write_uinput_event(fd, EV_SYN, SYN_REPORT, 0);
+}
+
+fn create_uinput_touchscreen(max_x: i32, max_y: i32) -> Option<RawFd> {
+    let cpath = std::ffi::CString::new("/dev/uinput").ok()?;
+    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK) };
+    if fd < 0 {
+        return None;
+    }
+
+    unsafe {
+        libc::ioctl(fd, UI_SET_EVBIT as _, EV_SYN as libc::c_int);
+        libc::ioctl(fd, UI_SET_EVBIT as _, EV_KEY as libc::c_int);
+        libc::ioctl(fd, UI_SET_EVBIT as _, EV_ABS as libc::c_int);
+        libc::ioctl(fd, UI_SET_KEYBIT as _, BTN_TOUCH as libc::c_int);
+        libc::ioctl(fd, UI_SET_PROPBIT as _, INPUT_PROP_DIRECT as libc::c_int);
+
+        for abs in [
+            ABS_MT_SLOT,
+            ABS_MT_TRACKING_ID,
+            ABS_MT_POSITION_X,
+            ABS_MT_POSITION_Y,
+            ABS_MT_TOUCH_MAJOR,
+            ABS_MT_PRESSURE,
+        ] {
+            libc::ioctl(fd, UI_SET_ABSBIT as _, abs as libc::c_int);
+        }
+
+        let mut uidev: UinputUserDev = mem::zeroed();
+        let name = b"azenith-touch-virtual";
+        uidev.name[..name.len()].copy_from_slice(name);
+        uidev.id = InputId {
+            bustype: BUS_VIRTUAL,
+            vendor: 0x18d1,
+            product: 0x4ee7,
+            version: 1,
+        };
+        uidev.absmin[ABS_MT_SLOT as usize] = 0;
+        uidev.absmax[ABS_MT_SLOT as usize] = 9;
+        uidev.absmin[ABS_MT_TRACKING_ID as usize] = 0;
+        uidev.absmax[ABS_MT_TRACKING_ID as usize] = 65535;
+        uidev.absmin[ABS_MT_POSITION_X as usize] = 0;
+        uidev.absmax[ABS_MT_POSITION_X as usize] = max_x.max(1);
+        uidev.absmin[ABS_MT_POSITION_Y as usize] = 0;
+        uidev.absmax[ABS_MT_POSITION_Y as usize] = max_y.max(1);
+        uidev.absmin[ABS_MT_TOUCH_MAJOR as usize] = 0;
+        uidev.absmax[ABS_MT_TOUCH_MAJOR as usize] = 255;
+        uidev.absmin[ABS_MT_PRESSURE as usize] = 0;
+        uidev.absmax[ABS_MT_PRESSURE as usize] = 255;
+
+        let written = libc::write(
+            fd,
+            &uidev as *const UinputUserDev as *const libc::c_void,
+            mem::size_of::<UinputUserDev>(),
+        );
+        if written < 0 || libc::ioctl(fd, UI_DEV_CREATE as _) < 0 {
+            libc::close(fd);
+            return None;
+        }
+    }
+    Some(fd)
+}
+
+/// Replay a recorded JSON touch stream via `/dev/uinput`.
+/// `loop_count == 0` loops continuously until SIGTERM/SIGINT.
+pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32) -> i32 {
+    let raw = match fs::read_to_string(json_path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("touchrec: cannot read {json_path}: {e}");
+            return 1;
+        }
+    };
+    let rec: TouchRecording = match serde_json::from_str(&raw) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("touchrec: invalid json {json_path}: {e}");
+            return 1;
+        }
+    };
+    if rec.events.is_empty() {
+        return 0;
+    }
+
+    let Some(fd) = create_uinput_touchscreen(rec.max_x, rec.max_y) else {
+        eprintln!("touchrec: failed to create /dev/uinput touchscreen");
+        return 1;
+    };
+
+    let stop = install_stop_flag();
+    let clamped_speed = speed.clamp(0.25, 4.0) as f64;
+
+    // Allow Android InputReader to register the new virtual input device.
+    thread::sleep(Duration::from_millis(120));
+
+    let mut iteration: u32 = 0;
+    while !stop.load(Ordering::Relaxed) {
+        for &[dt_us, ty, code, val] in &rec.events {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            if dt_us > 0 {
+                let scaled_us = ((dt_us as f64) / clamped_speed).round().max(0.0) as u64;
+                if scaled_us > 0 {
+                    sleep_interruptible(Duration::from_micros(scaled_us), &stop);
+                }
+            }
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            write_uinput_event(fd, ty as u16, code as u16, val as i32);
+        }
+        release_all_slots(fd);
+        iteration = iteration.saturating_add(1);
+        if loop_count > 0 && iteration >= loop_count {
+            break;
+        }
+        if !stop.load(Ordering::Relaxed) {
+            sleep_interruptible(Duration::from_millis(80), &stop);
+        }
+    }
+
+    release_all_slots(fd);
+    unsafe {
+        libc::ioctl(fd, UI_DEV_DESTROY as _);
+        libc::close(fd);
+    }
+    let _ = std::io::stdout().flush();
+    0
+}
+
+fn sleep_interruptible(dur: Duration, stop: &AtomicBool) {
+    let deadline = Instant::now() + dur;
+    while !stop.load(Ordering::Relaxed) {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let rem = deadline - now;
+        thread::sleep(rem.min(Duration::from_millis(15)));
+    }
+}
+
+pub fn handle_touchrec_cli(args: &[String]) -> i32 {
+    let sub = args.get(2).map(String::as_str).unwrap_or("");
+    match sub {
+        "record" => {
+            let Some(out_path) = args.get(3) else {
+                eprintln!("Usage: {} --touchrec record <out_json> [status_file] [stop_flag_file]", args[0]);
+                return 1;
+            };
+            let status_path = args.get(4).map(String::as_str);
+            let stop_flag = args.get(5).map(String::as_str);
+            cmd_record(out_path, status_path, stop_flag)
+        }
+        "play" => {
+            let Some(json_path) = args.get(3) else {
+                eprintln!("Usage: {} --touchrec play <json_path> [speed] [loop_count]", args[0]);
+                return 1;
+            };
+            let speed = args.get(4).and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
+            let loops = args.get(5).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
+            cmd_play(json_path, speed, loops)
+        }
+        _ => {
+            eprintln!("Usage: {} --touchrec <record|play> ...", args[0]);
+            1
+        }
+    }
+}

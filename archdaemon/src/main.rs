@@ -41,6 +41,7 @@ mod shell;
 mod startup;
 mod sysprop;
 mod thermalcore_bin;
+mod touchrec;
 mod util;
 mod version;
 
@@ -264,6 +265,9 @@ fn real_main() -> c_int {
             return 1;
         };
         return if set_display_brightness(val) { 0 } else { 1 };
+    }
+    if is_cmd!(cmd, "--touchrec", "-tr") {
+        return touchrec::handle_touchrec_cli(&args);
     }
     // First-install applist generation: writes gamelist only when missing.
     // Like --config-*, needs root (checked above) but not the daemon.
