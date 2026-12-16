@@ -380,7 +380,7 @@ fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
     }
 }
 
-fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10]) {
+fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10], emit_btn_touch: bool) {
     let mut released_any = false;
     for (slot, active) in active_slots.iter_mut().enumerate() {
         if *active {
@@ -391,15 +391,17 @@ fn release_active_slots(fd: RawFd, active_slots: &mut [bool; 10]) {
         }
     }
     if released_any {
-        write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
-        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+        if emit_btn_touch {
+            write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
+            write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+        }
         write_evdev_event(fd, EV_SYN, SYN_REPORT, 0);
-    } else {
+    } else if emit_btn_touch {
         write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
     }
 }
 
-fn open_physical_touchscreen(preferred_path: Option<&str>) -> Option<(RawFd, i32, i32)> {
+fn open_physical_touchscreen(preferred_path: Option<&str>) -> Option<(RawFd, i32, i32, i32)> {
     let detected = find_touchscreen();
     let (path, max_x, max_y) = match (preferred_path, detected) {
         (Some(p), Some(d)) if d.path == p => (p.to_string(), d.max_x, d.max_y),
@@ -410,15 +412,22 @@ fn open_physical_touchscreen(preferred_path: Option<&str>) -> Option<(RawFd, i32
     };
 
     let cpath = std::ffi::CString::new(path.as_str()).ok()?;
-    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
+    let mut fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
     if fd < 0 {
-        let fd_wo = unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY) };
-        if fd_wo < 0 {
+        fd = unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY) };
+        if fd < 0 {
             return None;
         }
-        return Some((fd_wo, max_x, max_y));
     }
-    Some((fd, max_x, max_y))
+    let mut slot_info: libc::input_absinfo = unsafe { mem::zeroed() };
+    let max_slot = if unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_SLOT as u32) as _, &mut slot_info) } >= 0
+        && slot_info.maximum > 0
+    {
+        slot_info.maximum.clamp(0, 9)
+    } else {
+        9
+    };
+    Some((fd, max_x, max_y, max_slot))
 }
 
 fn create_uinput_touchscreen(max_x: i32, max_y: i32) -> Option<RawFd> {
@@ -517,15 +526,27 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
         return 0;
     }
 
-    let (fd, is_uinput, target_max_x, target_max_y) =
-        if let Some((phys_fd, mx, my)) = open_physical_touchscreen(rec.event_path.as_deref()) {
-            (phys_fd, false, mx, my)
+    let (fd, is_uinput, target_max_x, target_max_y, max_slot) =
+        if let Some((phys_fd, mx, my, ms)) = open_physical_touchscreen(rec.event_path.as_deref()) {
+            (phys_fd, false, mx, my, ms)
         } else if let Some(u_fd) = create_uinput_touchscreen(rec.max_x, rec.max_y) {
-            (u_fd, true, rec.max_x, rec.max_y)
+            (u_fd, true, rec.max_x, rec.max_y, 9)
         } else {
             eprintln!("touchrec: failed to open touchscreen evdev or /dev/uinput");
             return 1;
         };
+
+    // Shift playback slots to the upper half of the physical touchscreen (e.g. slots 5..9)
+    // so the user's physical finger (slot 0) can always tap the Stop button cleanly.
+    let max_slot_usize = max_slot.clamp(0, 9) as usize;
+    let slot_offset: usize = if !is_uinput && max_slot_usize >= 9 {
+        5
+    } else if !is_uinput && max_slot_usize >= 5 {
+        max_slot_usize - 2
+    } else {
+        0
+    };
+    let emit_btn_touch = slot_offset == 0;
 
     let stop = install_stop_flag();
     if let Some(sf) = stop_flag_path {
@@ -546,8 +567,8 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     let mut active_slots = [false; 10];
 
     while !should_stop(&stop, stop_flag_path) {
-        let mut current_slot: usize = 0;
-        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+        let mut current_slot: usize = slot_offset;
+        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, current_slot as i32);
 
         for &[dt_us, ty, code, val] in &rec.events {
             if should_stop(&stop, stop_flag_path) {
@@ -567,10 +588,16 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             let code_u16 = code as u16;
             let mut out_val = val as i32;
 
+            // Avoid sending BTN_TOUCH=0 when using shifted slots so we never cancel
+            // a physical finger pressing the floating Stop button on slot 0.
+            if !emit_btn_touch && ty_u16 == EV_KEY && code_u16 == BTN_TOUCH && out_val == 0 {
+                continue;
+            }
+
             if ty_u16 == EV_ABS {
                 match code_u16 {
                     ABS_MT_SLOT => {
-                        current_slot = (out_val.clamp(0, 9)) as usize;
+                        current_slot = ((out_val.max(0) as usize) + slot_offset).min(max_slot_usize);
                         out_val = current_slot as i32;
                     }
                     ABS_MT_TRACKING_ID => {
@@ -602,7 +629,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             write_evdev_event(fd, ty_u16, code_u16, out_val);
         }
 
-        release_active_slots(fd, &mut active_slots);
+        release_active_slots(fd, &mut active_slots, emit_btn_touch);
         iteration = iteration.saturating_add(1);
         if loop_count > 0 && iteration >= loop_count {
             break;
@@ -612,7 +639,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
         }
     }
 
-    release_active_slots(fd, &mut active_slots);
+    release_active_slots(fd, &mut active_slots, emit_btn_touch);
     if let Some(sf) = stop_flag_path {
         let _ = fs::remove_file(sf);
     }
