@@ -43,6 +43,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Height
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
@@ -82,7 +85,9 @@ import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
+import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.sidepanel.ZXSidePanelService
 import zx.azenith.ui.sidepanel.snapSidePanelLength
 
@@ -107,6 +112,10 @@ fun SidepanelScreen(navController: NavController) {
     var recResolution by remember { mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p") }
     var recFps by remember { mutableIntStateOf(prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)) }
     var recBitrate by remember { mutableIntStateOf(prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)) }
+    var lmState by remember { mutableStateOf(loadGlobalLiveMonitorState(prefs)) }
+    var enabledColorCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs).size) }
+    var enabledCrosshairCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs).size) }
+    var touchMacroCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadTouchMacros(context).size) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -117,6 +126,20 @@ fun SidepanelScreen(navController: NavController) {
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
+                ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> touchMacroCount = ZXSidePanelConfigStore.loadTouchMacros(context).size
+                ZXSidePanelConfigStore.PREF_PERAPP_REV -> {
+                    enabledColorCount = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, sp).size
+                    enabledCrosshairCount = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, sp).size
+                }
+                else -> {
+                    if (key != null && key.startsWith("gs_global_lm_")) {
+                        lmState = loadGlobalLiveMonitorState(sp)
+                    } else if (key != null && key.contains("_disp_")) {
+                        enabledColorCount = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, sp).size
+                    } else if (key != null && key.endsWith("_ch_enabled")) {
+                        enabledCrosshairCount = ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, sp).size
+                    }
+                }
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -256,42 +279,135 @@ fun SidepanelScreen(navController: NavController) {
                     )
                 }
 
-                if (screenRecSupported) {
-                    item {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        val resLabel = when (recResolution) {
-                            "1080p" -> "1080p"
-                            "native" -> "Native"
-                            else -> "720p"
+                item {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    val featureItems = buildList<@Composable () -> Unit> {
+                        if (screenRecSupported) {
+                            val resLabel = when (recResolution) {
+                                "1080p" -> "1080p"
+                                "native" -> "Native"
+                                else -> "720p"
+                            }
+                            add {
+                                ExpressiveListItem(
+                                    onClick = { navController.navigate("screenrecordscreen") },
+                                    focusKey = "sidepanel.screenrecord",
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Videocam,
+                                            contentDescription = "Screen Recorder",
+                                            contentColor = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    headlineContent = { Text(stringResource(R.string.sidepanel_screenrecord_title)) },
+                                    supportingContent = {
+                                        Text("$resLabel • $recFps FPS • $recBitrate Mbps")
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
+                            }
                         }
-                        ExpressiveList(
-                            content = listOf(
-                                {
-                                    ExpressiveListItem(
-                                        onClick = { navController.navigate("screenrecordscreen") },
-                                        focusKey = "sidepanel.screenrecord",
-                                        leadingContent = {
-                                            LeadingIcon(
-                                                icon = Icons.Rounded.Videocam,
-                                                contentDescription = "Screen Recorder",
-                                                contentColor = MaterialTheme.colorScheme.primary
-                                            )
-                                        },
-                                        headlineContent = { Text(stringResource(R.string.sidepanel_screenrecord_title)) },
-                                        supportingContent = {
-                                            Text("$resLabel • $recFps FPS • $recBitrate Mbps")
-                                        },
-                                        trailingContent = {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = null
-                                            )
-                                        }
+                        add {
+                            val lmSummary = if (lmState.enabled) "Enabled globally" else "Disabled"
+                            ExpressiveListItem(
+                                onClick = { navController.navigate("sidepanellivemonitor") },
+                                focusKey = "sidepanel.livemonitor",
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.MonitorHeart,
+                                        contentDescription = "Live Monitor",
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                headlineContent = { Text("Live Monitor") },
+                                supportingContent = { Text(lmSummary) },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
                                     )
                                 }
                             )
-                        )
+                        }
+                        add {
+                            ExpressiveListItem(
+                                onClick = { navController.navigate("sidepanelcolorapps") },
+                                focusKey = "sidepanel.colorapps",
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.Palette,
+                                        contentDescription = "Per-App Color Scheme",
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                headlineContent = { Text("Per-App Color Scheme") },
+                                supportingContent = {
+                                    Text(if (enabledColorCount > 0) "$enabledColorCount enabled" else "No active overrides")
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                        }
+                        add {
+                            ExpressiveListItem(
+                                onClick = { navController.navigate("sidepanelcrosshairapps") },
+                                focusKey = "sidepanel.crosshairapps",
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.MyLocation,
+                                        contentDescription = "Per-App Crosshair",
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                headlineContent = { Text("Per-App Crosshair") },
+                                supportingContent = {
+                                    Text(if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs")
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                        }
+                        add {
+                            ExpressiveListItem(
+                                onClick = { navController.navigate("sidepaneltouchmacros") },
+                                focusKey = "sidepanel.touchmacros",
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.TouchApp,
+                                        contentDescription = "Touch Macros",
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                headlineContent = { Text("Touch Macros") },
+                                supportingContent = {
+                                    Text(if (touchMacroCount > 0) "$touchMacroCount saved • Rename, size, share & import" else "Import or manage recorded macros")
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                        }
                     }
+                    ExpressiveList(
+                        title = "Sidepanel Features",
+                        content = featureItems
+                    )
                 }
             }
         }

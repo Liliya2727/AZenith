@@ -964,6 +964,26 @@ fun MainScreen(fromTileType: String? = null) {
                             ScreenRecordScreen(navController)
                         }
                     }
+                    composable("sidepanellivemonitor") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelLiveMonitorScreen(navController)
+                        }
+                    }
+                    composable("sidepanelcolorapps") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelColorSchemeAppsScreen(navController)
+                        }
+                    }
+                    composable("sidepanelcrosshairapps") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelCrosshairAppsScreen(navController)
+                        }
+                    }
+                    composable("sidepaneltouchmacros") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelTouchMacrosScreen(navController)
+                        }
+                    }
                     composable("fpstelemetryscreen") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             FpsTelemetryScreen(navController)
