@@ -549,7 +549,7 @@ private fun SidepanelMainSubPane(
 
         SettingsActionCard(
             icon = Icons.Rounded.MyLocation,
-            title = "Per-App Crosshair",
+            title = "Crosshair",
             summary = if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs",
             onClick = onOpenCrosshairApps
         )
