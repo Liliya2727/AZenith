@@ -509,7 +509,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val pkg = activeGamePackage ?: panelState.currentAppPackage
                 if (pkg.isNotBlank()) {
                     serviceScope.launch(Dispatchers.Main) {
-                        panelState.loadForApp(pkg)
+                        panelState.loadForApp(pkg, applyDisplay = false)
                     }
                 }
             }
@@ -3149,12 +3149,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         displayFilterJob = serviceScope.launch(Dispatchers.IO) {
             delay(80L)
             if (!checkRootGranted()) return@launch
-            val filter = panelState.visualFilter
             val rPct = panelState.rgbRed
             val gPct = panelState.rgbGreen
             val bPct = panelState.rgbBlue
             val satPct = panelState.saturation
-            val conPct = panelState.contrast
 
             val isDefault = !panelState.isDisplayFilterModified
             if (isDefault) {
@@ -3166,18 +3164,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 return@launch
             }
 
-            val lift = if (filter == "night") 0.04f else 0f
-            val c = (conPct / 100f).coerceIn(0.5f, 1.5f)
-            val r = ((rPct / 100f) * c).coerceIn(0.25f, 1.8f)
-            val g = ((gPct / 100f) * c).coerceIn(0.25f, 1.8f)
-            val b = ((bPct / 100f) * c).coerceIn(0.25f, 1.8f)
-            val offset = (((1f - c) * 0.5f) + lift).coerceIn(-0.3f, 0.3f)
+            val r = (rPct / 100f).coerceIn(0f, 2.0f)
+            val g = (gPct / 100f).coerceIn(0f, 2.0f)
+            val b = (bPct / 100f).coerceIn(0f, 2.0f)
             val sat = (satPct / 100f).coerceIn(0f, 2.0f)
 
             val matrixCmd = String.format(
                 Locale.US,
-                "service call SurfaceFlinger 1015 i32 1 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f %.4f f %.4f f %.4f f 1",
-                r, g, b, offset, offset, offset
+                "service call SurfaceFlinger 1015 i32 1 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f 1",
+                r, g, b
             )
             val satCmd = String.format(Locale.US, "service call SurfaceFlinger 1022 f %.3f", sat)
             Shell.cmd(matrixCmd, satCmd).submit()

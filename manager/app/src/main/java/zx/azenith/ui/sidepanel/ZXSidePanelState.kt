@@ -302,16 +302,15 @@ class ZXSidePanelStateHolder {
             }
         }
 
-    var visualFilter by mutableStateOf("standard")
+    var visualFilter by mutableStateOf("default")
     var rgbRed by mutableIntStateOf(100)
     var rgbGreen by mutableIntStateOf(100)
     var rgbBlue by mutableIntStateOf(100)
     var saturation by mutableIntStateOf(100)
-    var contrast by mutableIntStateOf(100)
     val isDisplayFilterModified: Boolean
-        get() = visualFilter != "standard" ||
+        get() = normalizeColorFilterId(visualFilter) != "default" ||
             rgbRed != 100 || rgbGreen != 100 || rgbBlue != 100 ||
-            saturation != 100 || contrast != 100
+            saturation != 100
     var sharpness by mutableIntStateOf(35)
     var shadowBoost by mutableIntStateOf(20)
     var touchSampling by mutableIntStateOf(720)
@@ -678,7 +677,7 @@ class ZXSidePanelStateHolder {
             .apply()
     }
 
-    fun loadForApp(packageName: String) {
+    fun loadForApp(packageName: String, applyDisplay: Boolean = true) {
         val pkgKey = packageName.trim().ifEmpty { "default" }
         currentAppPackage = pkgKey
         val prefs = boundPrefs ?: return
@@ -700,12 +699,11 @@ class ZXSidePanelStateHolder {
 
         liveMonitor = loadLiveMonitorState(prefs, p)
 
-        visualFilter = prefs.getString("${p}disp_filter", "standard") ?: "standard"
-        rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(50, 150)
-        rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(50, 150)
-        rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(50, 150)
+        visualFilter = normalizeColorFilterId(prefs.getString("${p}disp_filter", "default"))
+        rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(0, 200)
+        rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(0, 200)
+        rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(0, 200)
         saturation = prefs.getInt("${p}disp_sat", 100).coerceIn(0, 200)
-        contrast = prefs.getInt("${p}disp_con", 100).coerceIn(50, 150)
 
         for (i in antiInterference.indices) {
             val item = antiInterference[i]
@@ -721,7 +719,9 @@ class ZXSidePanelStateHolder {
                 quickTools[i] = tool.copy(active = savedActive)
             }
         }
-        onDisplayFilterChangedRequest?.invoke()
+        if (applyDisplay) {
+            onDisplayFilterChangedRequest?.invoke()
+        }
     }
 
     fun saveCurrentAppPreferences() {
@@ -744,12 +744,12 @@ class ZXSidePanelStateHolder {
 
         saveLiveMonitorState(editor, p, liveMonitor)
 
-        editor.putString("${p}disp_filter", visualFilter)
+        editor.putString("${p}disp_filter", normalizeColorFilterId(visualFilter))
         editor.putInt("${p}disp_r", rgbRed)
         editor.putInt("${p}disp_g", rgbGreen)
         editor.putInt("${p}disp_b", rgbBlue)
         editor.putInt("${p}disp_sat", saturation)
-        editor.putInt("${p}disp_con", contrast)
+        editor.remove("${p}disp_con")
 
         for (item in antiInterference) {
             editor.putBoolean("${p}anti_${item.id}", item.active)
@@ -874,12 +874,11 @@ class ZXSidePanelStateHolder {
                 showToast("Live Monitor settings reset", "restart_alt")
             }
             "display" -> {
-                visualFilter = "standard"
+                visualFilter = "default"
                 rgbRed = 100
                 rgbGreen = 100
                 rgbBlue = 100
                 saturation = 100
-                contrast = 100
                 sharpness = 35
                 shadowBoost = 20
                 touchSampling = 720
@@ -1272,23 +1271,23 @@ class ZXSidePanelStateHolder {
     }
 
     fun selectVisualFilter(filterId: String) {
-        visualFilter = filterId
-        when (filterId) {
-            "standard" -> {
-                rgbRed = 100; rgbGreen = 100; rgbBlue = 100
-                saturation = 100; contrast = 100
+        val normalized = normalizeColorFilterId(filterId)
+        visualFilter = normalized
+        when (normalized) {
+            "default" -> {
+                rgbRed = 100; rgbGreen = 100; rgbBlue = 100; saturation = 100
             }
-            "hdr" -> {
-                rgbRed = 104; rgbGreen = 103; rgbBlue = 102
-                saturation = 125; contrast = 108
-            }
-            "night" -> {
-                rgbRed = 106; rgbGreen = 108; rgbBlue = 104
-                saturation = 95; contrast = 106
+            "vivid" -> {
+                rgbRed = 100; rgbGreen = 100; rgbBlue = 100; saturation = 125
             }
             "warm" -> {
-                rgbRed = 106; rgbGreen = 98; rgbBlue = 82
-                saturation = 95; contrast = 100
+                rgbRed = 105; rgbGreen = 100; rgbBlue = 95; saturation = 110
+            }
+            "cool" -> {
+                rgbRed = 95; rgbGreen = 95; rgbBlue = 105; saturation = 100
+            }
+            "amoled" -> {
+                rgbRed = 102; rgbGreen = 102; rgbBlue = 102; saturation = 115
             }
         }
         saveCurrentAppPreferences()
@@ -1297,30 +1296,31 @@ class ZXSidePanelStateHolder {
 
     private fun syncVisualFilterFromSliders() {
         visualFilter = when {
-            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 && contrast == 100 -> "standard"
-            rgbRed == 104 && rgbGreen == 103 && rgbBlue == 102 && saturation == 125 && contrast == 108 -> "hdr"
-            rgbRed == 106 && rgbGreen == 108 && rgbBlue == 104 && saturation == 95 && contrast == 106 -> "night"
-            rgbRed == 106 && rgbGreen == 98 && rgbBlue == 82 && saturation == 95 && contrast == 100 -> "warm"
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 -> "default"
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 125 -> "vivid"
+            rgbRed == 105 && rgbGreen == 100 && rgbBlue == 95 && saturation == 110 -> "warm"
+            rgbRed == 95 && rgbGreen == 95 && rgbBlue == 105 && saturation == 100 -> "cool"
+            rgbRed == 102 && rgbGreen == 102 && rgbBlue == 102 && saturation == 115 -> "amoled"
             else -> "custom"
         }
     }
 
     fun updateRgbRedChannel(value: Int) {
-        rgbRed = value.coerceIn(50, 150)
+        rgbRed = value.coerceIn(0, 200)
         syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbGreenChannel(value: Int) {
-        rgbGreen = value.coerceIn(50, 150)
+        rgbGreen = value.coerceIn(0, 200)
         syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbBlueChannel(value: Int) {
-        rgbBlue = value.coerceIn(50, 150)
+        rgbBlue = value.coerceIn(0, 200)
         syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()
@@ -1328,13 +1328,6 @@ class ZXSidePanelStateHolder {
 
     fun updateDisplaySaturation(value: Int) {
         saturation = value.coerceIn(0, 200)
-        syncVisualFilterFromSliders()
-        saveCurrentAppPreferences()
-        onDisplayFilterChangedRequest?.invoke()
-    }
-
-    fun updateDisplayContrast(value: Int) {
-        contrast = value.coerceIn(50, 150)
         syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
         onDisplayFilterChangedRequest?.invoke()

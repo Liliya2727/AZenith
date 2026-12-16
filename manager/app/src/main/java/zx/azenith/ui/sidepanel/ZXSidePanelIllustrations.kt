@@ -16,6 +16,10 @@
 
 package zx.azenith.ui.sidepanel
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -376,6 +381,106 @@ fun TouchMacrosHeroIllustration(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun TouchMacroDetailHeroIllustration(
+    item: SidePanelTouchRecordItem,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val primary = scheme.primary
+    val tertiary = scheme.tertiary
+    val animatedBadgeSize by animateDpAsState(
+        targetValue = item.sizeDp.coerceIn(34, 64).dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "macroBadgeSize"
+    )
+    val animatedAlpha by animateFloatAsState(
+        targetValue = (item.opacity.coerceIn(35, 100) / 100f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "macroBadgeAlpha"
+    )
+
+    DottedIllustrationFrame(height = 148.dp, modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val start = Offset(w * 0.22f, h * 0.62f)
+            val ctrl = Offset(w * 0.46f, h * 0.22f)
+            val end = Offset(w * 0.68f, h * 0.54f)
+
+            val path = Path().apply {
+                moveTo(start.x, start.y)
+                quadraticTo(ctrl.x, ctrl.y, end.x, end.y)
+            }
+            drawPath(
+                path = path,
+                color = primary.copy(alpha = 0.7f),
+                style = Stroke(
+                    width = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                )
+            )
+
+            // Tap ripple rings at start
+            drawCircle(color = tertiary.copy(alpha = 0.16f), radius = 22.dp.toPx(), center = start)
+            drawCircle(color = tertiary.copy(alpha = 0.45f), radius = 14.dp.toPx(), center = start, style = Stroke(1.6.dp.toPx()))
+            drawCircle(color = tertiary, radius = 5.dp.toPx(), center = start)
+
+            // Target ripple scaled with overlay size
+            val badgeRadius = (animatedBadgeSize / 2).toPx()
+            drawCircle(color = primary.copy(alpha = 0.16f * animatedAlpha), radius = badgeRadius + 10.dp.toPx(), center = end)
+            drawCircle(color = primary.copy(alpha = 0.55f * animatedAlpha), radius = badgeRadius + 4.dp.toPx(), center = end, style = Stroke(2.dp.toPx()))
+        }
+
+        // Dynamic floating macro trigger badge
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = 56.dp, top = 8.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            val badgeFontSp = (animatedBadgeSize.value * 0.31f).coerceIn(11f, 19f).sp
+            Surface(
+                shape = CircleShape,
+                color = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .size(animatedBadgeSize)
+                    .alpha(animatedAlpha)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = item.label.ifBlank { item.name }.take(3),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = badgeFontSp
+                        )
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = scheme.secondaryContainer,
+            contentColor = scheme.onSecondaryContainer,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp)
+        ) {
+            val mode = if (item.loopMode) "Loop" else "Once"
+            Text(
+                text = "${item.sizeDp}dp • $mode",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
         }
     }
 }

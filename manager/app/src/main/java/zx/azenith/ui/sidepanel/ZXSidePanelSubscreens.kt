@@ -391,10 +391,12 @@ fun DisplaySubscreen(
     val scheme = MaterialTheme.colorScheme
     val filters = remember {
         listOf(
-            "standard" to "Standard",
-            "hdr" to "Vivid",
-            "night" to "Night vision",
-            "warm" to "Eye comfort"
+            "default" to "Default",
+            "vivid" to "Vivid",
+            "warm" to "Warm",
+            "cool" to "Cool",
+            "amoled" to "AMOLED",
+            "custom" to "Custom"
         )
     }
 
@@ -425,7 +427,7 @@ fun DisplaySubscreen(
                         color = scheme.primary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { state.selectVisualFilter("standard") }
+                            .clickable { state.selectVisualFilter("default") }
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -485,8 +487,8 @@ fun DisplaySubscreen(
                 label = "Red channel",
                 valueText = "${state.rgbRed}%",
                 value = state.rgbRed.toFloat(),
-                min = 50f,
-                max = 150f,
+                min = 0f,
+                max = 200f,
                 step = 1f,
                 variant = M3SliderVariant.Red,
                 onValueChange = { state.updateRgbRedChannel(it.roundToInt()) }
@@ -495,8 +497,8 @@ fun DisplaySubscreen(
                 label = "Green channel",
                 valueText = "${state.rgbGreen}%",
                 value = state.rgbGreen.toFloat(),
-                min = 50f,
-                max = 150f,
+                min = 0f,
+                max = 200f,
                 step = 1f,
                 variant = M3SliderVariant.Green,
                 onValueChange = { state.updateRgbGreenChannel(it.roundToInt()) }
@@ -505,15 +507,15 @@ fun DisplaySubscreen(
                 label = "Blue channel",
                 valueText = "${state.rgbBlue}%",
                 value = state.rgbBlue.toFloat(),
-                min = 50f,
-                max = 150f,
+                min = 0f,
+                max = 200f,
                 step = 1f,
                 variant = M3SliderVariant.Blue,
                 onValueChange = { state.updateRgbBlueChannel(it.roundToInt()) }
             )
         }
 
-        // 3. Saturation & Contrast Card
+        // 3. Saturation Card
         M3WidgetCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -532,16 +534,6 @@ fun DisplaySubscreen(
                 step = 1f,
                 variant = M3SliderVariant.Primary,
                 onValueChange = { state.updateDisplaySaturation(it.roundToInt()) }
-            )
-            SidePanelFilledSlider(
-                label = "Contrast",
-                valueText = "${state.contrast}%",
-                value = state.contrast.toFloat(),
-                min = 50f,
-                max = 150f,
-                step = 1f,
-                variant = M3SliderVariant.Secondary,
-                onValueChange = { state.updateDisplayContrast(it.roundToInt()) }
             )
         }
     }

@@ -21,8 +21,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.topjohnwu.superuser.io.SuFile
+import com.topjohnwu.superuser.io.SuFileInputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
+import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
+import zx.azenith.ui.viewmodel.ApplistViewmodel
 import java.io.File
 import java.util.Locale
 
@@ -30,47 +35,59 @@ data class EnabledPerAppColorScheme(
     val packageName: String,
     val appLabel: String,
     val filterLabel: String,
-    val summary: String
+    val summary: String,
+    val isActive: Boolean = true
 )
 
 data class EnabledPerAppCrosshair(
     val packageName: String,
     val appLabel: String,
     val styleLabel: String,
-    val summary: String
+    val summary: String,
+    val isActive: Boolean = true
 )
 
 data class PerAppColorSchemeConfig(
-    val visualFilter: String = "standard",
+    val visualFilter: String = "default",
     val rgbRed: Int = 100,
     val rgbGreen: Int = 100,
     val rgbBlue: Int = 100,
-    val saturation: Int = 100,
-    val contrast: Int = 100
+    val saturation: Int = 100
 ) {
     val isModified: Boolean
-        get() = visualFilter != "standard" ||
+        get() = normalizeColorFilterId(visualFilter) != "default" ||
             rgbRed != 100 || rgbGreen != 100 || rgbBlue != 100 ||
-            saturation != 100 || contrast != 100
+            saturation != 100
 
-    fun withPreset(filterId: String): PerAppColorSchemeConfig = when (filterId) {
-        "standard" -> copy(visualFilter = "standard", rgbRed = 100, rgbGreen = 100, rgbBlue = 100, saturation = 100, contrast = 100)
-        "hdr" -> copy(visualFilter = "hdr", rgbRed = 104, rgbGreen = 103, rgbBlue = 102, saturation = 125, contrast = 108)
-        "night" -> copy(visualFilter = "night", rgbRed = 106, rgbGreen = 108, rgbBlue = 104, saturation = 95, contrast = 106)
-        "warm" -> copy(visualFilter = "warm", rgbRed = 106, rgbGreen = 98, rgbBlue = 82, saturation = 95, contrast = 100)
-        else -> copy(visualFilter = filterId)
+    fun withPreset(filterId: String): PerAppColorSchemeConfig = when (normalizeColorFilterId(filterId)) {
+        "default" -> copy(visualFilter = "default", rgbRed = 100, rgbGreen = 100, rgbBlue = 100, saturation = 100)
+        "vivid" -> copy(visualFilter = "vivid", rgbRed = 100, rgbGreen = 100, rgbBlue = 100, saturation = 125)
+        "warm" -> copy(visualFilter = "warm", rgbRed = 105, rgbGreen = 100, rgbBlue = 95, saturation = 110)
+        "cool" -> copy(visualFilter = "cool", rgbRed = 95, rgbGreen = 95, rgbBlue = 105, saturation = 100)
+        "amoled" -> copy(visualFilter = "amoled", rgbRed = 102, rgbGreen = 102, rgbBlue = 102, saturation = 115)
+        else -> copy(visualFilter = "custom")
     }
 
     fun syncedFilter(): PerAppColorSchemeConfig {
         val synced = when {
-            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 && contrast == 100 -> "standard"
-            rgbRed == 104 && rgbGreen == 103 && rgbBlue == 102 && saturation == 125 && contrast == 108 -> "hdr"
-            rgbRed == 106 && rgbGreen == 108 && rgbBlue == 104 && saturation == 95 && contrast == 106 -> "night"
-            rgbRed == 106 && rgbGreen == 98 && rgbBlue == 82 && saturation == 95 && contrast == 100 -> "warm"
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 -> "default"
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 125 -> "vivid"
+            rgbRed == 105 && rgbGreen == 100 && rgbBlue == 95 && saturation == 110 -> "warm"
+            rgbRed == 95 && rgbGreen == 95 && rgbBlue == 105 && saturation == 100 -> "cool"
+            rgbRed == 102 && rgbGreen == 102 && rgbBlue == 102 && saturation == 115 -> "amoled"
             else -> "custom"
         }
         return copy(visualFilter = synced)
     }
+}
+
+fun normalizeColorFilterId(raw: String?): String = when (raw?.lowercase(Locale.US)) {
+    null, "", "standard", "default" -> "default"
+    "hdr", "vivid" -> "vivid"
+    "warm" -> "warm"
+    "cool" -> "cool"
+    "amoled" -> "amoled"
+    else -> "custom"
 }
 
 object ZXSidePanelConfigStore {
@@ -170,37 +187,58 @@ object ZXSidePanelConfigStore {
         return updated
     }
 
+    private const val APPLIST_PATH = "/data/adb/.config/AZenith/gamelist/azenithApplist.json"
+    private const val APP_APPLIST_PATH = "/data/data/zx.azenith/API/azenithApplist.json"
+
+    fun suggestedTouchMacroFileName(item: SidePanelTouchRecordItem): String {
+        val safeName = item.name.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9_-]+"), "_")
+            .trim('_')
+            .ifEmpty { "touch_macro" }
+        return "${safeName}.aztouch.json"
+    }
+
+    private fun buildTouchMacroExportJson(item: SidePanelTouchRecordItem): String {
+        val src = File(item.filePath)
+        require(src.exists()) { "Recording file missing" }
+        val rawObj = JSONObject(src.readText())
+        val maxX = rawObj.optInt("max_x", 0)
+        val maxY = rawObj.optInt("max_y", 0)
+        val events = rawObj.optJSONArray("events") ?: error("Invalid recording data")
+
+        val exportObj = JSONObject().apply {
+            put("format", "azenith_touch_macro")
+            put("version", 1)
+            put("name", item.name)
+            put("label", item.label)
+            put("duration_ms", item.durationMs.takeIf { it > 0L } ?: rawObj.optLong("duration_ms", 0L))
+            put("size_dp", item.sizeDp)
+            put("opacity", item.opacity)
+            put("speed", item.speed.toDouble())
+            put("loop_mode", item.loopMode)
+            put("max_x", maxX)
+            put("max_y", maxY)
+            put("events", events)
+        }
+        return exportObj.toString()
+    }
+
+    fun exportTouchMacroToUri(context: Context, item: SidePanelTouchRecordItem, uri: Uri): Result<Unit> {
+        return runCatching {
+            val payload = buildTouchMacroExportJson(item)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error("Unable to open destination file")
+        }
+    }
+
     fun shareTouchMacro(context: Context, item: SidePanelTouchRecordItem): Result<Unit> {
         return runCatching {
-            val src = File(item.filePath)
-            require(src.exists()) { "Recording file missing" }
-            val rawObj = JSONObject(src.readText())
-            val maxX = rawObj.optInt("max_x", 0)
-            val maxY = rawObj.optInt("max_y", 0)
-            val events = rawObj.optJSONArray("events") ?: error("Invalid recording data")
-
-            val exportObj = JSONObject().apply {
-                put("format", "azenith_touch_macro")
-                put("version", 1)
-                put("name", item.name)
-                put("label", item.label)
-                put("duration_ms", item.durationMs.takeIf { it > 0L } ?: rawObj.optLong("duration_ms", 0L))
-                put("size_dp", item.sizeDp)
-                put("opacity", item.opacity)
-                put("speed", item.speed.toDouble())
-                put("loop_mode", item.loopMode)
-                put("max_x", maxX)
-                put("max_y", maxY)
-                put("events", events)
-            }
-
+            val payload = buildTouchMacroExportJson(item)
             val shareDir = File(context.cacheDir, "share_touch_macro").apply { if (!exists()) mkdirs() }
-            val safeName = item.name.lowercase(Locale.US)
-                .replace(Regex("[^a-z0-9_-]+"), "_")
-                .trim('_')
-                .ifEmpty { "touch_macro" }
-            val outFile = File(shareDir, "${safeName}.aztouch.json")
-            outFile.writeText(exportObj.toString())
+            val outFile = File(shareDir, suggestedTouchMacroFileName(item))
+            outFile.writeText(payload)
 
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", outFile)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -280,51 +318,152 @@ object ZXSidePanelConfigStore {
         }.getOrDefault(pkg)
     }
 
+    fun resetGlobalLiveMonitorConfig(prefs: SharedPreferences): SidePanelLiveMonitorState {
+        val defaults = SidePanelLiveMonitorState()
+        val editor = prefs.edit()
+        prefs.all.keys
+            .filter { it.startsWith("gs_app_") && it.contains("_lm_") }
+            .forEach { editor.remove(it) }
+        editor.apply()
+        saveGlobalLiveMonitorState(prefs, defaults)
+        return defaults
+    }
+
+    fun loadEnabledApplistPackages(context: Context): Set<String> {
+        val result = LinkedHashSet<String>()
+        val inMemory = ApplistViewmodel.apps.filter { it.isEnabledInConfig }
+        inMemory.forEach { result.add(it.packageName) }
+
+        val raw = runCatching {
+            val apiFile = File(APP_APPLIST_PATH)
+            if (apiFile.exists() && apiFile.canRead()) {
+                apiFile.readText()
+            } else {
+                null
+            }
+        }.getOrNull() ?: runCatching {
+            val rootFile = SuFile(APPLIST_PATH)
+            if (rootFile.exists()) {
+                SuFileInputStream.open(rootFile).bufferedReader().use { it.readText() }
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val json = JSONObject(raw)
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val pkg = keys.next()
+                    if (pkg.isNotBlank() && pkg != "default") {
+                        result.add(pkg)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun filterLabelFor(filterId: String): String = when (normalizeColorFilterId(filterId)) {
+        "default" -> "Default"
+        "vivid" -> "Vivid"
+        "warm" -> "Warm"
+        "cool" -> "Cool"
+        "amoled" -> "AMOLED"
+        else -> "Custom"
+    }
+
+    private fun buildColorSchemeEntry(
+        context: Context,
+        prefs: SharedPreferences,
+        pkg: String
+    ): EnabledPerAppColorScheme {
+        val cfg = loadPerAppColorSchemeConfig(prefs, pkg)
+        val filterLabel = filterLabelFor(cfg.visualFilter)
+        val summary = if (cfg.isModified) {
+            "$filterLabel • RGB ${cfg.rgbRed}/${cfg.rgbGreen}/${cfg.rgbBlue} • Sat ${cfg.saturation}%"
+        } else {
+            "Default"
+        }
+        return EnabledPerAppColorScheme(
+            packageName = pkg,
+            appLabel = resolveAppLabel(context, pkg),
+            filterLabel = filterLabel,
+            summary = summary,
+            isActive = cfg.isModified
+        )
+    }
+
+    private fun buildCrosshairEntry(
+        context: Context,
+        prefs: SharedPreferences,
+        pkg: String
+    ): EnabledPerAppCrosshair {
+        val ch = loadPerAppCrosshairConfig(prefs, pkg)
+        val styleLabel = ch.style.replaceFirstChar { it.uppercase() }
+        val summary = if (ch.enabled) {
+            "$styleLabel • ${ch.size.toInt()}dp • ${ch.colorHex}"
+        } else {
+            "Disabled"
+        }
+        return EnabledPerAppCrosshair(
+            packageName = pkg,
+            appLabel = resolveAppLabel(context, pkg),
+            styleLabel = styleLabel,
+            summary = summary,
+            isActive = ch.enabled
+        )
+    }
+
+    fun loadApplistPerAppColorSchemes(
+        context: Context,
+        prefs: SharedPreferences
+    ): List<EnabledPerAppColorScheme> {
+        val packages = loadEnabledApplistPackages(context)
+        return packages.map { pkg -> buildColorSchemeEntry(context, prefs, pkg) }
+            .sortedWith(
+                compareByDescending<EnabledPerAppColorScheme> { it.isActive }
+                    .thenBy { it.appLabel.lowercase(Locale.US) }
+            )
+    }
+
+    fun loadApplistPerAppCrosshairs(
+        context: Context,
+        prefs: SharedPreferences
+    ): List<EnabledPerAppCrosshair> {
+        val packages = loadEnabledApplistPackages(context)
+        return packages.map { pkg -> buildCrosshairEntry(context, prefs, pkg) }
+            .sortedWith(
+                compareByDescending<EnabledPerAppCrosshair> { it.isActive }
+                    .thenBy { it.appLabel.lowercase(Locale.US) }
+            )
+    }
+
     fun loadEnabledPerAppColorSchemes(context: Context, prefs: SharedPreferences): List<EnabledPerAppColorScheme> {
         val packages = prefs.all.keys.mapNotNull { key ->
             if (!key.startsWith("gs_app_")) return@mapNotNull null
             val rest = key.removePrefix("gs_app_")
-            val marker = listOf("_disp_filter", "_disp_r", "_disp_g", "_disp_b", "_disp_sat", "_disp_con")
+            val marker = listOf("_disp_filter", "_disp_r", "_disp_g", "_disp_b", "_disp_sat")
                 .firstOrNull { rest.endsWith(it) } ?: return@mapNotNull null
             rest.removeSuffix(marker).takeIf { it.isNotBlank() && it != "default" }
         }.toSet()
 
         return packages.mapNotNull { pkg ->
-            val p = "gs_app_${pkg}_"
-            val filter = prefs.getString("${p}disp_filter", "standard") ?: "standard"
-            val r = prefs.getInt("${p}disp_r", 100)
-            val g = prefs.getInt("${p}disp_g", 100)
-            val b = prefs.getInt("${p}disp_b", 100)
-            val sat = prefs.getInt("${p}disp_sat", 100)
-            val con = prefs.getInt("${p}disp_con", 100)
-            val modified = filter != "standard" || r != 100 || g != 100 || b != 100 || sat != 100 || con != 100
-            if (!modified) return@mapNotNull null
-
-            val filterLabel = when (filter) {
-                "hdr" -> "Vivid"
-                "night" -> "Night vision"
-                "warm" -> "Eye comfort"
-                "custom" -> "Custom"
-                else -> "Custom"
-            }
-            EnabledPerAppColorScheme(
-                packageName = pkg,
-                appLabel = resolveAppLabel(context, pkg),
-                filterLabel = filterLabel,
-                summary = "$filterLabel • RGB $r/$g/$b • Sat $sat% • Con $con%"
-            )
+            val entry = buildColorSchemeEntry(context, prefs, pkg)
+            entry.takeIf { it.isActive }
         }.sortedBy { it.appLabel.lowercase(Locale.US) }
     }
 
     fun disablePerAppColorScheme(prefs: SharedPreferences, pkg: String) {
         val p = "gs_app_${pkg}_"
         prefs.edit()
-            .putString("${p}disp_filter", "standard")
+            .putString("${p}disp_filter", "default")
             .putInt("${p}disp_r", 100)
             .putInt("${p}disp_g", 100)
             .putInt("${p}disp_b", 100)
             .putInt("${p}disp_sat", 100)
-            .putInt("${p}disp_con", 100)
+            .remove("${p}disp_con")
             .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
             .apply()
     }
@@ -337,18 +476,8 @@ object ZXSidePanelConfigStore {
         }.toSet()
 
         return packages.mapNotNull { pkg ->
-            val p = "gs_app_${pkg}_"
-            if (!prefs.getBoolean("${p}ch_enabled", false)) return@mapNotNull null
-            val style = prefs.getString("${p}ch_style", "cross") ?: "cross"
-            val size = prefs.getFloat("${p}ch_size", 28f).toInt()
-            val color = prefs.getString("${p}ch_color", "#d0bcff") ?: "#d0bcff"
-            val styleLabel = style.replaceFirstChar { it.uppercase() }
-            EnabledPerAppCrosshair(
-                packageName = pkg,
-                appLabel = resolveAppLabel(context, pkg),
-                styleLabel = styleLabel,
-                summary = "$styleLabel • ${size}dp • $color"
-            )
+            val entry = buildCrosshairEntry(context, prefs, pkg)
+            entry.takeIf { it.isActive }
         }.sortedBy { it.appLabel.lowercase(Locale.US) }
     }
 
@@ -363,24 +492,23 @@ object ZXSidePanelConfigStore {
     fun loadPerAppColorSchemeConfig(prefs: SharedPreferences, pkg: String): PerAppColorSchemeConfig {
         val p = "gs_app_${pkg}_"
         return PerAppColorSchemeConfig(
-            visualFilter = prefs.getString("${p}disp_filter", "standard") ?: "standard",
-            rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(50, 150),
-            rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(50, 150),
-            rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(50, 150),
-            saturation = prefs.getInt("${p}disp_sat", 100).coerceIn(0, 200),
-            contrast = prefs.getInt("${p}disp_con", 100).coerceIn(50, 150)
+            visualFilter = normalizeColorFilterId(prefs.getString("${p}disp_filter", "default")),
+            rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(0, 200),
+            rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(0, 200),
+            rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(0, 200),
+            saturation = prefs.getInt("${p}disp_sat", 100).coerceIn(0, 200)
         )
     }
 
     fun savePerAppColorSchemeConfig(prefs: SharedPreferences, pkg: String, cfg: PerAppColorSchemeConfig) {
         val p = "gs_app_${pkg}_"
         prefs.edit()
-            .putString("${p}disp_filter", cfg.visualFilter)
-            .putInt("${p}disp_r", cfg.rgbRed.coerceIn(50, 150))
-            .putInt("${p}disp_g", cfg.rgbGreen.coerceIn(50, 150))
-            .putInt("${p}disp_b", cfg.rgbBlue.coerceIn(50, 150))
+            .putString("${p}disp_filter", normalizeColorFilterId(cfg.visualFilter))
+            .putInt("${p}disp_r", cfg.rgbRed.coerceIn(0, 200))
+            .putInt("${p}disp_g", cfg.rgbGreen.coerceIn(0, 200))
+            .putInt("${p}disp_b", cfg.rgbBlue.coerceIn(0, 200))
             .putInt("${p}disp_sat", cfg.saturation.coerceIn(0, 200))
-            .putInt("${p}disp_con", cfg.contrast.coerceIn(50, 150))
+            .remove("${p}disp_con")
             .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
             .apply()
     }
