@@ -65,7 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlin.math.roundToInt
-import zx.azenith.ui.component.ConnectedToggleRow
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.RegisterGamepadActions
@@ -100,7 +99,19 @@ fun SidepanelCrosshairAppDetailScreen(
     }
 
     val colorPresets = remember {
-        listOf("#d0bcff", "#66ff66", "#ff5252", "#40c4ff", "#ffd740", "#ffffff")
+        listOf("#d0bcff", "#82d5c8", "#ffb1c8", "#e9c349", "#51cf66", "#ff6b6b", "#ffffff")
+    }
+
+    fun toggleLayer(key: String) {
+        updateCh { cur ->
+            when (key) {
+                "showDot" -> cur.copy(showDot = !cur.showDot, enabled = true)
+                "showCross" -> cur.copy(showCross = !cur.showCross, enabled = true)
+                "showCircle" -> cur.copy(showCircle = !cur.showCircle, enabled = true)
+                "showAngle" -> cur.copy(showAngle = !cur.showAngle, enabled = true)
+                else -> cur
+            }
+        }
     }
 
     RegisterGamepadActions(
@@ -192,7 +203,7 @@ fun SidepanelCrosshairAppDetailScreen(
 
             item {
                 ExpressiveList(
-                    title = "Reticle Style & Color",
+                    title = "Reticle Color & Layers",
                     content = listOf(
                         {
                             Column(
@@ -201,22 +212,6 @@ fun SidepanelCrosshairAppDetailScreen(
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                ConnectedToggleRow(
-                                    options = listOf("cross", "dot", "circle", "angle"),
-                                    selected = ch.style,
-                                    label = { it.replaceFirstChar { c -> c.uppercase() } },
-                                    onSelect = { style ->
-                                        updateCh {
-                                            it.copy(
-                                                style = style,
-                                                showCross = style == "cross",
-                                                showDot = style == "dot" || style == "cross",
-                                                showCircle = style == "circle",
-                                                showAngle = style == "angle"
-                                            )
-                                        }
-                                    }
-                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -234,11 +229,47 @@ fun SidepanelCrosshairAppDetailScreen(
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .clip(CircleShape)
-                                                .clickable { updateCh { it.copy(colorHex = hex) } }
+                                                .clickable { updateCh { it.copy(colorHex = hex, enabled = true) } }
                                         ) {}
                                     }
                                 }
                             }
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Tune,
+                                title = "Center dot",
+                                summary = "Draw the center dot layer",
+                                checked = ch.showDot,
+                                onCheckedChange = { toggleLayer("showDot") }
+                            )
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Tune,
+                                title = "Cross lines",
+                                summary = "Draw the crosshair lines",
+                                checked = ch.showCross,
+                                onCheckedChange = { toggleLayer("showCross") }
+                            )
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Tune,
+                                title = "Circle ring",
+                                summary = "Draw the circle ring layer",
+                                checked = ch.showCircle,
+                                onCheckedChange = { toggleLayer("showCircle") }
+                            )
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Tune,
+                                title = "Angle chevron",
+                                summary = "Draw the angle chevron layer",
+                                checked = ch.showAngle,
+                                onCheckedChange = { toggleLayer("showAngle") }
+                            )
                         }
                     )
                 )
@@ -272,14 +303,18 @@ fun SidepanelCrosshairAppDetailScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Thickness", style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${ch.thickness.roundToInt()}dp",
+                                        if (ch.thickness % 1f == 0f) "${ch.thickness.roundToInt()}dp" else "${ch.thickness}dp",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 ZenithSlider(
                                     value = ch.thickness,
-                                    onValueChange = { v -> updateCh { it.copy(thickness = v.coerceIn(1f, 8f)) } },
+                                    onValueChange = { v ->
+                                        updateCh {
+                                            it.copy(thickness = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 8f))
+                                        }
+                                    },
                                     onValueChangeFinished = {},
                                     valueRange = 1f..8f
                                 )

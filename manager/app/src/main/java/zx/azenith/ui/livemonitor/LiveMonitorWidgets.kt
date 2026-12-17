@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -185,9 +186,12 @@ fun LiveMonitorWidget(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (state.liveMonitor.enabled) 1f else 0.45f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val layoutEnabled = state.liveMonitor.enabled
             styles.forEach { (id, label) ->
                 val isSelected = state.liveMonitor.layoutStyle == id
                 val scale by animateFloatAsState(
@@ -218,7 +222,7 @@ fun LiveMonitorWidget(
                             scaleY = scale
                         }
                         .clip(shape)
-                        .clickable { state.setLiveMonitorLayoutStyle(id) }
+                        .clickable(enabled = layoutEnabled) { state.setLiveMonitorLayoutStyle(id) }
                 ) {
                     Text(
                         text = label,
@@ -250,10 +254,8 @@ fun LiveMonitorSubscreen(
     }
     val metricItems = remember {
         listOf(
-            "fps" to "Frame rate (FPS)",
             "cpu" to "CPU load",
             "gpu" to "GPU load",
-            "temp" to "Temperature",
             "ping" to "Network ping",
             "battery" to "Battery level",
             "profile" to "Active profile"
@@ -315,6 +317,7 @@ fun LiveMonitorSubscreen(
 
         // 2. Layout Style Selection
         M3WidgetCard(
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -332,7 +335,8 @@ fun LiveMonitorSubscreen(
                     M3ToggleTile(
                         active = isActive,
                         onClick = { state.setLiveMonitorLayoutStyle(styleId) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = lm.enabled
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -358,6 +362,7 @@ fun LiveMonitorSubscreen(
 
         // 3. Telemetry Metrics to Display
         M3WidgetCard(
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -377,10 +382,8 @@ fun LiveMonitorSubscreen(
                     ) {
                         rowItems.forEach { (metricKey, label) ->
                             val isActive = when (metricKey) {
-                                "fps" -> lm.showFps
                                 "cpu" -> lm.showCpu
                                 "gpu" -> lm.showGpu
-                                "temp" -> lm.showTemp
                                 "ping" -> lm.showPing
                                 "battery" -> lm.showBattery
                                 "profile" -> lm.showProfile
@@ -390,7 +393,8 @@ fun LiveMonitorSubscreen(
                             M3ToggleTile(
                                 active = isActive,
                                 onClick = { state.toggleLiveMonitorMetric(metricKey) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                enabled = lm.enabled
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -426,6 +430,7 @@ fun LiveMonitorSubscreen(
 
         // 4. Appearance Sliders (Opacity & Size Scale)
         M3WidgetCard(
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -450,7 +455,8 @@ fun LiveMonitorSubscreen(
                 onValueChange = {
                     sliderDirty = true
                     state.updateLiveMonitorOpacity(it.roundToInt(), persist = false)
-                }
+                },
+                enabled = lm.enabled
             )
             SidePanelFilledSlider(
                 label = "Monitor size",
@@ -462,13 +468,15 @@ fun LiveMonitorSubscreen(
                 onValueChange = {
                     sliderDirty = true
                     state.updateLiveMonitorScale(it.roundToInt(), persist = false)
-                }
+                },
+                enabled = lm.enabled
             )
         }
 
         // 6. Temperature Sensor Selection
         val tempSources = remember {
             listOf(
+                "off" to "Off",
                 "soc" to "SOC / System",
                 "battery" to "Battery",
                 "cpu" to "CPU",
@@ -477,6 +485,7 @@ fun LiveMonitorSubscreen(
             )
         }
         M3WidgetCard(
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -490,11 +499,16 @@ fun LiveMonitorSubscreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 tempSources.forEach { (sourceId, label) ->
-                    val isActive = lm.tempSource == sourceId
+                    val isActive = if (sourceId == "off") {
+                        !lm.showTemp
+                    } else {
+                        lm.showTemp && lm.tempSource == sourceId
+                    }
                     M3ToggleTile(
                         active = isActive,
                         onClick = { state.updateLiveMonitorTempSource(sourceId) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = lm.enabled
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

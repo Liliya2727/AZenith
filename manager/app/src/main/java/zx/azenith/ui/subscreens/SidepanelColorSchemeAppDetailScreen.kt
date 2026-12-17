@@ -28,11 +28,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -45,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import kotlin.math.roundToInt
 import zx.azenith.R
@@ -140,7 +144,7 @@ fun SidepanelColorSchemeAppDetailScreen(
                 PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
             }
 
-            item { PrefSectionTitle(stringResource(R.string.presets)) }
+            item { SidepanelColorSectionLabel(stringResource(R.string.presets)) }
 
             item {
                 PresetSelectorItem(
@@ -156,7 +160,7 @@ fun SidepanelColorSchemeAppDetailScreen(
                 )
             }
 
-            item { PrefSectionTitle(stringResource(R.string.color_scheme)) }
+            item { SidepanelColorSectionLabel(stringResource(R.string.color_scheme)) }
 
             item {
                 ExpressiveList(
@@ -216,8 +220,9 @@ fun SidepanelColorSchemeAppDetailScreen(
                 )
             }
 
+            item { SidepanelColorSectionLabel(stringResource(R.string.color_saturation)) }
+
             item {
-                Spacer(modifier = Modifier.height(4.dp))
                 ExpressiveList(
                     content = listOf(
                         {
@@ -242,4 +247,17 @@ fun SidepanelColorSchemeAppDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SidepanelColorSectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp
+        ),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+    )
 }

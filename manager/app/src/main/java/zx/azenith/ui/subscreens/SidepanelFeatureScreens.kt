@@ -80,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -170,7 +171,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
     }
 
     fun updateLm(transform: (SidePanelLiveMonitorState) -> SidePanelLiveMonitorState) {
-        val next = transform(lm)
+        val next = transform(lm).copy(showFps = true)
         lm = next
         saveGlobalLiveMonitorState(prefs, next)
     }
@@ -230,36 +231,35 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
             item {
                 Spacer(Modifier.height(14.dp))
                 val tempKeys = remember { listOf("battery", "soc", "cpu", "gpu", "skin") }
-                val tempLabels = remember { listOf("Battery", "SoC", "CPU", "GPU", "Skin") }
+                val tempLabels = remember { listOf("Off", "Battery", "SoC", "CPU", "GPU", "Skin") }
+                val selectedTempIndex = if (!lm.showTemp) {
+                    0
+                } else {
+                    val idx = tempKeys.indexOf(lm.tempSource)
+                    if (idx >= 0) idx + 1 else 1
+                }
                 ExpressiveList(
                     title = "Metrics",
                     content = listOf(
                         {
-                            ExpressiveSwitchItem(
-                                icon = Icons.Rounded.Speed,
-                                title = "FPS",
-                                summary = "Real-time frame rate counter",
-                                checked = lm.showFps,
-                                onCheckedChange = { v -> updateLm { it.copy(showFps = v) } }
-                            )
-                        },
-                        {
-                            ExpressiveSwitchItem(
+                            ExpressiveDropdownItem(
                                 icon = Icons.Rounded.Thermostat,
                                 title = "Temperature",
-                                summary = "Thermal sensor reading in °C",
-                                checked = lm.showTemp,
-                                onCheckedChange = { v -> updateLm { it.copy(showTemp = v) } }
-                            )
-                        },
-                        {
-                            ExpressiveDropdownItem(
-                                icon = Icons.Rounded.Tune,
-                                title = "Temperature Source",
+                                summary = "Thermal sensor reading in °C, or Off",
                                 items = tempLabels,
-                                selectedIndex = tempKeys.indexOf(lm.tempSource).coerceAtLeast(0),
+                                enabled = lm.enabled,
+                                selectedIndex = selectedTempIndex,
                                 onItemSelected = { idx ->
-                                    updateLm { it.copy(tempSource = tempKeys.getOrElse(idx) { "battery" }) }
+                                    updateLm {
+                                        if (idx <= 0) {
+                                            it.copy(showTemp = false)
+                                        } else {
+                                            it.copy(
+                                                showTemp = true,
+                                                tempSource = tempKeys.getOrElse(idx - 1) { "battery" }
+                                            )
+                                        }
+                                    }
                                 }
                             )
                         },
@@ -269,6 +269,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                 title = "CPU Load",
                                 summary = "Aggregate CPU utilization",
                                 checked = lm.showCpu,
+                                enabled = lm.enabled,
                                 onCheckedChange = { v -> updateLm { it.copy(showCpu = v) } }
                             )
                         },
@@ -278,6 +279,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                 title = "GPU Load",
                                 summary = "GPU busy percentage",
                                 checked = lm.showGpu,
+                                enabled = lm.enabled,
                                 onCheckedChange = { v -> updateLm { it.copy(showGpu = v) } }
                             )
                         },
@@ -287,6 +289,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                 title = "Network Ping",
                                 summary = "Latency in milliseconds",
                                 checked = lm.showPing,
+                                enabled = lm.enabled,
                                 onCheckedChange = { v -> updateLm { it.copy(showPing = v) } }
                             )
                         },
@@ -296,6 +299,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                 title = "Battery Level",
                                 summary = "Battery percentage indicator",
                                 checked = lm.showBattery,
+                                enabled = lm.enabled,
                                 onCheckedChange = { v -> updateLm { it.copy(showBattery = v) } }
                             )
                         }
@@ -312,6 +316,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .alpha(if (lm.enabled) 1f else 0.45f)
                                     .padding(horizontal = 16.dp, vertical = 12.dp)
                             ) {
                                 Text(
@@ -324,7 +329,8 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                     options = listOf("line", "stacked"),
                                     selected = lm.layoutStyle,
                                     label = { if (it == "stacked") "Stacked" else "Compact Line" },
-                                    onSelect = { style -> updateLm { it.copy(layoutStyle = style) } }
+                                    onSelect = { style -> updateLm { it.copy(layoutStyle = style) } },
+                                    enabled = lm.enabled
                                 )
                             }
                         },
@@ -332,6 +338,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .alpha(if (lm.enabled) 1f else 0.45f)
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -350,7 +357,8 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                     value = lm.opacity.toFloat(),
                                     onValueChange = { v -> updateLm { it.copy(opacity = v.roundToInt().coerceIn(40, 100)) } },
                                     onValueChangeFinished = {},
-                                    valueRange = 40f..100f
+                                    valueRange = 40f..100f,
+                                    enabled = lm.enabled
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -367,7 +375,8 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                     value = lm.scalePercent.toFloat(),
                                     onValueChange = { v -> updateLm { it.copy(scalePercent = v.roundToInt().coerceIn(75, 140)) } },
                                     onValueChangeFinished = {},
-                                    valueRange = 75f..140f
+                                    valueRange = 75f..140f,
+                                    enabled = lm.enabled
                                 )
                             }
                         }
@@ -383,17 +392,18 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                         {
                             ExpressiveListItem(
                                 onClick = { showResetDialog = true },
+                                enabled = lm.enabled,
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.RestartAlt,
                                         contentDescription = "Reset Configuration",
-                                        contentColor = MaterialTheme.colorScheme.error
+                                        contentColor = if (lm.enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
                                 headlineContent = {
                                     Text(
                                         text = "Reset Configuration",
-                                        color = MaterialTheme.colorScheme.error
+                                        color = if (lm.enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
                                 supportingContent = {
@@ -553,7 +563,7 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
             } else {
                 item {
                     ExpressiveList(
-                        title = "Enabled Apps (${items.size})",
+                        title = "Enabled Apps",
                         content = items.map { entry ->
                             {
                                 ExpressiveListItem(
@@ -697,7 +707,7 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
             } else {
                 item {
                     ExpressiveList(
-                        title = "Enabled Apps (${items.size})",
+                        title = "Enabled Apps",
                         content = items.map { entry ->
                             {
                                 ExpressiveListItem(

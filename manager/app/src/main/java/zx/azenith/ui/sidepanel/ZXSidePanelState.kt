@@ -1232,19 +1232,18 @@ class ZXSidePanelStateHolder {
     }
 
     fun toggleFloatingHud() {
-        liveMonitor = liveMonitor.copy(enabled = !liveMonitor.enabled)
+        liveMonitor = liveMonitor.copy(enabled = !liveMonitor.enabled, showFps = true)
         saveCurrentAppPreferences()
     }
 
     fun setLiveMonitorLayoutStyle(styleName: String) {
-        liveMonitor = liveMonitor.copy(layoutStyle = styleName, enabled = true)
+        liveMonitor = liveMonitor.copy(layoutStyle = styleName, enabled = true, showFps = true)
         saveCurrentAppPreferences()
     }
 
     fun toggleLiveMonitorMetric(metricKey: String) {
         val cur = liveMonitor
         val updated = when (metricKey) {
-            "fps" -> cur.copy(showFps = !cur.showFps)
             "cpu" -> cur.copy(showCpu = !cur.showCpu)
             "gpu" -> cur.copy(showGpu = !cur.showGpu)
             "temp" -> cur.copy(showTemp = !cur.showTemp)
@@ -1252,14 +1251,9 @@ class ZXSidePanelStateHolder {
             "battery" -> cur.copy(showBattery = !cur.showBattery)
             "profile" -> cur.copy(showProfile = !cur.showProfile)
             else -> cur
-        }
-        // Keep at least one metric enabled
-        val anyEnabled = updated.showFps || updated.showCpu || updated.showGpu ||
-            updated.showTemp || updated.showPing || updated.showBattery || updated.showProfile
-        if (anyEnabled) {
-            liveMonitor = updated
-            saveCurrentAppPreferences()
-        }
+        }.copy(showFps = true)
+        liveMonitor = updated
+        saveCurrentAppPreferences()
     }
 
     fun updateLiveMonitorOpacity(opacityPct: Int, persist: Boolean = true) {
@@ -1277,7 +1271,11 @@ class ZXSidePanelStateHolder {
     }
 
     fun updateLiveMonitorTempSource(source: String) {
-        liveMonitor = liveMonitor.copy(tempSource = source)
+        liveMonitor = if (source == "off") {
+            liveMonitor.copy(showTemp = false, showFps = true)
+        } else {
+            liveMonitor.copy(tempSource = source, showTemp = true, showFps = true)
+        }
         saveCurrentAppPreferences()
     }
 

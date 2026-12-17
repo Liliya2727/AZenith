@@ -214,22 +214,6 @@ fun PerAppColorSchemeHeroIllustration(
             drawCircle(color = blue.copy(alpha = 0.85f), radius = r, center = Offset(cx + spread * 0.85f, cy + spread * 0.6f), style = Stroke(strokeW))
         }
 
-        if (activeCount > 0) {
-            Surface(
-                shape = CircleShape,
-                color = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = "$activeCount active",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-        }
     }
 }
 
@@ -279,22 +263,6 @@ fun PerAppCrosshairHeroIllustration(
             drawCircle(color = accent, radius = 3.dp.toPx(), center = c)
         }
 
-        if (activeCount > 0) {
-            Surface(
-                shape = CircleShape,
-                color = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = "$activeCount active",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-        }
     }
 }
 

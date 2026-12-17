@@ -66,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -228,6 +229,7 @@ fun SidepanelScreen(navController: NavController) {
                                     title = stringResource(R.string.sidepanel_edge_position),
                                     items = sideLabels,
                                     selectedIndex = sideKeys.indexOf(sidePanelSide).coerceAtLeast(0),
+                                    enabled = sidepanelOn,
                                     focusKey = "sidepanel.edge_position",
                                     onItemSelected = { idx ->
                                         val chosen = sideKeys.getOrElse(idx) { "left" }
@@ -240,6 +242,7 @@ fun SidepanelScreen(navController: NavController) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .alpha(if (sidepanelOn) 1f else 0.5f)
                                         .padding(horizontal = 16.dp, vertical = 12.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,10 +271,13 @@ fun SidepanelScreen(navController: NavController) {
                                             )
                                         },
                                         onSelect = { value ->
-                                            sidePanelLength = value
-                                            prefs.edit().putInt("gamespace_sidepanel_length", value).apply()
+                                            if (sidepanelOn) {
+                                                sidePanelLength = value
+                                                prefs.edit().putInt("gamespace_sidepanel_length", value).apply()
+                                            }
                                         },
-                                        focusKeyPrefix = "sidepanel.edge_length"
+                                        focusKeyPrefix = "sidepanel.edge_length",
+                                        enabled = sidepanelOn
                                     )
                                 }
                             }
@@ -292,6 +298,7 @@ fun SidepanelScreen(navController: NavController) {
                                 ExpressiveListItem(
                                     onClick = { navController.navigate("screenrecordscreen") },
                                     focusKey = "sidepanel.screenrecord",
+                                    enabled = sidepanelOn,
                                     leadingContent = {
                                         LeadingIcon(
                                             icon = Icons.Rounded.Videocam,
@@ -317,6 +324,7 @@ fun SidepanelScreen(navController: NavController) {
                             ExpressiveListItem(
                                 onClick = { navController.navigate("sidepanellivemonitor") },
                                 focusKey = "sidepanel.livemonitor",
+                                    enabled = sidepanelOn,
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.MonitorHeart,
@@ -338,6 +346,7 @@ fun SidepanelScreen(navController: NavController) {
                             ExpressiveListItem(
                                 onClick = { navController.navigate("sidepanelcolorapps") },
                                 focusKey = "sidepanel.colorapps",
+                                    enabled = sidepanelOn,
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.Palette,
@@ -361,6 +370,7 @@ fun SidepanelScreen(navController: NavController) {
                             ExpressiveListItem(
                                 onClick = { navController.navigate("sidepanelcrosshairapps") },
                                 focusKey = "sidepanel.crosshairapps",
+                                    enabled = sidepanelOn,
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.MyLocation,
@@ -384,6 +394,7 @@ fun SidepanelScreen(navController: NavController) {
                             ExpressiveListItem(
                                 onClick = { navController.navigate("sidepaneltouchmacros") },
                                 focusKey = "sidepanel.touchmacros",
+                                    enabled = sidepanelOn,
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.TouchApp,

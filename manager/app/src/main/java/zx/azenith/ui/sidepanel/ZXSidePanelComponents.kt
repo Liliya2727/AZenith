@@ -79,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -126,7 +127,8 @@ fun SidePanelFilledSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     step: Float = 1f,
-    variant: M3SliderVariant = M3SliderVariant.Primary
+    variant: M3SliderVariant = M3SliderVariant.Primary,
+    enabled: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -173,14 +175,17 @@ fun SidePanelFilledSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(36.dp)
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
-            .pointerInput(min, max, step) {
+            .pointerInput(min, max, step, enabled) {
+                if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
                     emitFromX(offset.x, size.width.toFloat())
                 }
             }
-            .pointerInput(min, max, step) {
+            .pointerInput(min, max, step, enabled) {
+                if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         emitFromX(offset.x, size.width.toFloat())
@@ -438,6 +443,7 @@ fun M3ToggleTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(12.dp),
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -475,9 +481,11 @@ fun M3ToggleTile(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                alpha = if (enabled) 1f else 0.45f
             }
             .clip(shape)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick

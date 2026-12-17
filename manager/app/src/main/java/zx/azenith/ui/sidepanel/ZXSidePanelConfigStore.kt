@@ -26,6 +26,7 @@ import com.topjohnwu.superuser.io.SuFileInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
+import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
 import zx.azenith.ui.viewmodel.ApplistViewmodel
 import java.io.File
@@ -319,7 +320,8 @@ object ZXSidePanelConfigStore {
     }
 
     fun resetGlobalLiveMonitorConfig(prefs: SharedPreferences): SidePanelLiveMonitorState {
-        val defaults = SidePanelLiveMonitorState()
+        val preserveEnabled = loadGlobalLiveMonitorState(prefs).enabled
+        val defaults = SidePanelLiveMonitorState(enabled = preserveEnabled)
         val editor = prefs.edit()
         prefs.all.keys
             .filter { it.startsWith("gs_app_") && it.contains("_lm_") }
@@ -381,11 +383,7 @@ object ZXSidePanelConfigStore {
     ): EnabledPerAppColorScheme {
         val cfg = loadPerAppColorSchemeConfig(prefs, pkg)
         val filterLabel = filterLabelFor(cfg.visualFilter)
-        val summary = if (cfg.isModified) {
-            "$filterLabel • RGB ${cfg.rgbRed}/${cfg.rgbGreen}/${cfg.rgbBlue} • Sat ${cfg.saturation}%"
-        } else {
-            "Default"
-        }
+        val summary = filterLabel
         return EnabledPerAppColorScheme(
             packageName = pkg,
             appLabel = resolveAppLabel(context, pkg),

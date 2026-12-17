@@ -68,14 +68,13 @@ fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiv
         else -> defaultVal
     }
 
-    val showFps = getBool("lm_fps", true)
+    val showFps = true
     val showCpu = getBool("lm_cpu", false)
     val showGpu = getBool("lm_gpu", false)
     val showTemp = getBool("lm_temp", true)
     val showPing = getBool("lm_ping", false)
     val showBattery = getBool("lm_battery", false)
     val showProfile = getBool("lm_profile", false)
-    val anyMetricEnabled = showFps || showCpu || showGpu || showTemp || showPing || showBattery || showProfile
     val enabled = if (prefs.contains(GLOBAL_LM_ENABLED_KEY)) {
         prefs.getBoolean(GLOBAL_LM_ENABLED_KEY, false)
     } else {
@@ -85,7 +84,7 @@ fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiv
     return SidePanelLiveMonitorState(
         enabled = enabled,
         layoutStyle = getStr("lm_style", "line"),
-        showFps = if (anyMetricEnabled) showFps else true,
+        showFps = true,
         showCpu = showCpu,
         showGpu = showGpu,
         showTemp = showTemp,
@@ -106,7 +105,7 @@ fun saveLiveMonitorState(
     editor.putBoolean(GLOBAL_LM_ENABLED_KEY, state.enabled)
     editor.putBoolean("${prefix}lm_enabled", state.enabled)
     editor.putString("${prefix}lm_style", state.layoutStyle)
-    editor.putBoolean("${prefix}lm_fps", state.showFps)
+    editor.putBoolean("${prefix}lm_fps", true)
     editor.putBoolean("${prefix}lm_cpu", state.showCpu)
     editor.putBoolean("${prefix}lm_gpu", state.showGpu)
     editor.putBoolean("${prefix}lm_temp", state.showTemp)
