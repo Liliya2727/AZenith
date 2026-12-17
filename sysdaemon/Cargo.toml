@@ -7,6 +7,7 @@ description = "AZenith System Monitors"
 [dependencies]
 archconfig = { path = "../archconfig" }
 libc = "0.2"
+aztracefs = "0.1"
 signal-hook = "0.3"
 rsbinder = { version = "0.14", features = ["android_10_plus"] }
 serde_json = "1.0"

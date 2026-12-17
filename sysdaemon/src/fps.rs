@@ -1839,32 +1839,26 @@ mod binder {
     }
 }
 
-/// Tracefs side of the binder-tracepoint source: no aya, no BPF program. A
-/// dedicated tracefs instance (`azenithTracefs`) keeps the event filter and
-/// `trace_pipe` isolated from atrace/perfetto. Sender tgid filtering happens in
-/// userspace because tracefs only exposes the sending thread id
-/// (`common_pid`); the kernel filter already narrows the stream to one-way
-/// code-8 transactions addressed to SurfaceFlinger.
+/// Tracefs side of the binder-tracepoint source: no aya, no BPF program. The
+/// `aztracefs` crate owns a dedicated tracefs instance (`azenithTracefs`) so
+/// the event filter and `trace_pipe` stay isolated from atrace/perfetto. Sender
+/// tgid filtering happens in userspace because tracefs only exposes the
+/// sending thread id (`common_pid`); the kernel filter already narrows the
+/// stream to one-way code-8 transactions addressed to SurfaceFlinger.
 mod tracefs {
     use std::collections::HashMap;
-    use std::fs::{self, File, OpenOptions};
-    use std::io::{self, Read};
-    use std::os::fd::{AsRawFd, FromRawFd};
-    use std::os::unix::ffi::OsStrExt;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
-    use std::sync::Arc;
-    use std::thread::{self, JoinHandle};
+    use std::fs;
+
+    use aztracefs::{parse_line, Event, Instance, PipeReader};
 
     use super::{BinderSource, FRAME_TRANSACTION_CODE};
 
     const INSTANCE: &str = "azenithTracefs";
-    const EVENT: &str = "events/binder/binder_transaction";
+    const EVENT: &str = "binder/binder_transaction";
     /// Kernel ring entries kept per CPU for this instance (KB).
-    const BUFFER_KB: &str = "64";
-    /// Max time the reader thread blocks in poll before re-checking stop (ms).
-    const POLL_MS: i32 = 200;
+    const BUFFER_KB: u32 = 64;
+    /// Upper bound of pipe reads per drain so a busy stream cannot stall the loop.
+    const MAX_READS_PER_DRAIN: usize = 256;
 
     /// One parsed `binder_transaction` trace line. `tid` is the submitting
     /// thread (tracefs `common_pid`); the caller maps it to a tgid.
@@ -1877,218 +1871,57 @@ mod tracefs {
         pub flags: u32,
     }
 
-    fn parse_num(tok: &str) -> Option<u32> {
-        let tok = tok.trim();
-        if let Some(hex) = tok.strip_prefix("0x").or_else(|| tok.strip_prefix("0X")) {
-            u32::from_str_radix(hex, 16).ok()
-        } else {
-            tok.parse::<u32>().ok()
-        }
-    }
-
-    /// `12345.678890` (seconds.fraction from the trace timestamp) -> ns.
-    fn parse_ts_ns(tok: &str) -> Option<u64> {
-        let (sec, frac) = tok.split_once('.').unwrap_or((tok, ""));
-        let sec: u64 = sec.parse().ok()?;
-        let mut frac_ns: u64 = 0;
-        let mut digits = 0u32;
-        for b in frac.bytes().take(9) {
-            if !b.is_ascii_digit() {
-                return None;
-            }
-            frac_ns = frac_ns * 10 + u64::from(b - b'0');
-            digits += 1;
-        }
-        while digits < 9 {
-            frac_ns *= 10;
-            digits += 1;
-        }
-        sec.checked_mul(1_000_000_000)?.checked_add(frac_ns)
-    }
-
     /// Parse one `trace_pipe` line of the binder_transaction tracepoint.
-    /// Fields are read as `key=value` so no kernel struct offset is hardcoded;
-    /// current kernels print the receiver as `dest_proc`, older ones as
+    /// Current kernels print the receiver as `dest_proc`, older ones as
     /// `to_proc` — both are accepted.
     pub(super) fn parse_trace_line(line: &str) -> Option<TraceRecord> {
-        let (head, body) = line.split_once(": binder_transaction:")?;
-        // head: "<comm>-<tid> [<cpu>] <flags> <seconds.frac>"
-        let open = head.find(" [")?;
-        let comm_pid = head[..open].trim();
-        let (_, mut rest) = head[open + 2..].split_once(']')?;
-        rest = rest.trim();
-        let mut toks = rest.split_whitespace();
-        let first = toks.next()?;
-        let ts_tok = toks.next().unwrap_or(first).trim_end_matches(':');
-        let ktime_ns = parse_ts_ns(ts_tok)?;
-        let (_, tid_str) = comm_pid.rsplit_once('-')?;
-        let tid: u32 = tid_str.trim().parse().ok()?;
-
-        let mut to_proc = None;
-        let mut code = None;
-        let mut flags = None;
-        for tok in body.split_whitespace() {
-            let Some((key, value)) = tok.split_once('=') else {
-                continue;
-            };
-            match key {
-                "to_proc" | "dest_proc" => to_proc = parse_num(value),
-                "code" => code = parse_num(value),
-                "flags" => flags = parse_num(value),
-                _ => {}
-            }
+        let t = parse_line(line)?;
+        if t.event != "binder_transaction" {
+            return None;
         }
+        let num = |key: &str| t.num(key).and_then(|v| u32::try_from(v).ok());
         Some(TraceRecord {
-            ktime_ns,
-            tid,
-            to_proc: to_proc?,
-            code: code?,
-            flags: flags?,
+            ktime_ns: t.ts_ns,
+            tid: t.tid,
+            to_proc: num("to_proc").or_else(|| num("dest_proc"))?,
+            code: num("code")?,
+            flags: num("flags")?,
         })
     }
 
-    fn tracefs_root() -> Option<PathBuf> {
-        ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|p| p.join("instances").is_dir() || p.join("trace_pipe").exists())
-    }
-
-    fn write_text(path: &Path, text: &str) -> Result<(), String> {
-        fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
-    }
-
-    fn open_trace_pipe(path: &Path) -> Result<File, String> {
-        let c = std::ffi::CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| "invalid trace_pipe path".to_string())?;
-        // SAFETY: `c` is a valid NUL-terminated path; the returned fd is
-        // checked before being wrapped.
-        let fd = unsafe {
-            libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        };
-        if fd < 0 {
-            return Err(format!(
-                "cannot open {}: {}",
-                path.display(),
-                io::Error::last_os_error()
-            ));
-        }
-        // SAFETY: `fd` is a fresh, valid descriptor owned by this File.
-        Ok(unsafe { File::from_raw_fd(fd) })
-    }
-
-    fn reader_loop(mut file: File, stop: Arc<AtomicBool>, tx: SyncSender<String>) {
-        let fd = file.as_raw_fd();
-        let mut pending: Vec<u8> = Vec::new();
-        let mut buf = [0u8; 4096];
-        while !stop.load(Ordering::Acquire) {
-            let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-            // SAFETY: one valid pollfd; timeout is bounded so stop is checked.
-            let rc = unsafe { libc::poll(&mut pfd, 1, POLL_MS) };
-            if rc < 0 {
-                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                break;
-            }
-            if rc == 0 {
-                continue;
-            }
-            if pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-                break;
-            }
-            if pfd.revents & libc::POLLIN == 0 {
-                continue;
-            }
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    pending.extend_from_slice(&buf[..n]);
-                    while let Some(pos) = pending.iter().position(|&b| b == b'\n') {
-                        let line: Vec<u8> = pending.drain(..=pos).collect();
-                        let text = String::from_utf8_lossy(&line).trim_end().to_string();
-                        if text.is_empty() {
-                            continue;
-                        }
-                        if tx.send(text).is_err() {
-                            return;
-                        }
-                    }
-                    if pending.len() > 64 * 1024 {
-                        pending.clear();
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => break,
-            }
-        }
-    }
-
+    // Field order matters: the event and pipe drop before the instance, which
+    // disables its events and removes the tracefs directory.
     pub(super) struct TracefsProbe {
-        instance: PathBuf,
-        event: PathBuf,
+        event: Event,
+        pipe: PipeReader,
+        _instance: Instance,
         filter_sf: Option<i32>,
         tid_map: HashMap<u32, i32>,
-        lines: Receiver<String>,
-        stop: Arc<AtomicBool>,
-        reader: Option<JoinHandle<()>>,
+        lines: Vec<String>,
         logged_raw: bool,
     }
 
     impl TracefsProbe {
         pub(super) fn new() -> Result<Self, String> {
-            let root = tracefs_root().ok_or_else(|| "tracefs is not mounted".to_string())?;
-            let instances = root.join("instances");
-            if !instances.is_dir() {
-                return Err(format!(
-                    "{} is missing (tracefs instances unavailable)",
-                    instances.display()
-                ));
-            }
-            let instance = instances.join(INSTANCE);
-            if instance.exists() {
-                // Leftover from a crash: make sure the event is off before reuse.
-                let _ = fs::write(instance.join(EVENT).join("enable"), "0");
-                let _ = fs::remove_dir(&instance);
-            }
-            if !instance.exists() {
-                fs::create_dir(&instance).map_err(|e| {
-                    format!("cannot create instance {}: {e}", instance.display())
-                })?;
-            }
-            let event = instance.join(EVENT);
-            let format = fs::read_to_string(event.join("format"))
+            let instance = Instance::create(INSTANCE).map_err(|e| e.to_string())?;
+            let event = instance
+                .event(EVENT)
                 .map_err(|e| format!("binder_transaction tracepoint unavailable: {e}"))?;
-            for field in ["to_proc", "code", "flags"] {
-                if !format.contains(&format!(" {field};")) {
-                    return Err(format!("binder_transaction format lacks field {field}"));
-                }
-            }
-            write_text(&event.join("enable"), "0")?;
-            let _ = write_text(&instance.join("buffer_size_kb"), BUFFER_KB);
+            event
+                .require_fields(&["to_proc", "code", "flags"])
+                .map_err(|e| format!("binder_transaction format: {e}"))?;
+            event.disable().map_err(|e| e.to_string())?;
+            let _ = instance.set_buffer_kb(BUFFER_KB);
             // Best-effort clear of any records left in the instance ring.
-            let _ = OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(instance.join("trace"));
-
-            let file = open_trace_pipe(&instance.join("trace_pipe"))?;
-            let (tx, lines) = sync_channel::<String>(2048);
-            let stop = Arc::new(AtomicBool::new(false));
-            let stop_reader = Arc::clone(&stop);
-            let reader = thread::Builder::new()
-                .name("fps-tracefs".to_string())
-                .spawn(move || reader_loop(file, stop_reader, tx))
-                .map_err(|e| format!("cannot spawn tracefs reader: {e}"))?;
+            instance.clear();
+            let pipe = instance.open_pipe().map_err(|e| e.to_string())?;
             Ok(Self {
-                instance,
                 event,
+                pipe,
+                _instance: instance,
                 filter_sf: None,
                 tid_map: HashMap::new(),
-                lines,
-                stop,
-                reader: Some(reader),
+                lines: Vec::new(),
                 logged_raw: false,
             })
         }
@@ -2122,8 +1955,15 @@ mod tracefs {
             Some(tgid)
         }
 
-        fn flush(&self) {
-            while self.lines.try_recv().is_ok() {}
+        /// Drop everything already queued in the pipe.
+        fn flush(&mut self) {
+            for _ in 0..MAX_READS_PER_DRAIN {
+                match self.pipe.read_lines(0, &mut self.lines) {
+                    Ok(n) if n > 0 => self.lines.clear(),
+                    _ => break,
+                }
+            }
+            self.lines.clear();
         }
     }
 
@@ -2131,19 +1971,18 @@ mod tracefs {
         fn sync(&mut self, pids: &[i32], sf_pid: Option<i32>) -> Result<(), String> {
             if sf_pid != self.filter_sf {
                 // Changing the tracepoint filter requires the event disabled.
-                let _ = fs::write(self.event.join("enable"), "0");
+                let _ = self.event.disable();
                 if let Some(pid) = sf_pid {
                     let strict = format!(
-                        "to_proc == {pid} && code == {FRAME_TRANSACTION_CODE} && (flags & 1)\n"
+                        "to_proc == {pid} && code == {FRAME_TRANSACTION_CODE} && (flags & 1)"
                     );
-                    if write_text(&self.event.join("filter"), &strict).is_err() {
-                        // Some filter parsers reject the bitwise term; the
-                        // userspace drain re-checks the one-way flag anyway.
-                        let loose =
-                            format!("to_proc == {pid} && code == {FRAME_TRANSACTION_CODE}\n");
-                        write_text(&self.event.join("filter"), &loose)?;
-                    }
-                    write_text(&self.event.join("enable"), "1")?;
+                    // Some filter parsers reject the bitwise term; the
+                    // userspace drain re-checks the one-way flag anyway.
+                    let loose = format!("to_proc == {pid} && code == {FRAME_TRANSACTION_CODE}");
+                    self.event
+                        .set_filter_any(&[&strict, &loose])
+                        .map_err(|e| e.to_string())?;
+                    self.event.enable().map_err(|e| e.to_string())?;
                 }
                 self.filter_sf = sf_pid;
                 // Drop records queued for the previous filter/target set.
@@ -2154,34 +1993,26 @@ mod tracefs {
         }
 
         fn drain(&mut self, on_frame: &mut dyn FnMut(u64, u32, u32, u32, u32)) {
-            loop {
-                match self.lines.try_recv() {
-                    Ok(line) => {
-                        if !self.logged_raw {
-                            self.logged_raw = true;
-                            crate::log::debug!("tracefs binder raw first line: {line}");
-                        }
-                        let Some(rec) = parse_trace_line(&line) else { continue };
-                        if rec.flags & 0x1 == 0 {
-                            continue;
-                        }
-                        let Some(tgid) = self.tgid_of(rec.tid) else { continue };
-                        on_frame(rec.ktime_ns, tgid as u32, rec.to_proc, rec.code, rec.flags);
+            let mut lines = std::mem::take(&mut self.lines);
+            for _ in 0..MAX_READS_PER_DRAIN {
+                match self.pipe.read_lines(0, &mut lines) {
+                    Ok(n) if n > 0 => {}
+                    _ => break,
+                }
+                for line in lines.drain(..) {
+                    if !self.logged_raw {
+                        self.logged_raw = true;
+                        crate::log::debug!("tracefs binder raw first line: {line}");
                     }
-                    Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+                    let Some(rec) = parse_trace_line(&line) else { continue };
+                    if rec.flags & 0x1 == 0 {
+                        continue;
+                    }
+                    let Some(tgid) = self.tgid_of(rec.tid) else { continue };
+                    on_frame(rec.ktime_ns, tgid as u32, rec.to_proc, rec.code, rec.flags);
                 }
             }
-        }
-    }
-
-    impl Drop for TracefsProbe {
-        fn drop(&mut self) {
-            self.stop.store(true, Ordering::Release);
-            if let Some(reader) = self.reader.take() {
-                let _ = reader.join();
-            }
-            let _ = fs::write(self.event.join("enable"), "0");
-            let _ = fs::remove_dir(&self.instance);
+            self.lines = lines;
         }
     }
 }

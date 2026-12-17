@@ -104,10 +104,20 @@ version = "1.0.0"
 dependencies = [
  "archconfig",
  "aya",
+ "aztracefs",
  "libc",
  "rsbinder",
  "serde_json",
  "signal-hook",
+]
+
+[[package]]
+name = "aztracefs"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9efb79781ad64c0b8992c21b62314833bbafd0d45b38cfcb47c6c9e0071a924f"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
