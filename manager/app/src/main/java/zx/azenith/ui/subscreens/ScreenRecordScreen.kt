@@ -63,6 +63,7 @@ import zx.azenith.ui.component.ScaffoldContentColor
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.navigation.safePopBackStack
+import zx.azenith.ui.sidepanel.loadScreenRecAudioMode
 
 @Composable
 fun ScreenRecordScreen(navController: NavController) {
@@ -76,7 +77,7 @@ fun ScreenRecordScreen(navController: NavController) {
     var recResolution by remember { mutableStateOf(prefs.getString("gs_rec_resolution", "720p") ?: "720p") }
     var recFps by remember { mutableIntStateOf(prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)) }
     var recBitrate by remember { mutableIntStateOf(prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)) }
-    var recAudio by remember { mutableStateOf(prefs.getBoolean("gs_rec_audio", true)) }
+    var recAudioMode by remember { mutableStateOf(loadScreenRecAudioMode(prefs)) }
     var recFloatingIndicator by remember { mutableStateOf(prefs.getBoolean("gs_rec_floating_indicator", true)) }
 
     DisposableEffect(prefs) {
@@ -85,7 +86,7 @@ fun ScreenRecordScreen(navController: NavController) {
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
-                "gs_rec_audio" -> recAudio = sp.getBoolean("gs_rec_audio", true)
+                "gs_rec_audio", "gs_rec_audio_mode" -> recAudioMode = loadScreenRecAudioMode(sp)
                 "gs_rec_floating_indicator" -> recFloatingIndicator = sp.getBoolean("gs_rec_floating_indicator", true)
             }
         }
@@ -108,6 +109,8 @@ fun ScreenRecordScreen(navController: NavController) {
     val fpsLabels = remember { listOf("30 FPS", "60 FPS", "90 FPS", "120 FPS") }
     val bitrateValues = remember { listOf(4, 6, 8, 12, 16, 20) }
     val bitrateLabels = remember { listOf("4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "16 Mbps", "20 Mbps") }
+    val audioKeys = remember { listOf("none", "internal", "mic", "both") }
+    val audioLabels = remember { listOf("Off", "Internal audio", "Microphone", "Internal + Mic") }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -191,15 +194,19 @@ fun ScreenRecordScreen(navController: NavController) {
                         title = "Audio",
                         content = listOf(
                             {
-                                ExpressiveSwitchItem(
+                                ExpressiveDropdownItem(
                                     icon = Icons.Rounded.GraphicEq,
-                                    title = "Internal audio",
-                                    summary = "Capture game sound while speaker stays active",
-                                    checked = recAudio,
+                                    title = "Audio source",
+                                    items = audioLabels,
+                                    selectedIndex = audioKeys.indexOf(recAudioMode).coerceAtLeast(0),
                                     focusKey = "screenrec.audio",
-                                    onCheckedChange = { enabled ->
-                                        recAudio = enabled
-                                        prefs.edit().putBoolean("gs_rec_audio", enabled).apply()
+                                    onItemSelected = { idx ->
+                                        val chosen = audioKeys.getOrElse(idx) { "internal" }
+                                        recAudioMode = chosen
+                                        prefs.edit()
+                                            .putString("gs_rec_audio_mode", chosen)
+                                            .putBoolean("gs_rec_audio", chosen != "none")
+                                            .apply()
                                     }
                                 )
                             }
