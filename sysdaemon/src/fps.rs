@@ -24,6 +24,8 @@
 //   binder          eBPF classic tracepoint on binder_transaction, filtered in-kernel to the
 //                   focused app's one-way frame notifications to SurfaceFlinger. Nothing is
 //                   patched in the app's memory. Needs a kernel with tracepoints and root.
+//                   Falls back to a tracefs tracepoint reader (no aya/BPF program, works on
+//                   32-bit daemons too) when the eBPF backend is unavailable.
 //   uprobe          eBPF uprobe on libgui's Surface::queueBuffer family, attached to the focused
 //                   app's processes and counted in userspace. Per-process and independent of
 //                   SurfaceFlinger bookkeeping, but needs a kernel with BPF uprobes, a writable
@@ -40,16 +42,21 @@
 //
 // <cfg>/debug/explicit_fps_mthd pins the source:
 //
-//   missing / empty          automatic: try binder, then uprobe, then
-//                            surfaceflinger, then windowmanager (last resort,
-//                            rate only), cycling back to binder and staying on
-//                            the last one that published. The uprobe step is
-//                            skipped entirely for noUprobe-ruled packages.
+//   missing / empty          automatic, staying on the last source that
+//                            published:
+//                            64-bit  binder (BPF) -> tracefs -> uprobe ->
+//                                    surfaceflinger -> windowmanager
+//                            32-bit  tracefs -> surfaceflinger ->
+//                                    windowmanager
+//                            The uprobe step is skipped entirely for
+//                            noUprobe-ruled packages.
 //   use_windmanager          windowmanager only, even when it keeps failing
-//   use_uprobe | use_ebpf    uprobe only, even when it keeps failing (still
+//   use_uprobe               uprobe only, even when it keeps failing (still
 //                            subject to noUprobe rules)
-//   use_binder | use_tracepoint
-//                            binder tracepoint only, even when it keeps failing
+//   use_binder               binder tracepoint (BPF first on 64-bit, tracefs
+//                            fallback) only, even when it keeps failing
+//   use_tracefs              binder tracepoint through tracefs only, even when
+//                            it keeps failing
 //   use_sf                   surfaceflinger only, even when it keeps failing
 //
 // The flag is re-read while a source runs, so changing it takes effect without restarting the
@@ -70,9 +77,7 @@
 // and current_fps is not deleted but holds the single line NO_ACTIVE_GAME, so the manager can
 // tell "no game" from "daemon dead / file missing". The first real reading replaces it.
 
-use std::collections::BTreeMap;
-#[cfg(any(target_pointer_width = "64", test))]
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -134,6 +139,15 @@ const CLIENT_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 /// Poll cadence for the child process. Cut short when the gate closes.
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+/// Pause between eBPF ring / tracefs pipe drains.
+const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// Re-read the focused app at most this often (uprobe/binder sources).
+const FOCUS_INTERVAL: Duration = Duration::from_secs(1);
+/// Rescan the focused package's processes at most this often, so render processes that
+/// spawn after the activity are picked up.
+const TARGET_REFRESH: Duration = Duration::from_secs(5);
+/// Upper bound on the processes of one app we attach to.
+const MAX_PIDS: usize = 8;
 /// Re-read the pin at most this often while a source is running.
 const FLAG_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 /// Publish interval of the polling sources. Kept below archdaemon's 1 s sample cadence: a 1.0 s
@@ -165,6 +179,8 @@ enum Method {
     Uprobe,
     SurfaceFlinger,
     Binder,
+    /// Binder tracepoint forced through the tracefs backend (pin-only).
+    Tracefs,
 }
 
 impl Method {
@@ -174,31 +190,32 @@ impl Method {
             Method::Uprobe => "uprobe",
             Method::SurfaceFlinger => "surfaceflinger",
             Method::Binder => "binder",
+            Method::Tracefs => "tracefs",
         }
     }
 
-    /// First source tried in automatic mode, in order of preference:
-    /// binder -> uprobe -> surfaceflinger -> windowmanager. Binder attaches
-    /// nothing to the game process; uprobe (the precise per-surface source)
-    /// still runs for packages without a noUprobe rule (see supervise).
+    /// First source tried in automatic mode. 64-bit builds start at the eBPF
+    /// binder tracepoint; 32-bit builds have no aya and start at tracefs.
     fn first_auto() -> Self {
         if UPROBE_SUPPORTED {
             Method::Binder
         } else {
-            Method::SurfaceFlinger
+            Method::Tracefs
         }
     }
 
-    /// Next source in the automatic chain (eBPF sources skipped on 32-bit
-    /// builds where aya is unavailable).
+    /// Next source in the automatic chain:
+    /// 64-bit  Binder -> Tracefs -> Uprobe -> SurfaceFlinger -> WindowManager
+    /// 32-bit  Tracefs -> SurfaceFlinger -> WindowManager
     fn next_auto(self) -> Self {
         match self {
-            Method::Binder if UPROBE_SUPPORTED => Method::Uprobe,
-            Method::Binder => Method::SurfaceFlinger,
+            Method::Binder => Method::Tracefs,
+            Method::Tracefs if UPROBE_SUPPORTED => Method::Uprobe,
+            Method::Tracefs => Method::SurfaceFlinger,
             Method::Uprobe => Method::SurfaceFlinger,
             Method::SurfaceFlinger => Method::WindowManager,
             Method::WindowManager if UPROBE_SUPPORTED => Method::Binder,
-            Method::WindowManager => Method::SurfaceFlinger,
+            Method::WindowManager => Method::Tracefs,
         }
     }
 }
@@ -715,7 +732,6 @@ impl SfHistDiffer {
 /// active stream: `on_event` counts every event per key, but intervals
 /// and the fps window count only active-stream events. The first event
 /// of any (re)selected stream yields no interval (reset, never bridge).
-#[cfg(any(target_pointer_width = "64", test))]
 struct StreamTracker {
     counts: HashMap<u64, u64>,
     active: Option<u64>,
@@ -726,7 +742,6 @@ struct StreamTracker {
     min_gap_ns: u64,
 }
 
-#[cfg(any(target_pointer_width = "64", test))]
 impl StreamTracker {
     fn new() -> Self {
         StreamTracker {
@@ -899,6 +914,13 @@ fn supervise() {
             Method::Uprobe => run_uprobe(forced, &frametime),
             Method::SurfaceFlinger => run_surfaceflinger(forced, &frametime),
             Method::Binder => run_binder(forced, &frametime),
+            Method::Tracefs => match run_binder_tracefs(forced, &frametime) {
+                Ok(healthy) => healthy,
+                Err(e) => {
+                    warn!("{e}");
+                    false
+                }
+            },
         };
 
         // The gate closed: not a source failure, so no fallback and no retry delay. The source
@@ -944,19 +966,19 @@ fn supervise() {
 /// Source pinned by `<cfg>/debug/explicit_fps_mthd`, or `None` for automatic mode.
 fn explicit_method() -> Option<Method> {
     let raw = fs::read_to_string(METHOD_FLAG).ok()?;
+    parse_method_flag(&raw)
+}
+
+/// Parse the pin flag value; anything not listed (including unknown values and
+/// removed aliases) means automatic mode.
+fn parse_method_flag(raw: &str) -> Option<Method> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "" => None,
         "use_sf" => Some(Method::SurfaceFlinger),
-        "use_binder" | "use_tracepoint" => {
-            if UPROBE_SUPPORTED {
-                Some(Method::Binder)
-            } else {
-                warn!("fps method=binder is unavailable on 32-bit builds");
-                None
-            }
-        }
+        "use_binder" => Some(Method::Binder),
+        "use_tracefs" => Some(Method::Tracefs),
         "use_windmanager" => Some(Method::WindowManager),
-        "use_uprobe" | "use_ebpf" => {
+        "use_uprobe" => {
             if UPROBE_SUPPORTED {
                 Some(Method::Uprobe)
             } else {
@@ -1339,14 +1361,14 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
             }
         }
 
-        if last_focus.elapsed() >= uprobe::FOCUS_INTERVAL {
+        if last_focus.elapsed() >= FOCUS_INTERVAL {
             last_focus = Instant::now();
-            let now_focused = uprobe::focused_app();
+            let now_focused = focused_app();
             let changed = now_focused != focused;
 
             // Games often render in a ":<suffix>" process, so the pid of the activity is not
             // enough: rescan the package's processes and follow every one of them.
-            if changed || last_scan.elapsed() >= uprobe::TARGET_REFRESH {
+            if changed || last_scan.elapsed() >= TARGET_REFRESH {
                 last_scan = Instant::now();
                 focused = now_focused;
                 // Defense in depth: focus can move to a ruled package while
@@ -1361,7 +1383,7 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
                 }
                 let scan_t = Instant::now();
                 let pids = match &focused {
-                    Some((package, uid, pid)) => uprobe::target_pids(package, *uid, *pid),
+                    Some((package, uid, pid)) => target_pids(package, *uid, *pid),
                     None => Vec::new(),
                 };
                 scan_ms = scan_t.elapsed().as_millis();
@@ -1455,7 +1477,7 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
             return false;
         }
 
-        thread::sleep(uprobe::POLL_INTERVAL);
+        thread::sleep(DRAIN_POLL_INTERVAL);
     }
 }
 
@@ -1465,22 +1487,78 @@ fn run_uprobe(_forced: Option<Method>, _frametime: &FrameTime) -> bool {
     false
 }
 
-/// Count frames from per-frame binder transactions to SurfaceFlinger
-/// via a classic tracepoint. Nothing is patched in any userspace process; the
-/// kernel filters by sender tgid (focused package's pids) and SurfaceFlinger
-/// as receiver. Returns `false` when the tracepoint cannot be used or the
-/// attach never produces a frame, so automatic mode can fall back.
-#[cfg(target_pointer_width = "64")]
+/// Event source for the binder fps method: BPF ring buffer or tracefs pipe.
+trait BinderSource {
+    fn sync(&mut self, pids: &[i32], sf_pid: Option<i32>) -> Result<(), String>;
+    /// Drain queued records; callback gets `(ktime_ns, sender_tgid, to_proc, code, flags)`.
+    fn drain(&mut self, on_frame: &mut dyn FnMut(u64, u32, u32, u32, u32));
+}
+
+/// Count frames from per-frame binder transactions to SurfaceFlinger.
+/// 64-bit builds try the eBPF classic tracepoint backend first; when pinned
+/// (`use_binder`) they fall back to tracefs on failure, while automatic mode
+/// lets the supervisor move on to its own tracefs step. 32-bit builds use
+/// tracefs directly. Nothing is patched in any userspace process. Returns
+/// `false` when the source could not run or produced no frame, so automatic
+/// mode can fall back.
 fn run_binder(forced: Option<Method>, frametime: &FrameTime) -> bool {
-    let mut probe = match binder::BinderProbe::new() {
-        Ok(probe) => probe,
+    #[cfg(target_pointer_width = "64")]
+    match run_binder_bpf(forced, frametime) {
+        Ok(healthy) => return healthy,
+        Err(e) if forced.is_some() => {
+            warn!("{e}; falling back to tracefs binder backend");
+        }
         Err(e) => {
-            warn!("binder fps source unavailable: {e}");
+            // Automatic mode has a dedicated tracefs step right after this one.
+            warn!("{e}");
             return false;
         }
-    };
+    }
+    match run_binder_tracefs(forced, frametime) {
+        Ok(healthy) => healthy,
+        Err(e) => {
+            warn!("{e}");
+            false
+        }
+    }
+}
 
-    info!("fps source starting method=binder out={FPS_FILE}");
+/// eBPF backend (64-bit only): classic tracepoint attached through aya.
+#[cfg(target_pointer_width = "64")]
+fn run_binder_bpf(forced: Option<Method>, frametime: &FrameTime) -> Result<bool, String> {
+    let mut probe =
+        binder::BinderProbe::new().map_err(|e| format!("binder bpf source unavailable: {e}"))?;
+    // Preflight the attach before announcing a source, so an EPERM from
+    // perf_event_open hands over to tracefs without an empty gen bump.
+    if let Some(sf) = surfaceflinger_pid() {
+        probe
+            .sync(&[], Some(sf))
+            .map_err(|e| format!("binder bpf attach failed: {e}"))?;
+    }
+    run_binder_loop(&mut probe, "bpf", forced, frametime)
+}
+
+/// Tracefs backend (all pointer widths): classic tracepoint filtered in-kernel
+/// through a per-run tracefs instance, no BPF program loaded.
+fn run_binder_tracefs(forced: Option<Method>, frametime: &FrameTime) -> Result<bool, String> {
+    let mut probe = tracefs::TracefsProbe::new()
+        .map_err(|e| format!("binder tracefs source unavailable: {e}"))?;
+    if let Some(sf) = surfaceflinger_pid() {
+        probe
+            .sync(&[], Some(sf))
+            .map_err(|e| format!("binder tracefs attach failed: {e}"))?;
+    }
+    run_binder_loop(&mut probe, "tracefs", forced, frametime)
+}
+
+/// Shared supervisor loop for both binder backends.
+fn run_binder_loop(
+    src: &mut dyn BinderSource,
+    backend: &str,
+    forced: Option<Method>,
+    frametime: &FrameTime,
+) -> Result<bool, String> {
+    info!("fps source starting method=binder backend={backend} out={FPS_FILE}");
     let _ = fs::create_dir_all(FPS_DIR);
     frametime.begin_source("binder", "binder_start");
 
@@ -1499,20 +1577,20 @@ fn run_binder(forced: Option<Method>, frametime: &FrameTime) -> bool {
     loop {
         if !active() {
             info!("gate closed, stopping the fps source");
-            return true;
+            return Ok(true);
         }
 
         if last_flag_check.elapsed() >= FLAG_CHECK_INTERVAL {
             last_flag_check = Instant::now();
             if explicit_method() != forced {
                 info!("fps method flag changed, restarting the fps source");
-                return true;
+                return Ok(true);
             }
         }
 
-        if last_focus.elapsed() >= uprobe::FOCUS_INTERVAL {
+        if last_focus.elapsed() >= FOCUS_INTERVAL {
             last_focus = Instant::now();
-            let now_focused = uprobe::focused_app();
+            let now_focused = focused_app();
             // Hold the current target while transient focus leaves the game
             // (quick-settings shade / launcher): gameinfo still names the
             // game, and retargeting would count the shade's own animation.
@@ -1522,12 +1600,12 @@ fn run_binder(forced: Option<Method>, frametime: &FrameTime) -> bool {
             };
             let changed = now_focused != focused;
 
-            if changed || last_scan.elapsed() >= uprobe::TARGET_REFRESH {
+            if changed || last_scan.elapsed() >= TARGET_REFRESH {
                 last_scan = Instant::now();
                 focused = now_focused;
-                let now_sf = binder::surfaceflinger_pid();
+                let now_sf = surfaceflinger_pid();
                 let pids = match &focused {
-                    Some((package, uid, pid)) => uprobe::target_pids(package, *uid, *pid),
+                    Some((package, uid, pid)) => target_pids(package, *uid, *pid),
                     None => Vec::new(),
                 };
 
@@ -1542,20 +1620,20 @@ fn run_binder(forced: Option<Method>, frametime: &FrameTime) -> bool {
                     } else {
                         Some(Instant::now())
                     };
-                    if let Err(e) = probe.sync(&targets, sf_pid) {
-                        warn!("binder fps sync failed: {e}");
-                        return false;
-                    }
+                    src.sync(&targets, sf_pid)
+                        .map_err(|e| format!("binder {backend} sync failed: {e}"))?;
                     if sf_pid.is_some() && !targets.is_empty() {
-                        info!("binder fps targets={targets:?} surfaceflinger_pid={sf_pid:?}");
+                        info!(
+                            "binder fps backend={backend} targets={targets:?} surfaceflinger_pid={sf_pid:?}"
+                        );
                     }
                 }
             }
         }
 
         let mut seen = false;
-        probe.drain(|ktime, sender, _to_proc, code, _flags| {
-            if targets.contains(&(sender as i32)) && code == binder::FRAME_TRANSACTION_CODE {
+        src.drain(&mut |ktime, sender, _to_proc, code, _flags| {
+            if targets.contains(&(sender as i32)) && code == FRAME_TRANSACTION_CODE {
                 seen = true;
                 if let Some(us) = tracked.on_event(ktime, u64::from(sender)) {
                     frametime.add_interval_us(us);
@@ -1567,7 +1645,7 @@ fn run_binder(forced: Option<Method>, frametime: &FrameTime) -> bool {
             frames_since_attach = true;
             if !healthy {
                 healthy = true;
-                info!("binder fps source is publishing to {FPS_FILE}");
+                info!("binder fps backend={backend} is publishing to {FPS_FILE}");
             }
         }
 
@@ -1586,20 +1664,14 @@ fn run_binder(forced: Option<Method>, frametime: &FrameTime) -> bool {
             && attached_at.is_some_and(|started| started.elapsed() >= CLIENT_STARTUP_TIMEOUT)
         {
             warn!(
-                "binder fps attached targets={targets:?} sf={sf_pid:?} but produced no frames in {}s, giving up",
+                "binder fps backend={backend} attached targets={targets:?} sf={sf_pid:?} but produced no frames in {}s, giving up",
                 CLIENT_STARTUP_TIMEOUT.as_secs()
             );
-            return false;
+            return Ok(false);
         }
 
-        thread::sleep(uprobe::POLL_INTERVAL);
+        thread::sleep(DRAIN_POLL_INTERVAL);
     }
-}
-
-/// The binder source needs aya, which has no 32-bit Android support.
-#[cfg(not(target_pointer_width = "64"))]
-fn run_binder(_forced: Option<Method>, _frametime: &FrameTime) -> bool {
-    false
 }
 
 /// One `binder_record` from `assets/fps_binder.bpf.c`:
@@ -1617,6 +1689,28 @@ fn parse_binder_record(raw: &[u8]) -> Option<(u64, u32, u32, u32, u32)> {
     Some((ktime, sender, to_proc, code, flags))
 }
 
+/// Per-frame SurfaceComposer transaction code observed on BLAST pipelines.
+/// Its sibling class (code 3) tracks the producer/vsync rate and doubles while
+/// the quick-settings shade is animated; this class stays at the presented
+/// rate.
+const FRAME_TRANSACTION_CODE: u32 = 8;
+
+/// Pid of the SurfaceFlinger process, by `/proc/<pid>/comm`.
+fn surfaceflinger_pid() -> Option<i32> {
+    for entry in fs::read_dir("/proc").ok()? {
+        let Ok(entry) = entry else { continue };
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+            continue;
+        };
+        if let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) {
+            if comm.trim() == "surfaceflinger" {
+                return Some(pid);
+            }
+        }
+    }
+    None
+}
+
 /// eBPF side of the binder-tracepoint source. aya loads the object; this
 /// wrapper owns the ring buffer, the target set and the single link.
 #[cfg(target_pointer_width = "64")]
@@ -1625,17 +1719,11 @@ mod binder {
     use aya::programs::TracePoint;
     use aya::Ebpf;
     use std::convert::TryInto;
-    use std::fs;
 
-    use super::parse_binder_record;
+    use super::{parse_binder_record, BinderSource, FRAME_TRANSACTION_CODE};
 
     const OBJECT: &[u8] = aya::include_bytes_aligned!("../assets/fps_binder.bpf.o");
     const PROGRAM: &str = "fps_binder";
-    /// Per-frame SurfaceComposer transaction code observed on BLAST
-    /// pipelines. Its sibling class (code 3) tracks the producer/vsync rate
-    /// and doubles while the quick-settings shade is animated; this class
-    /// stays at the presented rate.
-    pub(super) const FRAME_TRANSACTION_CODE: u32 = 8;
     pub(super) struct BinderProbe {
         bpf: Ebpf,
         ring: RingBuf<MapData>,
@@ -1738,20 +1826,363 @@ mod binder {
         }
     }
 
-    /// Pid of the SurfaceFlinger process, by `/proc/<pid>/comm`.
-    pub(super) fn surfaceflinger_pid() -> Option<i32> {
-        for entry in fs::read_dir("/proc").ok()? {
-            let Ok(entry) = entry else { continue };
-            let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+    impl BinderSource for BinderProbe {
+        fn sync(&mut self, pids: &[i32], sf_pid: Option<i32>) -> Result<(), String> {
+            BinderProbe::sync(self, pids, sf_pid)
+        }
+
+        fn drain(&mut self, on_frame: &mut dyn FnMut(u64, u32, u32, u32, u32)) {
+            BinderProbe::drain(self, |ktime, sender, to_proc, code, flags| {
+                on_frame(ktime, sender, to_proc, code, flags)
+            });
+        }
+    }
+}
+
+/// Tracefs side of the binder-tracepoint source: no aya, no BPF program. A
+/// dedicated tracefs instance (`azenithTracefs`) keeps the event filter and
+/// `trace_pipe` isolated from atrace/perfetto. Sender tgid filtering happens in
+/// userspace because tracefs only exposes the sending thread id
+/// (`common_pid`); the kernel filter already narrows the stream to one-way
+/// code-8 transactions addressed to SurfaceFlinger.
+mod tracefs {
+    use std::collections::HashMap;
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{self, Read};
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
+    use std::sync::Arc;
+    use std::thread::{self, JoinHandle};
+
+    use super::{BinderSource, FRAME_TRANSACTION_CODE};
+
+    const INSTANCE: &str = "azenithTracefs";
+    const EVENT: &str = "events/binder/binder_transaction";
+    /// Kernel ring entries kept per CPU for this instance (KB).
+    const BUFFER_KB: &str = "64";
+    /// Max time the reader thread blocks in poll before re-checking stop (ms).
+    const POLL_MS: i32 = 200;
+
+    /// One parsed `binder_transaction` trace line. `tid` is the submitting
+    /// thread (tracefs `common_pid`); the caller maps it to a tgid.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct TraceRecord {
+        pub ktime_ns: u64,
+        pub tid: u32,
+        pub to_proc: u32,
+        pub code: u32,
+        pub flags: u32,
+    }
+
+    fn parse_num(tok: &str) -> Option<u32> {
+        let tok = tok.trim();
+        if let Some(hex) = tok.strip_prefix("0x").or_else(|| tok.strip_prefix("0X")) {
+            u32::from_str_radix(hex, 16).ok()
+        } else {
+            tok.parse::<u32>().ok()
+        }
+    }
+
+    /// `12345.678890` (seconds.fraction from the trace timestamp) -> ns.
+    fn parse_ts_ns(tok: &str) -> Option<u64> {
+        let (sec, frac) = tok.split_once('.').unwrap_or((tok, ""));
+        let sec: u64 = sec.parse().ok()?;
+        let mut frac_ns: u64 = 0;
+        let mut digits = 0u32;
+        for b in frac.bytes().take(9) {
+            if !b.is_ascii_digit() {
+                return None;
+            }
+            frac_ns = frac_ns * 10 + u64::from(b - b'0');
+            digits += 1;
+        }
+        while digits < 9 {
+            frac_ns *= 10;
+            digits += 1;
+        }
+        sec.checked_mul(1_000_000_000)?.checked_add(frac_ns)
+    }
+
+    /// Parse one `trace_pipe` line of the binder_transaction tracepoint.
+    /// Fields are read as `key=value` so no kernel struct offset is hardcoded;
+    /// current kernels print the receiver as `dest_proc`, older ones as
+    /// `to_proc` — both are accepted.
+    pub(super) fn parse_trace_line(line: &str) -> Option<TraceRecord> {
+        let (head, body) = line.split_once(": binder_transaction:")?;
+        // head: "<comm>-<tid> [<cpu>] <flags> <seconds.frac>"
+        let open = head.find(" [")?;
+        let comm_pid = head[..open].trim();
+        let (_, mut rest) = head[open + 2..].split_once(']')?;
+        rest = rest.trim();
+        let mut toks = rest.split_whitespace();
+        let first = toks.next()?;
+        let ts_tok = toks.next().unwrap_or(first).trim_end_matches(':');
+        let ktime_ns = parse_ts_ns(ts_tok)?;
+        let (_, tid_str) = comm_pid.rsplit_once('-')?;
+        let tid: u32 = tid_str.trim().parse().ok()?;
+
+        let mut to_proc = None;
+        let mut code = None;
+        let mut flags = None;
+        for tok in body.split_whitespace() {
+            let Some((key, value)) = tok.split_once('=') else {
                 continue;
             };
-            if let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) {
-                if comm.trim() == "surfaceflinger" {
-                    return Some(pid);
+            match key {
+                "to_proc" | "dest_proc" => to_proc = parse_num(value),
+                "code" => code = parse_num(value),
+                "flags" => flags = parse_num(value),
+                _ => {}
+            }
+        }
+        Some(TraceRecord {
+            ktime_ns,
+            tid,
+            to_proc: to_proc?,
+            code: code?,
+            flags: flags?,
+        })
+    }
+
+    fn tracefs_root() -> Option<PathBuf> {
+        ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.join("instances").is_dir() || p.join("trace_pipe").exists())
+    }
+
+    fn write_text(path: &Path, text: &str) -> Result<(), String> {
+        fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    }
+
+    fn open_trace_pipe(path: &Path) -> Result<File, String> {
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| "invalid trace_pipe path".to_string())?;
+        // SAFETY: `c` is a valid NUL-terminated path; the returned fd is
+        // checked before being wrapped.
+        let fd = unsafe {
+            libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        };
+        if fd < 0 {
+            return Err(format!(
+                "cannot open {}: {}",
+                path.display(),
+                io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: `fd` is a fresh, valid descriptor owned by this File.
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+
+    fn reader_loop(mut file: File, stop: Arc<AtomicBool>, tx: SyncSender<String>) {
+        let fd = file.as_raw_fd();
+        let mut pending: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !stop.load(Ordering::Acquire) {
+            let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            // SAFETY: one valid pollfd; timeout is bounded so stop is checked.
+            let rc = unsafe { libc::poll(&mut pfd, 1, POLL_MS) };
+            if rc < 0 {
+                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                break;
+            }
+            if rc == 0 {
+                continue;
+            }
+            if pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                break;
+            }
+            if pfd.revents & libc::POLLIN == 0 {
+                continue;
+            }
+            match file.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    pending.extend_from_slice(&buf[..n]);
+                    while let Some(pos) = pending.iter().position(|&b| b == b'\n') {
+                        let line: Vec<u8> = pending.drain(..=pos).collect();
+                        let text = String::from_utf8_lossy(&line).trim_end().to_string();
+                        if text.is_empty() {
+                            continue;
+                        }
+                        if tx.send(text).is_err() {
+                            return;
+                        }
+                    }
+                    if pending.len() > 64 * 1024 {
+                        pending.clear();
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    }
+
+    pub(super) struct TracefsProbe {
+        instance: PathBuf,
+        event: PathBuf,
+        filter_sf: Option<i32>,
+        tid_map: HashMap<u32, i32>,
+        lines: Receiver<String>,
+        stop: Arc<AtomicBool>,
+        reader: Option<JoinHandle<()>>,
+        logged_raw: bool,
+    }
+
+    impl TracefsProbe {
+        pub(super) fn new() -> Result<Self, String> {
+            let root = tracefs_root().ok_or_else(|| "tracefs is not mounted".to_string())?;
+            let instances = root.join("instances");
+            if !instances.is_dir() {
+                return Err(format!(
+                    "{} is missing (tracefs instances unavailable)",
+                    instances.display()
+                ));
+            }
+            let instance = instances.join(INSTANCE);
+            if instance.exists() {
+                // Leftover from a crash: make sure the event is off before reuse.
+                let _ = fs::write(instance.join(EVENT).join("enable"), "0");
+                let _ = fs::remove_dir(&instance);
+            }
+            if !instance.exists() {
+                fs::create_dir(&instance).map_err(|e| {
+                    format!("cannot create instance {}: {e}", instance.display())
+                })?;
+            }
+            let event = instance.join(EVENT);
+            let format = fs::read_to_string(event.join("format"))
+                .map_err(|e| format!("binder_transaction tracepoint unavailable: {e}"))?;
+            for field in ["to_proc", "code", "flags"] {
+                if !format.contains(&format!(" {field};")) {
+                    return Err(format!("binder_transaction format lacks field {field}"));
+                }
+            }
+            write_text(&event.join("enable"), "0")?;
+            let _ = write_text(&instance.join("buffer_size_kb"), BUFFER_KB);
+            // Best-effort clear of any records left in the instance ring.
+            let _ = OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(instance.join("trace"));
+
+            let file = open_trace_pipe(&instance.join("trace_pipe"))?;
+            let (tx, lines) = sync_channel::<String>(2048);
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_reader = Arc::clone(&stop);
+            let reader = thread::Builder::new()
+                .name("fps-tracefs".to_string())
+                .spawn(move || reader_loop(file, stop_reader, tx))
+                .map_err(|e| format!("cannot spawn tracefs reader: {e}"))?;
+            Ok(Self {
+                instance,
+                event,
+                filter_sf: None,
+                tid_map: HashMap::new(),
+                lines,
+                stop,
+                reader: Some(reader),
+                logged_raw: false,
+            })
+        }
+
+        fn refresh_tids(&mut self, pids: &[i32]) {
+            self.tid_map.clear();
+            for &tgid in pids {
+                if let Ok(entries) = fs::read_dir(format!("/proc/{tgid}/task")) {
+                    for entry in entries.flatten() {
+                        if let Ok(tid) = entry.file_name().to_string_lossy().parse::<u32>() {
+                            self.tid_map.insert(tid, tgid);
+                        }
+                    }
                 }
             }
         }
-        None
+
+        fn tgid_of(&mut self, tid: u32) -> Option<i32> {
+            if let Some(&tgid) = self.tid_map.get(&tid) {
+                return Some(tgid);
+            }
+            // Thread spawned after the last scan: resolve its tgid once.
+            let status = fs::read_to_string(format!("/proc/{tid}/status")).ok()?;
+            let tgid = status
+                .lines()
+                .find_map(|l| l.strip_prefix("Tgid:"))?
+                .trim()
+                .parse::<i32>()
+                .ok()?;
+            self.tid_map.insert(tid, tgid);
+            Some(tgid)
+        }
+
+        fn flush(&self) {
+            while self.lines.try_recv().is_ok() {}
+        }
+    }
+
+    impl BinderSource for TracefsProbe {
+        fn sync(&mut self, pids: &[i32], sf_pid: Option<i32>) -> Result<(), String> {
+            if sf_pid != self.filter_sf {
+                // Changing the tracepoint filter requires the event disabled.
+                let _ = fs::write(self.event.join("enable"), "0");
+                if let Some(pid) = sf_pid {
+                    let strict = format!(
+                        "to_proc == {pid} && code == {FRAME_TRANSACTION_CODE} && (flags & 1)\n"
+                    );
+                    if write_text(&self.event.join("filter"), &strict).is_err() {
+                        // Some filter parsers reject the bitwise term; the
+                        // userspace drain re-checks the one-way flag anyway.
+                        let loose =
+                            format!("to_proc == {pid} && code == {FRAME_TRANSACTION_CODE}\n");
+                        write_text(&self.event.join("filter"), &loose)?;
+                    }
+                    write_text(&self.event.join("enable"), "1")?;
+                }
+                self.filter_sf = sf_pid;
+                // Drop records queued for the previous filter/target set.
+                self.flush();
+            }
+            self.refresh_tids(pids);
+            Ok(())
+        }
+
+        fn drain(&mut self, on_frame: &mut dyn FnMut(u64, u32, u32, u32, u32)) {
+            loop {
+                match self.lines.try_recv() {
+                    Ok(line) => {
+                        if !self.logged_raw {
+                            self.logged_raw = true;
+                            crate::log::debug!("tracefs binder raw first line: {line}");
+                        }
+                        let Some(rec) = parse_trace_line(&line) else { continue };
+                        if rec.flags & 0x1 == 0 {
+                            continue;
+                        }
+                        let Some(tgid) = self.tgid_of(rec.tid) else { continue };
+                        on_frame(rec.ktime_ns, tgid as u32, rec.to_proc, rec.code, rec.flags);
+                    }
+                    Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+                }
+            }
+        }
+    }
+
+    impl Drop for TracefsProbe {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            if let Some(reader) = self.reader.take() {
+                let _ = reader.join();
+            }
+            let _ = fs::write(self.event.join("enable"), "0");
+            let _ = fs::remove_dir(&self.instance);
+        }
     }
 }
 
@@ -1765,7 +2196,6 @@ mod uprobe {
     use std::io::Read;
     use std::path::Path;
     use std::sync::{Mutex, OnceLock};
-    use std::time::Duration;
 
     use aya::maps::{MapData, RingBuf};
     use aya::programs::uprobe::UProbeLinkId;
@@ -1880,15 +2310,6 @@ mod uprobe {
         out
     }
 
-    /// Pause between ring buffer drains.
-    pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(20);
-    /// Re-read the focused app at most this often.
-    pub(super) const FOCUS_INTERVAL: Duration = Duration::from_secs(1);
-    /// Rescan the focused package's processes at most this often, so render processes that
-    /// spawn after the activity are picked up.
-    pub(super) const TARGET_REFRESH: Duration = Duration::from_secs(5);
-    /// Upper bound on the processes of one app we attach to.
-    const MAX_PIDS: usize = 8;
     /// Consecutive attach failures before the source is declared unusable.
     pub(super) const MAX_ATTACH_FAILURES: u32 = 3;
 
@@ -1986,39 +2407,6 @@ mod uprobe {
         }
     }
 
-    /// Package, uid and pid of the focused app from our own status file.
-    pub(super) fn focused_app() -> Option<(String, i32, i32)> {
-        let text = fs::read_to_string(crate::STATUS_FILE).ok()?;
-        let line = text.lines().find(|line| line.starts_with("focused_app "))?;
-        let mut fields = line.split_whitespace();
-        fields.next()?; // "focused_app"
-        let package = fields.next()?;
-        let pid: i32 = fields.next()?.parse().ok()?;
-        let uid: i32 = fields.next()?.parse().ok()?;
-        if package == "none" || package == "unknown" || pid <= 0 {
-            return None;
-        }
-        Some((package.to_string(), uid, pid))
-    }
-
-    /// Every live process of the focused app, most important first. Games usually render in a
-    /// `:<suffix>` process, not in the one that owns the activity.
-    pub(super) fn target_pids(package: &str, uid: i32, focused: i32) -> Vec<i32> {
-        let mut procs: Vec<_> = crate::procs::scan_apps()
-            .into_iter()
-            .filter(|proc_| proc_.uid == uid && proc_.pkg == package)
-            .collect();
-        procs.sort_by_key(|proc_| (proc_.adj, proc_.pid));
-
-        let mut pids: Vec<i32> = procs.into_iter().take(MAX_PIDS).map(|proc_| proc_.pid).collect();
-        if focused > 0 && !pids.contains(&focused) {
-            pids.push(focused);
-        }
-        pids.sort_unstable();
-        pids.dedup();
-        pids
-    }
-
     /// Older kernels account BPF maps against RLIMIT_MEMLOCK; raise it before loading.
     pub(super) fn bump_memlock() {
         let unlimited =
@@ -2041,6 +2429,39 @@ mod uprobe {
 }
 
 // ---------------- helpers ----------------
+
+/// Package, uid and pid of the focused app from our own status file.
+fn focused_app() -> Option<(String, i32, i32)> {
+    let text = fs::read_to_string(crate::STATUS_FILE).ok()?;
+    let line = text.lines().find(|line| line.starts_with("focused_app "))?;
+    let mut fields = line.split_whitespace();
+    fields.next()?; // "focused_app"
+    let package = fields.next()?;
+    let pid: i32 = fields.next()?.parse().ok()?;
+    let uid: i32 = fields.next()?.parse().ok()?;
+    if package == "none" || package == "unknown" || pid <= 0 {
+        return None;
+    }
+    Some((package.to_string(), uid, pid))
+}
+
+/// Every live process of the focused app, most important first. Games usually render in a
+/// `:<suffix>` process, not in the one that owns the activity.
+fn target_pids(package: &str, uid: i32, focused: i32) -> Vec<i32> {
+    let mut procs: Vec<_> = crate::procs::scan_apps()
+        .into_iter()
+        .filter(|proc_| proc_.uid == uid && proc_.pkg == package)
+        .collect();
+    procs.sort_by_key(|proc_| (proc_.adj, proc_.pid));
+
+    let mut pids: Vec<i32> = procs.into_iter().take(MAX_PIDS).map(|proc_| proc_.pid).collect();
+    if focused > 0 && !pids.contains(&focused) {
+        pids.push(focused);
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
 
 fn sf_timestats(flag: &str) {
     let _ = crate::rbinder::dump_service("SurfaceFlinger", &["--timestats", flag]);
@@ -2367,13 +2788,12 @@ f2000000-f2010000 r-xp 00010000 fd:00 456 /system/lib/libgui.so\n";
     }
 
     #[test]
-    fn fallback_order_binder_uprobe_sf_windowmanager() {
-        // Order is binder -> uprobe -> surfaceflinger -> windowmanager ->
-        // binder (frametime-capable sources first; uprobe is additionally
-        // gated per-package by the noUprobe rule in supervise()).
-        let first = Method::first_auto();
-        assert_eq!(first, Method::Binder, "64-bit builds try binder first");
-        assert_eq!(Method::Binder.next_auto(), Method::Uprobe);
+    fn fallback_order_tracepoint_tracefs_uprobe_sf_windowmanager() {
+        // 64-bit: Binder (BPF) -> Tracefs -> Uprobe -> SF -> WM -> Binder.
+        // Uprobe is additionally gated per-package by the noUprobe rule.
+        assert_eq!(Method::first_auto(), Method::Binder);
+        assert_eq!(Method::Binder.next_auto(), Method::Tracefs);
+        assert_eq!(Method::Tracefs.next_auto(), Method::Uprobe);
         assert_eq!(Method::Uprobe.next_auto(), Method::SurfaceFlinger);
         assert_eq!(Method::SurfaceFlinger.next_auto(), Method::WindowManager);
         assert_eq!(Method::WindowManager.next_auto(), Method::Binder);
@@ -2477,5 +2897,43 @@ f2000000-f2010000 r-xp 00010000 fd:00 456 /system/lib/libgui.so\n";
             note_publish(&mut g, t3 + PUBLISH_GAP_WARN_COOLDOWN),
             Some(PUBLISH_GAP_WARN_COOLDOWN.as_millis())
         );
+    }
+
+    #[test]
+    fn method_flag_names_are_unique_and_tracefs_is_pinnable() {
+        assert_eq!(parse_method_flag("use_binder"), Some(Method::Binder));
+        assert_eq!(parse_method_flag(" use_tracefs\n"), Some(Method::Tracefs));
+        assert_eq!(parse_method_flag("use_sf"), Some(Method::SurfaceFlinger));
+        assert_eq!(parse_method_flag("use_windmanager"), Some(Method::WindowManager));
+        // Old aliases are gone: they fall back to automatic mode.
+        assert_eq!(parse_method_flag("use_tracepoint"), None);
+        assert_eq!(parse_method_flag("use_ebpf"), None);
+        assert_eq!(parse_method_flag(""), None);
+    }
+
+    #[test]
+    fn tracefs_parse_line_dest_proc() {
+        let line = "    RenderThread-2345  [003] .....  12345.678890: binder_transaction: transaction=1 dest_node=2 dest_proc=4321 dest_thread=4322 reply=0 flags=0x1 code=0x8";
+        let rec = tracefs::parse_trace_line(line).unwrap();
+        assert_eq!(rec.tid, 2345);
+        assert_eq!(rec.to_proc, 4321);
+        assert_eq!(rec.code, 8);
+        assert_eq!(rec.flags, 1);
+        assert_eq!(rec.ktime_ns, 12_345_678_890_000);
+    }
+
+    #[test]
+    fn tracefs_parse_line_to_proc_and_comm_spaces() {
+        let line =
+            "Render Thread-99 [000] d... 1.000500: binder_transaction: to_proc=7 code=8 flags=0x1";
+        let rec = tracefs::parse_trace_line(line).unwrap();
+        assert_eq!(rec.tid, 99);
+        assert_eq!(rec.to_proc, 7);
+        assert_eq!(rec.ktime_ns, 1_000_500_000);
+        assert!(tracefs::parse_trace_line("something else").is_none());
+        assert!(tracefs::parse_trace_line(
+            "x-1 [0] ... 1.0: binder_transaction: code=8"
+        )
+        .is_none());
     }
 }
