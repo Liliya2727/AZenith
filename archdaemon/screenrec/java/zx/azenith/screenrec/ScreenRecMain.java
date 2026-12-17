@@ -29,6 +29,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Looper;
@@ -39,6 +40,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 /**
  * Thin app_process entry point for AZenith screen recording (zero-copy video + optional
@@ -54,6 +56,11 @@ public final class ScreenRecMain {
     private static final int AUDIO_CHANNELS = 2;
     private static final int AUDIO_BITRATE = 128000;
 
+    private static final int AUDIO_MODE_NONE = 0;
+    private static final int AUDIO_MODE_INTERNAL = 1;
+    private static final int AUDIO_MODE_MIC = 2;
+    private static final int AUDIO_MODE_BOTH = 3;
+
     private static native Surface nativeCreateSurface(int width, int height, int bitrate, int fps);
     private static native int nativeInitAudio(int sampleRate, int channelCount, int bitrate);
     private static native void nativePushAudioPcm(ByteBuffer pcm, int len, long ptsUs);
@@ -68,7 +75,9 @@ public final class ScreenRecMain {
     private static AudioManager activeAudioManager;
     private static Object activeAudioPolicy;
     private static AudioRecord activeAudioRecord;
+    private static AudioRecord activeMicRecord;
     private static Thread activeAudioThread;
+    private static Thread activeMicThread;
 
     public static void main(String[] args) {
         try {
@@ -93,9 +102,17 @@ public final class ScreenRecMain {
         final int height = Math.max(16, Integer.parseInt(args[3]) & ~15);
         final int bitrate = Integer.parseInt(args[4]);
         final int fps = Integer.parseInt(args[5]);
-        final boolean captureAudio = args.length < 7 || !"0".equals(args[6]);
+        int parsedAudioMode = AUDIO_MODE_INTERNAL;
+        if (args.length >= 7) {
+            try {
+                parsedAudioMode = Integer.parseInt(args[6]);
+            } catch (NumberFormatException ignored) {
+                parsedAudioMode = "0".equals(args[6]) ? AUDIO_MODE_NONE : AUDIO_MODE_INTERNAL;
+            }
+        }
+        final int audioMode = Math.max(AUDIO_MODE_NONE, Math.min(AUDIO_MODE_BOTH, parsedAudioMode));
 
-        System.err.println("ScreenRecMain: init " + width + "x" + height + " @" + fps + "fps audio=" + captureAudio + " uid=" + Process.myUid() + " out=" + outMp4);
+        System.err.println("ScreenRecMain: init " + width + "x" + height + " @" + fps + "fps audioMode=" + audioMode + " uid=" + Process.myUid() + " out=" + outMp4);
         System.err.flush();
 
         try {
@@ -121,10 +138,10 @@ public final class ScreenRecMain {
             return;
         }
 
-        // Best-effort Android 13+ internal playback audio capture (keeps speaker playing).
-        if (captureAudio && Build.VERSION.SDK_INT >= 33) {
-            boolean audioOk = tryStartInternalAudioCapture();
-            System.err.println("ScreenRecMain: internal audio capture=" + audioOk);
+        // Best-effort audio capture (0=off, 1=internal, 2=mic, 3=internal+mic).
+        if (audioMode != AUDIO_MODE_NONE) {
+            boolean audioOk = tryStartAudioCapture(audioMode);
+            System.err.println("ScreenRecMain: audio capture mode=" + audioMode + " ok=" + audioOk);
             System.err.flush();
         }
 
@@ -156,10 +173,12 @@ public final class ScreenRecMain {
     }
 
     /**
-     * Attempts Android 13+ AudioPolicy loopback+render capture (matching scrcpy's AudioPlaybackCapture)
-     * so game audio is duplicated into the MP4 while continuing to play on speakers/headphones.
+     * Starts audio capture according to audioMode:
+     * 1 = Internal (AudioPolicy loopback+render, Android 13+)
+     * 2 = Microphone (AudioRecord MIC)
+     * 3 = Internal + Microphone (parallel capture + PCM 16-bit saturating mix)
      */
-    private static boolean tryStartInternalAudioCapture() {
+    private static boolean tryStartAudioCapture(int audioMode) {
         try {
             Context shellCtx = createShellContext();
             if (shellCtx == null) {
@@ -167,6 +186,106 @@ public final class ScreenRecMain {
                 return false;
             }
 
+            final boolean wantInternal = (audioMode == AUDIO_MODE_INTERNAL || audioMode == AUDIO_MODE_BOTH)
+                    && Build.VERSION.SDK_INT >= 33;
+            final boolean wantMic = (audioMode == AUDIO_MODE_MIC || audioMode == AUDIO_MODE_BOTH);
+
+            AudioRecord internalRec = wantInternal ? createInternalAudioRecord(shellCtx) : null;
+            MicHandle micHandle = wantMic ? createMicAudioRecord(shellCtx) : null;
+
+            if (internalRec == null && micHandle == null) {
+                stopInternalAudioCapture();
+                return false;
+            }
+
+            if (nativeInitAudio(AUDIO_SAMPLE_RATE, AUDIO_CHANNELS, AUDIO_BITRATE) != 0) {
+                if (internalRec != null) {
+                    try { internalRec.release(); } catch (Throwable ignored) {}
+                }
+                if (micHandle != null) {
+                    try { micHandle.record.release(); } catch (Throwable ignored) {}
+                }
+                stopInternalAudioCapture();
+                return false;
+            }
+
+            if (internalRec != null && micHandle != null) {
+                startMixedAudioThreads(internalRec, micHandle);
+            } else if (internalRec != null) {
+                startSingleStereoAudioThread(internalRec);
+            } else {
+                startMicOnlyAudioThread(micHandle);
+            }
+            return true;
+        } catch (Throwable t) {
+            System.err.println("ScreenRecMain: audio capture unavailable: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            t.printStackTrace(System.err);
+            stopInternalAudioCapture();
+            return false;
+        }
+    }
+
+    private static final class MicHandle {
+        final AudioRecord record;
+        final int channels;
+        MicHandle(AudioRecord record, int channels) {
+            this.record = record;
+            this.channels = channels;
+        }
+    }
+
+    private static final class ShortRingBuffer {
+        private final short[] buf;
+        private int readPos = 0;
+        private int writePos = 0;
+        private int available = 0;
+
+        ShortRingBuffer(int capacityShorts) {
+            this.buf = new short[capacityShorts];
+        }
+
+        synchronized void writeStereoFromRaw(byte[] raw, int bytes, int srcChannels) {
+            if (bytes < 2) return;
+            int srcSamples = bytes / 2;
+            int cap = buf.length;
+            if (srcChannels == 1) {
+                for (int i = 0; i < srcSamples; i++) {
+                    short s = (short) ((raw[i * 2] & 0xFF) | (raw[i * 2 + 1] << 8));
+                    pushOne(s, cap);
+                    pushOne(s, cap);
+                }
+            } else {
+                for (int i = 0; i < srcSamples; i++) {
+                    short s = (short) ((raw[i * 2] & 0xFF) | (raw[i * 2 + 1] << 8));
+                    pushOne(s, cap);
+                }
+            }
+        }
+
+        private void pushOne(short s, int cap) {
+            buf[writePos] = s;
+            writePos = (writePos + 1) % cap;
+            if (available == cap) {
+                readPos = (readPos + 1) % cap;
+            } else {
+                available++;
+            }
+        }
+
+        synchronized int readInto(short[] dst, int count) {
+            int n = Math.min(count, available);
+            int cap = buf.length;
+            for (int i = 0; i < n; i++) {
+                dst[i] = buf[readPos];
+                readPos = (readPos + 1) % cap;
+            }
+            available -= n;
+            return n;
+        }
+    }
+
+    private static AudioRecord createInternalAudioRecord(Context shellCtx) {
+        try {
             Class<?> ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule");
             Class<?> ruleBuilderClass = Class.forName("android.media.audiopolicy.AudioMixingRule$Builder");
             Class<?> mixClass = Class.forName("android.media.audiopolicy.AudioMix");
@@ -187,7 +306,8 @@ public final class ScreenRecMain {
                     AudioAttributes.USAGE_GAME,
                     AudioAttributes.USAGE_UNKNOWN,
                     AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
-                    AudioAttributes.USAGE_ASSISTANT
+                    AudioAttributes.USAGE_ASSISTANT,
+                    AudioAttributes.USAGE_VOICE_COMMUNICATION
             };
             for (int usage : usages) {
                 AudioAttributes attrs = new AudioAttributes.Builder().setUsage(usage).build();
@@ -218,7 +338,7 @@ public final class ScreenRecMain {
             int regStatus = (Integer) registerStatic.invoke(null, policy);
             if (regStatus != 0) {
                 System.err.println("ScreenRecMain: registerAudioPolicyStatic failed status=" + regStatus);
-                return false;
+                return null;
             }
 
             activeAudioPolicy = policy;
@@ -227,69 +347,243 @@ public final class ScreenRecMain {
             AudioRecord record = (AudioRecord) createSink.invoke(policy, audioMix);
             if (record == null || record.getState() != AudioRecord.STATE_INITIALIZED) {
                 System.err.println("ScreenRecMain: createAudioRecordSink not initialized");
-                stopInternalAudioCapture();
-                return false;
+                return null;
             }
+            return record;
+        } catch (Throwable t) {
+            System.err.println("ScreenRecMain: internal audio setup failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            return null;
+        }
+    }
 
-            if (nativeInitAudio(AUDIO_SAMPLE_RATE, AUDIO_CHANNELS, AUDIO_BITRATE) != 0) {
-                record.release();
-                stopInternalAudioCapture();
-                return false;
+    private static MicHandle createMicAudioRecord(Context shellCtx) {
+        int[] sources = new int[] {
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.DEFAULT
+        };
+        int[] masks = new int[] {
+                AudioFormat.CHANNEL_IN_STEREO,
+                AudioFormat.CHANNEL_IN_MONO
+        };
+        for (int source : sources) {
+            for (int mask : masks) {
+                int channels = (mask == AudioFormat.CHANNEL_IN_STEREO) ? 2 : 1;
+                try {
+                    int minBuf = AudioRecord.getMinBufferSize(
+                            AUDIO_SAMPLE_RATE,
+                            mask,
+                            AudioFormat.ENCODING_PCM_16BIT
+                    );
+                    if (minBuf <= 0) continue;
+                    int bufSize = Math.max(minBuf * 4, 16384);
+                    AudioFormat fmt = new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(AUDIO_SAMPLE_RATE)
+                            .setChannelMask(mask)
+                            .build();
+                    AudioRecord.Builder builder = new AudioRecord.Builder()
+                            .setAudioSource(source)
+                            .setAudioFormat(fmt)
+                            .setBufferSizeInBytes(bufSize);
+                    try {
+                        Method setCtx = AudioRecord.Builder.class.getMethod("setContext", Context.class);
+                        setCtx.invoke(builder, shellCtx);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Method setPriv = AudioRecord.Builder.class.getMethod("setPrivacySensitive", boolean.class);
+                        setPriv.invoke(builder, false);
+                    } catch (Throwable ignored) {
+                    }
+                    AudioRecord rec = builder.build();
+                    if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                        System.err.println("ScreenRecMain: mic initialized source=" + source + " ch=" + channels);
+                        return new MicHandle(rec, channels);
+                    }
+                    rec.release();
+                } catch (Throwable t) {
+                    System.err.println("ScreenRecMain: mic attempt failed source=" + source + " ch=" + channels + ": " + t.getMessage());
+                }
             }
+        }
+        return null;
+    }
 
-            record.startRecording();
-            activeAudioRecord = record;
+    private static void startSingleStereoAudioThread(final AudioRecord record) {
+        record.startRecording();
+        activeAudioRecord = record;
 
-            final AudioRecord finalRecord = record;
-            Thread reader = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    // 4 AAC-LC frames (4 * 4096 = 16384 bytes, ~85.3 ms @ 48kHz stereo)
-                    // in a direct ByteBuffer for zero-copy JNI and ~12 pushes/sec.
-                    final int batchBytes = 16384;
-                    final ByteBuffer pcm = ByteBuffer.allocateDirect(batchBytes);
-                    final int bytesPerFrame = AUDIO_CHANNELS * 2;
-                    while (!nativeIsStopRequested()) {
-                        int filled = 0;
-                        while (filled < batchBytes && !nativeIsStopRequested()) {
-                            ByteBuffer dst;
-                            if (filled == 0) {
-                                pcm.clear();
-                                dst = pcm;
-                            } else {
-                                pcm.position(filled);
-                                dst = pcm.slice();
-                            }
-                            int n = finalRecord.read(dst, batchBytes - filled);
-                            if (n > 0) {
-                                filled += n;
-                            } else if (n < 0) {
-                                filled = -1;
-                                break;
-                            }
+        Thread reader = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int batchBytes = 16384;
+                final ByteBuffer pcm = ByteBuffer.allocateDirect(batchBytes);
+                final int bytesPerFrame = AUDIO_CHANNELS * 2;
+                while (!nativeIsStopRequested()) {
+                    int filled = 0;
+                    while (filled < batchBytes && !nativeIsStopRequested()) {
+                        ByteBuffer dst;
+                        if (filled == 0) {
+                            pcm.clear();
+                            dst = pcm;
+                        } else {
+                            pcm.position(filled);
+                            dst = pcm.slice();
                         }
-                        if (filled > 0) {
-                            long nowUs = System.nanoTime() / 1000L;
-                            long frames = filled / bytesPerFrame;
-                            long batchDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
-                            long batchStartWallUs = nowUs - batchDurUs;
-                            nativePushAudioPcm(pcm, filled, batchStartWallUs);
-                        } else if (filled < 0) {
+                        int n = record.read(dst, batchBytes - filled);
+                        if (n > 0) {
+                            filled += n;
+                        } else if (n < 0) {
+                            filled = -1;
                             break;
                         }
                     }
+                    if (filled > 0) {
+                        long nowUs = System.nanoTime() / 1000L;
+                        long frames = filled / bytesPerFrame;
+                        long batchDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
+                        long batchStartWallUs = nowUs - batchDurUs;
+                        nativePushAudioPcm(pcm, filled, batchStartWallUs);
+                    } else if (filled < 0) {
+                        break;
+                    }
                 }
-            }, "AZenithAudioCap");
-            reader.setDaemon(true);
-            reader.start();
-            activeAudioThread = reader;
-            return true;
-        } catch (Throwable t) {
-            System.err.println("ScreenRecMain: internal audio unavailable: " + t.getClass().getSimpleName() + ": " + t.getMessage());
-            t.printStackTrace(System.err);
-            stopInternalAudioCapture();
-            return false;
-        }
+            }
+        }, "AZenithAudioCap");
+        reader.setDaemon(true);
+        reader.start();
+        activeAudioThread = reader;
+    }
+
+    private static void startMicOnlyAudioThread(final MicHandle mic) {
+        mic.record.startRecording();
+        activeMicRecord = mic.record;
+
+        Thread reader = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int stereoBatchBytes = 16384;
+                final int readBatchBytes = (mic.channels == 1) ? (stereoBatchBytes / 2) : stereoBatchBytes;
+                final byte[] raw = new byte[readBatchBytes];
+                final ByteBuffer pcm = ByteBuffer.allocateDirect(stereoBatchBytes).order(ByteOrder.LITTLE_ENDIAN);
+                final int bytesPerFrame = AUDIO_CHANNELS * 2;
+                while (!nativeIsStopRequested()) {
+                    int filled = 0;
+                    while (filled < readBatchBytes && !nativeIsStopRequested()) {
+                        int n = mic.record.read(raw, filled, readBatchBytes - filled);
+                        if (n > 0) {
+                            filled += n;
+                        } else if (n < 0) {
+                            filled = -1;
+                            break;
+                        }
+                    }
+                    if (filled > 0) {
+                        pcm.clear();
+                        int outBytes;
+                        if (mic.channels == 1) {
+                            int samples = filled / 2;
+                            for (int i = 0; i < samples; i++) {
+                                short s = (short) ((raw[i * 2] & 0xFF) | (raw[i * 2 + 1] << 8));
+                                pcm.putShort(s);
+                                pcm.putShort(s);
+                            }
+                            outBytes = samples * 4;
+                        } else {
+                            pcm.put(raw, 0, filled);
+                            outBytes = filled;
+                        }
+                        pcm.flip();
+                        long nowUs = System.nanoTime() / 1000L;
+                        long frames = outBytes / bytesPerFrame;
+                        long batchDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
+                        long batchStartWallUs = nowUs - batchDurUs;
+                        nativePushAudioPcm(pcm, outBytes, batchStartWallUs);
+                    } else if (filled < 0) {
+                        break;
+                    }
+                }
+            }
+        }, "AZenithMicCap");
+        reader.setDaemon(true);
+        reader.start();
+        activeAudioThread = reader;
+    }
+
+    private static void startMixedAudioThreads(final AudioRecord internalRec, final MicHandle mic) {
+        final ShortRingBuffer micRing = new ShortRingBuffer(AUDIO_SAMPLE_RATE * AUDIO_CHANNELS / 2);
+
+        mic.record.startRecording();
+        activeMicRecord = mic.record;
+        Thread micReader = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final byte[] chunk = new byte[mic.channels == 1 ? 2048 : 4096];
+                while (!nativeIsStopRequested()) {
+                    int n = mic.record.read(chunk, 0, chunk.length);
+                    if (n > 0) {
+                        micRing.writeStereoFromRaw(chunk, n, mic.channels);
+                    } else if (n < 0) {
+                        break;
+                    }
+                }
+            }
+        }, "AZenithMicMix");
+        micReader.setDaemon(true);
+        micReader.start();
+        activeMicThread = micReader;
+
+        internalRec.startRecording();
+        activeAudioRecord = internalRec;
+        Thread mixReader = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int batchBytes = 16384;
+                final int batchShorts = batchBytes / 2;
+                final byte[] intBuf = new byte[batchBytes];
+                final short[] micShorts = new short[batchShorts];
+                final ByteBuffer pcm = ByteBuffer.allocateDirect(batchBytes).order(ByteOrder.LITTLE_ENDIAN);
+                final int bytesPerFrame = AUDIO_CHANNELS * 2;
+
+                while (!nativeIsStopRequested()) {
+                    int filled = 0;
+                    while (filled < batchBytes && !nativeIsStopRequested()) {
+                        int n = internalRec.read(intBuf, filled, batchBytes - filled);
+                        if (n > 0) {
+                            filled += n;
+                        } else if (n < 0) {
+                            filled = -1;
+                            break;
+                        }
+                    }
+                    if (filled > 0) {
+                        int samples = filled / 2;
+                        int micGot = micRing.readInto(micShorts, samples);
+                        pcm.clear();
+                        for (int i = 0; i < samples; i++) {
+                            int intSample = (short) ((intBuf[i * 2] & 0xFF) | (intBuf[i * 2 + 1] << 8));
+                            int micSample = (i < micGot) ? micShorts[i] : 0;
+                            int mixed = intSample + micSample;
+                            if (mixed > 32767) mixed = 32767;
+                            else if (mixed < -32768) mixed = -32768;
+                            pcm.putShort((short) mixed);
+                        }
+                        pcm.flip();
+                        int outBytes = samples * 2;
+                        long nowUs = System.nanoTime() / 1000L;
+                        long frames = outBytes / bytesPerFrame;
+                        long batchDurUs = (frames * 1_000_000L) / AUDIO_SAMPLE_RATE;
+                        long batchStartWallUs = nowUs - batchDurUs;
+                        nativePushAudioPcm(pcm, outBytes, batchStartWallUs);
+                    } else if (filled < 0) {
+                        break;
+                    }
+                }
+            }
+        }, "AZenithAudioMixCap");
+        mixReader.setDaemon(true);
+        mixReader.start();
+        activeAudioThread = mixReader;
     }
 
     private static Context createShellContext() {
@@ -383,25 +677,29 @@ public final class ScreenRecMain {
     private static void stopInternalAudioCapture() {
         AudioRecord rec = activeAudioRecord;
         activeAudioRecord = null;
+        AudioRecord mic = activeMicRecord;
+        activeMicRecord = null;
         if (rec != null) {
-            try {
-                rec.stop();
-            } catch (Throwable ignored) {
-            }
+            try { rec.stop(); } catch (Throwable ignored) {}
+        }
+        if (mic != null) {
+            try { mic.stop(); } catch (Throwable ignored) {}
         }
         Thread t = activeAudioThread;
         activeAudioThread = null;
         if (t != null) {
-            try {
-                t.join(500L);
-            } catch (InterruptedException ignored) {
-            }
+            try { t.join(500L); } catch (InterruptedException ignored) {}
+        }
+        Thread mt = activeMicThread;
+        activeMicThread = null;
+        if (mt != null) {
+            try { mt.join(500L); } catch (InterruptedException ignored) {}
         }
         if (rec != null) {
-            try {
-                rec.release();
-            } catch (Throwable ignored) {
-            }
+            try { rec.release(); } catch (Throwable ignored) {}
+        }
+        if (mic != null) {
+            try { mic.release(); } catch (Throwable ignored) {}
         }
         unregisterAudioPolicyQuietly(activeAudioManager, activeAudioPolicy);
         activeAudioPolicy = null;

@@ -261,12 +261,13 @@ pub fn handle_cmd(raw: &str) {
         let height: i32 = parts[1].parse().unwrap_or(720);
         let bitrate: i32 = parts[2].parse().unwrap_or(6_000_000);
         let fps: i32 = parts[3].parse().unwrap_or(60);
-        let (audio, out_path) = if parts.len() >= 6 && (parts[4] == "0" || parts[4] == "1") {
-            (parts[4] == "1", parts[5..].join(" "))
-        } else {
-            (true, parts[4..].join(" "))
-        };
-        start_locked(&mut mgr, width, height, bitrate, fps, audio, out_path);
+        let (audio_mode, out_path): (u8, String) =
+            if parts.len() >= 6 && matches!(parts[4], "0" | "1" | "2" | "3") {
+                (parts[4].parse::<u8>().unwrap_or(1), parts[5..].join(" "))
+            } else {
+                (1, parts[4..].join(" "))
+            };
+        start_locked(&mut mgr, width, height, bitrate, fps, audio_mode, out_path);
     }
 }
 
@@ -276,7 +277,7 @@ fn start_locked(
     height: i32,
     bitrate: i32,
     fps: i32,
-    audio: bool,
+    audio_mode: u8,
     out_path: String,
 ) {
     // Reap any finished prior session before checking active state.
@@ -328,7 +329,7 @@ fn start_locked(
         .arg(height.to_string())
         .arg(bitrate.to_string())
         .arg(fps.to_string())
-        .arg(if audio { "1" } else { "0" })
+        .arg(audio_mode.min(3).to_string())
         .env("CLASSPATH", RUNTIME_DEX)
         .stdin(Stdio::null())
         .stdout(stdout_cfg)
