@@ -21,6 +21,14 @@ package zx.azenith.ui.gamespace.settings
 import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -123,7 +132,7 @@ internal fun LiveMonitorSubPane(
     }
 
     fun updateLm(transform: (SidePanelLiveMonitorState) -> SidePanelLiveMonitorState) {
-        val next = transform(lm)
+        val next = transform(lm).copy(showFps = true)
         lm = next
         saveGlobalLiveMonitorState(prefs, next)
     }
@@ -134,7 +143,14 @@ internal fun LiveMonitorSubPane(
     )
 
     val tempOptions = remember {
-        listOf("battery" to "Battery", "soc" to "SoC", "cpu" to "CPU", "gpu" to "GPU", "skin" to "Skin")
+        listOf(
+            "off" to "Off",
+            "battery" to "Battery",
+            "soc" to "SoC",
+            "cpu" to "CPU",
+            "gpu" to "GPU",
+            "skin" to "Skin"
+        )
     }
 
     Column(
@@ -170,7 +186,9 @@ internal fun LiveMonitorSubPane(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = scheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (lm.enabled) 1f else 0.45f)
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -190,13 +208,15 @@ internal fun LiveMonitorSubPane(
                             label = "Compact Line",
                             selected = lm.layoutStyle != "stacked",
                             onClick = { updateLm { it.copy(layoutStyle = "line") } },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = lm.enabled
                         )
                         RecPresetPill(
                             label = "Stacked",
                             selected = lm.layoutStyle == "stacked",
                             onClick = { updateLm { it.copy(layoutStyle = "stacked") } },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = lm.enabled
                         )
                     }
                 }
@@ -212,11 +232,19 @@ internal fun LiveMonitorSubPane(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         tempOptions.forEach { (id, label) ->
+                            val selected = if (id == "off") !lm.showTemp else lm.showTemp && lm.tempSource == id
                             RecPresetPill(
                                 label = label,
-                                selected = lm.tempSource == id,
-                                onClick = { updateLm { it.copy(tempSource = id) } },
-                                modifier = Modifier.weight(1f)
+                                selected = selected,
+                                onClick = {
+                                    if (id == "off") {
+                                        updateLm { it.copy(showTemp = false) }
+                                    } else {
+                                        updateLm { it.copy(showTemp = true, tempSource = id) }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = lm.enabled
                             )
                         }
                     }
@@ -234,7 +262,8 @@ internal fun LiveMonitorSubPane(
                         value = lm.opacity.toFloat(),
                         onValueChange = { v -> updateLm { it.copy(opacity = v.roundToInt().coerceIn(40, 100)) } },
                         onValueChangeFinished = {},
-                        valueRange = 40f..100f
+                        valueRange = 40f..100f,
+                        enabled = lm.enabled
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -247,59 +276,51 @@ internal fun LiveMonitorSubPane(
                         value = lm.scalePercent.toFloat(),
                         onValueChange = { v -> updateLm { it.copy(scalePercent = v.roundToInt().coerceIn(75, 140)) } },
                         onValueChangeFinished = {},
-                        valueRange = 75f..140f
+                        valueRange = 75f..140f,
+                        enabled = lm.enabled
                     )
                 }
             }
         }
 
         SettingsSwitchCard(
-            icon = Icons.Rounded.Speed,
-            title = "FPS",
-            summary = "Show live frame rate",
-            checked = lm.showFps,
-            onCheckedChange = { v -> updateLm { it.copy(showFps = v) } }
-        )
-        SettingsSwitchCard(
-            icon = Icons.Rounded.Thermostat,
-            title = "Temperature",
-            summary = "Show thermal reading in °C",
-            checked = lm.showTemp,
-            onCheckedChange = { v -> updateLm { it.copy(showTemp = v) } }
-        )
-        SettingsSwitchCard(
             icon = Icons.Rounded.Memory,
             title = "CPU Load",
             summary = "Show CPU usage percentage",
             checked = lm.showCpu,
-            onCheckedChange = { v -> updateLm { it.copy(showCpu = v) } }
+            onCheckedChange = { v -> updateLm { it.copy(showCpu = v) } },
+            enabled = lm.enabled
         )
         SettingsSwitchCard(
             icon = Icons.Rounded.Memory,
             title = "GPU Load",
             summary = "Show GPU usage percentage",
             checked = lm.showGpu,
-            onCheckedChange = { v -> updateLm { it.copy(showGpu = v) } }
+            onCheckedChange = { v -> updateLm { it.copy(showGpu = v) } },
+            enabled = lm.enabled
         )
         SettingsSwitchCard(
             icon = Icons.Rounded.NetworkPing,
             title = "Network Ping",
             summary = "Show latency in ms",
             checked = lm.showPing,
-            onCheckedChange = { v -> updateLm { it.copy(showPing = v) } }
+            onCheckedChange = { v -> updateLm { it.copy(showPing = v) } },
+            enabled = lm.enabled
         )
         SettingsSwitchCard(
             icon = Icons.Rounded.BatteryChargingFull,
             title = "Battery Level",
             summary = "Show battery percentage",
             checked = lm.showBattery,
-            onCheckedChange = { v -> updateLm { it.copy(showBattery = v) } }
+            onCheckedChange = { v -> updateLm { it.copy(showBattery = v) } },
+            enabled = lm.enabled
         )
 
         SettingsActionCard(
             icon = Icons.Rounded.RestartAlt,
             title = "Reset Configuration",
             summary = "Restore Live Monitor metrics and layout to default",
+            enabled = lm.enabled,
             onClick = { showResetDialog = true }
         )
     }
@@ -351,6 +372,37 @@ internal fun LiveMonitorSubPane(
 }
 
 @Composable
+private fun SidepanelFeatureTransition(
+    selectedKey: String?,
+    label: String,
+    content: @Composable (String?) -> Unit
+) {
+    AnimatedContent(
+        targetState = selectedKey,
+        transitionSpec = {
+            val forward = targetState != null
+            if (forward) {
+                (
+                    slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn()
+                ).togetherWith(
+                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 3 } + fadeOut()
+                )
+            } else {
+                (
+                    slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 3 } + fadeIn()
+                ).togetherWith(
+                    slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeOut()
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = label
+    ) { key ->
+        content(key)
+    }
+}
+
+@Composable
 internal fun PerAppColorSchemeSubPane(
     prefs: SharedPreferences,
     firstFocusRequester: FocusRequester,
@@ -381,103 +433,111 @@ internal fun PerAppColorSchemeSubPane(
     }
 
     val activePkg = selectedPkg
-    if (activePkg != null) {
-        GameSpaceSidepanelColorDetail(
-            prefs = prefs,
-            packageName = activePkg,
-            onBackClick = { selectedPkg = null }
-        )
-        return
-    }
-
     val activeCount = remember(items) { items.count { it.isActive } }
 
-    RegisterGamepadActions(
-        columnScrollState = scrollState,
-        onBack = { onBackClick(); true }
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        SidepanelSubTabHeader(
-            title = "Per-App Color Scheme",
-            subtitle = if (activeCount > 0) "$activeCount active • ${items.size} enabled apps" else "${items.size} enabled apps",
-            onBackClick = onBackClick
-        )
-
-        PerAppColorSchemeHeroIllustration(activeCount = activeCount)
-
-        if (items.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(firstFocusRequester)
-                    .onGloballyPositioned { onFirstPositioned() }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                    Text("No enabled apps in App List", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Enable apps in App List first to configure Per-App Color Scheme here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            }
+    SidepanelFeatureTransition(
+        selectedKey = activePkg,
+        label = "PerAppColorSchemeListDetailTransition"
+    ) { pkg ->
+        if (pkg != null) {
+            GameSpaceSidepanelColorDetail(
+                prefs = prefs,
+                packageName = pkg,
+                onBackClick = { selectedPkg = null }
+            )
         } else {
-            Box(
+            RegisterGamepadActions(
+                columnScrollState = scrollState,
+                onBack = { onBackClick(); true }
+            )
+
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(firstFocusRequester)
-                    .onGloballyPositioned { onFirstPositioned() }
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                ExpressiveList(
-                    title = "Enabled Apps (${items.size})",
-                    content = items.map { entry ->
-                        {
-                            ExpressiveListItem(
-                                onClick = { selectedPkg = entry.packageName },
-                                leadingContent = {
-                                    SidepanelPackageIcon(
-                                        packageName = entry.packageName,
-                                        fallbackIcon = Icons.Rounded.Palette,
-                                        contentDescription = entry.appLabel
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = entry.summary,
-                                        color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null
-                                    )
-                                }
+                SidepanelSubTabHeader(
+                    title = "Per-App Color Scheme",
+                    subtitle = if (activeCount > 0) "$activeCount active • ${items.size} enabled apps" else "${items.size} enabled apps",
+                    onBackClick = onBackClick
+                )
+
+                PerAppColorSchemeHeroIllustration(activeCount = activeCount)
+
+                if (items.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = scheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(firstFocusRequester)
+                            .onGloballyPositioned { onFirstPositioned() }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Palette, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                            Text(
+                                "No enabled apps in App List",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface
+                            )
+                            Text(
+                                "Enable apps in App List first to configure Per-App Color Scheme here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
                             )
                         }
                     }
-                )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(firstFocusRequester)
+                            .onGloballyPositioned { onFirstPositioned() }
+                    ) {
+                        ExpressiveList(
+                            title = "Enabled Apps",
+                            content = items.map { entry ->
+                                {
+                                    ExpressiveListItem(
+                                        onClick = { selectedPkg = entry.packageName },
+                                        leadingContent = {
+                                            SidepanelPackageIcon(
+                                                packageName = entry.packageName,
+                                                fallbackIcon = Icons.Rounded.Palette,
+                                                contentDescription = entry.appLabel
+                                            )
+                                        },
+                                        headlineContent = {
+                                            Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        },
+                                        supportingContent = {
+                                            Text(
+                                                text = entry.summary,
+                                                color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -514,103 +574,111 @@ internal fun PerAppCrosshairSubPane(
     }
 
     val activePkg = selectedPkg
-    if (activePkg != null) {
-        GameSpaceSidepanelCrosshairDetail(
-            prefs = prefs,
-            packageName = activePkg,
-            onBackClick = { selectedPkg = null }
-        )
-        return
-    }
-
     val activeCount = remember(items) { items.count { it.isActive } }
 
-    RegisterGamepadActions(
-        columnScrollState = scrollState,
-        onBack = { onBackClick(); true }
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        SidepanelSubTabHeader(
-            title = "Crosshair",
-            subtitle = if (activeCount > 0) "$activeCount active • ${items.size} enabled apps" else "${items.size} enabled apps",
-            onBackClick = onBackClick
-        )
-
-        PerAppCrosshairHeroIllustration(activeCount = activeCount)
-
-        if (items.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(firstFocusRequester)
-                    .onGloballyPositioned { onFirstPositioned() }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                    Text("No enabled apps in App List", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Enable apps in App List first to configure Crosshair here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            }
+    SidepanelFeatureTransition(
+        selectedKey = activePkg,
+        label = "PerAppCrosshairListDetailTransition"
+    ) { pkg ->
+        if (pkg != null) {
+            GameSpaceSidepanelCrosshairDetail(
+                prefs = prefs,
+                packageName = pkg,
+                onBackClick = { selectedPkg = null }
+            )
         } else {
-            Box(
+            RegisterGamepadActions(
+                columnScrollState = scrollState,
+                onBack = { onBackClick(); true }
+            )
+
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(firstFocusRequester)
-                    .onGloballyPositioned { onFirstPositioned() }
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                ExpressiveList(
-                    title = "Enabled Apps (${items.size})",
-                    content = items.map { entry ->
-                        {
-                            ExpressiveListItem(
-                                onClick = { selectedPkg = entry.packageName },
-                                leadingContent = {
-                                    SidepanelPackageIcon(
-                                        packageName = entry.packageName,
-                                        fallbackIcon = Icons.Rounded.MyLocation,
-                                        contentDescription = entry.appLabel
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = entry.summary,
-                                        color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null
-                                    )
-                                }
+                SidepanelSubTabHeader(
+                    title = "Crosshair",
+                    subtitle = if (activeCount > 0) "$activeCount active • ${items.size} enabled apps" else "${items.size} enabled apps",
+                    onBackClick = onBackClick
+                )
+
+                PerAppCrosshairHeroIllustration(activeCount = activeCount)
+
+                if (items.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = scheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(firstFocusRequester)
+                            .onGloballyPositioned { onFirstPositioned() }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                            Text(
+                                "No enabled apps in App List",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface
+                            )
+                            Text(
+                                "Enable apps in App List first to configure Crosshair here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
                             )
                         }
                     }
-                )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(firstFocusRequester)
+                            .onGloballyPositioned { onFirstPositioned() }
+                    ) {
+                        ExpressiveList(
+                            title = "Enabled Apps",
+                            content = items.map { entry ->
+                                {
+                                    ExpressiveListItem(
+                                        onClick = { selectedPkg = entry.packageName },
+                                        leadingContent = {
+                                            SidepanelPackageIcon(
+                                                packageName = entry.packageName,
+                                                fallbackIcon = Icons.Rounded.MyLocation,
+                                                contentDescription = entry.appLabel
+                                            )
+                                        },
+                                        headlineContent = {
+                                            Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        },
+                                        supportingContent = {
+                                            Text(
+                                                text = entry.summary,
+                                                color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -639,16 +707,6 @@ internal fun TouchMacrosSubPane(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    val activeMacroId = selectedMacroId
-    if (activeMacroId != null) {
-        GameSpaceSidepanelTouchMacroDetail(
-            prefs = prefs,
-            macroId = activeMacroId,
-            onBackClick = { selectedMacroId = null }
-        )
-        return
-    }
-
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -664,113 +722,132 @@ internal fun TouchMacrosSubPane(
         }
     }
 
-    RegisterGamepadActions(
-        columnScrollState = scrollState,
-        onBack = { onBackClick(); true }
-    )
+    val activeMacroId = selectedMacroId
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        SidepanelSubTabHeader(
-            title = "Touch Macros",
-            subtitle = if (macros.isNotEmpty()) "${macros.size} saved macros" else "Import or manage recorded macros",
-            onBackClick = onBackClick
-        )
-
-        TouchMacrosHeroIllustration(macroCount = macros.size)
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(firstFocusRequester)
-                .onGloballyPositioned { onFirstPositioned() }
-        ) {
-            SettingsActionCard(
-                icon = Icons.Rounded.FileUpload,
-                title = "Import Touch Macro Config",
-                summary = "Load a shared .aztouch.json file",
-                onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
+    SidepanelFeatureTransition(
+        selectedKey = activeMacroId,
+        label = "TouchMacrosListDetailTransition"
+    ) { id ->
+        if (id != null) {
+            GameSpaceSidepanelTouchMacroDetail(
+                prefs = prefs,
+                macroId = id,
+                onBackClick = { selectedMacroId = null }
             )
-        }
+        } else {
+            RegisterGamepadActions(
+                columnScrollState = scrollState,
+                onBack = { onBackClick(); true }
+            )
 
-        if (macros.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(
+                SidepanelSubTabHeader(
+                    title = "Touch Macros",
+                    subtitle = if (macros.isNotEmpty()) "${macros.size} saved macros" else "Import or manage recorded macros",
+                    onBackClick = onBackClick
+                )
+
+                TouchMacrosHeroIllustration(macroCount = macros.size)
+
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .focusRequester(firstFocusRequester)
+                        .onGloballyPositioned { onFirstPositioned() }
                 ) {
-                    Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                    Text("No touch macros saved", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Record a touch macro from the game sidepanel or import a shared JSON file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
+                    SettingsActionCard(
+                        icon = Icons.Rounded.FileUpload,
+                        title = "Import Touch Macro Config",
+                        summary = "Load a shared .aztouch.json file",
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
+                    )
+                }
+
+                if (macros.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = scheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                            Text(
+                                "No touch macros saved",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface
+                            )
+                            Text(
+                                "Record a touch macro from the game sidepanel or import a shared JSON file.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    ExpressiveList(
+                        title = "Saved Macros (${macros.size})",
+                        content = macros.map { item ->
+                            {
+                                val sec = item.durationMs / 1000.0
+                                val mode = if (item.loopMode) "Loop" else "Once"
+                                ExpressiveListItem(
+                                    onClick = { selectedMacroId = item.id },
+                                    leadingContent = {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = scheme.primaryContainer,
+                                            contentColor = scheme.onPrimaryContainer,
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = item.label.take(3),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    headlineContent = {
+                                        Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = String.format(
+                                                Locale.US,
+                                                "%.1fs • %.2gx • %s • %ddp",
+                                                sec,
+                                                item.speed,
+                                                mode,
+                                                item.sizeDp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
+                            }
+                        }
                     )
                 }
             }
-        } else {
-            ExpressiveList(
-                title = "Saved Macros (${macros.size})",
-                content = macros.map { item ->
-                    {
-                        val sec = item.durationMs / 1000.0
-                        val mode = if (item.loopMode) "Loop" else "Once"
-                        ExpressiveListItem(
-                            onClick = { selectedMacroId = item.id },
-                            leadingContent = {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.primaryContainer,
-                                    contentColor = scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = item.label.take(3),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                        )
-                                    }
-                                }
-                            },
-                            headlineContent = {
-                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            },
-                            supportingContent = {
-                                Text(
-                                    text = String.format(
-                                        Locale.US,
-                                        "%.1fs • %.2gx • %s • %ddp",
-                                        sec,
-                                        item.speed,
-                                        mode,
-                                        item.sizeDp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null
-                                )
-                            }
-                        )
-                    }
-                }
-            )
         }
     }
 }

@@ -81,6 +81,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -518,7 +519,8 @@ private fun SidepanelMainSubPane(
             sidePanelSide = sidePanelSide,
             initialLength = sidePanelLength,
             onSideChanged = onSideChanged,
-            onLengthCommitted = onLengthCommitted
+            onLengthCommitted = onLengthCommitted,
+            enabled = sidepanelOn
         )
 
         if (screenRecSupported) {
@@ -533,6 +535,7 @@ private fun SidepanelMainSubPane(
                 summary = "$resLabel • $recFps FPS • $recBitrate Mbps",
                 focusRequester = screenRecCardRequester,
                 onPositioned = onScreenRecCardPositioned,
+                enabled = sidepanelOn,
                 onClick = onOpenScreenRecorder
             )
         }
@@ -541,6 +544,7 @@ private fun SidepanelMainSubPane(
             icon = Icons.Rounded.MonitorHeart,
             title = "Live Monitor",
             summary = if (lmEnabled) "Enabled globally for all apps" else "Disabled",
+            enabled = sidepanelOn,
             onClick = onOpenLiveMonitor
         )
 
@@ -548,6 +552,7 @@ private fun SidepanelMainSubPane(
             icon = Icons.Rounded.Palette,
             title = "Per-App Color Scheme",
             summary = if (enabledColorCount > 0) "$enabledColorCount enabled" else "No active overrides",
+            enabled = sidepanelOn,
             onClick = onOpenColorSchemeApps
         )
 
@@ -555,6 +560,7 @@ private fun SidepanelMainSubPane(
             icon = Icons.Rounded.MyLocation,
             title = "Crosshair",
             summary = if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs",
+            enabled = sidepanelOn,
             onClick = onOpenCrosshairApps
         )
 
@@ -562,6 +568,7 @@ private fun SidepanelMainSubPane(
             icon = Icons.Rounded.TouchApp,
             title = "Touch Macros",
             summary = if (touchMacroCount > 0) "$touchMacroCount saved • Rename, size, share & import" else "Import or manage recorded macros",
+            enabled = sidepanelOn,
             onClick = onOpenTouchMacros
         )
     }
@@ -757,7 +764,8 @@ internal fun RecPresetPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
     val pillRadius by animateIntAsState(
@@ -771,17 +779,30 @@ internal fun RecPresetPill(
     val pillShape = RoundedCornerShape(percent = pillRadius)
     Surface(
         shape = pillShape,
-        color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+        color = when {
+            !enabled -> scheme.surfaceContainerHighest
+            selected -> scheme.primary
+            else -> scheme.surfaceContainerHighest
+        },
+        contentColor = when {
+            !enabled -> scheme.onSurfaceVariant
+            selected -> scheme.onPrimary
+            else -> scheme.onSurface
+        },
         modifier = modifier
-            .gamepadFocusOutline(
-                shape = pillShape,
-                register = true,
-                onActivate = onClick
+            .alpha(if (enabled) 1f else 0.45f)
+            .then(
+                if (enabled) {
+                    Modifier.gamepadFocusOutline(
+                        shape = pillShape,
+                        register = true,
+                        onActivate = onClick
+                    )
+                } else Modifier
             )
             .clip(pillShape)
             .focusProperties { canFocus = false }
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
@@ -854,7 +875,8 @@ internal fun CustomizeSidePanelSection(
     sidePanelSide: String,
     initialLength: Int,
     onSideChanged: (String) -> Unit,
-    onLengthCommitted: (Int) -> Unit
+    onLengthCommitted: (Int) -> Unit,
+    enabled: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
     var sliderLength by remember(initialLength) { mutableIntStateOf(initialLength) }
@@ -862,7 +884,9 @@ internal fun CustomizeSidePanelSection(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = scheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -952,6 +976,7 @@ internal fun CustomizeSidePanelSection(
                                 label = "SidePanelEdgeCorner"
                             )
                             val cardShape = RoundedCornerShape(percent = cornerPercent)
+                            val selectSide: () -> Unit = { if (enabled) onSideChanged(sideKey) }
                             Surface(
                                 shape = cardShape,
                                 color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest,
@@ -959,14 +984,18 @@ internal fun CustomizeSidePanelSection(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .gamepadFocusOutline(
-                                        shape = cardShape,
-                                        register = true,
-                                        onActivate = { onSideChanged(sideKey) }
+                                    .then(
+                                        if (enabled) {
+                                            Modifier.gamepadFocusOutline(
+                                                shape = cardShape,
+                                                register = true,
+                                                onActivate = selectSide
+                                            )
+                                        } else Modifier
                                     )
                                     .clip(cardShape)
                                     .focusProperties { canFocus = false }
-                                    .clickable { onSideChanged(sideKey) }
+                                    .clickable(enabled = enabled, onClick = selectSide)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -1084,9 +1113,11 @@ internal fun CustomizeSidePanelSection(
                                     label = "LengthPresetRadius"
                                 )
                                 val pillShape = RoundedCornerShape(percent = pillRadius)
-                                val selectLengthPreset = {
-                                    sliderLength = targetVal
-                                    onLengthCommitted(targetVal)
+                                val selectLengthPreset: () -> Unit = {
+                                    if (enabled) {
+                                        sliderLength = targetVal
+                                        onLengthCommitted(targetVal)
+                                    }
                                 }
                                 Surface(
                                     shape = pillShape,
@@ -1094,14 +1125,18 @@ internal fun CustomizeSidePanelSection(
                                     contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .gamepadFocusOutline(
-                                            shape = pillShape,
-                                            register = true,
-                                            onActivate = selectLengthPreset
+                                        .then(
+                                            if (enabled) {
+                                                Modifier.gamepadFocusOutline(
+                                                    shape = pillShape,
+                                                    register = true,
+                                                    onActivate = selectLengthPreset
+                                                )
+                                            } else Modifier
                                         )
                                         .clip(pillShape)
                                         .focusProperties { canFocus = false }
-                                        .clickable(onClick = selectLengthPreset)
+                                        .clickable(enabled = enabled, onClick = selectLengthPreset)
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),

@@ -17,6 +17,7 @@
 package zx.azenith.ui.gamespace.settings
 
 import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +84,10 @@ internal fun GameSpaceSidepanelColorDetail(
 
     val isCustomMode = selectedPreset == ColorPreset.CUSTOM
     val detailScroll = rememberScrollState()
+
+    BackHandler {
+        onBackClick()
+    }
 
     RegisterGamepadActions(
         columnScrollState = detailScroll,

@@ -18,6 +18,7 @@ package zx.azenith.ui.gamespace.settings
 
 import android.content.SharedPreferences
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +104,10 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
     }
 
     val current = macro ?: return
+
+    BackHandler(enabled = !showRenameDialog && !showDeleteDialog && !showExportSheet) {
+        onBackClick()
+    }
 
     val saveToFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")

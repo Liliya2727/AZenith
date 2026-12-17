@@ -17,6 +17,7 @@
 package zx.azenith.ui.gamespace.settings
 
 import android.content.SharedPreferences
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -80,9 +81,25 @@ internal fun GameSpaceSidepanelCrosshairDetail(
     }
 
     val colorPresets = remember {
-        listOf("#d0bcff", "#66ff66", "#ff5252", "#40c4ff", "#ffd740", "#ffffff")
+        listOf("#d0bcff", "#82d5c8", "#ffb1c8", "#e9c349", "#51cf66", "#ff6b6b", "#ffffff")
     }
     val detailScroll = rememberScrollState()
+
+    fun toggleLayer(key: String) {
+        updateCh { cur ->
+            when (key) {
+                "showDot" -> cur.copy(showDot = !cur.showDot, enabled = true)
+                "showCross" -> cur.copy(showCross = !cur.showCross, enabled = true)
+                "showCircle" -> cur.copy(showCircle = !cur.showCircle, enabled = true)
+                "showAngle" -> cur.copy(showAngle = !cur.showAngle, enabled = true)
+                else -> cur
+            }
+        }
+    }
+
+    BackHandler {
+        onBackClick()
+    }
 
     RegisterGamepadActions(
         columnScrollState = detailScroll,
@@ -151,28 +168,31 @@ internal fun GameSpaceSidepanelCrosshairDetail(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Style & Color", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Text("Reticle Layers", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("cross" to "Cross", "dot" to "Dot", "circle" to "Circle", "angle" to "Angle").forEach { (style, label) ->
+                    listOf(
+                        "showDot" to "Dot",
+                        "showCross" to "Cross",
+                        "showCircle" to "Circle",
+                        "showAngle" to "Angle"
+                    ).forEach { (key, label) ->
+                        val selected = when (key) {
+                            "showDot" -> ch.showDot
+                            "showCross" -> ch.showCross
+                            "showCircle" -> ch.showCircle
+                            "showAngle" -> ch.showAngle
+                            else -> false
+                        }
                         RecPresetPill(
                             label = label,
-                            selected = ch.style == style,
-                            onClick = {
-                                updateCh {
-                                    it.copy(
-                                        style = style,
-                                        showCross = style == "cross",
-                                        showDot = style == "dot" || style == "cross",
-                                        showCircle = style == "circle",
-                                        showAngle = style == "angle"
-                                    )
-                                }
-                            },
+                            selected = selected,
+                            onClick = { toggleLayer(key) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Reticle Color", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     colorPresets.forEach { hex ->
                         val selected = ch.colorHex.equals(hex, ignoreCase = true)
                         val swatch = Color(android.graphics.Color.parseColor(hex))
@@ -184,9 +204,9 @@ internal fun GameSpaceSidepanelCrosshairDetail(
                                 color = if (selected) scheme.primary else scheme.outlineVariant
                             ),
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
-                                .clickable { updateCh { it.copy(colorHex = hex) } }
+                                .clickable { updateCh { it.copy(colorHex = hex, enabled = true) } }
                         ) {}
                     }
                 }
@@ -202,11 +222,19 @@ internal fun GameSpaceSidepanelCrosshairDetail(
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Thickness", style = MaterialTheme.typography.labelLarge)
-                    Text("${ch.thickness.roundToInt()}dp", color = scheme.primary, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (ch.thickness % 1f == 0f) "${ch.thickness.roundToInt()}dp" else "${ch.thickness}dp",
+                        color = scheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 ZenithSlider(
                     value = ch.thickness,
-                    onValueChange = { v -> updateCh { it.copy(thickness = v.coerceIn(1f, 8f)) } },
+                    onValueChange = { v ->
+                        updateCh {
+                            it.copy(thickness = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 8f))
+                        }
+                    },
                     onValueChangeFinished = {},
                     valueRange = 1f..8f
                 )
