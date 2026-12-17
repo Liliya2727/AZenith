@@ -105,6 +105,7 @@ import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.sidepanel.ZXSidePanelService
+import zx.azenith.ui.sidepanel.loadScreenRecAudioMode
 import zx.azenith.ui.sidepanel.snapSidePanelLength
 import zx.azenith.ui.util.AudioUtil
 
@@ -217,8 +218,8 @@ internal fun SettingsSidepanelPane(
     var recBitrate by remember {
         mutableIntStateOf(prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24))
     }
-    var recAudio by remember {
-        mutableStateOf(prefs.getBoolean("gs_rec_audio", true))
+    var recAudioMode by remember {
+        mutableStateOf(loadScreenRecAudioMode(prefs))
     }
     var recFloatingIndicator by remember {
         mutableStateOf(prefs.getBoolean("gs_rec_floating_indicator", true))
@@ -249,8 +250,8 @@ internal fun SettingsSidepanelPane(
                 "gs_rec_bitrate_mbps" -> {
                     recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
                 }
-                "gs_rec_audio" -> {
-                    recAudio = sp.getBoolean("gs_rec_audio", true)
+                "gs_rec_audio", "gs_rec_audio_mode" -> {
+                    recAudioMode = loadScreenRecAudioMode(sp)
                 }
                 "gs_rec_floating_indicator" -> {
                     recFloatingIndicator = sp.getBoolean("gs_rec_floating_indicator", true)
@@ -371,7 +372,7 @@ internal fun SettingsSidepanelPane(
                         recResolution = recResolution,
                         recFps = recFps,
                         recBitrate = recBitrate,
-                        recAudio = recAudio,
+                        recAudioMode = recAudioMode,
                         recFloatingIndicator = recFloatingIndicator,
                         onResolutionSelected = {
                             recResolution = it
@@ -385,9 +386,12 @@ internal fun SettingsSidepanelPane(
                             recBitrate = it
                             prefs.edit().putInt("gs_rec_bitrate_mbps", it).apply()
                         },
-                        onAudioToggle = {
-                            recAudio = it
-                            prefs.edit().putBoolean("gs_rec_audio", it).apply()
+                        onAudioModeSelected = { mode ->
+                            recAudioMode = mode
+                            prefs.edit()
+                                .putString("gs_rec_audio_mode", mode)
+                                .putBoolean("gs_rec_audio", mode != "none")
+                                .apply()
                         },
                         onFloatingIndicatorToggle = {
                             recFloatingIndicator = it
@@ -568,12 +572,12 @@ private fun ScreenRecorderSubPane(
     recResolution: String,
     recFps: Int,
     recBitrate: Int,
-    recAudio: Boolean,
+    recAudioMode: String,
     recFloatingIndicator: Boolean,
     onResolutionSelected: (String) -> Unit,
     onFpsSelected: (Int) -> Unit,
     onBitrateSelected: (Int) -> Unit,
-    onAudioToggle: (Boolean) -> Unit,
+    onAudioModeSelected: (String) -> Unit,
     onFloatingIndicatorToggle: (Boolean) -> Unit,
     firstFocusRequester: FocusRequester,
     onFirstPositioned: () -> Unit,
@@ -700,13 +704,43 @@ private fun ScreenRecorderSubPane(
             }
         }
 
-        SettingsSwitchCard(
-            icon = Icons.Rounded.GraphicEq,
-            title = "Internal audio",
-            summary = "Capture game sound while speaker stays active",
-            checked = recAudio,
-            onCheckedChange = onAudioToggle
-        )
+        val audioOptions = remember {
+            listOf(
+                "none" to "Off",
+                "internal" to "Internal",
+                "mic" to "Mic",
+                "both" to "Internal + Mic"
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Audio source",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    audioOptions.forEach { (key, label) ->
+                        RecPresetPill(
+                            label = label,
+                            selected = recAudioMode == key,
+                            onClick = { onAudioModeSelected(key) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
 
         SettingsSwitchCard(
             icon = Icons.Rounded.PictureInPictureAlt,
