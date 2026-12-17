@@ -502,7 +502,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             "gs_rec_resolution" -> panelState.screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
             "gs_rec_fps" -> panelState.screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
             "gs_rec_bitrate_mbps" -> panelState.screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
-            "gs_rec_audio" -> panelState.screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
+            "gs_rec_audio" -> {
+                panelState.screenRecAudioMode = loadScreenRecAudioMode(prefs)
+                panelState.screenRecAudio = panelState.screenRecAudioMode != "none"
+            }
+            "gs_rec_audio_mode" -> {
+                panelState.screenRecAudioMode = loadScreenRecAudioMode(prefs)
+                panelState.screenRecAudio = panelState.screenRecAudioMode != "none"
+            }
             "gs_rec_floating_indicator" -> panelState.screenRecFloatingIndicator =
                 prefs.getBoolean("gs_rec_floating_indicator", true)
             ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> {
@@ -3638,7 +3645,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                 val fps = panelState.screenRecFps.coerceIn(30, 120)
                 val bitrate = panelState.screenRecBitrateMbps.coerceIn(4, 24) * 1_000_000
-                val audioFlag = if (panelState.screenRecAudio) 1 else 0
+                val audioFlag = when (normalizeScreenRecAudioMode(panelState.screenRecAudioMode)) {
+                    "none" -> 0
+                    "mic" -> 2
+                    "both" -> 3
+                    else -> 1
+                }
 
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val outPath = "/sdcard/Movies/AZenith/AZenith_Rec_$ts.mp4"

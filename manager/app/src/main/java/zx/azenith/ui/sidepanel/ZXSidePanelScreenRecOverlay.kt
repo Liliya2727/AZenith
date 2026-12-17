@@ -473,31 +473,44 @@ fun ScreenRecordSubscreen(
             }
         }
 
-        // 5. Internal Audio
+        // 5. Audio Source
+        val audioOptions = remember {
+            listOf(
+                "none" to "Off",
+                "internal" to "Internal",
+                "mic" to "Mic",
+                "both" to "Internal + Mic"
+            )
+        }
         M3WidgetCard(
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            Text(
+                text = "Audio source",
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurfaceVariant
+            )
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Internal audio",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Record game sound while speaker stays active",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
+                audioOptions.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pair.forEach { (id, label) ->
+                            val active = state.screenRecAudioMode == id
+                            M3ToggleTile(
+                                active = active,
+                                onClick = { state.updateScreenRecAudioMode(id) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
                 }
-                M3ExpressiveSwitch(
-                    checked = state.screenRecAudio,
-                    onCheckedChange = { state.updateScreenRecAudio(!state.screenRecAudio) }
-                )
             }
         }
 

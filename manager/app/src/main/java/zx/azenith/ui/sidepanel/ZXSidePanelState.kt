@@ -256,6 +256,7 @@ class ZXSidePanelStateHolder {
     var screenRecFps by mutableIntStateOf(60)
     var screenRecBitrateMbps by mutableIntStateOf(6)
     var screenRecAudio by mutableStateOf(true)
+    var screenRecAudioMode by mutableStateOf("internal")
     var screenRecFloatingIndicator by mutableStateOf(true)
     var onToggleScreenRecord: (() -> Unit)? = null
 
@@ -280,8 +281,17 @@ class ZXSidePanelStateHolder {
     }
 
     fun updateScreenRecAudio(enabled: Boolean) {
-        screenRecAudio = enabled
-        boundPrefs?.edit()?.putBoolean("gs_rec_audio", enabled)?.apply()
+        updateScreenRecAudioMode(if (enabled) "internal" else "none")
+    }
+
+    fun updateScreenRecAudioMode(mode: String) {
+        val normalized = normalizeScreenRecAudioMode(mode)
+        screenRecAudioMode = normalized
+        screenRecAudio = normalized != "none"
+        boundPrefs?.edit()
+            ?.putString("gs_rec_audio_mode", normalized)
+            ?.putBoolean("gs_rec_audio", screenRecAudio)
+            ?.apply()
     }
 
     fun updateScreenRecFloatingIndicator(enabled: Boolean) {
@@ -557,7 +567,8 @@ class ZXSidePanelStateHolder {
         screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
         screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
         screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
-        screenRecAudio = prefs.getBoolean("gs_rec_audio", true)
+        screenRecAudioMode = loadScreenRecAudioMode(prefs)
+        screenRecAudio = screenRecAudioMode != "none"
         screenRecFloatingIndicator = prefs.getBoolean("gs_rec_floating_indicator", true)
         colorMode = prefs.getInt("color_mode", 3)
         keyColor = prefs.getInt("key_color", 0)
@@ -1345,4 +1356,19 @@ class ZXSidePanelStateHolder {
         }
         onQuickAppsChanged?.invoke(quickApps.toList())
     }
+}
+
+fun normalizeScreenRecAudioMode(raw: String?): String = when (raw?.lowercase()) {
+    "none", "off", "0" -> "none"
+    "mic", "2" -> "mic"
+    "both", "internal_mic", "3" -> "both"
+    else -> "internal"
+}
+
+fun loadScreenRecAudioMode(prefs: SharedPreferences): String {
+    val stored = prefs.getString("gs_rec_audio_mode", null)
+    if (!stored.isNullOrBlank()) {
+        return normalizeScreenRecAudioMode(stored)
+    }
+    return if (prefs.getBoolean("gs_rec_audio", true)) "internal" else "none"
 }
