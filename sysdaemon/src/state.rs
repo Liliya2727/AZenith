@@ -71,6 +71,9 @@ impl Default for SysStat {
 pub(crate) struct St {
     /// package, pid, uid of the app in the foreground
     focused: Option<(String, i32, i32)>,
+    /// Increases whenever `focused` changes; checked focus updates use it to
+    /// reject a poll reply captured before a newer callback.
+    focus_seq: u64,
     /// packages in the order they were used (most recent first)
     recent: Vec<String>,
     /// pid -> (package, uid) of every known app process
@@ -110,6 +113,7 @@ pub(crate) struct St {
 static ST: LazyLock<Mutex<St>> = LazyLock::new(|| {
     Mutex::new(St {
         focused: None,
+        focus_seq: 0,
         recent: Vec::new(),
         procs: BTreeMap::new(),
         main_pids: BTreeSet::new(),
@@ -206,6 +210,7 @@ pub(crate) fn cleanup_stale() {
     if let Some(ref f) = focused {
         if !live.contains(f) {
             s.focused = None;
+            s.focus_seq = s.focus_seq.wrapping_add(1);
             changed = true;
         }
     }
@@ -280,6 +285,7 @@ fn apply_recent_to(s: &mut St, list: Vec<String>) -> bool {
     s.recent = next;
     if focus_cleared {
         s.focused = None;
+        s.focus_seq = s.focus_seq.wrapping_add(1);
     }
     changed
 }
@@ -657,61 +663,113 @@ fn push_recent(s: &mut St, pkg: &str) {
     s.recent.truncate(MAX_RECENT);
 }
 
-/// A new app came to the foreground.
-pub(crate) fn set_focused(pkg: &str, pid: i32, uid: i32, why: &str) {
+/// True when a foreground callback for `pid` belongs to a process that was
+/// already alive before its package's main process died. After the active game
+/// process exits, a late callback for the demoted wrapper process must not
+/// revive the game session during the close grace.
+fn stale_foreground(s: &St, pkg: &str, pid: i32) -> bool {
+    let Some(&closed_at) = s.pending_close.get(pkg) else { return false; };
+    if s.main_pids.contains(&pid) || !s.procs.contains_key(&pid) {
+        return false;
+    }
+    s.proc_seen.get(&pid).is_some_and(|seen| *seen <= closed_at)
+}
+
+fn apply_focused(s: &mut St, pkg: &str, pid: i32, uid: i32, why: &str) -> bool {
+    if stale_foreground(s, pkg, pid) {
+        debug!(
+            "focused app: ignoring stale foreground [{pkg}] pid={pid} ({why}), main process died recently"
+        );
+        return false;
+    }
+    let prev = s.focused.as_ref().map(|(p, _, _)| p.clone());
+    match prev {
+        Some(ref p) if *p == pkg => {
+            if let Some(f) = s.focused.as_mut() {
+                f.1 = pid;
+                f.2 = uid;
+            }
+        }
+        _ => {
+            info!(
+                "focused app: [{}] -> [{pkg}] ({why})",
+                prev.unwrap_or_else(|| "none".to_string())
+            );
+            s.focused = Some((pkg.to_string(), pid, uid));
+        }
+    }
+    s.focus_seq = s.focus_seq.wrapping_add(1);
+    // Only an app the user really opened goes into the "recent" list, a
+    // process that starts in the background does not.
+    push_recent(s, pkg);
+    // The focused app must always be known in the process table, even when
+    // its onProcessStarted event was missed.
+    note_proc(s, pid, pkg, uid);
+    // A package only has one active UI/main process at a time. Multi-process
+    // games (e.g. Mobile Legends' wrapper `com.mobile.legends` + game process
+    // `com.mobile.legends:UnityKillsMe`) both host activities during launch;
+    // keeping both in `main_pids` prevents `pending_close` from firing when
+    // the game process exits while the wrapper process lingers.
+    demote_other_main_pids(s, pkg, pid);
+    // A process that hosts an activity is the app's main process.
+    s.main_pids.insert(pid);
+    s.pending_close.remove(pkg);
+    note_app(s, pkg, pid, uid);
+    // Session latch (Encore-style): a gamelist package in the
+    // foreground pins its pid as the single active session pid.
+    if is_game_pkg(pkg) {
+        let sess = (pkg.to_string(), pid, uid);
+        if s.session.as_ref() != Some(&sess) {
+            s.session = Some(sess);
+            s.session_dirty = true;
+        }
+        s.session_away_since = None;
+    } else if let Some((sp, _, _)) = &s.session {
+        if sp.as_str() != pkg && s.session_away_since.is_none() {
+            s.session_away_since = Some(Instant::now());
+        }
+    }
+    true
+}
+
+fn set_focused_checked(pkg: &str, pid: i32, uid: i32, why: &str, expected_seq: Option<u64>) -> bool {
     // A process name with a suffix would be a package that does not exist.
     let pkg = crate::procs::base_pkg(pkg).unwrap_or_else(|| pkg.to_string());
-    {
+    let applied = {
         let mut s = st();
-        let prev = s.focused.as_ref().map(|(p, _, _)| p.clone());
-        match prev {
-            Some(ref p) if *p == pkg => {
-                if let Some(f) = s.focused.as_mut() {
-                    f.1 = pid;
-                    f.2 = uid;
-                }
-            }
-            _ => {
-                info!(
-                    "focused app: [{}] -> [{pkg}] ({why})",
-                    prev.unwrap_or_else(|| "none".to_string())
-                );
-                s.focused = Some((pkg.to_string(), pid, uid));
-            }
+        if expected_seq.is_some_and(|seq| s.focus_seq != seq) {
+            false
+        } else {
+            apply_focused(&mut s, &pkg, pid, uid, why)
         }
-        // Only an app the user really opened goes into the "recent" list, a
-        // process that starts in the background does not.
-        push_recent(&mut s, &pkg);
-        // The focused app must always be known in the process table, even when
-        // its onProcessStarted event was missed.
-        note_proc(&mut s, pid, &pkg, uid);
-        // A package only has one active UI/main process at a time. Multi-process
-        // games (e.g. Mobile Legends' wrapper `com.mobile.legends` + game process
-        // `com.mobile.legends:UnityKillsMe`) both host activities during launch;
-        // keeping both in `main_pids` prevents `pending_close` from firing when
-        // the game process exits while the wrapper process lingers.
-        demote_other_main_pids(&mut s, &pkg, pid);
-        // A process that hosts an activity is the app's main process.
-        s.main_pids.insert(pid);
-        s.pending_close.remove(&pkg);
-        note_app(&mut s, &pkg, pid, uid);
-        // Session latch (Encore-style): a gamelist package in the
-        // foreground pins its pid as the single active session pid.
-        if is_game_pkg(&pkg) {
-            let sess = (pkg.clone(), pid, uid);
-            if s.session.as_ref() != Some(&sess) {
-                s.session = Some(sess);
-                s.session_dirty = true;
-            }
-            s.session_away_since = None;
-        } else if let Some((sp, _, _)) = &s.session {
-            if *sp != pkg && s.session_away_since.is_none() {
-                s.session_away_since = Some(Instant::now());
-            }
-        }
+    };
+    if !applied {
+        return false;
     }
     flush_session_gameinfo();
     publish(why);
+    true
+}
+
+pub(crate) fn focus_seq() -> u64 {
+    st().focus_seq
+}
+
+/// A new app came to the foreground.
+pub(crate) fn set_focused(pkg: &str, pid: i32, uid: i32, why: &str) {
+    let _ = set_focused_checked(pkg, pid, uid, why, None);
+}
+
+/// A poll reply captured at `expected_seq`: apply it only if no other focus
+/// change happened while the binder call was in flight.
+pub(crate) fn set_focused_if_seq(
+    pkg: &str,
+    pid: i32,
+    uid: i32,
+    why: &str,
+    expected_seq: u64,
+) -> bool {
+    set_focused_checked(pkg, pid, uid, why, Some(expected_seq))
 }
 
 fn demote_other_main_pids(s: &mut St, pkg: &str, keep_pid: i32) {
@@ -820,10 +878,14 @@ fn remove_proc_from(s: &mut St, pid: i32, now: Instant) -> (Option<String>, bool
             .find(|(_, (p, _))| *p == pkg)
             .map(|(p, (_, u))| (*p, *u));
         match alt {
-            Some((np, nu)) => s.focused = Some((pkg, np, nu)),
+            Some((np, nu)) => {
+                s.focused = Some((pkg, np, nu));
+                s.focus_seq = s.focus_seq.wrapping_add(1);
+            }
             None => {
                 info!("focused app [{pkg}] is gone");
                 s.focused = None;
+                s.focus_seq = s.focus_seq.wrapping_add(1);
                 cleared = true;
             }
         }
@@ -951,6 +1013,7 @@ pub(crate) fn seed() {
                 Some((pkg, pid, uid)) if s.procs.contains_key(&pid) => {
                     info!("initial state: [{pkg}] is still in the foreground (pid {pid}, previous run)");
                     s.focused = Some((pkg.clone(), pid, uid));
+                    s.focus_seq = s.focus_seq.wrapping_add(1);
                     push_recent(&mut s, &pkg);
                 }
                 _ => {
@@ -961,6 +1024,7 @@ pub(crate) fn seed() {
                         let a = top[0];
                         info!("initial state: [{}] is in the foreground (pid {}, oom_score_adj 0)", a.pkg, a.pid);
                         s.focused = Some((a.pkg.clone(), a.pid, a.uid));
+                        s.focus_seq = s.focus_seq.wrapping_add(1);
                         push_recent(&mut s, &a.pkg);
                     } else {
                         debug!("initial state: no unambiguous foreground app ({} candidates), waiting for AMS", top.len());
@@ -998,6 +1062,7 @@ mod tests {
                     (p.to_string(), 1, 10001)
                 }
             }),
+            focus_seq: 0,
             recent: recent.iter().map(|p| p.to_string()).collect(),
             procs: procs
                 .iter()
@@ -1263,5 +1328,50 @@ mod tests {
             vec!["com.float".to_string(), "com.launcher".to_string()],
         );
         assert!(!s.recent.contains(&"com.game".to_string()));
+    }
+
+    #[test]
+    fn stale_foreground_does_not_resurrect_game_after_main_death() {
+        let mut s = st(None, &["com.game"], &[(1, "com.game"), (2, "com.game")]);
+        // pid 1 was demoted when pid 2 took over as the game's main process.
+        s.main_pids.remove(&1);
+        s.session = Some(("com.game".to_string(), 2, 10002));
+        let closed_at = Instant::now();
+        s.proc_seen.insert(1, closed_at - Duration::from_secs(5));
+        let (_, was_main, _) = remove_proc_from(&mut s, 2, closed_at);
+        assert!(was_main);
+        assert!(s.pending_close.contains_key("com.game"));
+        assert!(s.session.is_none());
+
+        let seq = s.focus_seq;
+        assert!(!apply_focused(&mut s, "com.game", 1, 10001, "foreground"));
+        assert!(s.focused.is_none());
+        assert!(s.session.is_none());
+        assert_eq!(s.focus_seq, seq);
+    }
+
+    #[test]
+    fn new_process_started_after_main_death_is_not_stale() {
+        let mut s = st(None, &["com.game"], &[(1, "com.game"), (2, "com.game")]);
+        s.main_pids.remove(&1);
+        let closed_at = Instant::now();
+        remove_proc_from(&mut s, 2, closed_at);
+        s.procs.insert(3, ("com.game".to_string(), 10003));
+        s.proc_seen.insert(3, closed_at + Duration::from_millis(10));
+        assert!(!stale_foreground(&s, "com.game", 3));
+        assert!(apply_focused(&mut s, "com.game", 3, 10003, "foreground"));
+        assert!(s.main_pids.contains(&3));
+        assert_eq!(s.focused, Some(("com.game".to_string(), 3, 10003)));
+    }
+
+    #[test]
+    fn focus_changes_advance_the_sequence() {
+        let mut s = st(Some("com.a"), &["com.a"], &[(1, "com.a")]);
+        let seq = s.focus_seq;
+        assert!(apply_focused(&mut s, "com.b", 2, 10002, "foreground"));
+        assert_eq!(s.focus_seq, seq.wrapping_add(1));
+        let seq = s.focus_seq;
+        remove_proc_from(&mut s, 2, Instant::now());
+        assert_eq!(s.focus_seq, seq.wrapping_add(1));
     }
 }

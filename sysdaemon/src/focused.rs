@@ -148,6 +148,7 @@ pub(crate) fn start() {
             // the keyguard; the last app the user was in is the useful value
             // (the game profile logic relies on it).
             if !state::screen_awake() { continue; }
+            let seq = state::focus_seq();
             let Some(bytes) = focused_task_bytes() else { continue };
             if bytes.len() < 8 { continue; }
 
@@ -177,7 +178,9 @@ pub(crate) fn start() {
             }
             debug!("focused task poll: [{}] -> [{pkg}] pid={pid} uid={uid}",
                    prev.unwrap_or_else(|| "none".to_string()));
-            state::set_focused(&pkg, pid, uid, "focused task poll");
+            if !state::set_focused_if_seq(&pkg, pid, uid, "focused task poll", seq) {
+                debug!("focused task poll: ignoring stale reply for [{pkg}] pid={pid}");
+            }
         }
     });
 }
