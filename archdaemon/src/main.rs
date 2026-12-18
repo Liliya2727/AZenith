@@ -27,6 +27,7 @@ mod fileops;
 mod gamelist;
 mod io;
 mod ipc;
+mod label;
 mod log;
 mod module;
 mod monitor;

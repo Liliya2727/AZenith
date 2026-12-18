@@ -329,12 +329,7 @@ pub fn main_daemon() -> c_int {
             };
             if let Some((current_focused_game, session_pid)) = current_game {
                 if ctx.game.gamestart.as_deref() == Some(&current_focused_game) {
-                    if ctx.current_system_cache.focused_app_str() == current_focused_game
-                        && !ctx.current_system_cache.app_name_str().is_empty()
-                    {
-                        ctx.game.active_app_name =
-                            Some(ctx.current_system_cache.app_name_str().to_string());
-                    }
+                    ctx.game.active_app_name = Some(crate::label::label_of(&current_focused_game));
                     if session_pid > 0 && ctx.game.session_pid != session_pid {
                         // Foreground switched to another process of the same game
                         // (e.g. prelaunch -> wrapper -> Unity): follow the new pid
@@ -362,7 +357,7 @@ pub fn main_daemon() -> c_int {
                     }
                     ctx.game.gamestart = Some(current_focused_game.clone());
                     ctx.game.session_pid = session_pid;
-                    ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
+                    ctx.game.active_app_name = Some(crate::label::label_of(&current_focused_game));
                     ctx.game.prelaunch_until_ms = 0;
                     log_info!("profile", "game detected pkg={} name={}",
                         ctx.game.gamestart.as_deref().unwrap_or(""),
@@ -557,8 +552,8 @@ pub fn main_daemon() -> c_int {
                     ctx.game.session_pid
                 } else if ctx.current_system_cache.focused_app_str() == &gs {
                     ctx.game.prelaunch_until_ms = 0;
-                    if !ctx.current_system_cache.app_name_str().is_empty() {
-                        ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
+                    if ctx.game.active_app_name.is_none() {
+                        ctx.game.active_app_name = Some(crate::label::label_of(&gs));
                     }
                     ctx.current_system_cache.focused_pid
                 } else {
