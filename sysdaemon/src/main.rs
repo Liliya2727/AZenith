@@ -28,8 +28,7 @@
 //   codes     transaction code cache + native VDEX/DEX resolver
 //   fps       frame rate for the focused task -> current_fps: eBPF uprobe on libgui frames,
 //             pure-Binder WindowManager TaskFpsCallback, or SurfaceFlinger timestats fallback
-//   pkg       uid -> package (IPackageManager) + package -> label
-//   label     package -> label from the APK resources (AXML + resources.arsc)
+//   pkg       uid -> package (IPackageManager)
 //   procs     /proc scan (process table + initial foreground guess)
 //   observer  IProcessObserver callbacks -> event channel -> worker
 //   status    screen/battery saver/zen mode/battery level & charging
@@ -38,7 +37,6 @@ mod codes;
 mod dex;
 mod focused;
 mod fps;
-mod label;
 mod lock;
 mod log;
 mod observer;
@@ -56,7 +54,6 @@ use std::thread;
 
 use crate::codes::{Codes, codes, load_codes, set_codes};
 use crate::log::{error, info, level_name, log_init, warn};
-use crate::pkg::label_of;
 use crate::state::seed;
 use crate::status::init_status;
 
@@ -142,19 +139,8 @@ fn main() {
         log::clear_logs();
         return;
     }
-    // Self test: print the app_name that would be written to system_status.
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|a| a == "--label") {
-        let Some(pkg) = args.get(i + 1) else {
-            eprintln!("usage: {} --label <package>", args[0]);
-            std::process::exit(2);
-        };
-        let t0 = std::time::Instant::now();
-        println!("{}", label_of(pkg));
-        eprintln!("({} ms)", t0.elapsed().as_millis());
-        return;
-    }
     // Self test: print the recents of the task manager.
+    let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--recents") {
         let Some(c) = load_codes() else {
             eprintln!("load_codes_failed");

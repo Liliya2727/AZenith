@@ -24,7 +24,6 @@ use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::log::{debug, error, info};
-use crate::pkg::label_of;
 use crate::STATUS_FILE;
 
 /// How many packages are kept in the "recently used" list.
@@ -484,12 +483,9 @@ pub(crate) fn check_session_timeout() {
 }
 
 /// A consistent snapshot of the state: the focused app, the recent list, the
-/// process table and the system state all belong to the same moment.
-///
-/// The label of the focused app is read from system_server, that takes ~50 ms.
-/// In that time the user can switch to another app, so the files are never
-/// built from two different moments (that would publish the name of one app
-/// together with the pid of another one).
+/// process table and the system state all belong to the same moment. The
+/// focused app can still change between taking the snapshot and publishing,
+/// so the files are never built from two different moments.
 #[derive(Clone)]
 struct Snapshot {
     focused: Option<(String, i32, i32)>,
@@ -528,7 +524,7 @@ impl Snapshot {
         }
     }
 
-    /// False when the focused app changed in the meantime: the label then
+    /// False when the focused app changed in the meantime: the status then
     /// belongs to another app and must not be published with this pid.
     fn valid_for(&self, s: &St) -> bool {
         s.focused == self.focused
@@ -626,19 +622,19 @@ impl Snapshot {
 /// changed, so an idle daemon does not touch the disk.
 pub(crate) fn publish(why: &str) {
     let snap = Snapshot::take();
-    // The label lookup is a synchronous call to system_server, it must not be
-    // done while the state lock is held.
+    // The app label is resolved by archdaemon; keep the package name here so
+    // sysdaemon never blocks on a synchronous lookup.
     let name = match &snap.focused {
-        Some((p, _, _)) => label_of(p),
-        None => "Unknown".to_string(),
+        Some((p, _, _)) => p.as_str(),
+        None => "Unknown",
     };
 
     let mut s = st();
-    // The focused app changed while the label was read: publishing now would
-    // mix the name of the old app with the pid of the new one. The event of
-    // the new app triggers a new publish.
+    // The focused app changed while the status was being prepared: publishing
+    // now would mix the name of the old app with the pid of the new one. The
+    // event of the new app triggers a new publish.
     if !snap.valid_for(&s) {
-        debug!("publish skipped ({why}), the focused app changed while the label was read");
+        debug!("publish skipped ({why}), the focused app changed while the status was prepared");
         return;
     }
     let status = snap.status(&name);
@@ -1127,8 +1123,8 @@ mod tests {
         };
         assert!(snap.valid_for(&s));
 
-        // The user switched to another app while the label was read: the
-        // snapshot must not be published any more.
+        // The user switched to another app while the status was being
+        // prepared: the snapshot must not be published any more.
         let mut other = st(Some("com.b"), &["com.b"], &[(2, "com.b")]);
         other.focused = Some(("com.b".to_string(), 2, 10002));
         assert!(!snap.valid_for(&other));
