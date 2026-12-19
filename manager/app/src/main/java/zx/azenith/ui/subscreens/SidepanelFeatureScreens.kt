@@ -116,9 +116,6 @@ import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.sidepanel.EnabledPerAppColorScheme
 import zx.azenith.ui.sidepanel.EnabledPerAppCrosshair
 import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
-import zx.azenith.ui.sidepanel.PerAppColorSchemeHeroIllustration
-import zx.azenith.ui.sidepanel.PerAppCrosshairHeroIllustration
-import zx.azenith.ui.sidepanel.TouchMacrosHeroIllustration
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 
 @Composable
@@ -489,8 +486,6 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    val activeCount = remember(items) { items.count { it.isActive } }
-
     RegisterGamepadActions(
         enabled = true,
         onBack = { navController.safePopBackStack(); true },
@@ -522,11 +517,6 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
                 bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             )
         ) {
-            item {
-                PerAppColorSchemeHeroIllustration(activeCount = activeCount)
-                Spacer(Modifier.height(14.dp))
-            }
-
             if (items.isEmpty()) {
                 item {
                     Surface(
@@ -633,8 +623,6 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    val activeCount = remember(items) { items.count { it.isActive } }
-
     RegisterGamepadActions(
         enabled = true,
         onBack = { navController.safePopBackStack(); true },
@@ -666,11 +654,6 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
                 bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             )
         ) {
-            item {
-                PerAppCrosshairHeroIllustration(activeCount = activeCount)
-                Spacer(Modifier.height(14.dp))
-            }
-
             if (items.isEmpty()) {
                 item {
                     Surface(
@@ -817,10 +800,6 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                TouchMacrosHeroIllustration(macroCount = macros.size)
-            }
-
             item {
                 ExpressiveList(
                     content = listOf(
