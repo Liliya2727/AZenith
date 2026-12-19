@@ -99,7 +99,7 @@ fun FloatingMonitorPill(
         .then(alphaMod)
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        when (cfg.layoutStyle) {
+        when (normalizeLiveMonitorLayoutStyle(cfg.layoutStyle)) {
             "stacked" -> {
                 val metrics = buildList<Triple<String, String, Color>> {
                     if (cfg.showFps) add(Triple("FPS", fpsText, scheme.primary))
@@ -165,7 +165,7 @@ fun FloatingMonitorPill(
                     }
                 }
             }
-            "minimal" -> {
+            "default" -> {
                 val segments = buildList<Pair<String, Color>> {
                     if (cfg.showFps) add("$fpsText FPS" to scheme.primary)
                     if (cfg.showCpu) add("CPU ${state.cpuLoad}%" to scheme.onSurface)
@@ -224,7 +224,7 @@ fun FloatingMonitorPill(
                     }
                 }
             }
-            else -> {
+            else -> { // "minimal" - compact icons without bullet separators
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHigh,

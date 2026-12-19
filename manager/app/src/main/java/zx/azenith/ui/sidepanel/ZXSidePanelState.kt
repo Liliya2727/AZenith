@@ -17,7 +17,9 @@
 package zx.azenith.ui.sidepanel
 
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
-import zx.azenith.ui.livemonitor.loadLiveMonitorState
+import zx.azenith.ui.livemonitor.GLOBAL_LM_PREFIX
+import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
+import zx.azenith.ui.livemonitor.normalizeLiveMonitorLayoutStyle
 import zx.azenith.ui.livemonitor.saveLiveMonitorState
 
 import android.content.SharedPreferences
@@ -708,7 +710,7 @@ class ZXSidePanelStateHolder {
             gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 28f)
         )
 
-        liveMonitor = loadLiveMonitorState(prefs, p)
+        liveMonitor = loadGlobalLiveMonitorState(prefs)
 
         visualFilter = normalizeColorFilterId(prefs.getString("${p}disp_filter", "default"))
         rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(0, 200)
@@ -753,7 +755,7 @@ class ZXSidePanelStateHolder {
         editor.putFloat("${p}ch_thick", crosshair.thickness)
         editor.putFloat("${p}ch_gap", crosshair.gap)
 
-        saveLiveMonitorState(editor, p, liveMonitor)
+        saveLiveMonitorState(editor, GLOBAL_LM_PREFIX, liveMonitor)
 
         editor.putString("${p}disp_filter", normalizeColorFilterId(visualFilter))
         editor.putInt("${p}disp_r", rgbRed)
@@ -1242,7 +1244,10 @@ class ZXSidePanelStateHolder {
     }
 
     fun setLiveMonitorLayoutStyle(styleName: String) {
-        liveMonitor = liveMonitor.copy(layoutStyle = styleName, enabled = true, showFps = true)
+        liveMonitor = liveMonitor.copy(
+            layoutStyle = normalizeLiveMonitorLayoutStyle(styleName),
+            showFps = true
+        )
         saveCurrentAppPreferences()
     }
 

@@ -23,7 +23,7 @@ private const val GLOBAL_LM_ENABLED_KEY = "gs_global_lm_enabled"
 
 data class SidePanelLiveMonitorState(
     val enabled: Boolean = false,
-    val layoutStyle: String = "line",
+    val layoutStyle: String = "default",
     val showFps: Boolean = true,
     val showCpu: Boolean = false,
     val showGpu: Boolean = false,
@@ -48,42 +48,33 @@ fun saveGlobalLiveMonitorState(
     editor.apply()
 }
 
-fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiveMonitorState {
-    fun getBool(suffix: String, defaultVal: Boolean): Boolean = when {
-        prefs.contains("${prefix}$suffix") -> prefs.getBoolean("${prefix}$suffix", defaultVal)
-        prefix != GLOBAL_LM_PREFIX && prefs.contains("${GLOBAL_LM_PREFIX}$suffix") ->
-            prefs.getBoolean("${GLOBAL_LM_PREFIX}$suffix", defaultVal)
-        else -> defaultVal
-    }
-    fun getInt(suffix: String, defaultVal: Int): Int = when {
-        prefs.contains("${prefix}$suffix") -> prefs.getInt("${prefix}$suffix", defaultVal)
-        prefix != GLOBAL_LM_PREFIX && prefs.contains("${GLOBAL_LM_PREFIX}$suffix") ->
-            prefs.getInt("${GLOBAL_LM_PREFIX}$suffix", defaultVal)
-        else -> defaultVal
-    }
-    fun getStr(suffix: String, defaultVal: String): String = when {
-        prefs.contains("${prefix}$suffix") -> prefs.getString("${prefix}$suffix", defaultVal) ?: defaultVal
-        prefix != GLOBAL_LM_PREFIX && prefs.contains("${GLOBAL_LM_PREFIX}$suffix") ->
-            prefs.getString("${GLOBAL_LM_PREFIX}$suffix", defaultVal) ?: defaultVal
-        else -> defaultVal
-    }
+fun normalizeLiveMonitorLayoutStyle(raw: String?): String = when (raw?.trim()?.lowercase()) {
+    "stacked" -> "stacked"
+    "minimal" -> "minimal"
+    "default", "line", null, "" -> "default"
+    else -> "default"
+}
 
-    val showFps = true
+fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String = GLOBAL_LM_PREFIX): SidePanelLiveMonitorState {
+    val g = GLOBAL_LM_PREFIX
+    fun getBool(suffix: String, defaultVal: Boolean): Boolean =
+        prefs.getBoolean("${g}$suffix", defaultVal)
+    fun getInt(suffix: String, defaultVal: Int): Int =
+        prefs.getInt("${g}$suffix", defaultVal)
+    fun getStr(suffix: String, defaultVal: String): String =
+        prefs.getString("${g}$suffix", defaultVal) ?: defaultVal
+
     val showCpu = getBool("lm_cpu", false)
     val showGpu = getBool("lm_gpu", false)
     val showTemp = getBool("lm_temp", true)
     val showPing = getBool("lm_ping", false)
     val showBattery = getBool("lm_battery", false)
     val showProfile = getBool("lm_profile", false)
-    val enabled = if (prefs.contains(GLOBAL_LM_ENABLED_KEY)) {
-        prefs.getBoolean(GLOBAL_LM_ENABLED_KEY, false)
-    } else {
-        prefs.getBoolean("${prefix}lm_enabled", false)
-    }
+    val enabled = prefs.getBoolean(GLOBAL_LM_ENABLED_KEY, false)
 
     return SidePanelLiveMonitorState(
         enabled = enabled,
-        layoutStyle = getStr("lm_style", "line"),
+        layoutStyle = normalizeLiveMonitorLayoutStyle(getStr("lm_style", "default")),
         showFps = true,
         showCpu = showCpu,
         showGpu = showGpu,
@@ -99,20 +90,21 @@ fun loadLiveMonitorState(prefs: SharedPreferences, prefix: String): SidePanelLiv
 
 fun saveLiveMonitorState(
     editor: SharedPreferences.Editor,
-    prefix: String,
+    prefix: String = GLOBAL_LM_PREFIX,
     state: SidePanelLiveMonitorState
 ) {
+    val g = GLOBAL_LM_PREFIX
+    val normalizedStyle = normalizeLiveMonitorLayoutStyle(state.layoutStyle)
     editor.putBoolean(GLOBAL_LM_ENABLED_KEY, state.enabled)
-    editor.putBoolean("${prefix}lm_enabled", state.enabled)
-    editor.putString("${prefix}lm_style", state.layoutStyle)
-    editor.putBoolean("${prefix}lm_fps", true)
-    editor.putBoolean("${prefix}lm_cpu", state.showCpu)
-    editor.putBoolean("${prefix}lm_gpu", state.showGpu)
-    editor.putBoolean("${prefix}lm_temp", state.showTemp)
-    editor.putBoolean("${prefix}lm_ping", state.showPing)
-    editor.putBoolean("${prefix}lm_battery", state.showBattery)
-    editor.putBoolean("${prefix}lm_profile", state.showProfile)
-    editor.putInt("${prefix}lm_opacity", state.opacity)
-    editor.putInt("${prefix}lm_scale", state.scalePercent)
-    editor.putString("${prefix}lm_temp_src", state.tempSource)
+    editor.putString("${g}lm_style", normalizedStyle)
+    editor.putBoolean("${g}lm_fps", true)
+    editor.putBoolean("${g}lm_cpu", state.showCpu)
+    editor.putBoolean("${g}lm_gpu", state.showGpu)
+    editor.putBoolean("${g}lm_temp", state.showTemp)
+    editor.putBoolean("${g}lm_ping", state.showPing)
+    editor.putBoolean("${g}lm_battery", state.showBattery)
+    editor.putBoolean("${g}lm_profile", state.showProfile)
+    editor.putInt("${g}lm_opacity", state.opacity)
+    editor.putInt("${g}lm_scale", state.scalePercent)
+    editor.putString("${g}lm_temp_src", state.tempSource)
 }

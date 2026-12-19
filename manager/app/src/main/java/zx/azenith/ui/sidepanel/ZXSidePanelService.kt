@@ -528,12 +528,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             else -> {
                 if (key != null && key.startsWith("gs_global_lm_")) {
-                    val pkg = activeGamePackage ?: panelState.currentAppPackage
                     serviceScope.launch(Dispatchers.Main) {
-                        panelState.liveMonitor = zx.azenith.ui.livemonitor.loadLiveMonitorState(
-                            prefs,
-                            if (pkg.isNotBlank()) "gs_app_${pkg}_" else zx.azenith.ui.livemonitor.GLOBAL_LM_PREFIX
-                        )
+                        panelState.liveMonitor = zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState(prefs)
                     }
                 }
             }

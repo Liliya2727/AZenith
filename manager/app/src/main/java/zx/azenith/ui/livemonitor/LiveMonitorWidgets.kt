@@ -107,9 +107,9 @@ fun LiveMonitorWidget(
 
     val styles = remember {
         listOf(
-            "line" to "One line",
-            "stacked" to "Stacked",
-            "minimal" to "Compact"
+            "default" to "Default",
+            "minimal" to "Minimal",
+            "stacked" to "Stacked"
         )
     }
 
@@ -247,9 +247,9 @@ fun LiveMonitorSubscreen(
     val lm = state.liveMonitor
     val styles = remember {
         listOf(
-            "line" to "One line bar",
-            "stacked" to "Stacked box",
-            "minimal" to "Compact pill"
+            "default" to "Default",
+            "minimal" to "Minimal",
+            "stacked" to "Stacked"
         )
     }
     val metricItems = remember {
@@ -477,11 +477,11 @@ fun LiveMonitorSubscreen(
         val tempSources = remember {
             listOf(
                 "off" to "Off",
-                "soc" to "SOC / System",
                 "battery" to "Battery",
+                "soc" to "SoC",
                 "cpu" to "CPU",
                 "gpu" to "GPU",
-                "skin" to "Skin / Screen"
+                "skin" to "Skin"
             )
         }
         M3WidgetCard(
