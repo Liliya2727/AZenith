@@ -81,6 +81,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +89,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import zx.azenith.R
 import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
@@ -99,6 +101,7 @@ import zx.azenith.ui.gamespace.SettingsSwitchCard
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
+import zx.azenith.ui.mainscreens.LabelText
 import zx.azenith.ui.sidepanel.EnabledPerAppColorScheme
 import zx.azenith.ui.sidepanel.EnabledPerAppCrosshair
 import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
@@ -515,11 +518,11 @@ internal fun PerAppColorSchemeSubPane(
                                             Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         },
                                         supportingContent = {
-                                            Text(
-                                                text = entry.summary,
-                                                color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
+                                            LabelText(
+                                                text = stringResource(
+                                                    if (entry.isActive) R.string.status_active else R.string.status_inactive
+                                                ),
+                                                color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant
                                             )
                                         },
                                         trailingContent = {
@@ -655,11 +658,11 @@ internal fun PerAppCrosshairSubPane(
                                             Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         },
                                         supportingContent = {
-                                            Text(
-                                                text = entry.summary,
-                                                color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                            LabelText(
+                                                text = stringResource(
+                                                    if (entry.isActive) R.string.status_active else R.string.status_inactive
+                                                ),
+                                                color = if (entry.isActive) scheme.primary else scheme.onSurfaceVariant
                                             )
                                         },
                                         trailingContent = {
