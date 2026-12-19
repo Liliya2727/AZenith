@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MyLocation
@@ -290,6 +291,7 @@ fun SidepanelScreen(navController: NavController) {
                 item {
                     Spacer(modifier = Modifier.height(14.dp))
                     val screenRecTitle = stringResource(R.string.sidepanel_screenrecord_title)
+                    val unavailableLabel = stringResource(R.string.str_unavailable)
                     val resLabel = when (recResolution) {
                         "1080p" -> "1080"
                         "native" -> "Native"
@@ -348,6 +350,20 @@ fun SidepanelScreen(navController: NavController) {
                                 onClick = { navController.navigate("sidepaneltouchmacros") }
                             )
                         )
+                        if (screenRecSupported) {
+                            add(
+                                SidepanelFeatureTile(
+                                    label = "Voice Changer",
+                                    value = unavailableLabel,
+                                    highlight = false,
+                                    icon = Icons.Rounded.GraphicEq,
+                                    focusKey = "sidepanel.voicechanger",
+                                    enabled = false,
+                                    showArrow = false,
+                                    onClick = {}
+                                )
+                            )
+                        }
                     }
                     Text(
                         text = "Sidepanel Features",
@@ -365,8 +381,8 @@ fun SidepanelScreen(navController: NavController) {
                                     label = tile.label,
                                     value = tile.value,
                                     highlight = tile.highlight,
-                                    showArrow = true,
-                                    enabled = sidepanelOn,
+                                    showArrow = tile.showArrow,
+                                    enabled = sidepanelOn && tile.enabled,
                                     wide = true,
                                     focusKey = tile.focusKey,
                                     horizontalNav = HorizontalNav.BLOCK_BOTH,
@@ -384,8 +400,8 @@ fun SidepanelScreen(navController: NavController) {
                                             label = tile.label,
                                             value = tile.value,
                                             highlight = tile.highlight,
-                                            showArrow = true,
-                                            enabled = sidepanelOn,
+                                            showArrow = tile.showArrow,
+                                            enabled = sidepanelOn && tile.enabled,
                                             focusKey = tile.focusKey,
                                             horizontalNav = if (index == 0) {
                                                 HorizontalNav.BLOCK_LEFT
@@ -411,5 +427,7 @@ private data class SidepanelFeatureTile(
     val highlight: Boolean,
     val icon: ImageVector,
     val focusKey: String,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    val enabled: Boolean = true,
+    val showArrow: Boolean = true
 )
