@@ -127,6 +127,7 @@ fun ExpressiveList(
     modifier: Modifier = Modifier,
     title: String = "",
     content: List<@Composable () -> Unit>,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
 ) {
     if (content.isEmpty()) return
     val m = currentPersonalization().cornerMultiplier
@@ -157,7 +158,7 @@ fun ExpressiveList(
                     Column(
                         modifier = Modifier
                             .clip(shape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+                            .background(containerColor, shape)
                     ) {
                         ProvideRowShape(shape) { itemContent() }
                     }
