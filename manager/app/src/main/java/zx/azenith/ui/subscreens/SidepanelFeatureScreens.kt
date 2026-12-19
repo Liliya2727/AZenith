@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +95,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import zx.azenith.R
 import zx.azenith.ui.component.AZenithDialog
 import zx.azenith.ui.component.ConnectedToggleRow
 import zx.azenith.ui.component.DialogSpec
@@ -112,6 +114,7 @@ import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
 import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
+import zx.azenith.ui.mainscreens.LabelText
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.sidepanel.EnabledPerAppColorScheme
 import zx.azenith.ui.sidepanel.EnabledPerAppCrosshair
@@ -136,15 +139,24 @@ internal fun SidepanelPackageIcon(
             bitmap = bitmap,
             contentDescription = contentDescription,
             modifier = Modifier
-                .size(36.dp)
+                .size(48.dp)
                 .clip(RoundedCornerShape(10.dp))
         )
     } else {
-        LeadingIcon(
-            icon = fallbackIcon,
-            contentDescription = contentDescription,
-            contentColor = MaterialTheme.colorScheme.primary
-        )
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = fallbackIcon,
+                    contentDescription = contentDescription,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+        }
     }
 }
 
@@ -568,19 +580,36 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
                                         )
                                     },
                                     headlineContent = {
-                                        Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    },
-                                    supportingContent = {
                                         Text(
-                                            text = entry.summary,
-                                            color = if (entry.isActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            maxLines = 2,
+                                            text = entry.appLabel,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    },
+                                    supportingContent = {
+                                        Column {
+                                            Text(
+                                                text = entry.summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(modifier = Modifier.padding(top = 4.dp)) {
+                                                LabelText(
+                                                    text = stringResource(
+                                                        if (entry.isActive) R.string.status_active else R.string.status_inactive
+                                                    ),
+                                                    color = if (entry.isActive) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
                                     },
                                     trailingContent = {
                                         Icon(
@@ -705,19 +734,36 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
                                         )
                                     },
                                     headlineContent = {
-                                        Text(entry.appLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    },
-                                    supportingContent = {
                                         Text(
-                                            text = entry.summary,
-                                            color = if (entry.isActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                            text = entry.appLabel,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    },
+                                    supportingContent = {
+                                        Column {
+                                            Text(
+                                                text = entry.summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(modifier = Modifier.padding(top = 4.dp)) {
+                                                LabelText(
+                                                    text = stringResource(
+                                                        if (entry.isActive) R.string.status_active else R.string.status_inactive
+                                                    ),
+                                                    color = if (entry.isActive) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
                                     },
                                     trailingContent = {
                                         Icon(
