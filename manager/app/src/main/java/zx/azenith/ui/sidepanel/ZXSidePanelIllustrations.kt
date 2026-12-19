@@ -126,7 +126,6 @@ fun LiveMonitorHeroIllustration(
         Surface(
             shape = if (lm.layoutStyle == "stacked") RoundedCornerShape(16.dp) else CircleShape,
             color = scheme.surfaceContainerHighest.copy(alpha = 0.94f),
-            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier
                 .graphicsLayer {
