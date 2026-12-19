@@ -102,9 +102,6 @@ import zx.azenith.ui.livemonitor.saveGlobalLiveMonitorState
 import zx.azenith.ui.sidepanel.EnabledPerAppColorScheme
 import zx.azenith.ui.sidepanel.EnabledPerAppCrosshair
 import zx.azenith.ui.sidepanel.LiveMonitorHeroIllustration
-import zx.azenith.ui.sidepanel.PerAppColorSchemeHeroIllustration
-import zx.azenith.ui.sidepanel.PerAppCrosshairHeroIllustration
-import zx.azenith.ui.sidepanel.TouchMacrosHeroIllustration
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.subscreens.SidepanelPackageIcon
 
@@ -464,8 +461,6 @@ internal fun PerAppColorSchemeSubPane(
                     onBackClick = onBackClick
                 )
 
-                PerAppColorSchemeHeroIllustration(activeCount = activeCount)
-
                 if (items.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -604,8 +599,6 @@ internal fun PerAppCrosshairSubPane(
                     subtitle = if (activeCount > 0) "$activeCount active • ${items.size} enabled apps" else "${items.size} enabled apps",
                     onBackClick = onBackClick
                 )
-
-                PerAppCrosshairHeroIllustration(activeCount = activeCount)
 
                 if (items.isEmpty()) {
                     Surface(
@@ -752,8 +745,6 @@ internal fun TouchMacrosSubPane(
                     subtitle = if (macros.isNotEmpty()) "${macros.size} saved macros" else "Import or manage recorded macros",
                     onBackClick = onBackClick
                 )
-
-                TouchMacrosHeroIllustration(macroCount = macros.size)
 
                 Box(
                     modifier = Modifier
