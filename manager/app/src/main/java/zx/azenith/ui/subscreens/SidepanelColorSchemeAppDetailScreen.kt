@@ -21,15 +21,18 @@ package zx.azenith.ui.subscreens
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -87,8 +91,11 @@ fun SidepanelColorSchemeAppDetailScreen(
     packageName: String
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
+    val rightListState = rememberLazyListState()
     val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val appLabel = remember(packageName) { ZXSidePanelConfigStore.resolveAppLabel(context, packageName) }
     var cfg by remember(packageName) {
@@ -109,7 +116,7 @@ fun SidepanelColorSchemeAppDetailScreen(
     RegisterGamepadActions(
         enabled = true,
         onBack = { navController.safePopBackStack(); true },
-        scrollState = listState
+        scrollState = if (isLandscape) rightListState else listState
     )
 
     Scaffold(
@@ -124,24 +131,8 @@ fun SidepanelColorSchemeAppDetailScreen(
         contentColor = ScaffoldContentColor(),
         containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazePageSource()
-                .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_color_app_detail"),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                start = 16.dp,
-                end = 16.dp,
-                bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
-            }
-
+        val bottomPad = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val detailItems: LazyListScope.() -> Unit = {
             item { SidepanelColorSectionLabel(stringResource(R.string.presets)) }
 
             item {
@@ -242,6 +233,68 @@ fun SidepanelColorSchemeAppDetailScreen(
                         }
                     )
                 )
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight()
+                        .hazePageSource(),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = bottomPad
+                    ),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    item {
+                        PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
+                    }
+                }
+
+                LazyColumn(
+                    state = rightListState,
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .fillMaxHeight()
+                        .hazePageSource()
+                        .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_color_app_detail"),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = bottomPad
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    detailItems()
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazePageSource()
+                    .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_color_app_detail"),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = bottomPad
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
+                }
+                detailItems()
             }
         }
     }

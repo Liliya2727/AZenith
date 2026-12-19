@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,8 +90,11 @@ fun SidepanelCrosshairAppDetailScreen(
     packageName: String
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
+    val rightListState = rememberLazyListState()
     val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val appLabel = remember(packageName) { ZXSidePanelConfigStore.resolveAppLabel(context, packageName) }
     var ch by remember(packageName) {
@@ -127,7 +133,7 @@ fun SidepanelCrosshairAppDetailScreen(
     RegisterGamepadActions(
         enabled = true,
         onBack = { navController.safePopBackStack(); true },
-        scrollState = listState
+        scrollState = if (isLandscape) rightListState else listState
     )
 
     Scaffold(
@@ -142,49 +148,36 @@ fun SidepanelCrosshairAppDetailScreen(
         contentColor = ScaffoldContentColor(),
         containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazePageSource()
-                .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_crosshair_app_detail"),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                start = 16.dp,
-                end = 16.dp,
-                bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = scheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(144.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val dotColor = scheme.onSurface.copy(alpha = 0.16f)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stepPx = 16.dp.toPx()
-                            val dotR = 1.15.dp.toPx()
-                            var y = stepPx / 2f
-                            while (y < size.height) {
-                                var x = stepPx / 2f
-                                while (x < size.width) {
-                                    drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
-                                    x += stepPx
-                                }
-                                y += stepPx
+        val bottomPad = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val preview: @Composable () -> Unit = {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = scheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(144.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val dotColor = scheme.onSurface.copy(alpha = 0.16f)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stepPx = 16.dp.toPx()
+                        val dotR = 1.15.dp.toPx()
+                        var y = stepPx / 2f
+                        while (y < size.height) {
+                            var x = stepPx / 2f
+                            while (x < size.width) {
+                                drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
+                                x += stepPx
                             }
+                            y += stepPx
                         }
-                        CrosshairReticleCanvas(crosshair = ch)
                     }
+                    CrosshairReticleCanvas(crosshair = ch)
                 }
             }
-
+        }
+        val detailItems: LazyListScope.() -> Unit = {
             item {
                 ExpressiveList(
                     content = listOf(
@@ -364,6 +357,64 @@ fun SidepanelCrosshairAppDetailScreen(
                         }
                     )
                 )
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight()
+                        .hazePageSource(),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = bottomPad
+                    ),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    item { preview() }
+                }
+
+                LazyColumn(
+                    state = rightListState,
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .fillMaxHeight()
+                        .hazePageSource()
+                        .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_crosshair_app_detail"),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = bottomPad
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    detailItems()
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazePageSource()
+                    .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_crosshair_app_detail"),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = bottomPad
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item { preview() }
+                detailItems()
             }
         }
     }
