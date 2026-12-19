@@ -18,6 +18,9 @@ package zx.azenith.ui.gamespace.settings
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -37,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -56,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ZenithSlider
+import zx.azenith.ui.gamespace.GameSpaceSwitch
 import zx.azenith.ui.gamespace.SettingsSwitchCard
+import zx.azenith.ui.gamespace.playGameSpaceToggleSfx
 import zx.azenith.ui.sidepanel.CrosshairReticleCanvas
 import zx.azenith.ui.sidepanel.SidePanelCrosshairState
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
@@ -82,6 +89,21 @@ internal fun GameSpaceSidepanelCrosshairDetail(
 
     val colorPresets = remember {
         listOf("#d0bcff", "#82d5c8", "#ffb1c8", "#e9c349", "#51cf66", "#ff6b6b", "#ffffff")
+    }
+    val animatedCardColor by animateColorAsState(
+        targetValue = if (ch.enabled) scheme.surfaceContainerHigh else scheme.surfaceContainerHighest,
+        animationSpec = tween(durationMillis = 300),
+        label = "GameSpaceCrosshairCardColor"
+    )
+    val animatedContentAlpha by animateFloatAsState(
+        targetValue = if (ch.enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "GameSpaceCrosshairContentAlpha"
+    )
+    val outlineIconShape = if (ch.outline) {
+        RoundedCornerShape(12.dp)
+    } else {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 8.dp, bottomEnd = 16.dp, bottomStart = 8.dp)
     }
     val detailScroll = rememberScrollState()
 
@@ -154,17 +176,73 @@ internal fun GameSpaceSidepanelCrosshairDetail(
             onCheckedChange = { v -> updateCh { it.copy(enabled = v) } }
         )
 
-        SettingsSwitchCard(
-            icon = Icons.Rounded.Tune,
-            title = "Outline",
-            summary = "Dark border around reticle",
-            checked = ch.outline,
-            onCheckedChange = { v -> updateCh { it.copy(outline = v) } }
-        )
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = animatedCardColor,
+            contentColor = if (ch.enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (ch.enabled) {
+                            Modifier.clickable {
+                                val newVal = !ch.outline
+                                playGameSpaceToggleSfx(context, newVal)
+                                updateCh { it.copy(outline = newVal) }
+                            }
+                        } else Modifier
+                    )
+                    .alpha(animatedContentAlpha)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = outlineIconShape,
+                    color = if (ch.outline) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = if (ch.outline) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Outline",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface,
+                        maxLines = 2
+                    )
+                    Text(
+                        text = "Dark border around reticle",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.82f),
+                        maxLines = 3
+                    )
+                }
+                GameSpaceSwitch(
+                    checked = ch.outline,
+                    onCheckedChange = if (ch.enabled) {
+                        { newVal -> updateCh { it.copy(outline = newVal) } }
+                    } else null,
+                    enabled = ch.enabled
+                )
+            }
+        }
 
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = scheme.surfaceContainerHigh,
+            color = animatedCardColor,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -187,12 +265,18 @@ internal fun GameSpaceSidepanelCrosshairDetail(
                             label = label,
                             selected = selected,
                             onClick = { toggleLayer(key) },
+                            enabled = ch.enabled,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
                 Text("Reticle Color", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(animatedContentAlpha),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     colorPresets.forEach { hex ->
                         val selected = ch.colorHex.equals(hex, ignoreCase = true)
                         val swatch = Color(android.graphics.Color.parseColor(hex))
@@ -206,48 +290,56 @@ internal fun GameSpaceSidepanelCrosshairDetail(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .clickable { updateCh { it.copy(colorHex = hex, enabled = true) } }
+                                .clickable(enabled = ch.enabled) { updateCh { it.copy(colorHex = hex, enabled = true) } }
                         ) {}
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Size", style = MaterialTheme.typography.labelLarge)
-                    Text("${ch.size.roundToInt()}dp", color = scheme.primary, fontWeight = FontWeight.Bold)
-                }
-                ZenithSlider(
-                    value = ch.size,
-                    onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } },
-                    onValueChangeFinished = {},
-                    valueRange = 8f..56f
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Thickness", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        if (ch.thickness % 1f == 0f) "${ch.thickness.roundToInt()}dp" else "${ch.thickness}dp",
-                        color = scheme.primary,
-                        fontWeight = FontWeight.Bold
+                Column(
+                    modifier = Modifier.alpha(animatedContentAlpha),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Size", style = MaterialTheme.typography.labelLarge)
+                        Text("${ch.size.roundToInt()}dp", color = scheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    ZenithSlider(
+                        value = ch.size,
+                        onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } },
+                        onValueChangeFinished = {},
+                        valueRange = 8f..56f,
+                        enabled = ch.enabled
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Thickness", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            if (ch.thickness % 1f == 0f) "${ch.thickness.roundToInt()}dp" else "${ch.thickness}dp",
+                            color = scheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    ZenithSlider(
+                        value = ch.thickness,
+                        onValueChange = { v ->
+                            updateCh {
+                                it.copy(thickness = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 8f))
+                            }
+                        },
+                        onValueChangeFinished = {},
+                        valueRange = 1f..8f,
+                        enabled = ch.enabled
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Center Gap", style = MaterialTheme.typography.labelLarge)
+                        Text("${ch.gap.roundToInt()}dp", color = scheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    ZenithSlider(
+                        value = ch.gap,
+                        onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } },
+                        onValueChangeFinished = {},
+                        valueRange = 0f..28f,
+                        enabled = ch.enabled
                     )
                 }
-                ZenithSlider(
-                    value = ch.thickness,
-                    onValueChange = { v ->
-                        updateCh {
-                            it.copy(thickness = ((v * 2f).roundToInt() / 2f).coerceIn(1f, 8f))
-                        }
-                    },
-                    onValueChangeFinished = {},
-                    valueRange = 1f..8f
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Center Gap", style = MaterialTheme.typography.labelLarge)
-                    Text("${ch.gap.roundToInt()}dp", color = scheme.primary, fontWeight = FontWeight.Bold)
-                }
-                ZenithSlider(
-                    value = ch.gap,
-                    onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } },
-                    onValueChangeFinished = {},
-                    valueRange = 0f..28f
-                )
             }
         }
     }
