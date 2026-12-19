@@ -311,6 +311,16 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                 enabled = lm.enabled,
                                 onCheckedChange = { v -> updateLm { it.copy(showBattery = v) } }
                             )
+                        },
+                        {
+                            ExpressiveSwitchItem(
+                                icon = Icons.Rounded.Speed,
+                                title = "Active Profile",
+                                summary = "Show active performance profile",
+                                checked = lm.showProfile,
+                                enabled = lm.enabled,
+                                onCheckedChange = { v -> updateLm { it.copy(showProfile = v) } }
+                            )
                         }
                     )
                 )
@@ -335,9 +345,15 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 ConnectedToggleRow(
-                                    options = listOf("line", "stacked"),
+                                    options = listOf("default", "minimal", "stacked"),
                                     selected = lm.layoutStyle,
-                                    label = { if (it == "stacked") "Stacked" else "Compact Line" },
+                                    label = {
+                                        when (it) {
+                                            "minimal" -> "Minimal"
+                                            "stacked" -> "Stacked"
+                                            else -> "Default"
+                                        }
+                                    },
                                     onSelect = { style -> updateLm { it.copy(layoutStyle = style) } },
                                     enabled = lm.enabled
                                 )
