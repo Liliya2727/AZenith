@@ -291,16 +291,16 @@ fun SidepanelScreen(navController: NavController) {
                     Spacer(modifier = Modifier.height(14.dp))
                     val screenRecTitle = stringResource(R.string.sidepanel_screenrecord_title)
                     val resLabel = when (recResolution) {
-                        "1080p" -> "1080p"
+                        "1080p" -> "1080"
                         "native" -> "Native"
-                        else -> "720p"
+                        else -> "720"
                     }
                     val featureTiles = buildList {
                         if (screenRecSupported) {
                             add(
                                 SidepanelFeatureTile(
                                     label = screenRecTitle,
-                                    value = "$resLabel • $recFps FPS • $recBitrate Mbps",
+                                    value = "$resLabel@$recFps ${recBitrate}Mbps",
                                     highlight = true,
                                     icon = Icons.Rounded.Videocam,
                                     focusKey = "sidepanel.screenrecord",
