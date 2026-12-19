@@ -19,7 +19,6 @@
 package zx.azenith.ui.subscreens
 
 import android.content.Context
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -119,11 +118,6 @@ fun SidepanelCrosshairAppDetailScreen(
     }
 
     val scheme = MaterialTheme.colorScheme
-    val animatedCardColor by animateColorAsState(
-        targetValue = if (ch.enabled) scheme.surfaceContainerLow else scheme.surfaceContainerHighest,
-        animationSpec = tween(durationMillis = 300),
-        label = "CrosshairDetailCardColor"
-    )
     val animatedContentAlpha by animateFloatAsState(
         targetValue = if (ch.enabled) 1f else 0.5f,
         animationSpec = tween(durationMillis = 300),
@@ -209,7 +203,6 @@ fun SidepanelCrosshairAppDetailScreen(
 
             item {
                 ExpressiveList(
-                    containerColor = animatedCardColor,
                     content = listOf(
                         {
                             ExpressiveSwitchItem(
@@ -228,7 +221,6 @@ fun SidepanelCrosshairAppDetailScreen(
             item {
                 ExpressiveList(
                     title = "Reticle Color & Layers",
-                    containerColor = animatedCardColor,
                     content = listOf(
                         {
                             Column(
@@ -310,7 +302,6 @@ fun SidepanelCrosshairAppDetailScreen(
             item {
                 ExpressiveList(
                     title = "Geometry",
-                    containerColor = animatedCardColor,
                     content = listOf(
                         {
                             Column(
