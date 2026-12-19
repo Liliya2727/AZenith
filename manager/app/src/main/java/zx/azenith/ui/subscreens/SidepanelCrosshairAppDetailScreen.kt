@@ -19,6 +19,9 @@
 package zx.azenith.ui.subscreens
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -56,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -114,6 +118,18 @@ fun SidepanelCrosshairAppDetailScreen(
         }
     }
 
+    val scheme = MaterialTheme.colorScheme
+    val animatedCardColor by animateColorAsState(
+        targetValue = if (ch.enabled) scheme.surfaceContainerLow else scheme.surfaceContainerHighest,
+        animationSpec = tween(durationMillis = 300),
+        label = "CrosshairDetailCardColor"
+    )
+    val animatedContentAlpha by animateFloatAsState(
+        targetValue = if (ch.enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "CrosshairDetailContentAlpha"
+    )
+
     RegisterGamepadActions(
         enabled = true,
         onBack = { navController.safePopBackStack(); true },
@@ -147,7 +163,6 @@ fun SidepanelCrosshairAppDetailScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                val scheme = MaterialTheme.colorScheme
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = scheme.surfaceContainerLow,
@@ -187,13 +202,22 @@ fun SidepanelCrosshairAppDetailScreen(
                                 checked = ch.enabled,
                                 onCheckedChange = { v -> updateCh { it.copy(enabled = v) } }
                             )
-                        },
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    containerColor = animatedCardColor,
+                    content = listOf(
                         {
                             ExpressiveSwitchItem(
                                 icon = Icons.Rounded.Tune,
                                 title = "Outline",
                                 summary = "Dark border around reticle for visibility",
                                 checked = ch.outline,
+                                enabled = ch.enabled,
                                 onCheckedChange = { v -> updateCh { it.copy(outline = v) } }
                             )
                         }
@@ -204,11 +228,13 @@ fun SidepanelCrosshairAppDetailScreen(
             item {
                 ExpressiveList(
                     title = "Reticle Color & Layers",
+                    containerColor = animatedCardColor,
                     content = listOf(
                         {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .alpha(animatedContentAlpha)
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -229,7 +255,9 @@ fun SidepanelCrosshairAppDetailScreen(
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .clip(CircleShape)
-                                                .clickable { updateCh { it.copy(colorHex = hex, enabled = true) } }
+                                                .clickable(enabled = ch.enabled) {
+                                                    updateCh { it.copy(colorHex = hex, enabled = true) }
+                                                }
                                         ) {}
                                     }
                                 }
@@ -241,6 +269,7 @@ fun SidepanelCrosshairAppDetailScreen(
                                 title = "Center dot",
                                 summary = "Draw the center dot layer",
                                 checked = ch.showDot,
+                                enabled = ch.enabled,
                                 onCheckedChange = { toggleLayer("showDot") }
                             )
                         },
@@ -250,6 +279,7 @@ fun SidepanelCrosshairAppDetailScreen(
                                 title = "Cross lines",
                                 summary = "Draw the crosshair lines",
                                 checked = ch.showCross,
+                                enabled = ch.enabled,
                                 onCheckedChange = { toggleLayer("showCross") }
                             )
                         },
@@ -259,6 +289,7 @@ fun SidepanelCrosshairAppDetailScreen(
                                 title = "Circle ring",
                                 summary = "Draw the circle ring layer",
                                 checked = ch.showCircle,
+                                enabled = ch.enabled,
                                 onCheckedChange = { toggleLayer("showCircle") }
                             )
                         },
@@ -268,6 +299,7 @@ fun SidepanelCrosshairAppDetailScreen(
                                 title = "Angle chevron",
                                 summary = "Draw the angle chevron layer",
                                 checked = ch.showAngle,
+                                enabled = ch.enabled,
                                 onCheckedChange = { toggleLayer("showAngle") }
                             )
                         }
@@ -278,11 +310,13 @@ fun SidepanelCrosshairAppDetailScreen(
             item {
                 ExpressiveList(
                     title = "Geometry",
+                    containerColor = animatedCardColor,
                     content = listOf(
                         {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .alpha(animatedContentAlpha)
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -298,7 +332,8 @@ fun SidepanelCrosshairAppDetailScreen(
                                     value = ch.size,
                                     onValueChange = { v -> updateCh { it.copy(size = v.coerceIn(8f, 56f)) } },
                                     onValueChangeFinished = {},
-                                    valueRange = 8f..56f
+                                    valueRange = 8f..56f,
+                                    enabled = ch.enabled
                                 )
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Thickness", style = MaterialTheme.typography.titleSmall)
@@ -316,7 +351,8 @@ fun SidepanelCrosshairAppDetailScreen(
                                         }
                                     },
                                     onValueChangeFinished = {},
-                                    valueRange = 1f..8f
+                                    valueRange = 1f..8f,
+                                    enabled = ch.enabled
                                 )
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Center Gap", style = MaterialTheme.typography.titleSmall)
@@ -330,7 +366,8 @@ fun SidepanelCrosshairAppDetailScreen(
                                     value = ch.gap,
                                     onValueChange = { v -> updateCh { it.copy(gap = v.coerceIn(0f, 28f)) } },
                                     onValueChangeFinished = {},
-                                    valueRange = 0f..28f
+                                    valueRange = 0f..28f,
+                                    enabled = ch.enabled
                                 )
                             }
                         }
