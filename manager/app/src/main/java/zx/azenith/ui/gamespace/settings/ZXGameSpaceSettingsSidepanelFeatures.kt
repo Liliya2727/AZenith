@@ -205,9 +205,16 @@ internal fun LiveMonitorSubPane(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         RecPresetPill(
-                            label = "Compact Line",
-                            selected = lm.layoutStyle != "stacked",
-                            onClick = { updateLm { it.copy(layoutStyle = "line") } },
+                            label = "Default",
+                            selected = lm.layoutStyle == "default",
+                            onClick = { updateLm { it.copy(layoutStyle = "default") } },
+                            modifier = Modifier.weight(1f),
+                            enabled = lm.enabled
+                        )
+                        RecPresetPill(
+                            label = "Minimal",
+                            selected = lm.layoutStyle == "minimal",
+                            onClick = { updateLm { it.copy(layoutStyle = "minimal") } },
                             modifier = Modifier.weight(1f),
                             enabled = lm.enabled
                         )
@@ -313,6 +320,14 @@ internal fun LiveMonitorSubPane(
             summary = "Show battery percentage",
             checked = lm.showBattery,
             onCheckedChange = { v -> updateLm { it.copy(showBattery = v) } },
+            enabled = lm.enabled
+        )
+        SettingsSwitchCard(
+            icon = Icons.Rounded.Speed,
+            title = "Active Profile",
+            summary = "Show active performance profile",
+            checked = lm.showProfile,
+            onCheckedChange = { v -> updateLm { it.copy(showProfile = v) } },
             enabled = lm.enabled
         )
 
