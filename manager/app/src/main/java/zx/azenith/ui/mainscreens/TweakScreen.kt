@@ -34,6 +34,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1108,6 +1109,8 @@ fun ExpressiveTile(
     highlight: Boolean,
     showArrow: Boolean = false,
     isLoading: Boolean = false,
+    enabled: Boolean = true,
+    wide: Boolean = false,
     focusKey: String? = null,
     focusIndex: Int? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
@@ -1117,6 +1120,11 @@ fun ExpressiveTile(
 
     val cardBgColor = colorScheme.surfaceContainerLow
     val tileShape = azShape(26.dp)
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "ExpressiveTileAlpha"
+    )
 
     val iconBoxBgColor by animateColorAsState(
         targetValue = if (highlight) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -1132,88 +1140,149 @@ fun ExpressiveTile(
 
     Surface(
         modifier = modifier
+            .alpha(animatedAlpha)
             .clip(tileShape)
-            .gamepadFocusOutline(
-                shape = tileShape,
-                onActivate = onClick,
-                focusKey = focusKey,
-                focusIndex = focusIndex,
-                horizontalNav = horizontalNav
+            .then(
+                if (enabled) {
+                    Modifier
+                        .gamepadFocusOutline(
+                            shape = tileShape,
+                            onActivate = onClick,
+                            focusKey = focusKey,
+                            focusIndex = focusIndex,
+                            horizontalNav = horizontalNav
+                        )
+                        .clickable { onClick() }
+                } else {
+                    Modifier
+                }
             )
-            .clickable { onClick() }
             .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis)),
         color = cardBgColor,
         shape = tileShape
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(82.dp)
-                    .clip(azShape(18.dp))
-                    .background(iconBoxBgColor),
-                contentAlignment = Alignment.Center
+        if (wide) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(36.dp)
+                ExpressiveTileIconBox(
+                    modifier = Modifier.size(82.dp),
+                    icon = icon,
+                    iconColor = iconColor,
+                    boxColor = iconBoxBgColor,
+                    showArrow = showArrow
                 )
-
-                if (showArrow) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(20.dp),
-                        tint = iconColor.copy(alpha = 0.6f)
-                    )
-                }
+                Spacer(modifier = Modifier.width(14.dp))
+                ExpressiveTileContent(
+                    label = label,
+                    value = value,
+                    isLoading = isLoading,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                )
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            
+        } else {
             Column(
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(14.dp)
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                ExpressiveTileIconBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(82.dp),
+                    icon = icon,
+                    iconColor = iconColor,
+                    boxColor = iconBoxBgColor,
+                    showArrow = showArrow
                 )
-                
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BlurCrossfadeText(
-                        text = value,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    
+                Spacer(modifier = Modifier.height(14.dp))
 
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = colorScheme.primary
-                        )
-                    }
-                }
+                ExpressiveTileContent(
+                    label = label,
+                    value = value,
+                    isLoading = isLoading,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
             }
-            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveTileIconBox(
+    modifier: Modifier,
+    icon: ImageVector,
+    iconColor: Color,
+    boxColor: Color,
+    showArrow: Boolean
+) {
+    Box(
+        modifier = modifier
+            .clip(azShape(18.dp))
+            .background(boxColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(36.dp)
+        )
+
+        if (showArrow) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(20.dp),
+                tint = iconColor.copy(alpha = 0.6f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveTileContent(
+    label: String,
+    value: String,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BlurCrossfadeText(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = colorScheme.primary
+                )
+            }
         }
     }
 }
