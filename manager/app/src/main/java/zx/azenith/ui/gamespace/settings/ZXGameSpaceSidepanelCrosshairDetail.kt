@@ -18,7 +18,6 @@ package zx.azenith.ui.gamespace.settings
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -90,11 +89,6 @@ internal fun GameSpaceSidepanelCrosshairDetail(
     val colorPresets = remember {
         listOf("#d0bcff", "#82d5c8", "#ffb1c8", "#e9c349", "#51cf66", "#ff6b6b", "#ffffff")
     }
-    val animatedCardColor by animateColorAsState(
-        targetValue = if (ch.enabled) scheme.surfaceContainerHigh else scheme.surfaceContainerHighest,
-        animationSpec = tween(durationMillis = 300),
-        label = "GameSpaceCrosshairCardColor"
-    )
     val animatedContentAlpha by animateFloatAsState(
         targetValue = if (ch.enabled) 1f else 0.5f,
         animationSpec = tween(durationMillis = 300),
@@ -178,7 +172,7 @@ internal fun GameSpaceSidepanelCrosshairDetail(
 
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = animatedCardColor,
+            color = scheme.surfaceContainerHigh,
             contentColor = if (ch.enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -242,7 +236,7 @@ internal fun GameSpaceSidepanelCrosshairDetail(
 
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = animatedCardColor,
+            color = scheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
