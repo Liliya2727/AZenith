@@ -173,7 +173,6 @@ internal fun GameSpaceSidepanelCrosshairDetail(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = scheme.surfaceContainerHigh,
-            contentColor = if (ch.enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
