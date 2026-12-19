@@ -131,7 +131,7 @@ fun SidepanelColorSchemeAppDetailScreen(
         contentColor = ScaffoldContentColor(),
         containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
     ) { innerPadding ->
-        val bottomPad = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomPad = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val detailItems: LazyListScope.() -> Unit = {
             item { SidepanelColorSectionLabel(stringResource(R.string.presets)) }
 
@@ -271,7 +271,7 @@ fun SidepanelColorSchemeAppDetailScreen(
                         top = innerPadding.calculateTopPadding(),
                         bottom = bottomPad
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    
                 ) {
                     detailItems()
                 }
@@ -289,7 +289,7 @@ fun SidepanelColorSchemeAppDetailScreen(
                     end = 16.dp,
                     bottom = bottomPad
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                
             ) {
                 item {
                     PerAppColorSchemeHeroIllustration(activeCount = if (cfg.isModified) 1 else 0)
@@ -306,6 +306,11 @@ private fun SidepanelColorSectionLabel(text: String) {
         text = text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+        modifier = Modifier.padding(
+            start = 12.dp,
+            end = 12.dp,
+            top = 16.dp,
+            bottom = 8.dp
+        )
     )
 }
