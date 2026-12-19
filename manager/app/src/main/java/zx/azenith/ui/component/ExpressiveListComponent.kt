@@ -251,6 +251,11 @@ fun ExpressiveListItem(
     focusIndex: Int? = null,
     enabled: Boolean = true,
 ) {
+    val animatedItemAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "ExpressiveListItemAlpha"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -276,7 +281,7 @@ fun ExpressiveListItem(
                 }
             }
             .then(modifier)
-            .alpha(if (enabled) 1f else 0.5f)
+            .alpha(animatedItemAlpha)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
