@@ -24,6 +24,11 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,9 +41,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
@@ -54,6 +61,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
@@ -67,9 +75,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlin.math.roundToInt
@@ -77,13 +91,13 @@ import zx.azenith.R
 import zx.azenith.ui.component.ConnectedToggleRow
 import zx.azenith.ui.component.ExpressiveDropdownItem
 import zx.azenith.ui.component.ExpressiveList
-import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSliderItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.LeadingIcon
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
@@ -287,140 +301,295 @@ fun SidepanelScreen(navController: NavController) {
 
                 item {
                     Spacer(modifier = Modifier.height(14.dp))
-                    val featureItems = buildList<@Composable () -> Unit> {
+                    val scheme = MaterialTheme.colorScheme
+                    val screenRecTitle = stringResource(R.string.sidepanel_screenrecord_title)
+                    val resLabel = when (recResolution) {
+                        "1080p" -> "1080p"
+                        "native" -> "Native"
+                        else -> "720p"
+                    }
+                    val featureTiles = buildList {
                         if (screenRecSupported) {
-                            val resLabel = when (recResolution) {
-                                "1080p" -> "1080p"
-                                "native" -> "Native"
-                                else -> "720p"
-                            }
-                            add {
-                                ExpressiveListItem(
-                                    onClick = { navController.navigate("screenrecordscreen") },
+                            add(
+                                SidepanelFeatureTile(
+                                    title = screenRecTitle,
+                                    summary = "$recFps FPS • $recBitrate Mbps",
+                                    badge = resLabel,
+                                    active = true,
+                                    icon = Icons.Rounded.Videocam,
+                                    iconContainerColor = scheme.errorContainer,
+                                    iconContentColor = scheme.onErrorContainer,
                                     focusKey = "sidepanel.screenrecord",
+                                    onClick = { navController.navigate("screenrecordscreen") }
+                                )
+                            )
+                        }
+                        add(
+                            SidepanelFeatureTile(
+                                title = "Live Monitor",
+                                summary = if (lmState.enabled) "Active globally" else "Disabled globally",
+                                badge = if (lmState.enabled) "Global" else "Off",
+                                active = lmState.enabled,
+                                icon = Icons.Rounded.MonitorHeart,
+                                iconContainerColor = scheme.tertiaryContainer,
+                                iconContentColor = scheme.onTertiaryContainer,
+                                focusKey = "sidepanel.livemonitor",
+                                onClick = { navController.navigate("sidepanellivemonitor") }
+                            )
+                        )
+                        add(
+                            SidepanelFeatureTile(
+                                title = "Color Scheme",
+                                summary = if (enabledColorCount > 0) "Per-app color overrides" else "No active overrides",
+                                badge = if (enabledColorCount > 0) "$enabledColorCount on" else "None",
+                                active = enabledColorCount > 0,
+                                icon = Icons.Rounded.Palette,
+                                iconContainerColor = scheme.secondaryContainer,
+                                iconContentColor = scheme.onSecondaryContainer,
+                                focusKey = "sidepanel.colorapps",
+                                onClick = { navController.navigate("sidepanelcolorapps") }
+                            )
+                        )
+                        add(
+                            SidepanelFeatureTile(
+                                title = "Crosshair",
+                                summary = if (enabledCrosshairCount > 0) "Per-app reticle configs" else "No active crosshairs",
+                                badge = if (enabledCrosshairCount > 0) "$enabledCrosshairCount on" else "None",
+                                active = enabledCrosshairCount > 0,
+                                icon = Icons.Rounded.MyLocation,
+                                iconContainerColor = scheme.primaryContainer,
+                                iconContentColor = scheme.onPrimaryContainer,
+                                focusKey = "sidepanel.crosshairapps",
+                                onClick = { navController.navigate("sidepanelcrosshairapps") }
+                            )
+                        )
+                        add(
+                            SidepanelFeatureTile(
+                                title = "Touch Macros",
+                                summary = if (touchMacroCount > 0) "Rename, resize, share & import" else "Import or manage recorded macros",
+                                badge = if (touchMacroCount > 0) "$touchMacroCount saved" else "Empty",
+                                active = touchMacroCount > 0,
+                                icon = Icons.Rounded.TouchApp,
+                                iconContainerColor = scheme.secondaryFixed,
+                                iconContentColor = scheme.onSecondaryFixed,
+                                focusKey = "sidepanel.touchmacros",
+                                onClick = { navController.navigate("sidepaneltouchmacros") }
+                            )
+                        )
+                    }
+                    Text(
+                        text = "Sidepanel Features",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        featureTiles.chunked(2).forEach { rowTiles ->
+                            if (rowTiles.size == 1) {
+                                SidepanelFeatureBentoCard(
+                                    tile = rowTiles.first(),
                                     enabled = sidepanelOn,
-                                    leadingContent = {
-                                        LeadingIcon(
-                                            icon = Icons.Rounded.Videocam,
-                                            contentDescription = "Screen Recorder",
-                                            contentColor = MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    headlineContent = { Text(stringResource(R.string.sidepanel_screenrecord_title)) },
-                                    supportingContent = {
-                                        Text("$resLabel • $recFps FPS • $recBitrate Mbps")
-                                    },
-                                    trailingContent = {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = null
+                                    wide = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(112.dp)
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    rowTiles.forEach { tile ->
+                                        SidepanelFeatureBentoCard(
+                                            tile = tile,
+                                            enabled = sidepanelOn,
+                                            wide = false,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(164.dp)
                                         )
                                     }
-                                )
+                                }
                             }
                         }
-                        add {
-                            val lmSummary = if (lmState.enabled) "Enabled globally" else "Disabled"
-                            ExpressiveListItem(
-                                onClick = { navController.navigate("sidepanellivemonitor") },
-                                focusKey = "sidepanel.livemonitor",
-                                    enabled = sidepanelOn,
-                                leadingContent = {
-                                    LeadingIcon(
-                                        icon = Icons.Rounded.MonitorHeart,
-                                        contentDescription = "Live Monitor",
-                                        contentColor = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                headlineContent = { Text("Live Monitor") },
-                                supportingContent = { Text(lmSummary) },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null
-                                    )
-                                }
-                            )
-                        }
-                        add {
-                            ExpressiveListItem(
-                                onClick = { navController.navigate("sidepanelcolorapps") },
-                                focusKey = "sidepanel.colorapps",
-                                    enabled = sidepanelOn,
-                                leadingContent = {
-                                    LeadingIcon(
-                                        icon = Icons.Rounded.Palette,
-                                        contentDescription = "Per-App Color Scheme",
-                                        contentColor = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                headlineContent = { Text("Per-App Color Scheme") },
-                                supportingContent = {
-                                    Text(if (enabledColorCount > 0) "$enabledColorCount enabled" else "No active overrides")
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null
-                                    )
-                                }
-                            )
-                        }
-                        add {
-                            ExpressiveListItem(
-                                onClick = { navController.navigate("sidepanelcrosshairapps") },
-                                focusKey = "sidepanel.crosshairapps",
-                                    enabled = sidepanelOn,
-                                leadingContent = {
-                                    LeadingIcon(
-                                        icon = Icons.Rounded.MyLocation,
-                                        contentDescription = "Crosshair",
-                                        contentColor = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                headlineContent = { Text("Crosshair") },
-                                supportingContent = {
-                                    Text(if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs")
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null
-                                    )
-                                }
-                            )
-                        }
-                        add {
-                            ExpressiveListItem(
-                                onClick = { navController.navigate("sidepaneltouchmacros") },
-                                focusKey = "sidepanel.touchmacros",
-                                    enabled = sidepanelOn,
-                                leadingContent = {
-                                    LeadingIcon(
-                                        icon = Icons.Rounded.TouchApp,
-                                        contentDescription = "Touch Macros",
-                                        contentColor = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                headlineContent = { Text("Touch Macros") },
-                                supportingContent = {
-                                    Text(if (touchMacroCount > 0) "$touchMacroCount saved • Rename, size, share & import" else "Import or manage recorded macros")
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null
-                                    )
-                                }
-                            )
-                        }
                     }
-                    ExpressiveList(
-                        title = "Sidepanel Features",
-                        content = featureItems
-                    )
                 }
             }
         }
+    }
+}
+
+private data class SidepanelFeatureTile(
+    val title: String,
+    val summary: String,
+    val badge: String,
+    val active: Boolean,
+    val icon: ImageVector,
+    val iconContainerColor: Color,
+    val iconContentColor: Color,
+    val focusKey: String,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun SidepanelFeatureBentoCard(
+    tile: SidepanelFeatureTile,
+    enabled: Boolean,
+    wide: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "SidepanelFeatureTileAlpha"
+    )
+    Surface(
+        shape = shape,
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.25f)),
+        modifier = modifier
+            .alpha(animatedAlpha)
+            .then(
+                if (enabled) {
+                    Modifier.gamepadFocusOutline(
+                        shape = shape,
+                        register = true,
+                        focusKey = tile.focusKey,
+                        onActivate = tile.onClick
+                    )
+                } else Modifier
+            )
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = tile.onClick)
+    ) {
+        if (wide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                SidepanelFeatureIcon(
+                    icon = tile.icon,
+                    containerColor = tile.iconContainerColor,
+                    contentColor = tile.iconContentColor,
+                    size = 44.dp,
+                    iconSize = 23.dp
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = tile.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = tile.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                SidepanelFeatureStatusPill(text = tile.badge, active = tile.active)
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SidepanelFeatureIcon(
+                        icon = tile.icon,
+                        containerColor = tile.iconContainerColor,
+                        contentColor = tile.iconContentColor,
+                        size = 40.dp,
+                        iconSize = 21.dp
+                    )
+                    SidepanelFeatureStatusPill(text = tile.badge, active = tile.active)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = tile.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = tile.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidepanelFeatureIcon(
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    size: Dp,
+    iconSize: Dp
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        modifier = Modifier.size(size)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidepanelFeatureStatusPill(
+    text: String,
+    active: Boolean
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(percent = 50),
+        color = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        contentColor = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
     }
 }
