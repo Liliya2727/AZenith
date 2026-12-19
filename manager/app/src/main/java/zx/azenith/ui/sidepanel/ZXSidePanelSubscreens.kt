@@ -335,6 +335,34 @@ fun CrosshairSubscreen(
                         }
                     }
                 }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    val outlineActive = ch.outline
+                    M3ToggleTile(
+                        active = outlineActive,
+                        onClick = { state.toggleCrosshairOutline() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Outline",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get(
+                                    if (outlineActive) "check_circle" else "add_circle"
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 

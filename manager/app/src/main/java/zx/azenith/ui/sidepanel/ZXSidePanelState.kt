@@ -1160,6 +1160,11 @@ class ZXSidePanelStateHolder {
         saveCurrentAppPreferences()
     }
 
+    fun toggleCrosshairOutline() {
+        crosshair = crosshair.copy(outline = !crosshair.outline)
+        saveCurrentAppPreferences()
+    }
+
     fun toggleCrosshairLayer(layerKey: String) {
         crosshair = when (layerKey) {
             "showDot" -> crosshair.copy(showDot = !crosshair.showDot, enabled = true)
