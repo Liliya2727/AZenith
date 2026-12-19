@@ -499,6 +499,7 @@ internal fun PerAppColorSchemeSubPane(
                     ) {
                         ExpressiveList(
                             title = "Enabled Apps",
+                            containerColor = scheme.surfaceContainerHigh,
                             content = items.map { entry ->
                                 {
                                     ExpressiveListItem(
@@ -638,6 +639,7 @@ internal fun PerAppCrosshairSubPane(
                     ) {
                         ExpressiveList(
                             title = "Enabled Apps",
+                            containerColor = scheme.surfaceContainerHigh,
                             content = items.map { entry ->
                                 {
                                     ExpressiveListItem(
@@ -789,6 +791,7 @@ internal fun TouchMacrosSubPane(
                 } else {
                     ExpressiveList(
                         title = "Saved Macros (${macros.size})",
+                        containerColor = scheme.surfaceContainerHigh,
                         content = macros.map { item ->
                             {
                                 val sec = item.durationMs / 1000.0
