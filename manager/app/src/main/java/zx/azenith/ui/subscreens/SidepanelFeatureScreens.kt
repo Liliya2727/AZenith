@@ -589,27 +589,16 @@ fun SidepanelColorSchemeAppsScreen(navController: NavController) {
                                         )
                                     },
                                     supportingContent = {
-                                        Column {
-                                            Text(
-                                                text = entry.summary,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Row(modifier = Modifier.padding(top = 4.dp)) {
-                                                LabelText(
-                                                    text = stringResource(
-                                                        if (entry.isActive) R.string.status_active else R.string.status_inactive
-                                                    ),
-                                                    color = if (entry.isActive) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    }
-                                                )
+                                        LabelText(
+                                            text = stringResource(
+                                                if (entry.isActive) R.string.status_active else R.string.status_inactive
+                                            ),
+                                            color = if (entry.isActive) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
                                             }
-                                        }
+                                        )
                                     },
                                     trailingContent = {
                                         Icon(
@@ -743,27 +732,16 @@ fun SidepanelCrosshairAppsScreen(navController: NavController) {
                                         )
                                     },
                                     supportingContent = {
-                                        Column {
-                                            Text(
-                                                text = entry.summary,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Row(modifier = Modifier.padding(top = 4.dp)) {
-                                                LabelText(
-                                                    text = stringResource(
-                                                        if (entry.isActive) R.string.status_active else R.string.status_inactive
-                                                    ),
-                                                    color = if (entry.isActive) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    }
-                                                )
+                                        LabelText(
+                                            text = stringResource(
+                                                if (entry.isActive) R.string.status_active else R.string.status_inactive
+                                            ),
+                                            color = if (entry.isActive) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
                                             }
-                                        }
+                                        )
                                     },
                                     trailingContent = {
                                         Icon(
