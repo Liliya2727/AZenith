@@ -64,7 +64,17 @@ pub(crate) fn start() {
                         .or_else(|| crate::procs::pkg_of(pid))
                         .or_else(|| pkg_of_uid(uid));
                     match pkg {
-                        Some(pkg) => state::set_focused(&pkg, pid, uid, "foreground"),
+                        Some(pkg) => {
+                            if state::is_game_pkg(&pkg) {
+                                if let Some(false) = crate::focused::confirms_focused(&pkg) {
+                                    info!(
+                                        "foreground: ignoring transient game [{pkg}] pid={pid} (not focused root task)"
+                                    );
+                                    continue;
+                                }
+                            }
+                            state::set_focused(&pkg, pid, uid, "foreground");
+                        }
                         None => debug!("foreground: pid={pid} uid={uid}: package name not found"),
                     }
                 }

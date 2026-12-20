@@ -124,6 +124,21 @@ pub(crate) fn focused_task_id() -> Option<i32> {
     tid
 }
 
+/// Checks whether `pkg` is currently the focused root task reported by
+/// `activity_task`.
+///
+/// Returns `None` when the service/transaction is unavailable or no known
+/// package can be extracted from the reply, so callers can safely fall back to
+/// trusting `IProcessObserver`.
+pub(crate) fn confirms_focused(pkg: &str) -> Option<bool> {
+    if !init_service() { return None; }
+    let bytes = focused_task_bytes()?;
+    if bytes.len() < 8 { return None; }
+    let known = state::known_packages();
+    let top = crate::recent::first_known(&bytes, &known)?;
+    Some(top == pkg)
+}
+
 /// Self test (`--focused`): print the focused task package and its live pid.
 pub(crate) fn probe() -> Option<(String, i32, i32)> {
     if !init_service() { return None; }

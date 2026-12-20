@@ -429,7 +429,7 @@ fn flush_session_gameinfo() {
 }
 
 /// Whether `pkg` is in the manager's gamelist (mtime-cached keys).
-fn is_game_pkg(pkg: &str) -> bool {
+pub(crate) fn is_game_pkg(pkg: &str) -> bool {
     static CACHE: Mutex<Option<(std::time::SystemTime, Vec<String>)>> = Mutex::new(None);
     let mtime = fs::metadata(GAMELIST_PATH).and_then(|m| m.modified()).ok();
     let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
