@@ -32,6 +32,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyCharacterMap
@@ -618,18 +619,29 @@ class ZXFloatingAppRootService : RootService() {
     private fun hideImeIfShownOnDisplay(displayId: Int) {
         if (displayId <= 0) return
         ioExecutor.execute {
-            // Keep DISPLAY_IME_POLICY_FALLBACK_DISPLAY intact — switching to HIDE breaks
-            // subsequent showSoftInput() calls on Android 16 virtual displays. Instead, only
-            // inject KEYCODE_BACK when the IME is actually visible so it closes cleanly without
-            // popping the app's back stack.
-            val imeShown = runCatching {
+            // With DISPLAY_IME_POLICY_FALLBACK_DISPLAY, the IME window is hosted on the main
+            // display (0) while the floating app runs on `displayId`. Injecting KEYCODE_BACK onto
+            // `displayId` hits the app's Activity and pops its back stack (e.g. Chat -> List).
+            // Target the actual IME display (`mDisplayIdToShowIme`) only when `mInputShown=true`.
+            val out = runCatching {
                 val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", "dumpsys input_method"))
-                val out = proc.inputStream.bufferedReader().readText()
+                val text = proc.inputStream.bufferedReader().readText()
                 proc.waitFor(600, TimeUnit.MILLISECONDS)
-                out.contains("mInputShown=true") || out.contains("mImeWindowVis=3")
-            }.getOrDefault(false)
-            if (imeShown) {
-                injectBackKeyOnDisplay(displayId)
+                text
+            }.getOrNull() ?: return@execute
+
+            val imeShown = out.contains("mInputShown=true") || out.contains("mImeWindowVis=3")
+            if (!imeShown) return@execute
+
+            val imeDisplayId = Regex("""mDisplayIdToShowIme=(\d+)""")
+                .find(out)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+                ?: Display.DEFAULT_DISPLAY
+
+            if (imeDisplayId != displayId) {
+                injectBackKeyOnDisplay(imeDisplayId)
             }
         }
     }
