@@ -833,8 +833,13 @@ class ZXFloatingAppManager(
                 if (session.sizeState == FloatingSizeState.MINIMIZED) {
                     return false
                 }
-                val cornerZonePx = 30f * density
-                val topBarHeightPx = 34f * density
+                val isPortraitOverlayBar = !session.prefersLandscape
+                val topBarHeightPx = 28f * density
+                val topPillHalfWidthPx = 48f * density
+                val topPillHitHeightPx = 34f * density
+                val outerCornerThickPx = 14f * density
+                val outerCornerSpanPx = 36f * density
+                val miniCornerZonePx = 24f * density
 
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_OUTSIDE -> {
@@ -857,11 +862,29 @@ class ZXFloatingAppManager(
                         val w = width.toFloat().coerceAtLeast(1f)
                         val h = height.toFloat().coerceAtLeast(1f)
 
-                        if (ly >= h - cornerZonePx && lx <= cornerZonePx) {
+                        val inBottomLeftHandle = if (session.sizeState == FloatingSizeState.MINI) {
+                            ly >= h - miniCornerZonePx && lx <= miniCornerZonePx
+                        } else {
+                            (ly >= h - outerCornerThickPx && lx <= outerCornerSpanPx) ||
+                                (lx <= outerCornerThickPx && ly >= h - outerCornerSpanPx)
+                        }
+                        val inBottomRightHandle = if (session.sizeState == FloatingSizeState.MINI) {
+                            ly >= h - miniCornerZonePx && lx >= w - miniCornerZonePx
+                        } else {
+                            (ly >= h - outerCornerThickPx && lx >= w - outerCornerSpanPx) ||
+                                (lx >= w - outerCornerThickPx && ly >= h - outerCornerSpanPx)
+                        }
+                        val inTopDragHandle = if (isPortraitOverlayBar) {
+                            ly <= topPillHitHeightPx && kotlin.math.abs(lx - w / 2f) <= topPillHalfWidthPx
+                        } else {
+                            ly <= topBarHeightPx
+                        }
+
+                        if (inBottomLeftHandle) {
                             gestureMode = GESTURE_RESIZE_LEFT
                             session.isResizing = true
                             return true
-                        } else if (ly >= h - cornerZonePx && lx >= w - cornerZonePx) {
+                        } else if (inBottomRightHandle) {
                             gestureMode = GESTURE_RESIZE_RIGHT
                             session.isResizing = true
                             return true
@@ -869,7 +892,7 @@ class ZXFloatingAppManager(
                             // MINI mode contents are non-tappable; dragging anywhere moves the square box
                             gestureMode = GESTURE_MINI_MOVE
                             return true
-                        } else if (ly <= topBarHeightPx) {
+                        } else if (inTopDragHandle) {
                             gestureMode = GESTURE_TOPBAR_PENDING
                             super.dispatchTouchEvent(ev)
                             return true
@@ -1810,6 +1833,11 @@ private fun FloatingAppWindowContent(
         label = "resizeArcStroke"
     )
 
+    val useOverlayPill = !session.prefersLandscape
+    val useOuterHandles = !isMini && !isPendingIcon
+    val sideGutter = if (useOuterHandles) 8.dp else 0.dp
+    val bottomGutter = if (useOuterHandles) 10.dp else 0.dp
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1819,18 +1847,23 @@ private fun FloatingAppWindowContent(
                 scaleY = s
                 alpha = animP.coerceIn(0f, 1f)
             }
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(scheme.surfaceContainerLowest)
-            .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Minimal slim top bar (shown in SMALL, NORMAL, and LARGE; hidden in MINI or pending icon)
-            if (!isMini && !isPendingIcon) {
-                FloatingWindowTopBar(
-                    menuExpanded = menuExpanded,
-                    onToggleMenu = { menuExpanded = !menuExpanded }
-                )
-            }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = sideGutter, end = sideGutter, bottom = bottomGutter)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(scheme.surfaceContainerLowest)
+                .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Dedicated top bar outside the app only for horizontal/landscape apps
+                if (!isMini && !isPendingIcon && !useOverlayPill) {
+                    FloatingWindowTopBar(
+                        menuExpanded = menuExpanded,
+                        onToggleMenu = { menuExpanded = !menuExpanded }
+                    )
+                }
 
             // Hosted App Portrait VirtualDisplay Surface
             Box(
@@ -1962,46 +1995,15 @@ private fun FloatingAppWindowContent(
             }
         }
 
-        // Bottom gesture indicator pill & corner resize arcs (hidden in MINI / pending icon)
-        if (!isMini && !isPendingIcon) {
-            Box(
+        // For portrait apps, overlay the 3-dot pill inside the top of the app screen
+        if (!isMini && !isPendingIcon && useOverlayPill) {
+            FloatingOverlayOptionsPill(
+                menuExpanded = menuExpanded,
+                onToggleMenu = { menuExpanded = !menuExpanded },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp)
-                    .width(42.dp)
-                    .height(3.5.dp)
-                    .clip(CircleShape)
-                    .background(scheme.onSurfaceVariant.copy(alpha = 0.42f))
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
             )
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = resizeArcStroke.toPx()
-                val inset = strokePx / 2f + 1.5.dp.toPx()
-                val arcDiameter = (cornerRadius * 2f).toPx().coerceAtMost(size.minDimension * 0.4f)
-                val arcSize = Size(arcDiameter, arcDiameter)
-                val style = Stroke(width = strokePx, cap = StrokeCap.Round)
-
-                // Bottom-left arc (90° -> 180°, sweep 52°)
-                drawArc(
-                    color = resizeArcColor,
-                    startAngle = 112f,
-                    sweepAngle = 46f,
-                    useCenter = false,
-                    topLeft = Offset(inset, size.height - arcDiameter - inset),
-                    size = arcSize,
-                    style = style
-                )
-                // Bottom-right arc (0° -> 90°, sweep 52°)
-                drawArc(
-                    color = resizeArcColor,
-                    startAngle = 22f,
-                    sweepAngle = 46f,
-                    useCenter = false,
-                    topLeft = Offset(size.width - arcDiameter - inset, size.height - arcDiameter - inset),
-                    size = arcSize,
-                    style = style
-                )
-            }
         }
 
         // ColorOS-inspired in-window action sheet overlay (Material 3 colors)
@@ -2143,6 +2145,39 @@ private fun FloatingAppWindowContent(
                 )
             }
         }
+        }
+
+        // Outer corner resize arcs drawn outside the app card so app bottom corners stay fully tappable
+        if (useOuterHandles) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = resizeArcStroke.toPx()
+                val inset = strokePx / 2f + 1.dp.toPx()
+                val arcDiameter = (cornerRadius * 2f + 12.dp).toPx().coerceAtMost(size.minDimension * 0.42f)
+                val arcSize = Size(arcDiameter, arcDiameter)
+                val style = Stroke(width = strokePx, cap = StrokeCap.Round)
+
+                // Outer bottom-left arc
+                drawArc(
+                    color = resizeArcColor,
+                    startAngle = 110f,
+                    sweepAngle = 50f,
+                    useCenter = false,
+                    topLeft = Offset(inset, size.height - arcDiameter - inset),
+                    size = arcSize,
+                    style = style
+                )
+                // Outer bottom-right arc
+                drawArc(
+                    color = resizeArcColor,
+                    startAngle = 20f,
+                    sweepAngle = 50f,
+                    useCenter = false,
+                    topLeft = Offset(size.width - arcDiameter - inset, size.height - arcDiameter - inset),
+                    size = arcSize,
+                    style = style
+                )
+            }
+        }
     }
 }
 
@@ -2152,6 +2187,46 @@ private fun applyPortraitTransform(textureView: TextureView, viewW: Int, viewH: 
         ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH,
         ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
     )
+}
+
+@Composable
+private fun FloatingOverlayOptionsPill(
+    menuExpanded: Boolean,
+    onToggleMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val pillColor by animateColorAsState(
+        targetValue = if (menuExpanded) {
+            scheme.primaryContainer.copy(alpha = 0.94f)
+        } else {
+            scheme.surfaceContainerHigh.copy(alpha = 0.80f)
+        },
+        animationSpec = tween(140),
+        label = "floatingOverlayPillColor"
+    )
+    val dotTint by animateColorAsState(
+        targetValue = if (menuExpanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = tween(140),
+        label = "floatingOverlayPillTint"
+    )
+    Box(
+        modifier = modifier
+            .width(46.dp)
+            .height(20.dp)
+            .clip(CircleShape)
+            .background(pillColor)
+            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f), CircleShape)
+            .clickable(onClick = onToggleMenu),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MoreHoriz,
+            contentDescription = "Window options",
+            tint = dotTint,
+            modifier = Modifier.size(16.dp)
+        )
+    }
 }
 
 @Composable
