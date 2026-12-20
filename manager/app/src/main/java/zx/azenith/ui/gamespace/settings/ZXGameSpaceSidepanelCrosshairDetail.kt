@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -173,7 +174,9 @@ internal fun GameSpaceSidepanelCrosshairDetail(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = scheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 72.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -225,9 +228,7 @@ internal fun GameSpaceSidepanelCrosshairDetail(
                 }
                 GameSpaceSwitch(
                     checked = ch.outline,
-                    onCheckedChange = if (ch.enabled) {
-                        { newVal -> updateCh { it.copy(outline = newVal) } }
-                    } else null,
+                    onCheckedChange = null,
                     enabled = ch.enabled
                 )
             }
