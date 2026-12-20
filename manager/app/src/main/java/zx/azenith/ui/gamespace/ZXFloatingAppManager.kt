@@ -181,9 +181,6 @@ class ZXFloatingAppSession(
     var lastResizeTier: FloatingSizeState? = null
     var hasLaunchedApp = false
     var lastActiveTimestampMs by mutableLongStateOf(System.currentTimeMillis())
-    var imeSuppressed: Boolean = false
-    var contentDownX: Float = 0f
-    var contentDownY: Float = 0f
     var isClosing: Boolean = false
     var isAnimatedVisible by mutableStateOf(true)
 
@@ -290,7 +287,6 @@ class ZXFloatingAppManager(
         val visibility = if (hidden) View.GONE else View.VISIBLE
         sessions.forEach { session ->
             if (hidden) {
-                session.imeSuppressed = true
                 rootClient?.hideIme(session.virtualDisplayId)
             }
             session.hostView?.let { view ->
@@ -882,7 +878,6 @@ class ZXFloatingAppManager(
                         // typing never dismisses the keyboard mid-input.
                         val screenH = context.resources.displayMetrics.heightPixels
                         if (ev.rawY < screenH * 0.58f) {
-                            session.imeSuppressed = true
                             rootClient?.hideIme(session.virtualDisplayId)
                         }
                         return false
@@ -1571,41 +1566,6 @@ class ZXFloatingAppManager(
             mapped.addBatch(rawEvent.eventTime, mapCoordsAt(-1), rawEvent.metaState)
         }
         try {
-            when (rawEvent.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    session.contentDownX = rawEvent.rawX
-                    session.contentDownY = rawEvent.rawY
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (session.imeSuppressed) {
-                        val moved = hypot(rawEvent.rawX - session.contentDownX, rawEvent.rawY - session.contentDownY)
-                        val touchSlopPx = 16f * context.resources.displayMetrics.density
-                        // Only re-enable fallback IME on a genuine tap (not a scroll/drag).
-                        // Switch the display IME policy back to FALLBACK_DISPLAY first and give
-                        // system_server a brief moment to propagate it to InputMethodManagerService
-                        // before delivering ACTION_UP so EditText.showSoftInput() is not dropped.
-                        if (moved <= touchSlopPx) {
-                            session.imeSuppressed = false
-                            val upCopy = MotionEvent.obtain(mapped)
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    client.setImePolicy(
-                                        displayId,
-                                        ZXFloatingAppRootService.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
-                                    )
-                                    delay(60L)
-                                    if (client.isBinderAlive && !session.isClosing) {
-                                        client.injectMotionEvent(displayId, upCopy)
-                                    }
-                                } finally {
-                                    runCatching { upCopy.recycle() }
-                                }
-                            }
-                            return
-                        }
-                    }
-                }
-            }
             client.injectMotionEvent(displayId, mapped)
         } finally {
             runCatching { mapped.recycle() }

@@ -618,11 +618,19 @@ class ZXFloatingAppRootService : RootService() {
     private fun hideImeIfShownOnDisplay(displayId: Int) {
         if (displayId <= 0) return
         ioExecutor.execute {
-            val wm = getIWindowManager() ?: return@execute
-            // Switching the display IME policy directly to HIDE dismisses the keyboard without
-            // injecting KEYCODE_BACK (which would otherwise pop the app's back stack when the
-            // IME is already closing/hidden) and prevents auto-reopen on stale EditText focus.
-            setDisplayImePolicyOnBinder(wm, displayId, DISPLAY_IME_POLICY_HIDE)
+            // Keep DISPLAY_IME_POLICY_FALLBACK_DISPLAY intact — switching to HIDE breaks
+            // subsequent showSoftInput() calls on Android 16 virtual displays. Instead, only
+            // inject KEYCODE_BACK when the IME is actually visible so it closes cleanly without
+            // popping the app's back stack.
+            val imeShown = runCatching {
+                val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", "dumpsys input_method"))
+                val out = proc.inputStream.bufferedReader().readText()
+                proc.waitFor(600, TimeUnit.MILLISECONDS)
+                out.contains("mInputShown=true") || out.contains("mImeWindowVis=3")
+            }.getOrDefault(false)
+            if (imeShown) {
+                injectBackKeyOnDisplay(displayId)
+            }
         }
     }
 
