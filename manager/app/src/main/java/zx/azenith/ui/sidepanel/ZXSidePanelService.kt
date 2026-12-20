@@ -1905,7 +1905,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     /** @return true when the service was actually torn down. Runs blocking checks on Dispatchers.IO. */
     private suspend fun stopServiceIfIdle(rootGranted: Boolean? = null): Boolean {
         val shouldTerminate = withContext(Dispatchers.IO) {
-            if (isForceSidepanelEnabled() || hasFloatingWindows() || panelState.isScreenRecording) return@withContext false
+            val activeFloating = hasFloatingWindows() && floatingAppManager?.isOverlaysHidden() != true
+            if (isForceSidepanelEnabled() || activeFloating || panelState.isScreenRecording) return@withContext false
             if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return@withContext false
 
             val rooted = rootGranted ?: checkRootGranted()
@@ -2284,6 +2285,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                         if (screenAwake && isHostedFloatingApp) {
                             withContext(Dispatchers.Main) {
+                                floatingAppManager?.setOverlaysHidden(false)
                                 attachOverlayIfNeeded()
                                 isHandleVisible = true
                                 startFpsChoreographer()
@@ -2299,6 +2301,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     activeGameLabel = label
                                     panelState.loadForApp(focusedPkg)
                                 }
+                                floatingAppManager?.setOverlaysHidden(false)
                                 attachOverlayIfNeeded()
                                 isHandleVisible = true
                                 startFpsChoreographer()
@@ -2311,7 +2314,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             floatingTeardownGraceUntilMs = 0L
                             withContext(Dispatchers.Main) {
                                 if (hasFloatingWindows) {
-                                    floatingAppManager?.destroyAllSessions()
+                                    floatingAppManager?.setOverlaysHidden(true)
                                 }
                                 if (isHandleVisible || isViewAttached) {
                                     stopFpsChoreographer()

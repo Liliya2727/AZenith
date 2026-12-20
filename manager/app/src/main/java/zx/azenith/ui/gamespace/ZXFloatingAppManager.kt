@@ -273,6 +273,27 @@ class ZXFloatingAppManager(
     private var minimizedStackHostView: FrameLayout? = null
     private var minimizedStackParams: WindowManager.LayoutParams? = null
     private var snapAnimator: ValueAnimator? = null
+    private var overlaysHidden = false
+
+    fun isOverlaysHidden(): Boolean = overlaysHidden
+
+    /**
+     * Temporarily hides/shows floating window overlays and the minimized dock without
+     * destroying their VirtualDisplay sessions, so they resume when returning to the game.
+     */
+    fun setOverlaysHidden(hidden: Boolean) {
+        if (overlaysHidden == hidden) return
+        overlaysHidden = hidden
+        val visibility = if (hidden) View.GONE else View.VISIBLE
+        sessions.forEach { session ->
+            session.hostView?.let { view ->
+                view.visibility = visibility
+            }
+        }
+        minimizedStackHostView?.let { view ->
+            view.visibility = visibility
+        }
+    }
 
     private val rootConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -549,6 +570,7 @@ class ZXFloatingAppManager(
     }
 
     fun destroyAllSessions() {
+        overlaysHidden = false
         snapAnimator?.cancel()
         orientationWatchJobs.values.forEach { it.cancel() }
         orientationWatchJobs.clear()
