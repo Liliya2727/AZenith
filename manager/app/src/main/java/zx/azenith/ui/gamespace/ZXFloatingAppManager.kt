@@ -218,9 +218,9 @@ class ZXFloatingAppManager(
         private const val MAX_FLOATING_WINDOWS = 2
         private const val MAX_MINIMIZED_ICONS = 2
         const val VIRTUAL_PORTRAIT_WIDTH = 720
-        const val VIRTUAL_PORTRAIT_HEIGHT = 1280
+        const val VIRTUAL_PORTRAIT_HEIGHT = 1080
         const val VIRTUAL_PORTRAIT_DPI = 320
-        const val PORTRAIT_ASPECT_RATIO = 9f / 16f
+        const val PORTRAIT_ASPECT_RATIO = VIRTUAL_PORTRAIT_WIDTH.toFloat() / VIRTUAL_PORTRAIT_HEIGHT.toFloat()
         const val LANDSCAPE_ASPECT_RATIO = 16f / 9f
 
         const val VIRTUAL_LANDSCAPE_WIDTH = 1280
@@ -613,8 +613,14 @@ class ZXFloatingAppManager(
         val availW = (screenW - (24 * density)).coerceAtLeast(200 * density)
         val availH = (screenH - (24 * density)).coerceAtLeast(200 * density)
 
-        val borderPx = (4f * density).roundToInt()
-        val topBarPx = if (state == FloatingSizeState.MINI) 0 else (34f * density).roundToInt()
+        val isMini = state == FloatingSizeState.MINI
+        val borderPx = if (isMini) (4f * density).roundToInt() else (16f * density).roundToInt()
+        val bottomGutterPx = if (isMini) 0 else (10f * density).roundToInt()
+        val topBarPx = when {
+            isMini -> 0
+            landscape -> (28f * density).roundToInt()
+            else -> (22f * density).roundToInt()
+        }
 
         if (state == FloatingSizeState.MINIMIZED) return Pair(1, 1)
 
@@ -626,43 +632,43 @@ class ZXFloatingAppManager(
                 FloatingSizeState.LARGE -> if (isLandscapeScreen) 0.82f else 0.94f
                 FloatingSizeState.MINIMIZED -> 0f
             }
-            val maxContentH = (availH - borderPx - topBarPx).coerceAtLeast(100 * density)
+            val maxContentH = (availH - bottomGutterPx - topBarPx).coerceAtLeast(100 * density)
             var contentW = (availW * widthFraction).coerceIn(160 * density, availW - borderPx)
             var contentH = contentW / LANDSCAPE_ASPECT_RATIO
             if (contentH > maxContentH) {
                 contentH = maxContentH
                 contentW = (contentH * LANDSCAPE_ASPECT_RATIO).coerceAtMost(availW - borderPx)
             }
-            return Pair(contentW.roundToInt() + borderPx, contentH.roundToInt() + borderPx + topBarPx)
+            return Pair(contentW.roundToInt() + borderPx, contentH.roundToInt() + bottomGutterPx + topBarPx)
         }
 
         val contentH = when (state) {
             FloatingSizeState.MINI -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.36f).coerceIn(140 * density, 220 * density)
+                    (availH * 0.34f).coerceIn(130 * density, 200 * density)
                 } else {
-                    ((availW * 0.36f) / PORTRAIT_ASPECT_RATIO).coerceIn(140 * density, 220 * density)
+                    ((availW * 0.34f) / PORTRAIT_ASPECT_RATIO).coerceIn(130 * density, 200 * density)
                 }
             }
             FloatingSizeState.SMALL -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.52f).coerceIn(200 * density, 340 * density)
+                    (availH * 0.48f).coerceIn(190 * density, 310 * density)
                 } else {
-                    ((availW * 0.52f) / PORTRAIT_ASPECT_RATIO).coerceIn(200 * density, 350 * density)
+                    ((availW * 0.48f) / PORTRAIT_ASPECT_RATIO).coerceIn(190 * density, 310 * density)
                 }
             }
             FloatingSizeState.NORMAL -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.72f).coerceIn(280 * density, 450 * density)
+                    (availH * 0.64f).coerceIn(260 * density, 410 * density)
                 } else {
-                    ((availW * 0.70f) / PORTRAIT_ASPECT_RATIO).coerceIn(280 * density, 470 * density)
+                    ((availW * 0.64f) / PORTRAIT_ASPECT_RATIO).coerceIn(260 * density, 410 * density)
                 }
             }
             FloatingSizeState.LARGE -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.88f).coerceIn(340 * density, 550 * density)
+                    (availH * 0.78f).coerceIn(310 * density, 490 * density)
                 } else {
-                    ((availW * 0.85f) / PORTRAIT_ASPECT_RATIO).coerceIn(340 * density, 570 * density)
+                    ((availW * 0.78f) / PORTRAIT_ASPECT_RATIO).coerceIn(310 * density, 490 * density)
                 }
             }
             FloatingSizeState.MINIMIZED -> return Pair(1, 1)
@@ -670,7 +676,7 @@ class ZXFloatingAppManager(
 
         val contentW = (contentH * PORTRAIT_ASPECT_RATIO).roundToInt()
         val totalW = contentW + borderPx
-        val totalH = contentH.roundToInt() + borderPx + topBarPx
+        val totalH = contentH.roundToInt() + bottomGutterPx + topBarPx
 
         return Pair(totalW, totalH)
     }
@@ -835,8 +841,7 @@ class ZXFloatingAppManager(
                 }
                 val isPortraitOverlayBar = !session.prefersLandscape
                 val topBarHeightPx = 28f * density
-                val topPillHalfWidthPx = 48f * density
-                val topPillHitHeightPx = 34f * density
+                val topPillHitHeightPx = 26f * density
                 val outerCornerThickPx = 14f * density
                 val outerCornerSpanPx = 36f * density
                 val miniCornerZonePx = 24f * density
@@ -875,7 +880,7 @@ class ZXFloatingAppManager(
                                 (lx >= w - outerCornerThickPx && ly >= h - outerCornerSpanPx)
                         }
                         val inTopDragHandle = if (isPortraitOverlayBar) {
-                            ly <= topPillHitHeightPx && kotlin.math.abs(lx - w / 2f) <= topPillHalfWidthPx
+                            ly <= topPillHitHeightPx
                         } else {
                             ly <= topBarHeightPx
                         }
@@ -1857,12 +1862,20 @@ private fun FloatingAppWindowContent(
                 .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Dedicated top bar outside the app only for horizontal/landscape apps
-                if (!isMini && !isPendingIcon && !useOverlayPill) {
-                    FloatingWindowTopBar(
-                        menuExpanded = menuExpanded,
-                        onToggleMenu = { menuExpanded = !menuExpanded }
-                    )
+                // Portrait: slim consistent top safe strip inside the card so Chrome/other apps never collide with 3-dot icon.
+                // Landscape: dedicated top bar outside the app.
+                if (!isMini && !isPendingIcon) {
+                    if (useOverlayPill) {
+                        FloatingOverlayOptionsPill(
+                            menuExpanded = menuExpanded,
+                            onToggleMenu = { menuExpanded = !menuExpanded }
+                        )
+                    } else {
+                        FloatingWindowTopBar(
+                            menuExpanded = menuExpanded,
+                            onToggleMenu = { menuExpanded = !menuExpanded }
+                        )
+                    }
                 }
 
             // Hosted App Portrait VirtualDisplay Surface
@@ -1993,17 +2006,6 @@ private fun FloatingAppWindowContent(
                     }
                 }
             }
-        }
-
-        // For portrait apps, overlay the 3-dot pill inside the top of the app screen
-        if (!isMini && !isPendingIcon && useOverlayPill) {
-            FloatingOverlayOptionsPill(
-                menuExpanded = menuExpanded,
-                onToggleMenu = { menuExpanded = !menuExpanded },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 6.dp)
-            )
         }
 
         // ColorOS-inspired in-window action sheet overlay (Material 3 colors)
@@ -2196,36 +2198,35 @@ private fun FloatingOverlayOptionsPill(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val pillColor by animateColorAsState(
-        targetValue = if (menuExpanded) {
-            scheme.primaryContainer.copy(alpha = 0.94f)
-        } else {
-            scheme.surfaceContainerHigh.copy(alpha = 0.80f)
-        },
-        animationSpec = tween(140),
-        label = "floatingOverlayPillColor"
-    )
     val dotTint by animateColorAsState(
-        targetValue = if (menuExpanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        targetValue = if (menuExpanded) scheme.primary else scheme.onSurfaceVariant,
         animationSpec = tween(140),
-        label = "floatingOverlayPillTint"
+        label = "floatingOverlayDotTint"
     )
     Box(
         modifier = modifier
-            .width(46.dp)
-            .height(20.dp)
-            .clip(CircleShape)
-            .background(pillColor)
-            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f), CircleShape)
-            .clickable(onClick = onToggleMenu),
+            .fillMaxWidth()
+            .height(22.dp)
+            .background(scheme.surfaceContainerLowest),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Rounded.MoreHoriz,
-            contentDescription = "Window options",
-            tint = dotTint,
-            modifier = Modifier.size(16.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 22.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleMenu
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = "Window options",
+                tint = dotTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
@@ -2235,17 +2236,8 @@ private fun FloatingWindowTopBar(
     onToggleMenu: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val pillColor by animateColorAsState(
-        targetValue = if (menuExpanded) {
-            scheme.primaryContainer
-        } else {
-            scheme.surfaceContainerHighest.copy(alpha = 0.85f)
-        },
-        animationSpec = tween(140),
-        label = "floatingTopBarPill"
-    )
     val dotTint by animateColorAsState(
-        targetValue = if (menuExpanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        targetValue = if (menuExpanded) scheme.primary else scheme.onSurfaceVariant,
         animationSpec = tween(140),
         label = "floatingTopBarDotTint"
     )
@@ -2263,18 +2255,19 @@ private fun FloatingWindowTopBar(
         ) {
             Box(
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(18.dp)
-                    .clip(CircleShape)
-                    .background(pillColor)
-                    .clickable(onClick = onToggleMenu),
+                    .size(width = 42.dp, height = 26.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onToggleMenu
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
                     contentDescription = "Window options",
                     tint = dotTint,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
