@@ -52,7 +52,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,14 +127,34 @@ fun LiveMonitorHeroIllustration(
     val pillAlpha = (lm.opacity / 100f).coerceIn(0.4f, 1f) * (if (lm.enabled) 1f else 0.58f)
 
     DottedIllustrationFrame(height = 148.dp, modifier = modifier) {
+        val horizontalMargin = 12.dp
+        val verticalMargin = 10.dp
         Surface(
-            shape = if (lm.layoutStyle == "stacked") RoundedCornerShape(16.dp) else CircleShape,
+            shape = if (zx.azenith.ui.livemonitor.normalizeLiveMonitorLayoutStyle(lm.layoutStyle) == "stacked") {
+                RoundedCornerShape(16.dp)
+            } else {
+                CircleShape
+            },
             color = scheme.surfaceContainerHighest.copy(alpha = 0.94f),
             border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier
-                .graphicsLayer {
-                    scaleX = pillScale
-                    scaleY = pillScale
+                .layout { measurable, constraints ->
+                    val padX = horizontalMargin.roundToPx()
+                    val padY = verticalMargin.roundToPx()
+                    val placeable = measurable.measure(Constraints())
+                    val availW = (constraints.maxWidth - padX * 2).coerceAtLeast(1)
+                    val availH = (constraints.maxHeight - padY * 2).coerceAtLeast(1)
+                    val fitW = availW.toFloat() / placeable.width.coerceAtLeast(1)
+                    val fitH = availH.toFloat() / placeable.height.coerceAtLeast(1)
+                    val effectiveScale = minOf(pillScale, fitW, fitH)
+                    val x = (constraints.maxWidth - placeable.width) / 2
+                    val y = (constraints.maxHeight - placeable.height) / 2
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.placeRelativeWithLayer(x, y) {
+                            scaleX = effectiveScale
+                            scaleY = effectiveScale
+                        }
+                    }
                 }
                 .alpha(pillAlpha)
         ) {
@@ -203,15 +225,39 @@ fun LiveMonitorHeroIllustration(
                             Text(
                                 text = "C 42%",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.primary
+                                color = scheme.primary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         if (lm.showGpu) {
                             Text(
                                 text = "G 58%",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.tertiary
+                                color = scheme.tertiary,
+                                maxLines = 1,
+                                softWrap = false
                             )
+                        }
+                        if (lm.showPing) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get("wifi"),
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "24ms",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                         if (lm.showBattery) {
                             Row(
@@ -227,7 +273,29 @@ fun LiveMonitorHeroIllustration(
                                 Text(
                                     text = "84%",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurfaceVariant
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        if (lm.showProfile) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get("rocket_launch"),
+                                    contentDescription = null,
+                                    tint = scheme.tertiary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "Perf",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.tertiary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -239,7 +307,7 @@ fun LiveMonitorHeroIllustration(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        metrics.take(4).forEachIndexed { idx, (label, value, accent) ->
+                        metrics.forEachIndexed { idx, (label, value, accent) ->
                             if (idx > 0) {
                                 Text(
                                     text = "•",
