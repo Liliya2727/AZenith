@@ -2282,7 +2282,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         val shouldShowForForeground = sidepanelEnabled &&
                             (isConfiguredGame || (forceSidepanel && !isHomeLauncher && focusedPkg != packageName))
 
-                        if (screenAwake && (isHostedFloatingApp || hasFloatingWindows)) {
+                        if (screenAwake && isHostedFloatingApp) {
                             withContext(Dispatchers.Main) {
                                 attachOverlayIfNeeded()
                                 isHandleVisible = true
@@ -2307,7 +2307,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             // Last floating window just closed: hold the panel until the game
                             // behind it is resumed, or it vanishes with the floating app.
                         } else {
+                            wasFloatingWindowsOpen = false
+                            floatingTeardownGraceUntilMs = 0L
                             withContext(Dispatchers.Main) {
+                                if (hasFloatingWindows) {
+                                    floatingAppManager?.destroyAllSessions()
+                                }
                                 if (isHandleVisible || isViewAttached) {
                                     stopFpsChoreographer()
                                     isHandleVisible = false
