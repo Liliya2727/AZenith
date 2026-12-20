@@ -874,10 +874,14 @@ class ZXFloatingAppManager(
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_OUTSIDE -> {
                         // With DISPLAY_IME_POLICY_FALLBACK_DISPLAY the full keyboard sits on the
-                        // main display (bottom ~42% of screen). Ignore taps inside that band so
-                        // typing never dismisses the keyboard mid-input.
-                        val screenH = context.resources.displayMetrics.heightPixels
-                        if (ev.rawY < screenH * 0.58f) {
+                        // main display (bottom ~44% of screen). Ignore taps inside that band and on
+                        // screen gesture edges so typing or swipe-back never triggers a duplicate hide.
+                        val metrics = context.resources.displayMetrics
+                        val screenW = metrics.widthPixels
+                        val screenH = metrics.heightPixels
+                        val edgePx = 32f * metrics.density
+                        val inGestureEdge = ev.rawX < edgePx || ev.rawX > (screenW - edgePx)
+                        if (!inGestureEdge && ev.rawY < screenH * 0.56f) {
                             rootClient?.hideIme(session.virtualDisplayId)
                         }
                         return false

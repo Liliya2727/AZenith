@@ -88,6 +88,7 @@ class ZXFloatingAppRootService : RootService() {
 
     private var iDisplayManagerInstance: Any? = null
     private var iWindowManagerInstance: Any? = null
+    private var iInputMethodManagerInstance: Any? = null
     private var sysContext: Context? = null
     private var inputManagerInstance: Any? = null
     private var injectInputMethod: java.lang.reflect.Method? = null
@@ -557,6 +558,18 @@ class ZXFloatingAppRootService : RootService() {
         }.getOrNull()
     }
 
+    private fun getIInputMethodManager(): Any? {
+        iInputMethodManagerInstance?.let { return it }
+        return runCatching {
+            val smClass = Class.forName("android.os.ServiceManager")
+            val getService = smClass.getDeclaredMethod("getService", String::class.java)
+            val binder = getService.invoke(null, "input_method") as? IBinder ?: return null
+            val stubClass = Class.forName("com.android.internal.view.IInputMethodManager\$Stub")
+            val asInterface = stubClass.getDeclaredMethod("asInterface", IBinder::class.java)
+            asInterface.invoke(null, binder).also { iInputMethodManagerInstance = it }
+        }.getOrNull()
+    }
+
     /**
      * Configure display policy directly via IWindowManager Binder:
      * - Disable system decorations (status bar / nav bar insets = 0) so apps render edge-to-edge fullscreen.
@@ -619,29 +632,25 @@ class ZXFloatingAppRootService : RootService() {
     private fun hideImeIfShownOnDisplay(displayId: Int) {
         if (displayId <= 0) return
         ioExecutor.execute {
-            // With DISPLAY_IME_POLICY_FALLBACK_DISPLAY, the IME window is hosted on the main
-            // display (0) while the floating app runs on `displayId`. Injecting KEYCODE_BACK onto
-            // `displayId` hits the app's Activity and pops its back stack (e.g. Chat -> List).
-            // Target the actual IME display (`mDisplayIdToShowIme`) only when `mInputShown=true`.
-            val out = runCatching {
-                val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", "dumpsys input_method"))
-                val text = proc.inputStream.bufferedReader().readText()
-                proc.waitFor(600, TimeUnit.MILLISECONDS)
-                text
-            }.getOrNull() ?: return@execute
-
-            val imeShown = out.contains("mInputShown=true") || out.contains("mImeWindowVis=3")
-            if (!imeShown) return@execute
-
-            val imeDisplayId = Regex("""mDisplayIdToShowIme=(\d+)""")
-                .find(out)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull()
-                ?: Display.DEFAULT_DISPLAY
-
-            if (imeDisplayId != displayId) {
-                injectBackKeyOnDisplay(imeDisplayId)
+            val imm = getIInputMethodManager() ?: return@execute
+            // Dismiss the active IME directly through InputMethodManagerService binder:
+            // - Never injects KEYCODE_BACK (so it cannot pop the floating app or exit the game on display 0).
+            // - Never switches DISPLAY_IME_POLICY_HIDE (so tapping an input field reopens the IME cleanly).
+            val hidden = runCatching {
+                imm.javaClass.getMethod("hideSoftInputFromServerForTest").invoke(imm)
+                true
+            }.getOrDefault(false)
+            if (!hidden) {
+                val removed = runCatching {
+                    imm.javaClass.getMethod("removeImeSurface", Int::class.javaPrimitiveType)
+                        .invoke(imm, Display.DEFAULT_DISPLAY)
+                    true
+                }.getOrDefault(false)
+                if (!removed) {
+                    runCatching {
+                        imm.javaClass.getMethod("removeImeSurface").invoke(imm)
+                    }
+                }
             }
         }
     }
