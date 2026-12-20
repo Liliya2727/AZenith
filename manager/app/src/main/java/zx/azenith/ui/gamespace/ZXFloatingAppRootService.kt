@@ -60,6 +60,11 @@ class ZXFloatingAppRootService : RootService() {
         const val TRANSACTION_HAS_TASKS = IBinder.FIRST_CALL_TRANSACTION + 8
         const val TRANSACTION_RESIZE_DISPLAY = IBinder.FIRST_CALL_TRANSACTION + 9
         const val TRANSACTION_HIDE_IME = IBinder.FIRST_CALL_TRANSACTION + 10
+        const val TRANSACTION_SET_IME_POLICY = IBinder.FIRST_CALL_TRANSACTION + 11
+
+        const val DISPLAY_IME_POLICY_LOCAL = 0
+        const val DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1
+        const val DISPLAY_IME_POLICY_HIDE = 2
 
         private const val SYSTEM_UID = 1000
         private const val FLAG_PUBLIC = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
@@ -219,6 +224,13 @@ class ZXFloatingAppRootService : RootService() {
                         data.enforceInterface(DESCRIPTOR)
                         val displayId = data.readInt()
                         hideImeIfShownOnDisplay(displayId)
+                        return true
+                    }
+                    TRANSACTION_SET_IME_POLICY -> {
+                        data.enforceInterface(DESCRIPTOR)
+                        val displayId = data.readInt()
+                        val policy = data.readInt()
+                        setDisplayImePolicy(displayId, policy)
                         return true
                     }
                 }
@@ -540,8 +552,7 @@ class ZXFloatingAppRootService : RootService() {
     /**
      * Configure display policy directly via IWindowManager Binder:
      * - Disable system decorations (status bar / nav bar insets = 0) so apps render edge-to-edge fullscreen.
-     * - Set DISPLAY_IME_POLICY_LOCAL (0) so keyboard opens inside the floating virtual display
-     *   instead of covering the main game screen in fullscreen extract mode.
+     * - Set DISPLAY_IME_POLICY_FALLBACK_DISPLAY (1) so typing opens the full normal keyboard on the main display.
      */
     private fun configureVirtualDisplayPolicy(displayId: Int, lockPortrait: Boolean) {
         if (displayId <= 0) return
@@ -556,14 +567,8 @@ class ZXFloatingAppRootService : RootService() {
                         Boolean::class.javaPrimitiveType
                     ).invoke(wm, displayId, false)
                 }
-                // 2. Keep IME local to this virtual display (floating keyboard effect, never covers game)
-                runCatching {
-                    wm.javaClass.getMethod(
-                        "setDisplayImePolicy",
-                        Int::class.javaPrimitiveType,
-                        Int::class.javaPrimitiveType
-                    ).invoke(wm, displayId, 0) // DISPLAY_IME_POLICY_LOCAL = 0
-                }
+                // 2. Use the main display's full normal keyboard instead of cramming it inside the floating window
+                setDisplayImePolicyOnBinder(wm, displayId, DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
                 // 3. Allow showing above insecure keyguard
                 runCatching {
                     wm.javaClass.getMethod(
@@ -585,9 +590,28 @@ class ZXFloatingAppRootService : RootService() {
         }
     }
 
+    private fun setDisplayImePolicyOnBinder(wm: Any, displayId: Int, policy: Int) {
+        runCatching {
+            wm.javaClass.getMethod(
+                "setDisplayImePolicy",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            ).invoke(wm, displayId, policy)
+        }
+    }
+
+    private fun setDisplayImePolicy(displayId: Int, policy: Int) {
+        if (displayId <= 0) return
+        ioExecutor.execute {
+            val wm = getIWindowManager() ?: return@execute
+            setDisplayImePolicyOnBinder(wm, displayId, policy)
+        }
+    }
+
     private fun hideImeIfShownOnDisplay(displayId: Int) {
         if (displayId <= 0) return
         ioExecutor.execute {
+            val wm = getIWindowManager()
             val imeShown = runCatching {
                 val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", "dumpsys input_method"))
                 val out = proc.inputStream.bufferedReader().readText()
@@ -595,6 +619,11 @@ class ZXFloatingAppRootService : RootService() {
                 out.contains("mInputShown=true") || out.contains("mImeWindowVis=3")
             }.getOrDefault(false)
             if (imeShown) {
+                // Suppress IME policy first so closing the keyboard does not immediately auto-show
+                // again when the user taps back into the floating window while the EditText keeps focus.
+                if (wm != null) {
+                    setDisplayImePolicyOnBinder(wm, displayId, DISPLAY_IME_POLICY_HIDE)
+                }
                 injectBackKeyOnDisplay(displayId)
             }
         }
@@ -908,6 +937,25 @@ class ZXFloatingDisplayRootClient(private val remote: IBinder) {
             data.writeInt(displayId)
             remote.transact(
                 ZXFloatingAppRootService.TRANSACTION_HIDE_IME,
+                data,
+                null,
+                IBinder.FLAG_ONEWAY
+            )
+        } catch (_: Exception) {
+        } finally {
+            data.recycle()
+        }
+    }
+
+    fun setImePolicy(displayId: Int, policy: Int) {
+        if (displayId <= 0) return
+        val data = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(DESCRIPTOR)
+            data.writeInt(displayId)
+            data.writeInt(policy)
+            remote.transact(
+                ZXFloatingAppRootService.TRANSACTION_SET_IME_POLICY,
                 data,
                 null,
                 IBinder.FLAG_ONEWAY

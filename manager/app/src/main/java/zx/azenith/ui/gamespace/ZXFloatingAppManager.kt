@@ -181,6 +181,7 @@ class ZXFloatingAppSession(
     var lastResizeTier: FloatingSizeState? = null
     var hasLaunchedApp = false
     var lastActiveTimestampMs by mutableLongStateOf(System.currentTimeMillis())
+    var imeSuppressed: Boolean = false
     var isClosing: Boolean = false
     var isAnimatedVisible by mutableStateOf(true)
 
@@ -286,6 +287,10 @@ class ZXFloatingAppManager(
         overlaysHidden = hidden
         val visibility = if (hidden) View.GONE else View.VISIBLE
         sessions.forEach { session ->
+            if (hidden) {
+                session.imeSuppressed = true
+                rootClient?.hideIme(session.virtualDisplayId)
+            }
             session.hostView?.let { view ->
                 view.visibility = visibility
             }
@@ -870,8 +875,14 @@ class ZXFloatingAppManager(
 
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_OUTSIDE -> {
-                        // Auto-dismiss keyboard on the floating virtual display when tapping outside
-                        rootClient?.hideIme(session.virtualDisplayId)
+                        // With DISPLAY_IME_POLICY_FALLBACK_DISPLAY the full keyboard sits on the
+                        // main display (bottom ~42% of screen). Ignore taps inside that band so
+                        // typing never dismisses the keyboard mid-input.
+                        val screenH = context.resources.displayMetrics.heightPixels
+                        if (ev.rawY < screenH * 0.58f) {
+                            session.imeSuppressed = true
+                            rootClient?.hideIme(session.virtualDisplayId)
+                        }
                         return false
                     }
                     MotionEvent.ACTION_DOWN -> {
@@ -1559,6 +1570,12 @@ class ZXFloatingAppManager(
         }
         try {
             client.injectMotionEvent(displayId, mapped)
+            if (rawEvent.actionMasked == MotionEvent.ACTION_UP && session.imeSuppressed) {
+                // Re-enable fallback IME only after the user finishes tapping inside the app,
+                // avoiding an immediate auto-show on the focus-regain ACTION_DOWN.
+                session.imeSuppressed = false
+                client.setImePolicy(displayId, ZXFloatingAppRootService.DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
+            }
         } finally {
             runCatching { mapped.recycle() }
         }
