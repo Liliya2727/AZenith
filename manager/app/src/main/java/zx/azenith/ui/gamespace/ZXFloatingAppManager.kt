@@ -1579,13 +1579,29 @@ class ZXFloatingAppManager(
                 MotionEvent.ACTION_UP -> {
                     if (session.imeSuppressed) {
                         val moved = hypot(rawEvent.rawX - session.contentDownX, rawEvent.rawY - session.contentDownY)
-                        val touchSlopPx = 10f * context.resources.displayMetrics.density
-                        // Only re-enable fallback IME on a genuine tap (not a scroll/drag), and
-                        // do it synchronously BEFORE injecting ACTION_UP so EditText.showSoftInput()
-                        // sees FALLBACK_DISPLAY instead of HIDE.
+                        val touchSlopPx = 16f * context.resources.displayMetrics.density
+                        // Only re-enable fallback IME on a genuine tap (not a scroll/drag).
+                        // Switch the display IME policy back to FALLBACK_DISPLAY first and give
+                        // system_server a brief moment to propagate it to InputMethodManagerService
+                        // before delivering ACTION_UP so EditText.showSoftInput() is not dropped.
                         if (moved <= touchSlopPx) {
                             session.imeSuppressed = false
-                            client.setImePolicy(displayId, ZXFloatingAppRootService.DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
+                            val upCopy = MotionEvent.obtain(mapped)
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    client.setImePolicy(
+                                        displayId,
+                                        ZXFloatingAppRootService.DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+                                    )
+                                    delay(60L)
+                                    if (client.isBinderAlive && !session.isClosing) {
+                                        client.injectMotionEvent(displayId, upCopy)
+                                    }
+                                } finally {
+                                    runCatching { upCopy.recycle() }
+                                }
+                            }
+                            return
                         }
                     }
                 }
