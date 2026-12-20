@@ -230,7 +230,14 @@ class ZXFloatingAppRootService : RootService() {
                         data.enforceInterface(DESCRIPTOR)
                         val displayId = data.readInt()
                         val policy = data.readInt()
-                        setDisplayImePolicy(displayId, policy)
+                        // Apply synchronously on the binder thread so policy switches are ordered
+                        // strictly before the following injectMotionEvent(ACTION_UP).
+                        if (displayId > 0) {
+                            getIWindowManager()?.let { wm ->
+                                setDisplayImePolicyOnBinder(wm, displayId, policy)
+                            }
+                        }
+                        reply?.writeNoException()
                         return true
                     }
                 }
@@ -940,6 +947,7 @@ class ZXFloatingDisplayRootClient(private val remote: IBinder) {
     fun setImePolicy(displayId: Int, policy: Int) {
         if (displayId <= 0) return
         val data = Parcel.obtain()
+        val reply = Parcel.obtain()
         try {
             data.writeInterfaceToken(DESCRIPTOR)
             data.writeInt(displayId)
@@ -947,11 +955,13 @@ class ZXFloatingDisplayRootClient(private val remote: IBinder) {
             remote.transact(
                 ZXFloatingAppRootService.TRANSACTION_SET_IME_POLICY,
                 data,
-                null,
-                IBinder.FLAG_ONEWAY
+                reply,
+                0
             )
+            reply.readException()
         } catch (_: Exception) {
         } finally {
+            reply.recycle()
             data.recycle()
         }
     }

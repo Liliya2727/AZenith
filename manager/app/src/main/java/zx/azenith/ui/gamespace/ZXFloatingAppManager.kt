@@ -182,6 +182,8 @@ class ZXFloatingAppSession(
     var hasLaunchedApp = false
     var lastActiveTimestampMs by mutableLongStateOf(System.currentTimeMillis())
     var imeSuppressed: Boolean = false
+    var contentDownX: Float = 0f
+    var contentDownY: Float = 0f
     var isClosing: Boolean = false
     var isAnimatedVisible by mutableStateOf(true)
 
@@ -1569,13 +1571,26 @@ class ZXFloatingAppManager(
             mapped.addBatch(rawEvent.eventTime, mapCoordsAt(-1), rawEvent.metaState)
         }
         try {
-            client.injectMotionEvent(displayId, mapped)
-            if (rawEvent.actionMasked == MotionEvent.ACTION_UP && session.imeSuppressed) {
-                // Re-enable fallback IME only after the user finishes tapping inside the app,
-                // avoiding an immediate auto-show on the focus-regain ACTION_DOWN.
-                session.imeSuppressed = false
-                client.setImePolicy(displayId, ZXFloatingAppRootService.DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
+            when (rawEvent.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    session.contentDownX = rawEvent.rawX
+                    session.contentDownY = rawEvent.rawY
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (session.imeSuppressed) {
+                        val moved = hypot(rawEvent.rawX - session.contentDownX, rawEvent.rawY - session.contentDownY)
+                        val touchSlopPx = 10f * context.resources.displayMetrics.density
+                        // Only re-enable fallback IME on a genuine tap (not a scroll/drag), and
+                        // do it synchronously BEFORE injecting ACTION_UP so EditText.showSoftInput()
+                        // sees FALLBACK_DISPLAY instead of HIDE.
+                        if (moved <= touchSlopPx) {
+                            session.imeSuppressed = false
+                            client.setImePolicy(displayId, ZXFloatingAppRootService.DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
+                        }
+                    }
+                }
             }
+            client.injectMotionEvent(displayId, mapped)
         } finally {
             runCatching { mapped.recycle() }
         }
