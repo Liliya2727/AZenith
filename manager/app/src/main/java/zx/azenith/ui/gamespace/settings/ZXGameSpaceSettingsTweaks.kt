@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -337,6 +338,7 @@ internal fun SettingsTweaksPane(
         currentSubTab = TweaksSubTab.Main
     }
 
+    val mainScrollState = rememberScrollState()
     AnimatedContent(
         targetState = currentSubTab,
         transitionSpec = {
@@ -380,6 +382,7 @@ internal fun SettingsTweaksPane(
             when (subTab) {
                 TweaksSubTab.Main -> {
                     TweaksMainSubPane(
+                        scrollState = mainScrollState,
                         profile = profile,
                         profileValue = profileValue,
                         refreshHz = refreshHz,
@@ -458,12 +461,12 @@ private fun TweaksMainSubPane(
     tweakViewModel: TweakViewModel,
     subTabCardRequesters: Map<TweaksSubTab, FocusRequester>,
     onCardPositioned: (TweaksSubTab) -> Unit,
-    onNavigateToSubTab: (TweaksSubTab) -> Unit
+    onNavigateToSubTab: (TweaksSubTab) -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val scrollState = rememberScrollState()
     zx.azenith.ui.component.RegisterGamepadActions(columnScrollState = scrollState)
 
     val refreshRateDropDown = rememberZXDropDownState()

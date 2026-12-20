@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -279,6 +280,7 @@ internal fun SettingsSidepanelPane(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
+    val mainScrollState = rememberScrollState()
     AnimatedContent(
         targetState = currentSubTab,
         transitionSpec = {
@@ -322,6 +324,7 @@ internal fun SettingsSidepanelPane(
             when (subTab) {
                 SidepanelSubTab.Main -> {
                     SidepanelMainSubPane(
+                        scrollState = mainScrollState,
                         sidepanelOn = sidepanelOn,
                         onSidepanelToggle = { checked ->
                             if (checked && !Settings.canDrawOverlays(context)) {
@@ -481,10 +484,10 @@ private fun SidepanelMainSubPane(
     onOpenLiveMonitor: () -> Unit,
     onOpenColorSchemeApps: () -> Unit,
     onOpenCrosshairApps: () -> Unit,
-    onOpenTouchMacros: () -> Unit
+    onOpenTouchMacros: () -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     val scheme = MaterialTheme.colorScheme
-    val scrollState = rememberScrollState()
     RegisterGamepadActions(columnScrollState = scrollState)
 
     Column(
