@@ -49,7 +49,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.MotionDurationScale
@@ -91,13 +93,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,6 +120,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntOffset
@@ -1738,6 +1746,14 @@ private fun FloatingAppWindowContent(
     val scheme = MaterialTheme.colorScheme
     val isMini = session.sizeState == FloatingSizeState.MINI
     val isPendingIcon = session.isPendingMinimizeToIcon
+    var menuExpanded by remember(session.packageName) { mutableStateOf(false) }
+
+    LaunchedEffect(isMini, isPendingIcon, session.isDragging, session.isResizing) {
+        if (isMini || isPendingIcon || session.isDragging || session.isResizing) {
+            menuExpanded = false
+        }
+    }
+
     val cornerRadius by animateDpAsState(
         targetValue = if (isPendingIcon) 26.dp else if (isMini) 18.dp else 22.dp,
         label = "cornerRadius"
@@ -1745,52 +1761,74 @@ private fun FloatingAppWindowContent(
     val borderColor by animateColorAsState(
         targetValue = when {
             isPendingIcon -> scheme.primary
-            session.isResizing || session.isDragging -> scheme.primary.copy(alpha = 0.85f)
-            else -> scheme.outlineVariant.copy(alpha = 0.50f)
+            session.isResizing || session.isDragging -> scheme.primary.copy(alpha = 0.88f)
+            else -> scheme.outlineVariant.copy(alpha = 0.35f)
         },
         animationSpec = tween(150),
         label = "floatingBorderColor"
     )
     val borderThickness by animateDpAsState(
-        targetValue = if (isPendingIcon) 2.5.dp else 2.dp,
+        targetValue = when {
+            isPendingIcon -> 2.5.dp
+            session.isResizing || session.isDragging -> 2.dp
+            else -> 1.dp
+        },
         label = "floatingBorderThickness"
     )
     val isShown = session.isAnimatedVisible && session.sizeState != FloatingSizeState.MINIMIZED
     val windowProgress = remember { Animatable(0f) }
     LaunchedEffect(isShown) {
         withContext(FixedFloatingMotionScale) {
-            windowProgress.animateTo(
-                targetValue = if (isShown) 1f else 0f,
-                animationSpec = tween(
-                    durationMillis = if (isShown) 180 else 140,
-                    easing = FastOutSlowInEasing
+            if (isShown) {
+                windowProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 )
-            )
+            } else {
+                windowProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 140,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
         }
     }
-    val animP = windowProgress.value
+    val animP = windowProgress.value.coerceIn(0f, 1.04f)
+    val resizeArcColor by animateColorAsState(
+        targetValue = if (session.isResizing) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.42f),
+        animationSpec = tween(150),
+        label = "resizeArcColor"
+    )
+    val resizeArcStroke by animateDpAsState(
+        targetValue = if (session.isResizing) 3.2.dp else 2.2.dp,
+        animationSpec = tween(150),
+        label = "resizeArcStroke"
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val s = 0.88f + 0.12f * animP
+                val s = 0.90f + 0.10f * animP
                 scaleX = s
                 scaleY = s
-                alpha = animP
+                alpha = animP.coerceIn(0f, 1f)
             }
             .clip(RoundedCornerShape(cornerRadius))
             .background(scheme.surfaceContainerLowest)
             .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar (shown in SMALL, NORMAL, and LARGE; hidden in MINI square box mode or pending icon)
+            // Minimal slim top bar (shown in SMALL, NORMAL, and LARGE; hidden in MINI or pending icon)
             if (!isMini && !isPendingIcon) {
                 FloatingWindowTopBar(
-                    session = session,
-                    manager = manager,
-                    onFullScreen = { manager.expandSessionToFullscreen(session) },
-                    onClose = { manager.closeSession(session) }
+                    menuExpanded = menuExpanded,
+                    onToggleMenu = { menuExpanded = !menuExpanded }
                 )
             }
 
@@ -1894,24 +1932,149 @@ private fun FloatingAppWindowContent(
                             .background(scheme.surfaceContainerLowest),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (session.iconBitmap != null) {
-                            Image(
-                                bitmap = session.iconBitmap,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.Crop
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(64.dp),
+                                color = scheme.primary,
+                                trackColor = scheme.surfaceContainerHigh,
+                                strokeWidth = 2.dp
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Apps,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
+                            if (session.iconBitmap != null) {
+                                Image(
+                                    bitmap = session.iconBitmap,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Apps,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
                         }
                     }
+                }
+            }
+        }
+
+        // Bottom gesture indicator pill & corner resize arcs (hidden in MINI / pending icon)
+        if (!isMini && !isPendingIcon) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .width(42.dp)
+                    .height(3.5.dp)
+                    .clip(CircleShape)
+                    .background(scheme.onSurfaceVariant.copy(alpha = 0.42f))
+            )
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = resizeArcStroke.toPx()
+                val inset = strokePx / 2f + 1.5.dp.toPx()
+                val arcDiameter = (cornerRadius * 2f).toPx().coerceAtMost(size.minDimension * 0.4f)
+                val arcSize = Size(arcDiameter, arcDiameter)
+                val style = Stroke(width = strokePx, cap = StrokeCap.Round)
+
+                // Bottom-left arc (90° -> 180°, sweep 52°)
+                drawArc(
+                    color = resizeArcColor,
+                    startAngle = 112f,
+                    sweepAngle = 46f,
+                    useCenter = false,
+                    topLeft = Offset(inset, size.height - arcDiameter - inset),
+                    size = arcSize,
+                    style = style
+                )
+                // Bottom-right arc (0° -> 90°, sweep 52°)
+                drawArc(
+                    color = resizeArcColor,
+                    startAngle = 22f,
+                    sweepAngle = 46f,
+                    useCenter = false,
+                    topLeft = Offset(size.width - arcDiameter - inset, size.height - arcDiameter - inset),
+                    size = arcSize,
+                    style = style
+                )
+            }
+        }
+
+        // ColorOS-inspired in-window action sheet overlay (Material 3 colors)
+        AnimatedVisibility(
+            visible = menuExpanded && !isMini && !isPendingIcon,
+            enter = fadeIn(animationSpec = tween(150)),
+            exit = fadeOut(animationSpec = tween(120))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { menuExpanded = false }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    FloatingMenuActionRow(
+                        icon = Icons.Rounded.OpenInFull,
+                        label = "Full screen",
+                        onClick = {
+                            menuExpanded = false
+                            manager.expandSessionToFullscreen(session)
+                        }
+                    )
+                    FloatingMenuActionRow(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        label = "Back",
+                        onClick = {
+                            menuExpanded = false
+                            manager.dispatchBackToSession(session)
+                        }
+                    )
+                    FloatingMenuActionRow(
+                        icon = Icons.Rounded.AspectRatio,
+                        label = if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
+                        trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
+                        accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
+                        onClick = {
+                            menuExpanded = false
+                            manager.toggleFreeformMode(session)
+                        }
+                    )
+                    FloatingMenuActionRow(
+                        icon = Icons.Rounded.Remove,
+                        label = "Minimize",
+                        onClick = {
+                            menuExpanded = false
+                            manager.minimizeSessionToIcon(session)
+                        }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        thickness = 0.5.dp,
+                        color = scheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                    FloatingMenuActionRow(
+                        icon = Icons.Rounded.Close,
+                        label = "Close",
+                        accentColor = scheme.error,
+                        onClick = {
+                            menuExpanded = false
+                            manager.closeSession(session)
+                        }
+                    )
                 }
             }
         }
@@ -1993,121 +2156,99 @@ private fun applyPortraitTransform(textureView: TextureView, viewW: Int, viewH: 
 
 @Composable
 private fun FloatingWindowTopBar(
-    session: ZXFloatingAppSession,
-    manager: ZXFloatingAppManager,
-    onFullScreen: () -> Unit,
-    onClose: () -> Unit
+    menuExpanded: Boolean,
+    onToggleMenu: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    var menuExpanded by remember { mutableStateOf(false) }
+    val pillColor by animateColorAsState(
+        targetValue = if (menuExpanded) {
+            scheme.primaryContainer
+        } else {
+            scheme.surfaceContainerHighest.copy(alpha = 0.85f)
+        },
+        animationSpec = tween(140),
+        label = "floatingTopBarPill"
+    )
+    val dotTint by animateColorAsState(
+        targetValue = if (menuExpanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = tween(140),
+        label = "floatingTopBarDotTint"
+    )
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp)
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.90f))
-            .padding(horizontal = 8.dp)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.92f))
     ) {
-        // Left control: Fullscreen
-        Row(
-            modifier = Modifier.align(Alignment.CenterStart),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TopBarIconButton(onClick = onFullScreen) {
-                Icon(
-                    imageVector = Icons.Rounded.OpenInFull,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
-
-        // Center control: 3-dots button with DropdownMenu
         Box(
-            modifier = Modifier.align(Alignment.Center)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .width(38.dp)
-                    .height(22.dp)
+                    .width(42.dp)
+                    .height(18.dp)
                     .clip(CircleShape)
-                    .background(scheme.surfaceContainerHighest.copy(alpha = 0.85f))
-                    .clickable { menuExpanded = true },
+                    .background(pillColor)
+                    .clickable(onClick = onToggleMenu),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
+                    contentDescription = "Window options",
+                    tint = dotTint,
                     modifier = Modifier.size(16.dp)
                 )
             }
-
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = scheme.surfaceContainerHigh
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Back", style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        manager.dispatchBackToSession(session)
-                    }
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.AspectRatio,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = if (session.isFreeform) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else null,
-                    onClick = {
-                        menuExpanded = false
-                        manager.toggleFreeformMode(session)
-                    }
-                )
-            }
         }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = scheme.outlineVariant.copy(alpha = 0.28f)
+        )
+    }
+}
 
-        // Right control: Close (minimize is triggered by resizing smaller into icon mode)
-        Box(
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-            TopBarIconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    tint = scheme.error,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
+@Composable
+private fun FloatingMenuActionRow(
+    icon: ImageVector,
+    label: String,
+    trailingIcon: ImageVector? = null,
+    accentColor: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
