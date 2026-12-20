@@ -268,6 +268,26 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val PREF_QUICK_APPS = "gamespace_sidepanel_quick_apps"
         const val PREF_SIDEPANEL_ENABLED = "gamespace_sidepanel_enabled"
 
+        /**
+         * System/auth dialogs (Google Sign-In, Play Games, Credential Manager, permissions, etc.)
+         * that briefly take focus over a game or floating app. Keep the sidebar and floating
+         * windows alive while these are on screen instead of hiding them mid-login.
+         */
+        private val TRANSIENT_OVERLAY_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.android.credentialmanager",
+            "com.google.android.gms",
+            "com.google.android.gms.auth",
+            "com.google.android.gsf",
+            "com.google.android.play.games",
+            "com.android.vending",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+        )
+
         const val PROP_FORCE_SIDEPANEL_DEBUG = "debug.azenith.force_sidepanel"
 
         val appsOpenedFromAzenith: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -2191,6 +2211,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }.getOrDefault(false)
     }
 
+    private fun isTransientOverlayPackage(pkg: String): Boolean {
+        return pkg in TRANSIENT_OVERLAY_PACKAGES
+    }
+
     private fun queryForegroundPackageFromUsageStats(nowMs: Long): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return lastUsageForegroundPkg
@@ -2283,7 +2307,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         val shouldShowForForeground = sidepanelEnabled &&
                             (isConfiguredGame || (forceSidepanel && !isHomeLauncher && focusedPkg != packageName))
 
-                        if (screenAwake && isHostedFloatingApp) {
+                        val isTransientOverlay = (isHandleVisible || isViewAttached || hasFloatingWindows) &&
+                            isTransientOverlayPackage(focusedPkg)
+
+                        if (screenAwake && (isHostedFloatingApp || isTransientOverlay)) {
                             withContext(Dispatchers.Main) {
                                 floatingAppManager?.setOverlaysHidden(false)
                                 attachOverlayIfNeeded()
