@@ -110,6 +110,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -135,6 +136,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -535,7 +537,8 @@ private fun SidepanelWorkspaceRow(
                 }
                 val candidates = orderedRemaining.mapIndexedNotNull { remIdx, wId ->
                     val rect = editCardBoundsMap[wId]
-                    if (rect != null && rect.width > 0f && rect.height > 0f) {
+                    val inViewport = mainFeedRootBounds.height <= 0f || (rect != null && rect.overlaps(mainFeedRootBounds))
+                    if (rect != null && rect.width > 0f && rect.height > 0f && inViewport) {
                         Triple(remIdx, wId, rect)
                     } else {
                         null
@@ -595,18 +598,18 @@ private fun SidepanelWorkspaceRow(
         while (state.draggingWidgetId != null) {
             if (!state.isHoveringLibraryDropZone && mainFeedRootBounds.height > 0f) {
                 val pointerRootY = workspaceRootOrigin.y + state.dragPointerInWorkspace.y
-                val edgeZonePx = 72f * density.density
+                val edgeZonePx = (44f * density.density).coerceAtMost(mainFeedRootBounds.height * 0.25f)
                 val topZone = mainFeedRootBounds.top + edgeZonePx
                 val bottomZone = mainFeedRootBounds.bottom - edgeZonePx
-                val maxStepPx = 18f * density.density
+                val maxStepPx = 7f * density.density
 
                 val scrollDelta = when {
                     pointerRootY < topZone && feedListState.canScrollBackward -> {
-                        val intensity = ((topZone - pointerRootY) / edgeZonePx).coerceIn(0.15f, 1.35f)
+                        val intensity = ((topZone - pointerRootY) / edgeZonePx).coerceIn(0.15f, 1.0f)
                         -maxStepPx * intensity
                     }
                     pointerRootY > bottomZone && feedListState.canScrollForward -> {
-                        val intensity = ((pointerRootY - bottomZone) / edgeZonePx).coerceIn(0.15f, 1.35f)
+                        val intensity = ((pointerRootY - bottomZone) / edgeZonePx).coerceIn(0.15f, 1.0f)
                         maxStepPx * intensity
                     }
                     else -> 0f
@@ -614,6 +617,7 @@ private fun SidepanelWorkspaceRow(
 
                 if (abs(scrollDelta) > 0.5f) {
                     feedListState.scrollBy(scrollDelta)
+                    updateDragFromRootPointer(workspaceRootOrigin + state.dragPointerInWorkspace)
                 }
             }
             delay(16L)
@@ -776,6 +780,11 @@ private fun SidepanelWorkspaceRow(
             editRemoveBtnBoundsMap[wId] = removeBtnRect
             editResizeGripBoundsMap[wId] = gripRect
         }
+        val clearActiveCardBounds: (String) -> Unit = { wId ->
+            editCardBoundsMap.remove(wId)
+            editRemoveBtnBoundsMap.remove(wId)
+            editResizeGripBoundsMap.remove(wId)
+        }
         val reportLibraryCardBounds: (String, Rect, Rect) -> Unit = { wId, cardRect, addBtnRect ->
             libraryCardBoundsMap[wId] = cardRect
             libraryAddBtnBoundsMap[wId] = addBtnRect
@@ -798,6 +807,7 @@ private fun SidepanelWorkspaceRow(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .statusBarsPadding()
                             .padding(
                                 horizontal = if (isCompactPortrait) 12.dp else 16.dp,
                                 vertical = if (isCompactPortrait) 10.dp else 12.dp
@@ -866,6 +876,7 @@ private fun SidepanelWorkspaceRow(
                                     feedListState = feedListState,
                                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                                     onReportActiveCardBounds = reportActiveCardBounds,
+                                    onClearActiveCardBounds = clearActiveCardBounds,
                                     onPlaceholderBoundsChanged = { dropPlaceholderBounds = it },
                                     modifier = Modifier
                                         .weight(1.35f)
@@ -896,6 +907,7 @@ private fun SidepanelWorkspaceRow(
                                     feedListState = feedListState,
                                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                                     onReportActiveCardBounds = reportActiveCardBounds,
+                                    onClearActiveCardBounds = clearActiveCardBounds,
                                     onPlaceholderBoundsChanged = { dropPlaceholderBounds = it },
                                     modifier = Modifier
                                         .weight(1.15f)
@@ -1318,6 +1330,7 @@ private fun MainSidepanelContent(
     feedListState: androidx.compose.foundation.lazy.LazyListState,
     onFeedBoundsChanged: (Rect) -> Unit,
     onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
+    onClearActiveCardBounds: (widgetId: String) -> Unit = {},
     onPlaceholderBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1699,6 +1712,11 @@ private fun MainSidepanelContent(
                                                         }
                                                     }
                                                     is EditFeedRenderEntry.ActiveCard -> {
+                                                        DisposableEffect(entry.widgetId) {
+                                                            onDispose {
+                                                                onClearActiveCardBounds(entry.widgetId)
+                                                            }
+                                                        }
                                                         EditModeWidgetCard(
                                                             widgetId = entry.widgetId,
                                                             index = entry.originalIndex,
