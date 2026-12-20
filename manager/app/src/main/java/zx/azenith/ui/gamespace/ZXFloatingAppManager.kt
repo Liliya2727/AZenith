@@ -1148,31 +1148,27 @@ class ZXFloatingAppManager(
         val isShrunkToIcon = targetH < iconThresholdH
         session.isPendingMinimizeToIcon = isShrunkToIcon
 
-        // Smooth continuous scaling during drag (discrete magnetic snap commits on release)
+        // Smooth continuous scaling during drag; no preset snapping on release.
         val effectiveH = targetH
-        val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else resolveNearestSizeTier(effectiveH, landscape = landscape)
+        val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else FloatingSizeState.NORMAL
 
-        // Haptic tick feedback when snapping between mode boundaries
-        val currentModeKey = if (isShrunkToIcon) "ICON" else targetTier.name
+        // Haptic tick only when crossing the minimize-to-icon threshold
+        val currentModeKey = if (isShrunkToIcon) "ICON" else "RESIZE"
         if (session.lastResizeModeKey != currentModeKey) {
             session.lastResizeModeKey = currentModeKey
             session.hostView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
-        session.resizeModeHint = if (isShrunkToIcon) {
-            "Release to minimize"
-        } else {
-            when (targetTier) {
-                FloatingSizeState.MINI -> "Mini window"
-                FloatingSizeState.SMALL -> "Small window"
-                FloatingSizeState.NORMAL -> "Standard window"
-                FloatingSizeState.LARGE -> "Expanded window"
-                else -> "Floating window"
-            }
-        }
+        session.resizeModeHint = if (isShrunkToIcon) "Release to minimize" else null
 
-        val borderPx = (4f * density).roundToInt()
-        val topBarPx = if (targetTier == FloatingSizeState.MINI || isShrunkToIcon) 0 else (34f * density).roundToInt()
-        val contentH = (effectiveH - borderPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
+        val isMini = targetTier == FloatingSizeState.MINI
+        val borderPx = if (isMini) (4f * density).roundToInt() else (16f * density).roundToInt()
+        val bottomGutterPx = if (isMini) 0 else (10f * density).roundToInt()
+        val topBarPx = when {
+            isMini || isShrunkToIcon -> 0
+            landscape -> (28f * density).roundToInt()
+            else -> (22f * density).roundToInt()
+        }
+        val contentH = (effectiveH - bottomGutterPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
         val aspect = if (landscape) LANDSCAPE_ASPECT_RATIO else PORTRAIT_ASPECT_RATIO
         val maxTargetW = (dm.widthPixels - 12).coerceAtLeast((120 * density).roundToInt())
         val targetW = ((contentH * aspect).roundToInt() + borderPx).coerceAtMost(maxTargetW)
@@ -1218,19 +1214,11 @@ class ZXFloatingAppManager(
             showModeToast("Minimized to icon")
             minimizeSessionToIcon(session)
         } else if (session.isFreeform) {
-            showModeToast("Freeform window")
             commitFreeformDimensions(session)
         } else {
-            val settledTier = resolveNearestSizeTier(session.heightPx, landscape = session.prefersLandscape)
-            applySizePreset(session, settledTier)
-            val label = when (settledTier) {
-                FloatingSizeState.MINI -> "Mini window"
-                FloatingSizeState.SMALL -> "Small window"
-                FloatingSizeState.NORMAL -> "Standard window"
-                FloatingSizeState.LARGE -> "Expanded window"
-                else -> "Floating window"
-            }
-            showModeToast(label)
+            // Keep the exact user-resized dimensions without snapping to small/standard/expanded presets
+            session.sizeState = FloatingSizeState.NORMAL
+            updateSessionWindowLayout(session)
         }
     }
 
