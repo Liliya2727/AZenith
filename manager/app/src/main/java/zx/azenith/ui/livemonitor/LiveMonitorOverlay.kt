@@ -125,16 +125,16 @@ fun FloatingMonitorPill(
                     tonalElevation = 0.dp,
                     modifier = baseModifier
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        metrics.chunked(2).forEach { rowMetrics ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        metrics.chunked(4).forEach { colMetrics ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                rowMetrics.forEach { (label, value, accentColor) ->
+                                colMetrics.forEach { (label, value, accentColor) ->
                                     val cellMod = Modifier
                                         .widthIn(min = 68.dp)
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
