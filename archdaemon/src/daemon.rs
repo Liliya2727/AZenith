@@ -243,6 +243,8 @@ pub fn main_daemon() -> c_int {
             log_info!("daemon", "shutdown signal received, finalizing recorder");
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
             crate::screenrec::shutdown();
+            set("sys.azenith.service", "");
+            set("sys.azenith.state", "stopped");
             break;
         }
 
