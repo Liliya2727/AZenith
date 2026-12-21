@@ -34,15 +34,15 @@ BOOTCOUNT=0
 
 BOOTCOUNT=$(( BOOTCOUNT + 1))
 
-if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 1 ]; then
+if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 2 ]; then
     touch "$MODDIR/disable"
-    rm "$MODDIR/count.sh"
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    rm -f "$MODDIR/count.sh"
+    rm -f /data/adb/service.d/.azenith_cleanup.sh
     string="description=anti-bootloop triggered. module disabled. enable to activate."
     sed -i "s/^description=.*/$string/g" "$MODDIR/module.prop"
     exit 1
 else
-    echo "BOOTCOUNT=1" > "$MODDIR/count.sh"
+    echo "BOOTCOUNT=$BOOTCOUNT" > "$MODDIR/count.sh"
 
     if [ -f "$MODDIR/module.prop.orig" ]; then
         cp -f "$MODDIR/module.prop.orig" "$MODDIR/module.prop"
