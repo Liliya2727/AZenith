@@ -90,7 +90,6 @@ pub fn is_binder_companion_lock_held(lock_path: &str) -> bool {
         libc::fcntl(fd.as_raw_fd(), libc::F_GETLK, &mut fl as *mut libc::flock) != -1 && fl.l_type != libc::F_UNLCK as i16
     };
 
-    unsafe { libc::close(fd.as_raw_fd()) };
     held
 }
 
