@@ -21,11 +21,23 @@ readonly MODULE_CONFIG="/data/adb/.config/AZenith"
 LOCK_FILE="/dev/.azenithSingleInstance"
 
 # Single Instance Lock
-# Ksu in Metamodule mode, post-fs-data runs twice
+# Ksu in Metamodule mode, post-fs-data runs twice within the same boot.
+# Expire stale locks (>= 30s) so an emulated soft reboot can recover if
+# the daemon exited before removing LOCK_FILE.
+now_ts=$(date +%s 2>/dev/null || echo 0)
 if [ -f "$LOCK_FILE" ]; then
-    exit 1
+    prev_ts=$(cat "$LOCK_FILE" 2>/dev/null || echo 0)
+    case "$prev_ts" in
+        ''|*[!0-9]*) prev_ts=0 ;;
+    esac
+    case "$now_ts" in
+        ''|*[!0-9]*) now_ts=0 ;;
+    esac
+    if [ "$now_ts" -eq 0 ] || [ "$prev_ts" -eq 0 ] || [ $((now_ts - prev_ts)) -lt 30 ]; then
+        exit 1
+    fi
 fi
-touch "$LOCK_FILE"
+echo "$now_ts" > "$LOCK_FILE"
 
 # Anti bootloop
 BOOTCOUNT=0
