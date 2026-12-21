@@ -96,7 +96,7 @@ install_manager() {
         if [ "$i" -ge "$MAX_TIMEOUT" ]; then
             echo "[!] Installation took too long. Stopping..."
             kill -9 "$pid" 2>/dev/null
-            echo "Timeout: Installation exceeded 10 seconds" > "$tmp_log"
+            echo "Timeout: Installation exceeded 30 seconds" > "$tmp_log"
             break
         fi
     done
@@ -230,7 +230,14 @@ echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
 if [ ! -f "$MODULE_CONFIG/gamelist/azenithApplist.json" ]; then
     echo "- Generating Applist.json from installed games..."
-    "$MODPATH/system/bin/sys.azenith-service" --generate-game-list >/dev/null 2>&1 || true
+    BIN_STAGE="$TMP_DIR/sys.azenith-service"
+    if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
+        cp "$MODPATH/system/bin/sys.azenith-service" "$BIN_STAGE" && {
+            chmod 0755 "$BIN_STAGE"
+            "$BIN_STAGE" --generate-game-list >/dev/null 2>&1 || true
+            rm -f "$BIN_STAGE"
+        }
+    fi
 fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
