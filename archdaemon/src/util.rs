@@ -228,6 +228,10 @@ fn write_module_prop_atomic(content: &[u8], orig_perms: Option<std::fs::Permissi
 }
 
 pub fn restore_module_prop() {
+    let base = std::path::Path::new("/data/adb/modules/AZenith");
+    if base.join("update").exists() || base.join("remove").exists() {
+        return;
+    }
     let orig_path = format!("{MODULE_PROP}.orig");
     let Ok(content) = std::fs::read(&orig_path) else {
         return;
