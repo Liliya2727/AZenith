@@ -72,17 +72,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -2030,13 +2034,13 @@ private fun FloatingAppWindowContent(
             }
         }
 
-        // ColorOS-inspired in-window action sheet overlay (Material 3 colors)
+        // ColorOS-inspired in-window action sheet overlay (Material 3 colors, responsive for small windows)
         AnimatedVisibility(
             visible = menuExpanded && !isMini && !isPendingIcon,
             enter = fadeIn(animationSpec = tween(150)),
             exit = fadeOut(animationSpec = tween(120))
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
@@ -2044,63 +2048,144 @@ private fun FloatingAppWindowContent(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { menuExpanded = false }
-                    ),
-                contentAlignment = Alignment.Center
+                    )
             ) {
+                val isCompact = maxHeight < 250.dp || maxWidth < 185.dp
+                val useTwoColumns = maxHeight < 195.dp && maxWidth >= 220.dp
+                val outerHPad = if (isCompact) 10.dp else 18.dp
+                val outerVPad = if (isCompact) 8.dp else 12.dp
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .heightIn(min = maxHeight)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = outerHPad, vertical = outerVPad),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 4.dp, Alignment.CenterVertically)
                 ) {
-                    FloatingMenuActionRow(
-                        icon = Icons.Rounded.OpenInFull,
-                        label = "Full screen",
-                        onClick = {
-                            menuExpanded = false
-                            manager.expandSessionToFullscreen(session)
+                    if (useTwoColumns) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FloatingMenuActionRow(
+                                icon = Icons.Rounded.OpenInFull,
+                                label = "Full screen",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.expandSessionToFullscreen(session)
+                                }
+                            )
+                            FloatingMenuActionRow(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                label = "Back",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.dispatchBackToSession(session)
+                                }
+                            )
                         }
-                    )
-                    FloatingMenuActionRow(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        label = "Back",
-                        onClick = {
-                            menuExpanded = false
-                            manager.dispatchBackToSession(session)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FloatingMenuActionRow(
+                                icon = Icons.Rounded.AspectRatio,
+                                label = if (session.isFreeform) "Lock ratio" else "Freeform",
+                                trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
+                                accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.toggleFreeformMode(session)
+                                }
+                            )
+                            FloatingMenuActionRow(
+                                icon = Icons.Rounded.Remove,
+                                label = "Minimize",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.minimizeSessionToIcon(session)
+                                }
+                            )
                         }
-                    )
-                    FloatingMenuActionRow(
-                        icon = Icons.Rounded.AspectRatio,
-                        label = if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
-                        trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
-                        accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
-                        onClick = {
-                            menuExpanded = false
-                            manager.toggleFreeformMode(session)
-                        }
-                    )
-                    FloatingMenuActionRow(
-                        icon = Icons.Rounded.Remove,
-                        label = "Minimize",
-                        onClick = {
-                            menuExpanded = false
-                            manager.minimizeSessionToIcon(session)
-                        }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        thickness = 0.5.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.45f)
-                    )
-                    FloatingMenuActionRow(
-                        icon = Icons.Rounded.Close,
-                        label = "Close",
-                        accentColor = scheme.error,
-                        onClick = {
-                            menuExpanded = false
-                            manager.closeSession(session)
-                        }
-                    )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 2.dp),
+                            thickness = 0.5.dp,
+                            color = scheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.Close,
+                            label = "Close",
+                            accentColor = scheme.error,
+                            compact = true,
+                            onClick = {
+                                menuExpanded = false
+                                manager.closeSession(session)
+                            }
+                        )
+                    } else {
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.OpenInFull,
+                            label = "Full screen",
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.expandSessionToFullscreen(session)
+                            }
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            label = "Back",
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.dispatchBackToSession(session)
+                            }
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.AspectRatio,
+                            label = if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
+                            trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
+                            accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.toggleFreeformMode(session)
+                            }
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.Remove,
+                            label = "Minimize",
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.minimizeSessionToIcon(session)
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = if (isCompact) 2.dp else 4.dp),
+                            thickness = 0.5.dp,
+                            color = scheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.Close,
+                            label = "Close",
+                            accentColor = scheme.error,
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.closeSession(session)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -2306,27 +2391,33 @@ private fun FloatingMenuActionRow(
     label: String,
     trailingIcon: ImageVector? = null,
     accentColor: Color = MaterialTheme.colorScheme.onSurface,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(
+                horizontal = if (compact) 8.dp else 12.dp,
+                vertical = if (compact) 6.dp else 10.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = accentColor,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(if (compact) 15.dp else 18.dp)
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium)
+                .copy(fontWeight = FontWeight.Medium),
             color = accentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -2337,7 +2428,7 @@ private fun FloatingMenuActionRow(
                 imageVector = trailingIcon,
                 contentDescription = null,
                 tint = scheme.primary,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (compact) 15.dp else 18.dp)
             )
         }
     }
