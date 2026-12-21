@@ -52,9 +52,10 @@ cleanup_modules() {
 }
 
 if [ -f /data/adb/modules/AZenith/disable ]; then
-    cat /data/adb/modules/AZenith/module.prop.orig > /data/adb/modules/AZenith/module.prop
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    [ -f /data/adb/modules/AZenith/module.prop.orig ] && \
+        cp -f /data/adb/modules/AZenith/module.prop.orig /data/adb/modules/AZenith/module.prop
+    rm -f /data/adb/service.d/.azenith_cleanup.sh
 elif [ ! -d /data/adb/modules/AZenith ]; then
     cleanup_modules
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    rm -f /data/adb/service.d/.azenith_cleanup.sh
 fi
