@@ -39,10 +39,19 @@ fn line_starts_with(lines: &[String], prefix: &str) -> bool {
     lines.iter().any(|l| l.starts_with(prefix))
 }
 
+fn module_update_or_remove_pending() -> bool {
+    let base = std::path::Path::new("/data/adb/modules/AZenith");
+    base.join("update").exists() || base.join("remove").exists()
+}
+
 // ---------------------------------------------------------------------------
 // is_kanged
 // ---------------------------------------------------------------------------
 pub fn is_kanged() {
+    if module_update_or_remove_pending() {
+        return;
+    }
+
     let lines = read_module_prop_lines();
 
     if !line_starts_with(&lines, "name=AZenith火") {
@@ -74,6 +83,10 @@ pub fn full_version() -> &'static str {
 }
 
 pub fn check_module_version() {
+    if module_update_or_remove_pending() {
+        return;
+    }
+
     let daemon_version = full_version();
     let expected = format!("version={daemon_version}");
 
