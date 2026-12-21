@@ -217,6 +217,8 @@ pub fn update_module_description(pid: i32) {
         }
     };
 
+    let orig_perms = fp.metadata().ok().map(|m| m.permissions());
+
     let lines: Vec<String> = std::io::BufReader::new(fp)
         .lines()
         .filter_map(|l| l.ok())
@@ -243,8 +245,24 @@ pub fn update_module_description(pid: i32) {
         out.push_str(&new_desc);
     }
 
-    if let Err(e) = std::fs::write(MODULE_PROP, &out) {
-         log_error!("daemon", "module.prop write failed path={} errno={}", MODULE_PROP, e.raw_os_error().unwrap_or(-1));
+    let tmp_path = format!("{MODULE_PROP}.tmp.{pid}");
+    let write_res = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut tmp = std::fs::File::create(&tmp_path)?;
+        tmp.write_all(out.as_bytes())?;
+        tmp.flush()?;
+        let perms = orig_perms.unwrap_or_else(|| std::fs::Permissions::from_mode(0o644));
+        let _ = tmp.set_permissions(perms);
+        drop(tmp);
+        std::fs::rename(&tmp_path, MODULE_PROP)?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        log_error!("daemon", "module.prop write failed path={} errno={}", MODULE_PROP, e.raw_os_error().unwrap_or(-1));
     }
 }
 

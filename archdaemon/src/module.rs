@@ -21,10 +21,18 @@ use crate::util::notify;
 use std::fs;
 
 fn read_module_prop_lines() -> Vec<String> {
-    match fs::read_to_string(MODULE_PROP) {
-        Ok(content) => content.lines().map(|l| l.to_string()).collect(),
-        Err(_) => Vec::new(),
+    let read = || {
+        fs::read_to_string(MODULE_PROP)
+            .map(|content| content.lines().map(|l| l.to_string()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let lines = read();
+    if !lines.is_empty() {
+        return lines;
     }
+    // Retry once in case an external writer truncated module.prop mid-update.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    read()
 }
 
 fn line_starts_with(lines: &[String], prefix: &str) -> bool {
