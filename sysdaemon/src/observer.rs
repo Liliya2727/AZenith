@@ -17,9 +17,11 @@
 // The callbacks are oneway calls from system_server, they must return fast:
 // they only parse the event and push it into a channel. The worker thread
 // updates the state and publishes the files.
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::Duration;
 
 use crate::codes::codes;
 use crate::log::{debug, error, info, warn};
@@ -173,7 +175,8 @@ impl rsbinder::Remotable for ProcessObserverStub {
 
 /// Strong reference keeping the registered observer binder alive for the
 /// process lifetime (dropping it would unregister the callback).
-static REGISTERED_OBSERVER: OnceLock<rsbinder::SIBinder> = OnceLock::new();
+static REGISTERED_OBSERVER: Mutex<Option<rsbinder::SIBinder>> = Mutex::new(None);
+static RECONNECTING: AtomicBool = AtomicBool::new(false);
 
 /// Register the process observer with ActivityManager over rsbinder.
 /// Returns false when the registration transaction fails; callers degrade
@@ -186,7 +189,9 @@ pub(crate) fn register(am: &rsbinder::SIBinder) -> bool {
     })
     .is_some();
     if ok {
-        let _ = REGISTERED_OBSERVER.set(sibinder);
+        if let Ok(mut slot) = REGISTERED_OBSERVER.lock() {
+            *slot = Some(sibinder);
+        }
     }
     ok
 }
@@ -195,8 +200,35 @@ struct AmDeathRecipient;
 
 impl rsbinder::DeathRecipient for AmDeathRecipient {
     fn binder_died(&self, _who: &rsbinder::WIBinder) {
-        error!("ActivityManager died (system_server restart), exiting so we get restarted");
-        std::process::exit(1);
+        if RECONNECTING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        error!("ActivityManager died (system_server restart), scheduling reconnect");
+        thread::spawn(|| {
+            let mut reconnected = false;
+            for _ in 0..60 {
+                thread::sleep(Duration::from_secs(1));
+                if let Some(am_binder) = rbinder::service("activity") {
+                    if let Some(recipient) = AM_DEATH_RECIPIENT.get() {
+                        match am_binder.link_to_death_arc(recipient) {
+                            Ok(()) => debug!("linkToDeath re-registered on ActivityManager"),
+                            Err(e) => warn!("linkToDeath re-register failed: {e}"),
+                        }
+                    }
+                    if register(&am_binder) {
+                        info!("reconnected to ActivityManager after system_server restart");
+                    } else {
+                        warn!("reconnected to ActivityManager, but registerProcessObserver failed");
+                    }
+                    reconnected = true;
+                    break;
+                }
+            }
+            if !reconnected {
+                warn!("ActivityManager did not return within 60s after death");
+            }
+            RECONNECTING.store(false, Ordering::SeqCst);
+        });
     }
 }
 
