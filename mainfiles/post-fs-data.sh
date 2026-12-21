@@ -29,7 +29,7 @@ touch "$LOCK_FILE"
 
 # Anti bootloop
 BOOTCOUNT=0
-# shellcheck source=count.sh
+# shellcheck disable=SC1091
 [ -f "$MODDIR/count.sh" ] && . "$MODDIR/count.sh"
 
 BOOTCOUNT=$(( BOOTCOUNT + 1))
