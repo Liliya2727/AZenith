@@ -60,8 +60,24 @@ for p in $(/system/bin/toybox pidof sys.azenith-appmonitoring); do
     kill -TERM "$p" 2>/dev/null
 done
 
-# Make sure we removed the old .lock file
-rm -f "$MODULE_CONFIG/binder_companion.lock"
+# Wait briefly for old processes to exit before continuing
+wait_i=0
+while [ "$wait_i" -lt 20 ]; do
+    svc_pids=$(/system/bin/toybox pidof sys.azenith-service 2>/dev/null)
+    mon_pids=$(/system/bin/toybox pidof sys.azenith-appmonitoring 2>/dev/null)
+    [ -z "$svc_pids" ] && [ -z "$mon_pids" ] && break
+    sleep 0.1
+    wait_i=$((wait_i + 1))
+done
+for p in $(/system/bin/toybox pidof sys.azenith-service 2>/dev/null); do
+    kill -KILL "$p" 2>/dev/null
+done
+for p in $(/system/bin/toybox pidof sys.azenith-appmonitoring 2>/dev/null); do
+    kill -KILL "$p" 2>/dev/null
+done
+
+# Keep binder_companion.lock intact: it uses an fcntl record lock released by
+# the kernel on process exit, and unlinking it breaks single-instance locking.
 rm -f "$MODULE_CONFIG/.lock"
 
 exit 0
