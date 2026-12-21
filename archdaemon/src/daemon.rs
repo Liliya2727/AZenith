@@ -26,7 +26,9 @@ use crate::core::{
 };
 use crate::ipc::{process_inotify_events, setup_inotify_watchers};
 use crate::{log_debug, log_error, log_fatal, log_info, log_warn};
-use crate::module::{check_module_version, is_kanged, runthermalcore, update_module_description};
+use crate::module::{
+    check_module_version, is_kanged, restore_module_prop, runthermalcore, update_module_description,
+};
 use crate::monitor::{read_system_status, reload_gamelist_cache};
 use crate::config::state::{restore_daemon_state, save_daemon_state};
 use crate::profile::{
@@ -634,6 +636,7 @@ pub fn main_daemon() -> c_int {
         }
     }
 
+    restore_module_prop();
     if inotify_fd >= 0 {
         unsafe { libc::close(inotify_fd) };
     }

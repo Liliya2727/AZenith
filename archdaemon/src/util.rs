@@ -205,6 +205,40 @@ pub fn restart_target_app(pkg: &str) {
     std::thread::sleep(std::time::Duration::from_millis(700));
 }
 
+fn write_module_prop_atomic(content: &[u8], orig_perms: Option<std::fs::Permissions>) {
+    let tmp_path = format!("{MODULE_PROP}.tmp.{}", std::process::id());
+    let write_res = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut tmp = std::fs::File::create(&tmp_path)?;
+        tmp.write_all(content)?;
+        tmp.flush()?;
+        let perms = orig_perms.unwrap_or_else(|| std::fs::Permissions::from_mode(0o644));
+        let _ = tmp.set_permissions(perms);
+        drop(tmp);
+        std::fs::rename(&tmp_path, MODULE_PROP)?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        log_error!("daemon", "module.prop write failed path={} errno={}", MODULE_PROP, e.raw_os_error().unwrap_or(-1));
+    }
+}
+
+pub fn restore_module_prop() {
+    let orig_path = format!("{MODULE_PROP}.orig");
+    let Ok(content) = std::fs::read(&orig_path) else {
+        return;
+    };
+    if content.is_empty() {
+        return;
+    }
+    let orig_perms = std::fs::metadata(MODULE_PROP).ok().map(|m| m.permissions());
+    write_module_prop_atomic(&content, orig_perms);
+}
+
 // ---------------------------------------------------------------------------
 // update_module_description
 // ---------------------------------------------------------------------------
@@ -245,25 +279,7 @@ pub fn update_module_description(pid: i32) {
         out.push_str(&new_desc);
     }
 
-    let tmp_path = format!("{MODULE_PROP}.tmp.{pid}");
-    let write_res = (|| -> std::io::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::PermissionsExt;
-
-        let mut tmp = std::fs::File::create(&tmp_path)?;
-        tmp.write_all(out.as_bytes())?;
-        tmp.flush()?;
-        let perms = orig_perms.unwrap_or_else(|| std::fs::Permissions::from_mode(0o644));
-        let _ = tmp.set_permissions(perms);
-        drop(tmp);
-        std::fs::rename(&tmp_path, MODULE_PROP)?;
-        Ok(())
-    })();
-
-    if let Err(e) = write_res {
-        let _ = std::fs::remove_file(&tmp_path);
-        log_error!("daemon", "module.prop write failed path={} errno={}", MODULE_PROP, e.raw_os_error().unwrap_or(-1));
-    }
+    write_module_prop_atomic(out.as_bytes(), orig_perms);
 }
 
 // ---------------------------------------------------------------------------

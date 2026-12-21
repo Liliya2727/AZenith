@@ -101,3 +101,10 @@ pub fn runthermalcore() {
 pub fn update_module_description(pid: i32) {
     crate::util::update_module_description(pid);
 }
+
+// ---------------------------------------------------------------------------
+// restore_module_prop
+// ---------------------------------------------------------------------------
+pub fn restore_module_prop() {
+    crate::util::restore_module_prop();
+}
