@@ -1269,6 +1269,8 @@ fun ZXGameSpaceHub(
                 }
             }
 
+            GameSpaceHintBar()
+
             BackHandler(enabled = !introActive) {
                 handleBack()
             }
