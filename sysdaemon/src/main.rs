@@ -294,15 +294,12 @@ fn main() {
     let _ = rsbinder::ProcessState::join_thread_pool();
 }
 
-/// API/current_modes mirrors `auto_mode` from `config.json` for the manager
-/// app, which polls it to tell Auto Mode from Manual Mode.
+/// Ensure API/current_modes exists and matches `auto_mode` from `config.json`.
 fn ensure_current_modes() {
     let dir = format!("{CFG_DIR}/API");
     let path = format!("{dir}/current_modes");
     if let Ok(existing) = fs::read_to_string(&path) {
-        let trimmed = existing.trim();
-        if !trimmed.is_empty() {
-            state::mirror_to_app_api("current_modes", &format!("{trimmed}\n"));
+        if !existing.trim().is_empty() {
             return;
         }
     }
@@ -310,7 +307,6 @@ fn ensure_current_modes() {
     let state = if archconfig::load().auto_mode { "1" } else { "0" };
     let line = format!("{state}\n");
     if state::write_atomic(&path, &line) {
-        state::mirror_to_app_api("current_modes", &line);
         info!("created API/current_modes = {state}");
     } else {
         warn!("failed to create API/current_modes");

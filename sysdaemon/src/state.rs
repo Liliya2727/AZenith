@@ -347,31 +347,6 @@ pub(crate) fn write_atomic(path: &str, data: &str) -> bool {
     true
 }
 
-/// Best-effort atomic mirror into `/data/data/zx.azenith/API/<filename>` so the
-/// manager app and GameSpace overlay can read status/FPS directly via `java.io.File`
-/// without spawning root `SuFileInputStream` shells.
-pub(crate) fn mirror_to_app_api(filename: &str, data: &str) {
-    const APP_DATA_DIR: &str = "/data/data/zx.azenith";
-    const APP_API_DIR: &str = "/data/data/zx.azenith/API";
-    if !std::path::Path::new(APP_DATA_DIR).exists() {
-        return;
-    }
-    if !std::path::Path::new(APP_API_DIR).exists() {
-        let _ = fs::create_dir_all(APP_API_DIR);
-        let _ = fs::set_permissions(APP_API_DIR, fs::Permissions::from_mode(0o777));
-    }
-    static MIRROR_SEQ: AtomicU32 = AtomicU32::new(0);
-    let target = format!("{APP_API_DIR}/{filename}");
-    let tmp = format!("{target}.{}.tmp", MIRROR_SEQ.fetch_add(1, Ordering::Relaxed));
-    if fs::write(&tmp, data)
-        .and_then(|_| fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644)))
-        .and_then(|_| fs::rename(&tmp, &target))
-        .is_err()
-    {
-        let _ = fs::remove_file(&tmp);
-    }
-}
-
 const GAMEINFO_PATH: &str = "/data/adb/.config/AZenith/API/gameinfo";
 const GAMELIST_PATH: &str = "/data/adb/.config/AZenith/gamelist/azenithApplist.json";
 /// How long a session package may stay out of the foreground before the
@@ -395,15 +370,13 @@ fn gameinfo_time_str() -> String {
     unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
 }
 
-/// Write the session pid (or NULL) to gameinfo + the app mirror, in the
-/// exact format archdaemon has always published.
+/// Write the session pid (or NULL) to gameinfo and notify Binder subscribers.
 fn write_gameinfo(session: &Option<(String, i32, i32)>) {
     let line = match session {
         Some((pkg, pid, uid)) => format!("{pkg} {pid} {uid}\nTime: {}\n", gameinfo_time_str()),
         None => format!("NULL 0 0\nTime: {}\n", gameinfo_time_str()),
     };
     let _ = write_atomic(GAMEINFO_PATH, &line);
-    mirror_to_app_api("gameinfo", &line);
     crate::binder_ipc::notify_game_info(session);
 }
 
@@ -647,7 +620,6 @@ pub(crate) fn publish(why: &str) {
     let status = snap.status(&name);
     if status != s.last_status {
         if write_atomic(STATUS_FILE, &status) {
-            mirror_to_app_api("system_status", &status);
             crate::binder_ipc::notify_system_status(&status);
             s.last_status = status;
             debug!("system_status updated ({why})");
