@@ -58,7 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -605,7 +607,10 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             },
             onCancelChanges = {
                 showPendingRebootDialog = false
-                coroutineScope.launch { RebootManager.cancelAllChanges() }
+                coroutineScope.launch {
+                    delay(180)
+                    RebootManager.cancelAllChanges()
+                }
             }
         )
     }
@@ -900,20 +905,35 @@ private fun RebootRequiredBanner(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     val sharedScope = LocalSharedTransitionScope.current
     val cardShape = currentPersonalization().widgetCorner(26.dp)
+    var slotHeightPx by remember { mutableIntStateOf(0) }
     val subtitle = if (dirtyCount > 0) {
         if (dirtyCount == 1) "1 pending change requires a reboot"
         else "$dirtyCount pending changes require a reboot"
     } else {
         stringResource(R.string.dialog_reboot_required_content)
     }
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (slotHeightPx > 0) {
+                    Modifier.heightIn(min = with(density) { slotHeightPx.toDp() })
+                } else {
+                    Modifier
+                }
+            )
+    ) {
         AnimatedVisibility(
             visible = !hidden,
             enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
-            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120)))
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+            modifier = Modifier.onSizeChanged { size ->
+                if (size.height > 0) slotHeightPx = size.height
+            }
         ) {
             val sharedModifier = if (sharedScope != null) {
                 with(sharedScope) {
