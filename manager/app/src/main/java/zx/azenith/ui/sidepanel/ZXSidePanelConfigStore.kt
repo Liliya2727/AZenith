@@ -553,57 +553,57 @@ object ZXSidePanelConfigStore {
         return linkedMapOf(
             "networkClock" to SidePanelWidgetMeta(
                 id = "networkClock",
-                title = "Network & Clock",
-                subtitle = "Wi-Fi, cellular, latency & system time",
+                title = "Status Banner",
+                subtitle = "Clock, FPS, ping & battery",
                 icon = "schedule",
                 category = "overview"
             ),
             "speedometers" to SidePanelWidgetMeta(
                 id = "speedometers",
-                title = "CPU & GPU speedometers",
-                subtitle = "Dual radial load gauges",
+                title = "CPU & GPU Load",
+                subtitle = "Live usage gauges",
                 icon = "donut_large",
                 category = "overview"
             ),
             "fpsHeader" to SidePanelWidgetMeta(
                 id = "fpsHeader",
-                title = "FPS meter & live graph",
-                subtitle = "Real-time framerate curve & session recorder",
-                icon = "speed",
+                title = "FPS Record",
+                subtitle = "Record gameplay FPS data",
+                icon = "videocam",
                 category = "overview"
             ),
             "profileSwitch" to SidePanelWidgetMeta(
                 id = "profileSwitch",
-                title = "Performance mode",
-                subtitle = "Power saving, Balanced, Performance",
+                title = "Profile Switch",
+                subtitle = "Switch power profile",
                 icon = "bolt",
                 category = "overview"
             ),
             "refreshRate" to SidePanelWidgetMeta(
                 id = "refreshRate",
                 title = "Refresh Rate",
-                subtitle = "Switch display refresh rate",
+                subtitle = "Quick Hz switcher",
                 icon = "speed",
                 category = "overview"
             ),
             "nowPlaying" to SidePanelWidgetMeta(
                 id = "nowPlaying",
                 title = "Now Playing",
-                subtitle = "Active music info & playback controls",
+                subtitle = "Media info & playback",
                 icon = "music_note",
                 category = "overview"
             ),
             "screenRecord" to SidePanelWidgetMeta(
                 id = "screenRecord",
                 title = "Screen Record",
-                subtitle = "Record gameplay video to MP4",
+                subtitle = "Record screen to MP4",
                 icon = "videocam",
                 category = "overview"
             ),
             "sliders" to SidePanelWidgetMeta(
                 id = "sliders",
                 title = "Brightness & Volume",
-                subtitle = "Screen brightness and game audio sliders",
+                subtitle = "Display & audio sliders",
                 icon = "tune",
                 category = "overview"
             )

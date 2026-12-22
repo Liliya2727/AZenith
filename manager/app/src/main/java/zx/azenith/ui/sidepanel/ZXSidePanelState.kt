@@ -410,64 +410,64 @@ class ZXSidePanelStateHolder {
     val widgetCatalog: Map<String, SidePanelWidgetMeta> = mapOf(
         "fpsHeader" to SidePanelWidgetMeta(
             id = "fpsHeader",
-            title = "FPS counter",
-            subtitle = "Real-time frame rate readout",
-            icon = "speed",
+            title = "FPS Record",
+            subtitle = "Record gameplay FPS data",
+            icon = "videocam",
             category = "overview"
         ),
         "speedometers" to SidePanelWidgetMeta(
             id = "speedometers",
-            title = "CPU & GPU speedometers",
-            subtitle = "Dual radial load gauges",
+            title = "CPU & GPU Load",
+            subtitle = "Live usage gauges",
             icon = "donut_large",
             category = "overview"
         ),
         "profileSwitch" to SidePanelWidgetMeta(
             id = "profileSwitch",
-            title = "Performance mode",
-            subtitle = "Power saving, Balanced, Performance",
+            title = "Profile Switch",
+            subtitle = "Switch power profile",
             icon = "bolt",
             category = "overview"
         ),
         "refreshRate" to SidePanelWidgetMeta(
             id = "refreshRate",
             title = "Refresh Rate",
-            subtitle = "Switch display refresh rate",
+            subtitle = "Quick Hz switcher",
             icon = "speed",
             category = "overview"
         ),
         "nowPlaying" to SidePanelWidgetMeta(
             id = "nowPlaying",
             title = "Now Playing",
-            subtitle = "Active music info & playback controls",
+            subtitle = "Media info & playback",
             icon = "music_note",
             category = "overview"
         ),
         "screenRecord" to SidePanelWidgetMeta(
             id = "screenRecord",
             title = "Screen Record",
-            subtitle = "Record gameplay video to MP4",
+            subtitle = "Record screen to MP4",
             icon = "videocam",
             category = "overview"
         ),
         "sliders" to SidePanelWidgetMeta(
             id = "sliders",
             title = "Brightness & Volume",
-            subtitle = "Screen brightness and game audio sliders",
+            subtitle = "Display & audio sliders",
             icon = "tune",
             category = "overview"
         ),
         "quickTools" to SidePanelWidgetMeta(
             id = "quickTools",
-            title = "Quick access tools",
-            subtitle = "Screenshot, record, bypass, cleanup",
+            title = "Quick Tools",
+            subtitle = "Screenshot, record, bypass, clean",
             icon = "grid_view",
             category = "quickTools"
         ),
         "antiInterference" to SidePanelWidgetMeta(
             id = "antiInterference",
-            title = "Anti-interference",
-            subtitle = "Block calls, notifications & mistouch",
+            title = "Do Not Disturb",
+            subtitle = "Block calls, notifs & mistouch",
             icon = "do_not_disturb_on",
             category = "antiInterference"
         ),
@@ -494,22 +494,22 @@ class ZXSidePanelStateHolder {
         ),
         "networkPing" to SidePanelWidgetMeta(
             id = "networkPing",
-            title = "Network & ping stabilizer",
-            subtitle = "Dual Wi-Fi acceleration & live latency",
+            title = "Network",
+            subtitle = "Latency & Wi-Fi booster",
             icon = "wifi_tethering",
             category = "addons"
         ),
         "thermalBattery" to SidePanelWidgetMeta(
             id = "thermalBattery",
-            title = "Thermal & bypass charging",
-            subtitle = "Direct power delivery & core temp",
+            title = "Thermal & Battery",
+            subtitle = "Temperature & bypass charge",
             icon = "thermostat",
             category = "addons"
         ),
         "networkClock" to SidePanelWidgetMeta(
             id = "networkClock",
-            title = "Network & Clock",
-            subtitle = "Wi-Fi, cellular, latency & system time",
+            title = "Status Banner",
+            subtitle = "Clock, FPS, ping & battery",
             icon = "schedule",
             category = "overview"
         )
