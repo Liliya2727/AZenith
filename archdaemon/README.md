@@ -383,6 +383,31 @@ debug logging) is hardcoded in `src/thermalcore_bin/constants.rs`.
 Legacy `persist.sys.rynx.*` properties are no longer read; the
 cleanup/uninstall scripts remove them when present.
 
+### 8.2.1 Thermalcore decision log & simulator
+
+* **Decision log**: `<DEFAULT_DATA_PATH>/thermal-decisions.jsonl`
+  (`/data/adb/.config/AZenith/debug/thermal-decisions.jsonl`). One JSONL
+  line per controller tick, flushed per line; when the active file reaches
+  `DECISION_LOG_MAX_BYTES` (4 MiB) it rotates to `thermal-decisions.jsonl.1`
+  (active + one backup). Fields: `t_mono_ms`, `t_wall_s`,
+  `raw_temp_deg10`, `filtered_temp_deg10`, `soc_temp_deg10`,
+  `control_temp_deg10`, `target_temp_deg10`, `mode`, `screen_on`,
+  `cpu_load`, `load_variance`, `is_charging`, `current_now_abs`,
+  `temp_gradient_deg10`, `pid_output`, `predict_bias`,
+  `blended_intensity`, `actuator_mode`. Temperatures are deci-degrees C
+  (360 = 36.0°C); timestamps are monotonic milliseconds and epoch seconds.
+  Logging failures disable only the logger and never block control.
+* **Simulator** (`--thermal-simulate FILE`): input is a JSON array of
+  trace entries `{ "timestamp": <seconds>, "temperature": <deci-°C>,
+  "cpu_load": <0..1> }` plus optional `load_variance`, `is_charging`,
+  `current_now_abs`, `screen_on` (default `true`). Each entry replays the
+  full pipeline — EWMA filter, target/mode selection, PID, predictive
+  model observe/bias, mitigation effectiveness tracker and event history —
+  then logs a summary (`samples`, max filtered temp, time over
+  sustained/critical targets, mean/max intensity, intensity changes,
+  effectiveness samples). Legacy traces with only the three required
+  fields remain valid.
+
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
 At startup, `validateprop()` calls `migrate_props_to_json_once()`:
