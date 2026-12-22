@@ -218,6 +218,7 @@ impl SystemStateCache {
         unsafe { std::str::from_utf8_unchecked(&self.focused_app[..len]) }
     }
 
+    #[cfg(test)]
     pub fn app_name_str(&self) -> &str {
         let len = self.app_name.iter().position(|&b| b == 0).unwrap_or(self.app_name.len());
         unsafe { std::str::from_utf8_unchecked(&self.app_name[..len]) }
