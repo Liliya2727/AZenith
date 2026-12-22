@@ -1022,11 +1022,13 @@ private fun PendingRebootDialog(
     onCancelChanges: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val count = dirtyKeys.size
+    var displayedKeys by remember { mutableStateOf(dirtyKeys) }
+    if (dirtyKeys.isNotEmpty()) displayedKeys = dirtyKeys
+    val count = displayedKeys.size
     AZenithDialog(
         visible = show,
         onDismiss = onDismiss,
-        origin = origin,
+        origin = if (useSharedBounds) origin else androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
         sharedKey = if (useSharedBounds) REBOOT_DIALOG_SHARED_KEY else null
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1057,7 +1059,7 @@ private fun PendingRebootDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colorScheme.onSurfaceVariant
             )
-            if (dirtyKeys.isNotEmpty()) {
+            if (displayedKeys.isNotEmpty()) {
                 Surface(
                     shape = azShape(14.dp),
                     color = colorScheme.surfaceContainerHighest,
@@ -1067,7 +1069,7 @@ private fun PendingRebootDialog(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        dirtyKeys.forEach { key ->
+                        displayedKeys.forEach { key ->
                             Text(
                                 text = "• ${RebootManager.labelFor(key)}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1109,7 +1111,7 @@ private fun PendingRebootDialog(
                         Text("Reboot now", maxLines = 1, softWrap = false)
                     }
                 }
-                if (dirtyKeys.isNotEmpty()) {
+                if (displayedKeys.isNotEmpty()) {
                     TextButton(
                         onClick = onCancelChanges,
                         modifier = Modifier
