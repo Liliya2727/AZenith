@@ -39,31 +39,8 @@ if [ -f "$LOCK_FILE" ]; then
 fi
 echo "$now_ts" > "$LOCK_FILE"
 
-# Anti bootloop
-BOOTCOUNT=0
-# shellcheck disable=SC1091
-[ -f "$MODDIR/count.sh" ] && . "$MODDIR/count.sh"
-
-BOOTCOUNT=$(( BOOTCOUNT + 1))
-
-if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 2 ]; then
-    touch "$MODDIR/disable"
-    rm -f "$MODDIR/count.sh"
-    rm -f /data/adb/service.d/.azenith_cleanup.sh
-    string="description=anti-bootloop triggered. module disabled. enable to activate."
-    sed -i "s/^description=.*/$string/g" "$MODDIR/module.prop"
-    exit 1
-else
-    echo "BOOTCOUNT=$BOOTCOUNT" > "$MODDIR/count.sh"
-
-    if [ -f "$MODDIR/module.prop.orig" ]; then
-        cp -f "$MODDIR/module.prop.orig" "$MODDIR/module.prop"
-    fi
-    
-fi
-
 # KSU Run Stop in Emulated Soft Reboot, but our daemon is running as detached process, making ksu failed to kill the daemon
-# So we have to kill it here...
+# So we have to kill it here before anti-bootloop or module.prop updates run.
 # Clear old process
 for p in $(/system/bin/toybox pidof sys.azenith-service); do
     kill -TERM "$p" 2>/dev/null
@@ -91,5 +68,28 @@ done
 # Keep binder_companion.lock intact: it uses an fcntl record lock released by
 # the kernel on process exit, and unlinking it breaks single-instance locking.
 rm -f "$MODULE_CONFIG/.lock"
+
+# Anti bootloop
+BOOTCOUNT=0
+# shellcheck disable=SC1091
+[ -f "$MODDIR/count.sh" ] && . "$MODDIR/count.sh"
+
+BOOTCOUNT=$(( BOOTCOUNT + 1))
+
+if [ ! -f "/data/adb/modules/AZenith/explicit_I_want_a_bootloop" ] && [ "$BOOTCOUNT" -gt 2 ]; then
+    touch "$MODDIR/disable"
+    rm -f "$MODDIR/count.sh"
+    rm -f /data/adb/service.d/.azenith_cleanup.sh
+    string="description=anti-bootloop triggered. module disabled. enable to activate."
+    sed -i "s/^description=.*/$string/g" "$MODDIR/module.prop"
+    exit 1
+else
+    echo "BOOTCOUNT=$BOOTCOUNT" > "$MODDIR/count.sh"
+
+    if [ -f "$MODDIR/module.prop.orig" ]; then
+        cp -f "$MODDIR/module.prop.orig" "$MODDIR/module.prop"
+    fi
+    
+fi
 
 exit 0
