@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -656,10 +657,16 @@ fun NetworkClockWidget(
                 .fillMaxWidth()
                 .aspectRatio(3f)
         ) {
-            MediaBannerRenderer(
-                uriString = bannerUri,
-                modifier = Modifier.fillMaxSize()
-            )
+            Crossfade(
+                targetState = bannerUri,
+                animationSpec = tween(durationMillis = 380),
+                label = "SidepanelLiveBannerFade"
+            ) { currentUri ->
+                MediaBannerRenderer(
+                    uriString = currentUri,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
