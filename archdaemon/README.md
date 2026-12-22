@@ -397,8 +397,9 @@ cleanup/uninstall scripts remove them when present.
   `screen_on`, `cpu_load`, `load_variance`, `is_charging`,
   `current_now_abs`, `temp_gradient_deg10`, `pid_output`, `predict_bias`,
   `predict_bias_weight`, `predictor_confidence`, `predictor_samples`,
-  `predictor_forecast_deg10` (null until the model is ready),
-  `blended_intensity`, `actuator_mode`.
+  `predictor_forecast_deg10` (null until the model is ready), `bandit_arm`,
+  `bandit_context`, `bandit_active`, `bandit_shielded`, `bandit_arm_pulls`,
+  `bandit_arm_mean_reward`, `blended_intensity`, `actuator_mode`.
   Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
   milliseconds and epoch seconds. Logging failures disable only the logger
   and never block control.
@@ -421,6 +422,16 @@ cleanup/uninstall scripts remove them when present.
   between Boost/Sustained also require `MODE_DWELL_TICKS`; Critical and
   screen-off Idle transitions are immediate. Missing/non-finite effectiveness
   data leaves the layer neutral.
+* **Residual bandit**: a discretized-context UCB1 bandit selects one of three
+  residual arms (`Conservative`, `Neutral`, `Assertive`) that only nudge the
+  adaptive knobs by small bounded deltas. It starts with a neutral warmup
+  (`BANDIT_MIN_OUTCOMES` reward windows) before exploring. Reward combines
+  target overshoot safety, throttle perf cost and intensity oscillation over
+  `BANDIT_REWARD_WINDOW_TICKS`. At `TARGET_TEMP_CRITICAL` (or an implausible
+  reading) the safety shield forces `Conservative`, cancels the pending
+  attribution window and disables exploration. State is persisted separately
+  in `<DEFAULT_DATA_PATH>/bandit.dat` with a schema version; corrupt or
+  unsupported state falls back to a fresh, neutral policy.
 * **Simulator** (`--thermal-simulate FILE`): input is a JSON array of
   trace entries `{ "timestamp": <seconds>, "temperature": <deci-°C>,
   "cpu_load": <0..1> }` plus optional `load_variance`, `is_charging`,
@@ -430,10 +441,11 @@ cleanup/uninstall scripts remove them when present.
   then logs a summary (`samples`, max filtered temp, time over
   sustained/critical targets, mean/max intensity, intensity changes,
   effectiveness samples, plus one-step `pred_mae`, `persistence_mae` in
-  deci-°C and `pred_samples` on the same samples, and adaptive
+  deci-°C and `pred_samples` on the same samples, adaptive
   `adaptive_level_changes`, `adaptive_target_changes`,
-  `mean_bias_weight`). Legacy traces with only the three required fields
-  remain valid.
+  `mean_bias_weight`, and bandit `bandit_updates`, `bandit_mean_reward`,
+  `bandit_arms`, `bandit_active_ticks`, `bandit_shielded_ticks`). Legacy
+  traces with only the three required fields remain valid.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
