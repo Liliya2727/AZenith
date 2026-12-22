@@ -576,6 +576,10 @@ fun MainScreen(fromTileType: String? = null) {
     
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
 
+    LaunchedEffect(Unit) {
+        RebootManager.refreshModuleFlag()
+    }
+
     // Requesting root spawns a shell, and isModuleInstalled() stats a path
     // through su, so probing either one blocks for as long as a su prompt
     // takes. Running that on every route change put the cost in front of each
@@ -1362,37 +1366,6 @@ fun MainScreen(fromTileType: String? = null) {
                             .height(navBarHeight + 12.dp)
                             .align(Alignment.BottomCenter)
                             .background(bottomScrimGradient)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = rootStatus && moduleInstalled && pendingReboot && rawRoute in bottomBarRoutes && isFabVisible.value,
-                    enter = scaleIn(animationSpec = tween(300, easing = FastOutSlowInEasing)) + fadeIn(),
-                    exit = scaleOut(animationSpec = tween(200, easing = FastOutLinearInEasing)) + fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            // Clear of the dock in landscape; there is no bar under it
-                            // there, so it can sit down near the corner instead.
-                            end = 24.dp + (if (isLandscape) NAV_DOCK_CLEARANCE else 0.dp),
-                            bottom = (if (isLandscape) 32.dp else 116.dp) +
-                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        )
-                ) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            rebootDialog.showConfirm(
-                                title = context.getString(R.string.dialog_reboot_required_title),
-                                content = context.getString(R.string.dialog_reboot_required_content),
-                                confirm = context.getString(R.string.reboot),
-                                dismiss = context.getString(R.string.dialog_update_available_dismiss)
-                            )
-                        },
-                        icon = { Icon(Icons.Rounded.RestartAlt, contentDescription = stringResource(R.string.reboot)) },
-                        text = { Text(stringResource(R.string.reboot), fontWeight = FontWeight.Bold) },
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp)
                     )
                 }
             }

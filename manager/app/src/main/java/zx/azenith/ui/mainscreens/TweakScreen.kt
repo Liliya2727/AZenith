@@ -186,29 +186,6 @@ fun TweakScreen(
     val loadingDialog = rememberLoadingDialog()
     val confirmDialog = rememberConfirmDialog(onConfirm = {}, onDismiss = {})
 
-    var pendingToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val rebootDialog = rememberConfirmDialog(
-        onConfirm = {
-            pendingToggle?.invoke()
-            pendingToggle = null
-        },
-        onDismiss = { pendingToggle = null }
-    )
-
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingToggle = apply
-            rebootDialog.showConfirm(
-                title = context.getString(R.string.dialog_reboot_required_title),
-                content = context.getString(R.string.reboot_required_content),
-                confirm = context.getString(R.string.yes),
-                dismiss = context.getString(R.string.no)
-            )
-        } else {
-            apply()
-        }
-    }
-
     LaunchedEffect(viewModel.disableTweakState) {
         viewModel.disableTweakState?.let {
             RebootManager.captureBaselineOnce("disable_tweak", it)
@@ -217,7 +194,6 @@ fun TweakScreen(
 
     LoadingDialogHost(handle = loadingDialog)
     ConfirmDialogHost(handle = confirmDialog)
-    ConfirmDialogHost(handle = rebootDialog)
 
     // Gamepad shortcuts: Square opens Tweaks search, Triangle toggles the cloud
     // (backup/restore) sheet beside it.
@@ -239,7 +215,6 @@ fun TweakScreen(
             if (showRefreshRateDialog) { showRefreshRateDialog = false; closed = true }
             if (showBackupOptionsDialog) { showBackupOptionsDialog = false; closed = true }
             if (showRestoreDialog) { showRestoreDialog = false; closed = true }
-            if (rebootDialog.isShown) { rebootDialog.cancel(); closed = true }
             closed
         },
         scrollState = listState,
@@ -465,10 +440,8 @@ fun TweakScreen(
                                         summary = stringResource(R.string.disable_tweak_desc),
                                         checked = viewModel.disableTweakState!!,
                                         onCheckedChange = { isChecked ->
-                                            toggleWithRebootCheck("disable_tweak", isChecked) {
-                                                viewModel.updateDisableTweak(isChecked)
-                                                RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
-                                            }
+                                            viewModel.updateDisableTweak(isChecked)
+                                            RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
                                         },
                                         focusKey = "tweaks.disable_tweak",
                                         focusIndex = 3
