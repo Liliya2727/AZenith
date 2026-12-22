@@ -28,7 +28,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
@@ -39,7 +38,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -173,10 +171,9 @@ fun SidepanelWidgetsScreen(navController: NavController) {
     var draggingWidgetId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
-    var hidingWidgetId by remember { mutableStateOf<String?>(null) }
-    var addingWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
     val settleOffsets = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
+    val enterAnims = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val itemGapPx = with(density) { 4.dp.toPx() }
 
     fun animateShift(targetId: String, initialOffsetPx: Float) {
@@ -188,6 +185,20 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    fun animateEnter(targetId: String) {
+        val anim = enterAnims.getOrPut(targetId) { Animatable(1f) }
+        scope.launch {
+            anim.snapTo(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
                 )
             )
         }
@@ -259,27 +270,23 @@ fun SidepanelWidgetsScreen(navController: NavController) {
     }
 
     fun hideWidget(widgetId: String) {
-        if (!latestActive.contains(widgetId) || hidingWidgetId != null) return
-        hidingWidgetId = widgetId
-        scope.launch {
-            delay(200L)
-            val nextActive = latestActive.filter { it != widgetId }
-            val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
-            updateLayout(nextActive, nextLibrary)
-            hidingWidgetId = null
-        }
+        val removedIdx = latestActive.indexOf(widgetId)
+        if (removedIdx == -1) return
+        val step = (rowHeights[widgetId] ?: 160f) + itemGapPx
+        val belowIds = latestActive.drop(removedIdx + 1)
+        val nextActive = latestActive.filter { it != widgetId }
+        val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
+        updateLayout(nextActive, nextLibrary)
+        belowIds.forEach { animateShift(it, step) }
+        animateEnter(widgetId)
     }
 
     fun addWidget(widgetId: String) {
-        if (latestActive.contains(widgetId) || addingWidgetId != null) return
-        addingWidgetId = widgetId
-        scope.launch {
-            delay(190L)
-            val nextActive = latestActive + widgetId
-            val nextLibrary = latestLibrary.filter { it != widgetId }
-            updateLayout(nextActive, nextLibrary)
-            addingWidgetId = null
-        }
+        if (latestActive.contains(widgetId)) return
+        val nextActive = latestActive + widgetId
+        val nextLibrary = latestLibrary.filter { it != widgetId }
+        updateLayout(nextActive, nextLibrary)
+        animateEnter(widgetId)
     }
 
     RegisterGamepadActions(
@@ -440,30 +447,12 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                         }
                     } else {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             activeWidgets.forEachIndexed { index, widgetId ->
                                 val meta = catalog[widgetId] ?: return@forEachIndexed
                                 key(widgetId) {
-                                    AnimatedVisibility(
-                                        visible = hidingWidgetId != widgetId,
-                                        exit = fadeOut(tween(180)) +
-                                            shrinkVertically(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            ) +
-                                            scaleOut(targetScale = 0.94f, animationSpec = tween(180))
-                                    ) {
                                     val isDragging = draggingWidgetId == widgetId
                                     val isPressing = pressingWidgetId == widgetId && !isDragging
 
@@ -530,6 +519,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                         bottomEnd = bottomCorner
                                     )
                                     val settleY = settleOffsets[widgetId]?.value ?: 0f
+                                    val enter = enterAnims[widgetId]?.value ?: 1f
 
                                     Surface(
                                         shape = cardShape,
@@ -543,9 +533,11 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                 rowHeights[widgetId] = coords.size.height.toFloat()
                                             }
                                             .graphicsLayer {
-                                                scaleX = itemScale
-                                                scaleY = itemScale
-                                                translationY = if (isDragging) dragOffsetY else settleY
+                                                alpha = enter
+                                                val s = itemScale * (0.94f + 0.06f * enter)
+                                                scaleX = s
+                                                scaleY = s
+                                                translationY = (if (isDragging) dragOffsetY else settleY) + (1f - enter) * 16f
                                             }
                                     ) {
                                         Row(
@@ -740,7 +732,6 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                             }
                                         }
                                     }
-                                    }
                                 }
                             }
                         }
@@ -751,16 +742,16 @@ fun SidepanelWidgetsScreen(navController: NavController) {
             item(key = "library_widgets_section") {
                 AnimatedVisibility(
                     visible = libraryWidgets.isNotEmpty(),
-                    enter = fadeIn(tween(220)) + expandVertically(
+                    enter = fadeIn(tween(180)) + expandVertically(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                            stiffness = Spring.StiffnessMedium
                         )
                     ),
-                    exit = fadeOut(tween(180)) + shrinkVertically(
+                    exit = fadeOut(tween(150)) + shrinkVertically(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                            stiffness = Spring.StiffnessMedium
                         )
                     )
                 ) {
@@ -770,60 +761,59 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                             {
                                 val meta = catalog[widgetId]
                                 if (meta != null) {
-                                    AnimatedVisibility(
-                                        visible = addingWidgetId != widgetId,
-                                        exit = fadeOut(tween(170)) +
-                                            shrinkVertically(
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            ) +
-                                            scaleOut(targetScale = 0.94f, animationSpec = tween(170))
+                                    val enter = enterAnims[widgetId]?.value ?: 1f
+                                    Box(
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = enter
+                                            val s = 0.94f + 0.06f * enter
+                                            scaleX = s
+                                            scaleY = s
+                                            translationY = -(1f - enter) * 14f
+                                        }
                                     ) {
-                                    ExpressiveListItem(
-                                        onClick = { addWidget(widgetId) },
-                                        leadingContent = {
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = scheme.surfaceContainerHighest,
-                                                modifier = Modifier.size(40.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                        ExpressiveListItem(
+                                            onClick = { addWidget(widgetId) },
+                                            leadingContent = {
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = scheme.surfaceContainerHighest,
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = ZXSidePanelIcons.get(meta.icon),
+                                                            contentDescription = meta.title,
+                                                            tint = scheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            headlineContent = { Text(meta.title) },
+                                            supportingContent = {
+                                                Text(
+                                                    text = meta.subtitle,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            trailingContent = {
+                                                IconButton(
+                                                    onClick = { addWidget(widgetId) },
+                                                    modifier = Modifier.size(34.dp),
+                                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                        containerColor = scheme.primaryContainer,
+                                                        contentColor = scheme.onPrimaryContainer
+                                                    )
+                                                ) {
                                                     Icon(
-                                                        imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                        contentDescription = meta.title,
-                                                        tint = scheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(20.dp)
+                                                        imageVector = Icons.Rounded.Add,
+                                                        contentDescription = "Add widget",
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                             }
-                                        },
-                                        headlineContent = { Text(meta.title) },
-                                        supportingContent = {
-                                            Text(
-                                                text = meta.subtitle,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        trailingContent = {
-                                            IconButton(
-                                                onClick = { addWidget(widgetId) },
-                                                modifier = Modifier.size(34.dp),
-                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                    containerColor = scheme.primaryContainer,
-                                                    contentColor = scheme.onPrimaryContainer
-                                                )
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Add,
-                                                    contentDescription = "Add widget",
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                    )
+                                        )
                                     }
                                 }
                             }
