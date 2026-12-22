@@ -94,6 +94,8 @@ fun normalizeColorFilterId(raw: String?): String = when (raw?.lowercase(Locale.U
 object ZXSidePanelConfigStore {
     const val PREF_TOUCH_RECORDS_REV = "gs_touch_records_rev"
     const val PREF_PERAPP_REV = "gs_perapp_sidepanel_rev"
+    const val PREF_ACTIVE_WIDGETS = "gs_global_active_widgets"
+    const val PREF_LIBRARY_WIDGETS = "gs_global_library_widgets"
 
     private fun touchRecordDir(context: Context): File =
         File(context.filesDir, "touch_records").apply { if (!exists()) mkdirs() }
@@ -544,5 +546,110 @@ object ZXSidePanelConfigStore {
             .putFloat("${p}ch_gap", ch.gap.coerceIn(0f, 28f))
             .putLong(PREF_PERAPP_REV, System.currentTimeMillis())
             .apply()
+    }
+
+    fun overviewWidgetCatalog(): Map<String, SidePanelWidgetMeta> {
+        val recSupported = ZXSidePanelStateHolder.isScreenRecordSupported
+        return linkedMapOf(
+            "networkClock" to SidePanelWidgetMeta(
+                id = "networkClock",
+                title = "Network & Clock",
+                subtitle = "Wi-Fi, cellular, latency & system time",
+                icon = "schedule",
+                category = "overview"
+            ),
+            "speedometers" to SidePanelWidgetMeta(
+                id = "speedometers",
+                title = "CPU & GPU speedometers",
+                subtitle = "Dual radial load gauges",
+                icon = "donut_large",
+                category = "overview"
+            ),
+            "fpsHeader" to SidePanelWidgetMeta(
+                id = "fpsHeader",
+                title = "FPS meter & live graph",
+                subtitle = "Real-time framerate curve & session recorder",
+                icon = "speed",
+                category = "overview"
+            ),
+            "profileSwitch" to SidePanelWidgetMeta(
+                id = "profileSwitch",
+                title = "Performance mode",
+                subtitle = "Power saving, Balanced, Performance",
+                icon = "bolt",
+                category = "overview"
+            ),
+            "refreshRate" to SidePanelWidgetMeta(
+                id = "refreshRate",
+                title = "Refresh Rate",
+                subtitle = "Switch display refresh rate",
+                icon = "speed",
+                category = "overview"
+            ),
+            "nowPlaying" to SidePanelWidgetMeta(
+                id = "nowPlaying",
+                title = "Now Playing",
+                subtitle = "Active music info & playback controls",
+                icon = "music_note",
+                category = "overview"
+            ),
+            "screenRecord" to SidePanelWidgetMeta(
+                id = "screenRecord",
+                title = "Screen Record",
+                subtitle = "Record gameplay video to MP4",
+                icon = "videocam",
+                category = "overview"
+            ),
+            "sliders" to SidePanelWidgetMeta(
+                id = "sliders",
+                title = "Brightness & Volume",
+                subtitle = "Screen brightness and game audio sliders",
+                icon = "tune",
+                category = "overview"
+            )
+        ).filterKeys { it != "screenRecord" || recSupported }
+    }
+
+    fun loadWidgetLayout(prefs: SharedPreferences): Pair<List<String>, List<String>> {
+        val catalog = overviewWidgetCatalog()
+        val defaults = ZXSidePanelStateHolder.DEFAULT_ACTIVE_WIDGETS.filter { catalog.containsKey(it) }
+        val savedActive = prefs.getString(PREF_ACTIVE_WIDGETS, null)
+        val savedLib = prefs.getString(PREF_LIBRARY_WIDGETS, null)
+        if (savedActive == null && savedLib == null) {
+            return defaults to emptyList()
+        }
+        val activeList = (savedActive ?: "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && catalog.containsKey(it) }
+            .distinct()
+            .toMutableList()
+        val libList = (savedLib ?: "")
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && catalog.containsKey(it) && !activeList.contains(it) }
+            .distinct()
+            .toMutableList()
+        for (wId in defaults) {
+            if (!activeList.contains(wId) && !libList.contains(wId)) {
+                val idx = defaults.indexOf(wId).coerceIn(0, activeList.size)
+                activeList.add(idx, wId)
+            }
+        }
+        return activeList to libList
+    }
+
+    fun saveWidgetLayout(prefs: SharedPreferences, active: List<String>, library: List<String>) {
+        prefs.edit()
+            .putString(PREF_ACTIVE_WIDGETS, active.joinToString(","))
+            .putString(PREF_LIBRARY_WIDGETS, library.joinToString(","))
+            .apply()
+    }
+
+    fun resetWidgetLayout(prefs: SharedPreferences): Pair<List<String>, List<String>> {
+        val catalog = overviewWidgetCatalog()
+        val defaults = ZXSidePanelStateHolder.DEFAULT_ACTIVE_WIDGETS.filter { catalog.containsKey(it) }
+        saveWidgetLayout(prefs, defaults, emptyList())
+        return defaults to emptyList()
     }
 }

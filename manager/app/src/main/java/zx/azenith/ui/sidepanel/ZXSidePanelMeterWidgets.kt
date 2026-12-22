@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -114,8 +115,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import zx.azenith.R
 import zx.azenith.ui.component.MediaBannerRenderer
+import zx.azenith.ui.util.KEY_SIDEPANEL_BANNER_IMAGE
 import zx.azenith.ui.util.getBannerGradientAlpha
-import zx.azenith.ui.util.getHeaderImage
+import zx.azenith.ui.util.getSidepanelBannerImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -629,9 +631,22 @@ fun NetworkClockWidget(
     }
 
     val context = LocalContext.current
-    val bannerUri = remember { context.getHeaderImage() }
+    val prefs = remember(context) {
+        context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    }
+    var bannerUri by remember { mutableStateOf(context.getSidepanelBannerImage()) }
     val gradientAlpha = remember { context.getBannerGradientAlpha() }
     val fpsText = heldFpsText(state)
+
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_SIDEPANEL_BANNER_IMAGE) {
+                bannerUri = context.getSidepanelBannerImage()
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     M3WidgetCard(
         contentPadding = PaddingValues(0.dp)
@@ -639,7 +654,7 @@ fun NetworkClockWidget(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp)
+                .aspectRatio(3f)
         ) {
             MediaBannerRenderer(
                 uriString = bannerUri,

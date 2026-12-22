@@ -532,6 +532,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             "gs_rec_floating_indicator" -> panelState.screenRecFloatingIndicator =
                 prefs.getBoolean("gs_rec_floating_indicator", true)
+            ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
+            ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
+                serviceScope.launch(Dispatchers.Main) {
+                    panelState.loadWidgetLayoutPreferences()
+                }
+            }
             ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> {
                 serviceScope.launch(Dispatchers.Main) {
                     loadTouchRecords()
