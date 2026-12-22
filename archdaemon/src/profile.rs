@@ -75,6 +75,7 @@ pub fn run_profiler(profile: i32, _ctx: &DaemonContext) {
 
     let _ = write2file(PROFILE_MODE, false, false, &format!("{profile}\n"));
     let _ = write2file(PROFILE_MODE_APP, false, false, &format!("{profile}\n"));
+    crate::binder_ipc::notify_profile_changed(profile);
 
     let profile_str = profile.to_string();
     crate::profiles_bin::run_detached(&[&profile_str]);

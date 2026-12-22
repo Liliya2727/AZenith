@@ -416,6 +416,7 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                         ctx.power.manual_screen_off_dropped_perf = false;
                     }
                     ctx.profile.cur_mode = new_mode;
+                    crate::binder_ipc::notify_profile_changed(new_mode as i32);
                 }
             }
         }
@@ -438,6 +439,9 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
             if let Some(line) = std::io::BufReader::new(fp).lines().next() {
                 if let Ok(s) = line {
                     let ai_state = s.trim().to_string();
+                    if let Ok(mode) = ai_state.parse::<i32>() {
+                        crate::binder_ipc::notify_auto_mode_changed(mode);
+                    }
                     let _ = crate::io::write2file(
                         super::core::DAEMON_MODES_APP,
                         false,

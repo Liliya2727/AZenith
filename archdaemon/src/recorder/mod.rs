@@ -572,6 +572,7 @@ fn unique_path(dir: &Path, base: &str, ext: &str) -> std::io::Result<(String, Pa
 }
 
 fn write_record_state(content: &str) {
+    crate::binder_ipc::notify_record_state_changed(content.to_string());
     let line = format!("{}\n", content);
     let tmp = format!("{}.tmp", RECORD_STATE_PATH);
     let _ = std::fs::write(&tmp, &line);

@@ -98,6 +98,7 @@ fn write_atomic_str(path: &str, content: &str) {
 }
 
 fn write_state(content: &str) {
+    crate::binder_ipc::notify_screenrec_state_changed(content.to_string());
     let payload = format!("{content}\n");
     write_atomic_str(SCREENREC_STATE_PATH, &payload);
     chmod_path(SCREENREC_STATE_PATH, 0o644);

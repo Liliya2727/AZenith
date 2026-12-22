@@ -153,6 +153,7 @@ pub fn main_daemon() -> c_int {
 
     // Setup inotify watchers
     let inotify_fd = setup_inotify_watchers();
+    crate::binder_ipc::start();
 
     checkstate();
     is_kanged();

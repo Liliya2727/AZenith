@@ -16,6 +16,7 @@
 //! CLI entry point.
 
 mod android_ffi;
+mod binder_ipc;
 mod bypass;
 mod cli;
 mod config;
