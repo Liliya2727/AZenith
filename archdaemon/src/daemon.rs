@@ -114,8 +114,6 @@ pub fn main_daemon() -> c_int {
 
     // Initiate PID
     log_info!("daemon", "daemon started pid={}", std::process::id());
-    set("persist.sys.rynx.learning_enabled", "true");
-    set("persist.sys.rynx.thermalcore-bigdata.path", "/data/adb/.config/AZenith/debug");
     set("sys.azenith.state", "running");
     notify("Initializing...", "Starting AZenith service...", false, 0, None);
     setspid();

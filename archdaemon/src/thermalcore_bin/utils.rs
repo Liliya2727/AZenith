@@ -13,13 +13,10 @@
 // limitations under the License.
 
 use std::collections::VecDeque;
-use std::ffi::{ CString, CStr };
-use std::os::raw::{ c_char, c_uchar };
 use nix::time::{ clock_gettime, ClockId };
 use std::fs;
 use std::path::PathBuf;
 
-use super::android_ffi::__system_property_get; // Import FFI
 use super::constants::*; // Import constants
 
 // ============================================================================
@@ -36,28 +33,6 @@ pub fn get_monotonic_time() -> u64 {
 // UTILITY FUNCTIONS
 // ============================================================================
 
-pub fn get_system_property(key: &str, default: &str) -> String {
-    let prop_name = CString::new(key).unwrap();
-    let mut value = [0u8; 92];
-
-    unsafe {
-        let len = __system_property_get(
-            prop_name.as_ptr() as *const c_uchar,
-            value.as_mut_ptr() as *mut c_uchar
-        );
-
-        if len > 0 {
-            let val_str = CStr::from_ptr(value.as_ptr() as *const c_char)
-                .to_string_lossy()
-                .into_owned();
-            if !val_str.is_empty() {
-                return val_str;
-            }
-        }
-    }
-    default.to_string()
-}
-
 pub fn get_wall_time() -> u64 {
     use std::time::{ SystemTime, UNIX_EPOCH };
     SystemTime::now()
@@ -67,13 +42,7 @@ pub fn get_wall_time() -> u64 {
 }
 
 pub fn get_data_path() -> PathBuf {
-    let path_str = get_system_property(PROP_BIGDATA_PATH, "");
-
-    let path = if path_str.is_empty() {
-        PathBuf::from(DEFAULT_DATA_PATH)
-    } else {
-        PathBuf::from(path_str)
-    };
+    let path = PathBuf::from(DEFAULT_DATA_PATH);
 
     if let Err(e) = fs::create_dir_all(&path) {
         eprintln!("Failed to create data dir {:?}: {}. Falling back.", path, e);
@@ -81,7 +50,7 @@ pub fn get_data_path() -> PathBuf {
         if fs::create_dir_all(&fallback_path).is_ok() {
             return fallback_path;
         }
-        return PathBuf::from(DEFAULT_DATA_PATH);
+        return path;
     }
 
     // One-time brand migration: if the new dir has no learning.dat yet, copy
@@ -108,7 +77,7 @@ pub fn get_data_path() -> PathBuf {
 }
 
 pub fn get_thermal_path() -> String {
-    get_system_property(SYS_PROP_PATH, BATTERY_TEMP_PATH)
+    BATTERY_TEMP_PATH.to_string()
 }
 
 // ============================================================================

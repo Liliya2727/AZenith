@@ -65,8 +65,7 @@ use crate::thermalcore_bin::utils::{ get_data_path, get_monotonic_time, get_wall
 use serde_json::json;
 
 // ----------------------------------------------------------------------------
-// Tunables (properties override paths only; cadence/caps are code constants
-// so a bad prop can never turn the collector into a hot loop).
+// Tunables: paths and cadence/caps are hardcoded constants (no system props).
 // ----------------------------------------------------------------------------
 
 /// Schema version stamped in every record from day one (PLAN.md: schema drift).

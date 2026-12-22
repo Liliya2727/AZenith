@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pub const PROP_BIGDATA_PATH: &str = "persist.sys.rynx.thermalcore-bigdata.path";
-pub const DEFAULT_DATA_PATH: &str = "/data/vendor/rynx_thermal_data";
+// Hardcoded thermalcore configuration (no runtime system properties).
+pub const DEFAULT_DATA_PATH: &str = "/data/adb/.config/AZenith/debug";
+pub const THERMAL_DEBUG: bool = false;
 /// Previous-brand data dirs. On first run with an empty new dir, a readable
 /// `learning.dat` found here is copied over (one-time migration).
 pub const LEGACY_DATA_PATHS: &[&str] = &[
@@ -58,8 +59,6 @@ pub const SAVE_INTERVAL_EVENTS: usize = 50;
 pub const SAVE_INTERVAL_SECS: u64 = 600;
 pub const SMOOTHING_ALPHA: f32 = 0.3;
 
-pub const SYS_PROP_PATH: &str = "persist.sys.rynx.thermal_path";
-
 pub const LOG_RATE_LIMIT_NORMAL_SECS: u64 = 15;
 pub const PREDICT_HISTORY: usize = 60;
 pub const PREDICT_MIN_SAMPLES: usize = 5;
@@ -74,6 +73,3 @@ pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into cont
 // DVFSRC actuation
 pub const DVFSRC_SYSFS_PATH: &str = "/sys/kernel/helio-dvfsrc";
 pub const DVFSRC_FLOOR: f32 = 0.05; // below this intensity, release (OPP 0)
-pub const PROP_ACTUATOR_MODE: &str = "persist.sys.rynx.actuator";
-pub const ACTUATOR_MODE_DVFSRC: &str = "dvfsrc";
-pub const ACTUATOR_MODE_SOFT: &str = "soft";

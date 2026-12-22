@@ -1,3 +1,17 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::io::{ self };
 use std::os::unix::io::{ AsRawFd, BorrowedFd };
 use std::path::Path;
@@ -13,7 +27,7 @@ use crate::thermalcore_bin::learning::ThermalAI;
 use crate::thermalcore_bin::policy_manager::PolicyManager;
 use crate::thermalcore_bin::prediction::PredictiveModel;
 use crate::thermalcore_bin::thermal_zones::ThermalFusion;
-use crate::thermalcore_bin::utils::{ get_system_property, TemperatureFilter, get_thermal_path, get_data_path };
+use crate::thermalcore_bin::utils::{ TemperatureFilter, get_thermal_path, get_data_path };
 use crate::thermalcore_bin::cpu::CpuMonitor;
 use crate::thermalcore_bin::context::{ ExternalContext, ScreenState };
 use crate::thermalcore_bin::effectiveness::EffectivenessTracker;
@@ -96,35 +110,19 @@ impl ThermalMonitor {
             )
         );
 
-        // Read actuator mode from system property. Empty/unset triggers
-        // auto-detection on first run: probe the DVFSRC path itself, then
-        // fall back through soft devices to the generic broad-device path.
-        let mode_str = get_system_property(PROP_ACTUATOR_MODE, "");
-        let actuator_mode = if mode_str == ACTUATOR_MODE_DVFSRC {
-            if dvfsrc_actuator.available {
-                logger.info("Actuator: DVFSRC (coordinated SoC OPP)");
-                ActuatorMode::Dvfsrc
-            } else {
-                logger.warn("DVFSRC requested via property but node unavailable, using SOFT fallback");
-                ActuatorMode::Soft
-            }
-        } else if mode_str == ACTUATOR_MODE_SOFT {
-            logger.info("Actuator: SOFT (thermal-devfreq + cpu_adaptive only)");
+        // Actuator configuration is hardcoded: auto-detect the best available
+        // backend (DVFSRC first, then soft-safe cooling devices, then broad).
+        let actuator_mode = if dvfsrc_actuator.available {
+            logger.info("Actuator: auto-detected DVFSRC (coordinated SoC OPP)");
+            ActuatorMode::Dvfsrc
+        } else if !soft_devices.is_empty() {
+            logger.warn("DVFSRC not found, using SOFT fallback");
             ActuatorMode::Soft
         } else {
-            // First run / prop empty: probe the DVFSRC path directly.
-            if dvfsrc_actuator.available {
-                logger.info("Actuator: auto-detected DVFSRC (coordinated SoC OPP)");
-                ActuatorMode::Dvfsrc
-            } else if !soft_devices.is_empty() {
-                logger.warn("DVFSRC not found, using SOFT fallback");
-                ActuatorMode::Soft
-            } else {
-                logger.warn(
-                    "DVFSRC and soft cooling devices not found, using generic fallback"
-                );
-                ActuatorMode::Soft
-            }
+            logger.warn(
+                "DVFSRC and soft cooling devices not found, using generic fallback"
+            );
+            ActuatorMode::Soft
         };
         let (learning_data, is_new) = ThermalAI::load(data_path.clone());
 

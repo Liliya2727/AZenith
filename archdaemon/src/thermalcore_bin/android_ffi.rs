@@ -12,8 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::ffi::{ CString, CStr };
-use std::os::raw::{ c_char, c_int, c_uchar };
+use std::ffi::CString;
+use std::os::raw::{ c_char, c_int };
+
+use crate::thermalcore_bin::constants::THERMAL_DEBUG;
 
 // ============================================================================
 // FFI BINDINGS - Android System Properties and Logging
@@ -29,11 +31,6 @@ unsafe extern "C" {
     pub fn __android_log_print(prio: c_int, tag: *const c_char, fmt: *const c_char, ...) -> c_int;
 }
 
-#[link(name = "c")]
-unsafe extern "C" {
-    pub fn __system_property_get(name: *const c_uchar, value: *mut c_uchar) -> c_int;
-}
-
 // ============================================================================
 // LOGGING UTILITIES
 // ============================================================================
@@ -46,34 +43,8 @@ pub struct Logger {
 impl Logger {
     pub fn new() -> Self {
         let tag = CString::new("RynxThermalCore").unwrap();
-        let debug_enabled = Self::check_bool_property(
-            "persist.sys.rynx.thermalcore-debug",
-            false
-        );
+        let debug_enabled = THERMAL_DEBUG;
         Logger { tag, debug_enabled }
-    }
-
-    pub fn check_bool_property(prop_name_str: &str, default: bool) -> bool {
-        let prop_name = CString::new(prop_name_str).unwrap();
-        let mut value = [0u8; 92];
-
-        unsafe {
-            let result = __system_property_get(
-                prop_name.as_ptr() as *const c_uchar,
-                value.as_mut_ptr() as *mut c_uchar
-            );
-
-            if result > 0 {
-                let val_str = CStr::from_ptr(value.as_ptr() as *const c_char).to_string_lossy();
-                if val_str == "true" {
-                    return true;
-                }
-                if val_str == "false" {
-                    return false;
-                }
-            }
-        }
-        default
     }
 
     pub fn log(&self, level: c_int, msg: &str) {
