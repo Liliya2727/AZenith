@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -110,9 +111,12 @@ import zx.azenith.ui.sidepanel.ZXSidePanelService
 import zx.azenith.ui.sidepanel.loadScreenRecAudioMode
 import zx.azenith.ui.sidepanel.snapSidePanelLength
 import zx.azenith.ui.util.AudioUtil
+import zx.azenith.ui.util.KEY_SIDEPANEL_BANNER_IMAGE
+import zx.azenith.ui.util.getSidepanelBannerImage
 
 private enum class SidepanelSubTab {
     Main,
+    WidgetsAndBanner,
     ScreenRecorder,
     LiveMonitor,
     ColorSchemeApps,
@@ -230,6 +234,8 @@ internal fun SettingsSidepanelPane(
     var enabledColorCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs).size) }
     var enabledCrosshairCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs).size) }
     var touchMacroCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadTouchMacros(context).size) }
+    var activeWidgetCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadWidgetLayout(prefs).first.size) }
+    var hasCustomSidepanelBanner by remember { mutableStateOf(context.getSidepanelBannerImage() != null) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -257,6 +263,13 @@ internal fun SettingsSidepanelPane(
                 }
                 "gs_rec_floating_indicator" -> {
                     recFloatingIndicator = sp.getBoolean("gs_rec_floating_indicator", true)
+                }
+                ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
+                ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
+                    activeWidgetCount = ZXSidePanelConfigStore.loadWidgetLayout(sp).first.size
+                }
+                KEY_SIDEPANEL_BANNER_IMAGE -> {
+                    hasCustomSidepanelBanner = context.getSidepanelBannerImage() != null
                 }
                 ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> {
                     touchMacroCount = ZXSidePanelConfigStore.loadTouchMacros(context).size
@@ -364,10 +377,25 @@ internal fun SettingsSidepanelPane(
                         enabledColorCount = enabledColorCount,
                         enabledCrosshairCount = enabledCrosshairCount,
                         touchMacroCount = touchMacroCount,
+                        activeWidgetCount = activeWidgetCount,
+                        hasCustomSidepanelBanner = hasCustomSidepanelBanner,
+                        onOpenWidgetsAndBanner = { currentSubTab = SidepanelSubTab.WidgetsAndBanner },
                         onOpenLiveMonitor = { currentSubTab = SidepanelSubTab.LiveMonitor },
                         onOpenColorSchemeApps = { currentSubTab = SidepanelSubTab.ColorSchemeApps },
                         onOpenCrosshairApps = { currentSubTab = SidepanelSubTab.CrosshairApps },
                         onOpenTouchMacros = { currentSubTab = SidepanelSubTab.TouchMacros }
+                    )
+                }
+
+                SidepanelSubTab.WidgetsAndBanner -> {
+                    SidepanelWidgetsSubPane(
+                        prefs = prefs,
+                        firstFocusRequester = subTabFirstRequesters.getValue(SidepanelSubTab.WidgetsAndBanner),
+                        onFirstPositioned = { subTabFirstAttached[SidepanelSubTab.WidgetsAndBanner] = true },
+                        onBackClick = {
+                            AudioUtil.playCancel(context)
+                            currentSubTab = SidepanelSubTab.Main
+                        }
                     )
                 }
 
@@ -481,6 +509,9 @@ private fun SidepanelMainSubPane(
     enabledColorCount: Int,
     enabledCrosshairCount: Int,
     touchMacroCount: Int,
+    activeWidgetCount: Int,
+    hasCustomSidepanelBanner: Boolean,
+    onOpenWidgetsAndBanner: () -> Unit,
     onOpenLiveMonitor: () -> Unit,
     onOpenColorSchemeApps: () -> Unit,
     onOpenCrosshairApps: () -> Unit,
@@ -524,6 +555,14 @@ private fun SidepanelMainSubPane(
             onSideChanged = onSideChanged,
             onLengthCommitted = onLengthCommitted,
             enabled = sidepanelOn
+        )
+
+        SettingsActionCard(
+            icon = Icons.Rounded.Widgets,
+            title = "Widgets & Banner",
+            summary = if (hasCustomSidepanelBanner) "$activeWidgetCount active • Custom 3:1 banner" else "$activeWidgetCount active • Default 3:1 banner",
+            enabled = sidepanelOn,
+            onClick = onOpenWidgetsAndBanner
         )
 
         if (screenRecSupported) {
