@@ -293,7 +293,6 @@ if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
 			ln -sf "$BIN_PATH/sys.azenith-service" "$dir/sys.azenith-service"
 			ln -sf "$BIN_PATH/sys.azenith-service" "$dir/zx" # Binary calls for CLI
 			ln -sf "$BIN_PATH/sys.azenith-appmonitoring" "$dir/sys.azenith-appmonitoring"
-            ln -sf "$BIN_PATH/sys.azenith-service" "$dir/sys.azenith-rianixiathermalcore" # multicall alias in the service binary
 		}
 	done
 fi
