@@ -258,7 +258,7 @@ internal fun SidepanelWidgetsSubPane(
     ) {
         SidepanelSubTabHeader(
             title = "Widgets & Banner",
-            subtitle = "${activeWidgets.size} active • ${if (customBannerUri != null) "Custom 3:1 banner" else "Default 3:1 banner"}",
+            subtitle = "${activeWidgets.size} active • ${if (customBannerUri != null) "Custom banner" else "Default banner"}",
             onBackClick = onBackClick
         )
 
@@ -286,7 +286,7 @@ internal fun SidepanelWidgetsSubPane(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Fixed 3:1 ratio • Separate from Manager banner",
+                            text = "Separate from Manager banner",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
