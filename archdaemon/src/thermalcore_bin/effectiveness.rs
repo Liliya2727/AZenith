@@ -14,6 +14,7 @@
 
 use std::collections::VecDeque;
 use super::android_ffi::Logger;
+use super::constants::*;
 
 // ============================================================================
 // MITIGATION EFFECTIVENESS TRACKER
@@ -27,7 +28,10 @@ pub struct MitigationMetrics {
 
 pub struct EffectivenessTracker {
     pub current_mitigation: Option<MitigationMetrics>,
-    pub history: VecDeque<(f32, f32)>, // (thermal_gain, perf_loss)
+    pub history: VecDeque<(f32, f32)>, // (thermal_gain_deg10, perf_loss)
+    pub thermal_gain_ema: f32,
+    pub perf_loss_ema: f32,
+    pub samples: u32,
 }
 
 impl EffectivenessTracker {
@@ -35,6 +39,9 @@ impl EffectivenessTracker {
         EffectivenessTracker {
             current_mitigation: None,
             history: VecDeque::with_capacity(20),
+            thermal_gain_ema: 0.0,
+            perf_loss_ema: 0.0,
+            samples: 0,
         }
     }
 
@@ -53,17 +60,42 @@ impl EffectivenessTracker {
             return;
         }
         if let Some(metrics) = self.current_mitigation.take() {
+            // Positive gain means the mitigation period ended cooler than it
+            // started. Callers pass control_temp (battery/SoC blend), not the
+            // lagging battery-only reading.
             let thermal_gain =
                 ((metrics.start_temp as f32) - (end_temp as f32)) / 10.0;
             let perf_loss = (metrics.start_cpu_load - end_cpu_load).abs();
             if !thermal_gain.is_finite() || !perf_loss.is_finite() {
                 return;
             }
+            let thermal_gain = thermal_gain.clamp(-20.0, 20.0);
+            let perf_loss = perf_loss.clamp(0.0, 1.0);
 
             if self.history.len() >= 20 {
                 self.history.pop_front();
             }
             self.history.push_back((thermal_gain, perf_loss));
+
+            if self.samples == 0 {
+                self.thermal_gain_ema = thermal_gain;
+                self.perf_loss_ema = perf_loss;
+            } else {
+                let alpha = EFFECTIVENESS_EMA_ALPHA.clamp(0.01, 0.5);
+                self.thermal_gain_ema =
+                    (1.0 - alpha) * self.thermal_gain_ema + alpha * thermal_gain;
+                self.perf_loss_ema =
+                    (1.0 - alpha) * self.perf_loss_ema + alpha * perf_loss;
+            }
+            if !self.thermal_gain_ema.is_finite() {
+                self.thermal_gain_ema = 0.0;
+            }
+            if !self.perf_loss_ema.is_finite() {
+                self.perf_loss_ema = 0.0;
+            }
+            self.thermal_gain_ema = self.thermal_gain_ema.clamp(-20.0, 20.0);
+            self.perf_loss_ema = self.perf_loss_ema.clamp(0.0, 1.0);
+            self.samples = self.samples.saturating_add(1);
 
             if thermal_gain > 1.0 {
                 logger.debug(
@@ -75,6 +107,27 @@ impl EffectivenessTracker {
                     )
                 );
             }
+        }
+    }
+
+    /// Bounded 0..1 summary for the adaptive policy. `None` until at least one
+    /// complete mitigation period has been observed. 0.5 is neutral.
+    pub fn score(&self) -> Option<f32> {
+        if self.samples == 0
+            || !self.thermal_gain_ema.is_finite()
+            || !self.perf_loss_ema.is_finite()
+        {
+            return None;
+        }
+        let gain = self.thermal_gain_ema.clamp(-20.0, 20.0);
+        let loss = self.perf_loss_ema.clamp(0.0, 1.0);
+        let raw = 0.5
+            + gain / (2.0 * EFFECTIVENESS_GAIN_SCALE)
+            - loss * EFFECTIVENESS_PERF_PENALTY;
+        if raw.is_finite() {
+            Some(raw.clamp(0.0, 1.0))
+        } else {
+            None
         }
     }
 }
@@ -102,6 +155,11 @@ mod tests {
         assert!((gain - 4.0).abs() < 1e-5);
         assert!((loss - 0.3).abs() < 1e-5);
         assert!(tracker.current_mitigation.is_none());
+        assert_eq!(tracker.samples, 1);
+        assert!((tracker.thermal_gain_ema - 4.0).abs() < 1e-5);
+        assert!((tracker.perf_loss_ema - 0.3).abs() < 1e-5);
+        let score = tracker.score().unwrap();
+        assert!(score.is_finite() && (0.0..=1.0).contains(&score));
     }
 
     #[test]
@@ -113,6 +171,7 @@ mod tests {
         tracker.start_mitigation(0.5, 420, 0.8);
         tracker.end_mitigation(400, f32::INFINITY, &logger);
         assert!(tracker.history.is_empty());
+        assert!(tracker.score().is_none());
         tracker.end_mitigation(400, 0.4, &logger);
         assert_eq!(tracker.history.len(), 1);
     }
@@ -126,5 +185,23 @@ mod tests {
             tracker.end_mitigation(400, 0.4, &logger);
         }
         assert_eq!(tracker.history.len(), 20);
+        assert_eq!(tracker.samples, 25);
+    }
+
+    #[test]
+    fn score_penalizes_perf_loss_and_stays_bounded() {
+        let mut tracker = EffectivenessTracker::new();
+        let logger = silent_logger();
+        tracker.start_mitigation(0.5, 400, 0.2);
+        tracker.end_mitigation(400, 0.9, &logger);
+        let high_loss = tracker.score().unwrap();
+        tracker.start_mitigation(0.5, 420, 0.9);
+        tracker.end_mitigation(400, 0.1, &logger);
+        let better = tracker.score().unwrap();
+        assert!(better > high_loss);
+        assert!((0.0..=1.0).contains(&better));
+
+        tracker.thermal_gain_ema = f32::NAN;
+        assert!(tracker.score().is_none());
     }
 }

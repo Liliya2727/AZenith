@@ -28,7 +28,7 @@ use super::utils::get_monotonic_time;
 // AI CONTEXT & TARGET SELECTOR
 // ============================================================================
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationalMode {
     Idle, // Screen off or low load
     Sustained, // Consistent load (Gaming/Video)
@@ -57,6 +57,10 @@ pub struct ThermalAI {
     pub last_target: i32,
     pub predictor: PredictorSnapshot,
 
+    // Runtime-only anti-flapping state; never persisted.
+    #[serde(skip)]
+    mode_candidate: Option<(OperationalMode, i32, u32)>,
+
     #[serde(skip)]
     data_path: PathBuf,
 }
@@ -83,6 +87,7 @@ impl ThermalAI {
             current_mode: OperationalMode::Idle,
             last_target: TARGET_TEMP_IDLE,
             predictor: PredictorSnapshot::default(),
+            mode_candidate: None,
             data_path,
         }
     }
@@ -160,7 +165,49 @@ impl ThermalAI {
         is_screen_on: bool,
         logger: &Logger
     ) -> i32 {
-        let (new_mode, target) = Self::select_target(current_temp, load_variance, is_screen_on);
+        let (desired_mode, desired_target) = Self::select_target(
+            current_temp,
+            load_variance,
+            is_screen_on
+        );
+
+        // Critical and screen-off/idle transitions are immediate safety
+        // actions. Other mode changes must persist for MODE_DWELL_TICKS to
+        // avoid flapping between Boost and Sustained on noisy variance.
+        let (new_mode, target) = match desired_mode {
+            OperationalMode::Critical | OperationalMode::Idle => {
+                self.mode_candidate = None;
+                (desired_mode, desired_target)
+            }
+            _ if desired_mode == self.current_mode => {
+                self.mode_candidate = None;
+                (desired_mode, desired_target)
+            }
+            _ => {
+                let candidate = self.mode_candidate.unwrap_or((
+                    desired_mode,
+                    desired_target,
+                    0,
+                ));
+                let candidate = if candidate.0 != desired_mode {
+                    (desired_mode, desired_target, 1)
+                } else {
+                    (
+                        desired_mode,
+                        desired_target,
+                        candidate.2.saturating_add(1),
+                    )
+                };
+                if candidate.2 >= MODE_DWELL_TICKS {
+                    self.mode_candidate = None;
+                    (desired_mode, desired_target)
+                } else {
+                    self.mode_candidate = Some(candidate);
+                    (self.current_mode, self.last_target)
+                }
+            }
+        };
+
         if self.current_mode != new_mode {
             let variance = if load_variance.is_finite() {
                 load_variance
@@ -212,6 +259,14 @@ fn sanitize_gain(value: f32, default: f32, min: f32, max: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::CString;
+
+    fn silent_logger() -> Logger {
+        Logger {
+            tag: CString::new("test").unwrap(),
+            debug_enabled: false,
+        }
+    }
 
     #[test]
     fn target_selection_modes() {
@@ -235,6 +290,37 @@ mod tests {
             ThermalAI::select_target(380, f32::NAN, true),
             (OperationalMode::Sustained, TARGET_TEMP_SUSTAINED)
         );
+    }
+
+    #[test]
+    fn mode_changes_require_dwell_except_safety_modes() {
+        let logger = silent_logger();
+        let mut ai = ThermalAI::new(PathBuf::from("/tmp"));
+        let high_var = VAR_HIGH_THRESHOLD + 0.01;
+
+        // Entering Boost waits for dwell; the current target is held.
+        assert_eq!(ai.determine_target(380, high_var, true, &logger), TARGET_TEMP_IDLE);
+        assert_eq!(ai.determine_target(380, high_var, true, &logger), TARGET_TEMP_IDLE);
+        assert_eq!(ai.current_mode, OperationalMode::Idle);
+        assert_eq!(ai.determine_target(380, high_var, true, &logger), TARGET_TEMP_BOOST);
+        assert_eq!(ai.current_mode, OperationalMode::Boost);
+
+        // Leaving Boost also waits, avoiding flapping on one quiet sample.
+        assert_eq!(ai.determine_target(380, 0.01, true, &logger), TARGET_TEMP_BOOST);
+        assert_eq!(ai.determine_target(380, 0.01, true, &logger), TARGET_TEMP_BOOST);
+        assert_eq!(ai.determine_target(380, 0.01, true, &logger), TARGET_TEMP_SUSTAINED);
+        assert_eq!(ai.current_mode, OperationalMode::Sustained);
+
+        // Critical and screen-off are immediate.
+        assert_eq!(ai.determine_target(480, 0.01, true, &logger), TARGET_TEMP_IDLE);
+        assert_eq!(ai.current_mode, OperationalMode::Critical);
+        assert_eq!(ai.last_target, TARGET_TEMP_IDLE);
+
+        ai.current_mode = OperationalMode::Sustained;
+        ai.last_target = TARGET_TEMP_SUSTAINED;
+        ai.mode_candidate = None;
+        assert_eq!(ai.determine_target(380, high_var, false, &logger), TARGET_TEMP_IDLE);
+        assert_eq!(ai.current_mode, OperationalMode::Idle);
     }
 
     #[test]

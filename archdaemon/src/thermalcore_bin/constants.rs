@@ -85,6 +85,28 @@ pub const PREDICT_FORECAST_MAX_STEPS: u64 = 120;
 pub const PREDICT_WEIGHT_MIN: [f32; PREDICT_FEATURE_COUNT] = [0.0, 0.0, 0.0, -2.0, -5.0];
 pub const PREDICT_WEIGHT_MAX: [f32; PREDICT_FEATURE_COUNT] = [5.0, 2.0, 2.0, 2.0, 0.0];
 pub const PREDICT_BIAS_LIMIT: f32 = 2.0;
+
+// Adaptive policy (bounded feedback around the deterministic PID baseline).
+pub const MODE_DWELL_TICKS: u32 = 3;
+pub const ADAPTIVE_DWELL_TICKS: u32 = 5;
+pub const ADAPTIVE_ERROR_SCALE_DEG10: f32 = 40.0;
+pub const ADAPTIVE_PRESSURE_MID: f32 = 0.25;
+pub const ADAPTIVE_PRESSURE_HIGH: f32 = 0.55;
+pub const ADAPTIVE_EMA_ALPHA: f32 = 0.15;
+pub const ADAPTIVE_GAIN_SCALES: [f32; 3] = [0.85, 1.0, 1.15];
+pub const ADAPTIVE_GAIN_MIN: f32 = 0.85;
+pub const ADAPTIVE_GAIN_MAX: f32 = 1.15;
+pub const ADAPTIVE_TARGET_OFFSETS: [i32; 3] = [10, 0, -20];
+pub const ADAPTIVE_BIAS_MIN: f32 = 0.25;
+pub const ADAPTIVE_BIAS_MAX: f32 = 0.75;
+pub const ADAPTIVE_BIAS_SPAN: f32 = 0.4;
+pub const ADAPTIVE_BIAS_STEP: f32 = 0.02;
+
+// Mitigation outcome summary used by the adaptive policy.
+pub const EFFECTIVENESS_EMA_ALPHA: f32 = 0.2;
+pub const EFFECTIVENESS_GAIN_SCALE: f32 = 4.0;
+pub const EFFECTIVENESS_PERF_PENALTY: f32 = 0.5;
+
 pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
 
 // Controller decision log (JSONL, bounded rotation: active + one backup).

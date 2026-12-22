@@ -29,7 +29,12 @@ pub struct DecisionRecord {
     pub filtered_temp_deg10: i32,
     pub soc_temp_deg10: i32,
     pub control_temp_deg10: i32,
+    pub base_target_temp_deg10: i32,
+    pub adaptive_target_offset_deg10: i32,
     pub target_temp_deg10: i32,
+    pub adaptive_gain_scale: f32,
+    pub adaptive_level: u8,
+    pub effectiveness_score: f32,
     pub mode: String,
     pub screen_on: bool,
     pub cpu_load: f32,
@@ -39,6 +44,7 @@ pub struct DecisionRecord {
     pub temp_gradient_deg10: f32,
     pub pid_output: f32,
     pub predict_bias: f32,
+    pub predict_bias_weight: f32,
     pub predictor_confidence: f32,
     pub predictor_samples: u32,
     pub predictor_forecast_deg10: Option<i32>,
@@ -123,7 +129,12 @@ mod tests {
             filtered_temp_deg10: 388,
             soc_temp_deg10: 420,
             control_temp_deg10: 404,
-            target_temp_deg10: 400,
+            base_target_temp_deg10: 400,
+            adaptive_target_offset_deg10: -10,
+            target_temp_deg10: 390,
+            adaptive_gain_scale: 1.15,
+            adaptive_level: 2,
+            effectiveness_score: 0.62,
             mode: "Sustained".to_string(),
             screen_on: true,
             cpu_load: 0.8,
@@ -133,6 +144,7 @@ mod tests {
             temp_gradient_deg10: 2.0,
             pid_output: 0.25,
             predict_bias: 0.1,
+            predict_bias_weight: 0.5,
             predictor_confidence: 0.42,
             predictor_samples: 12,
             predictor_forecast_deg10: Some(412),
@@ -171,6 +183,9 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(active.lines().next().unwrap()).unwrap();
         assert_eq!(value["control_temp_deg10"], 404);
         assert_eq!(value["mode"], "Sustained");
+        assert_eq!(value["base_target_temp_deg10"], 400);
+        assert_eq!(value["adaptive_target_offset_deg10"], -10);
+        assert_eq!(value["adaptive_level"], 2);
         assert_eq!(value["predictor_samples"], 12);
         assert_eq!(value["predictor_forecast_deg10"], 412);
         let _ = std::fs::remove_dir_all(&dir);

@@ -20,7 +20,7 @@ use serde::{ Deserialize, Serialize };
 use super::android_ffi::Logger;
 use super::constants::*;
 use super::effectiveness::EffectivenessTracker;
-use super::learning::ThermalAI;
+use super::learning::{ OperationalMode, ThermalAI };
 use super::policy_manager::PolicyManager;
 use super::prediction::PredictiveModel;
 use super::utils::TemperatureFilter;
@@ -60,6 +60,9 @@ struct SimulationMetrics {
     prediction_error_sum: f32,
     persistence_error_sum: f32,
     prediction_samples: usize,
+    adaptive_level_changes: usize,
+    adaptive_target_changes: usize,
+    bias_weight_sum: f32,
 }
 
 /// Accumulate one-step prediction error (deg10) against a persistence
@@ -147,6 +150,8 @@ impl ThermalSimulator {
         let mut last_timestamp_ms: Option<u64> = None;
         let mut last_intensity = 0.0f32;
         let mut last_smoothed_temp: Option<i32> = None;
+        let mut last_adaptive_level: Option<u8> = None;
+        let mut last_target: Option<i32> = None;
 
         for trace in &self.traces {
             if !trace.cpu_load.is_finite() {
@@ -186,12 +191,39 @@ impl ThermalSimulator {
             let smoothed_temp = temp_filter.get_ewma(0.3);
             let gradient_proxy = estimate_temp_gradient(&temp_filter);
 
-            let target = self.learning_data.determine_target(
+            let base_target = self.learning_data.determine_target(
                 smoothed_temp,
                 variance,
                 screen_on,
                 &self.logger
             );
+            let effectiveness_score = effectiveness_tracker.score();
+            let adaptive = policy_manager.adaptive.update(
+                smoothed_temp,
+                base_target,
+                effectiveness_score
+            );
+            policy_manager.apply_gain_scale(adaptive.gain_scale);
+            let target_offset = match self.learning_data.current_mode {
+                OperationalMode::Idle | OperationalMode::Critical => 0,
+                _ => adaptive.target_offset_deg10,
+            };
+            let target = (base_target + target_offset)
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+
+            if let Some(prev) = last_adaptive_level {
+                if prev != adaptive.level {
+                    metrics.adaptive_level_changes += 1;
+                }
+            }
+            last_adaptive_level = Some(adaptive.level);
+            if let Some(prev) = last_target {
+                if prev != target {
+                    metrics.adaptive_target_changes += 1;
+                }
+            }
+            last_target = Some(target);
+            metrics.bias_weight_sum += adaptive.bias_weight;
 
             let pid_output = policy_manager.pid.compute(smoothed_temp, target, dt_secs);
             predictive_model.observe(
@@ -211,7 +243,7 @@ impl ThermalSimulator {
                 smoothed_temp
             );
             let predict_bias = predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
-            let raw_blend = pid_output + PREDICT_BIAS_WEIGHT * predict_bias;
+            let raw_blend = pid_output + adaptive.bias_weight * predict_bias;
             let blended_intensity = if raw_blend.is_finite() {
                 raw_blend.clamp(0.0, 1.0)
             } else {
@@ -291,9 +323,14 @@ impl ThermalSimulator {
         } else {
             0.0
         };
+        let mean_bias_weight = if metrics.samples > 0 {
+            metrics.bias_weight_sum / metrics.samples as f32
+        } else {
+            0.0
+        };
         self.logger.info(
             &format!(
-                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={}",
+                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={} adaptive_level_changes={} adaptive_target_changes={} mean_bias_weight={:.3}",
                 metrics.samples,
                 metrics.max_filtered_temp_deg10,
                 metrics.over_sustained_s,
@@ -304,7 +341,10 @@ impl ThermalSimulator {
                 metrics.effectiveness_samples,
                 pred_mae,
                 persistence_mae,
-                metrics.prediction_samples
+                metrics.prediction_samples,
+                metrics.adaptive_level_changes,
+                metrics.adaptive_target_changes,
+                mean_bias_weight
             )
         );
     }

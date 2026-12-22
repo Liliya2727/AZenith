@@ -24,7 +24,7 @@ use crate::thermalcore_bin::android_ffi::Logger;
 use crate::thermalcore_bin::cooling::CoolingDevice;
 use crate::thermalcore_bin::dvfsrc::DvfsrcActuator;
 use crate::thermalcore_bin::decision_log::{ DecisionLogger, DecisionRecord };
-use crate::thermalcore_bin::learning::ThermalAI;
+use crate::thermalcore_bin::learning::{ OperationalMode, ThermalAI };
 use crate::thermalcore_bin::policy_manager::PolicyManager;
 use crate::thermalcore_bin::prediction::PredictiveModel;
 use crate::thermalcore_bin::thermal_zones::ThermalFusion;
@@ -234,16 +234,16 @@ impl ThermalMonitor {
         }
     }
 
-    fn apply_intensity(&mut self, intensity: f32, temp: i32, cpu_load: f32) {
+    fn apply_intensity(&mut self, intensity: f32, control_temp: i32, cpu_load: f32) {
         let intensity = if intensity.is_finite() {
             intensity.clamp(0.0, 1.0)
         } else {
             0.0
         };
         if intensity > 0.1 && self.current_intensity <= 0.1 {
-            self.effectiveness_tracker.start_mitigation(intensity, temp, cpu_load);
+            self.effectiveness_tracker.start_mitigation(intensity, control_temp, cpu_load);
         } else if intensity <= 0.1 && self.current_intensity > 0.1 {
-            self.effectiveness_tracker.end_mitigation(temp, cpu_load, &self.logger);
+            self.effectiveness_tracker.end_mitigation(control_temp, cpu_load, &self.logger);
         }
 
         self.current_intensity = intensity;
@@ -318,12 +318,29 @@ impl ThermalMonitor {
                 temp
             };
 
-            let target_temp = self.learning_data.determine_target(
+            let base_target_temp = self.learning_data.determine_target(
                 control_temp,
                 cpu_features.load_variance,
                 is_screen_on,
                 &self.logger
             );
+
+            // Bounded adaptive layer: nudge target/gain/bias weight based on
+            // thermal pressure and measured mitigation effectiveness. It
+            // never bypasses the PID or the hard target envelope.
+            let effectiveness_score = self.effectiveness_tracker.score();
+            let adaptive = self.policy_manager.adaptive.update(
+                control_temp,
+                base_target_temp,
+                effectiveness_score
+            );
+            self.policy_manager.apply_gain_scale(adaptive.gain_scale);
+            let adaptive_target_offset_deg10 = match self.learning_data.current_mode {
+                OperationalMode::Idle | OperationalMode::Critical => 0,
+                _ => adaptive.target_offset_deg10,
+            };
+            let target_temp = (base_target_temp + adaptive_target_offset_deg10)
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
 
             let throttle_intensity = self.policy_manager.pid.compute(
                 control_temp,
@@ -356,14 +373,15 @@ impl ThermalMonitor {
             // Keep the in-memory profile snapshot current so every save path
             // (periodic, clean exit, fatal exit) persists the latest model.
             self.learning_data.predictor = self.predictive_model.snapshot();
-            let blended_raw = throttle_intensity + PREDICT_BIAS_WEIGHT * predict_bias;
+            let predict_bias_weight = adaptive.bias_weight;
+            let blended_raw = throttle_intensity + predict_bias_weight * predict_bias;
             let blended_intensity = if blended_raw.is_finite() {
                 blended_raw.clamp(0.0, 1.0)
             } else {
                 0.0
             };
 
-            self.apply_intensity(blended_intensity, temp, cpu_features.cpu_load);
+            self.apply_intensity(blended_intensity, control_temp, cpu_features.cpu_load);
 
             self.learning_data.record_event(
                 temp,
@@ -380,7 +398,12 @@ impl ThermalMonitor {
                     filtered_temp_deg10: temp,
                     soc_temp_deg10,
                     control_temp_deg10: control_temp,
+                    base_target_temp_deg10: base_target_temp,
+                    adaptive_target_offset_deg10,
                     target_temp_deg10: target_temp,
+                    adaptive_gain_scale: adaptive.gain_scale,
+                    adaptive_level: adaptive.level,
+                    effectiveness_score: adaptive.effectiveness_score,
                     mode: format!("{:?}", self.learning_data.current_mode),
                     screen_on: is_screen_on,
                     cpu_load: cpu_features.cpu_load,
@@ -390,6 +413,7 @@ impl ThermalMonitor {
                     temp_gradient_deg10: gradient_proxy,
                     pid_output: throttle_intensity,
                     predict_bias,
+                    predict_bias_weight,
                     predictor_confidence,
                     predictor_samples,
                     predictor_forecast_deg10,
@@ -423,15 +447,20 @@ impl ThermalMonitor {
             if now_ms.saturating_sub(self.last_log_time_ms) >= LOG_RATE_LIMIT_NORMAL_SECS * 1000 {
                 self.logger.debug(
                     &format!(
-                        "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C | {:?} | Var:{:.3} | PID:{:.2} Bias:{:.2} Conf:{:.2} Out:{:.2}",
+                        "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C (base:{} off:{:+}) | {:?} L{} G{:.2} | Var:{:.3} | PID:{:.2} Bias:{:.2}×{:.2} Conf:{:.2} Out:{:.2}",
                         temp / 10,
                         soc_temp_deg10 / 10,
                         control_temp / 10,
                         target_temp / 10,
+                        base_target_temp / 10,
+                        adaptive_target_offset_deg10,
                         self.learning_data.current_mode,
+                        adaptive.level,
+                        adaptive.gain_scale,
                         cpu_features.load_variance,
                         throttle_intensity,
                         predict_bias,
+                        predict_bias_weight,
                         predictor_confidence,
                         blended_intensity
                     )
