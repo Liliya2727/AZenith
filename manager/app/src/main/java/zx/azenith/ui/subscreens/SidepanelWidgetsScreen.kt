@@ -25,8 +25,10 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
@@ -34,6 +36,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -166,6 +173,8 @@ fun SidepanelWidgetsScreen(navController: NavController) {
     var draggingWidgetId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
+    var hidingWidgetId by remember { mutableStateOf<String?>(null) }
+    var addingWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
     val settleOffsets = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val itemGapPx = with(density) { 4.dp.toPx() }
@@ -250,17 +259,27 @@ fun SidepanelWidgetsScreen(navController: NavController) {
     }
 
     fun hideWidget(widgetId: String) {
-        if (!latestActive.contains(widgetId)) return
-        val nextActive = latestActive.filter { it != widgetId }
-        val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
-        updateLayout(nextActive, nextLibrary)
+        if (!latestActive.contains(widgetId) || hidingWidgetId != null) return
+        hidingWidgetId = widgetId
+        scope.launch {
+            delay(200L)
+            val nextActive = latestActive.filter { it != widgetId }
+            val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
+            updateLayout(nextActive, nextLibrary)
+            hidingWidgetId = null
+        }
     }
 
     fun addWidget(widgetId: String) {
-        if (latestActive.contains(widgetId)) return
-        val nextActive = latestActive + widgetId
-        val nextLibrary = latestLibrary.filter { it != widgetId }
-        updateLayout(nextActive, nextLibrary)
+        if (latestActive.contains(widgetId) || addingWidgetId != null) return
+        addingWidgetId = widgetId
+        scope.launch {
+            delay(190L)
+            val nextActive = latestActive + widgetId
+            val nextLibrary = latestLibrary.filter { it != widgetId }
+            updateLayout(nextActive, nextLibrary)
+            addingWidgetId = null
+        }
     }
 
     RegisterGamepadActions(
@@ -421,12 +440,30 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                         }
                     } else {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             activeWidgets.forEachIndexed { index, widgetId ->
                                 val meta = catalog[widgetId] ?: return@forEachIndexed
                                 key(widgetId) {
+                                    AnimatedVisibility(
+                                        visible = hidingWidgetId != widgetId,
+                                        exit = fadeOut(tween(180)) +
+                                            shrinkVertically(
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            ) +
+                                            scaleOut(targetScale = 0.94f, animationSpec = tween(180))
+                                    ) {
                                     val isDragging = draggingWidgetId == widgetId
                                     val isPressing = pressingWidgetId == widgetId && !isDragging
 
@@ -703,6 +740,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                             }
                                         }
                                     }
+                                    }
                                 }
                             }
                         }
@@ -710,14 +748,39 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                 }
             }
 
-            if (libraryWidgets.isNotEmpty()) {
-                item(key = "library_widgets_section") {
+            item(key = "library_widgets_section") {
+                AnimatedVisibility(
+                    visible = libraryWidgets.isNotEmpty(),
+                    enter = fadeIn(tween(220)) + expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
+                    exit = fadeOut(tween(180)) + shrinkVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                ) {
                     ExpressiveList(
                         title = "Hidden Widgets (${libraryWidgets.size})",
                         content = libraryWidgets.map { widgetId ->
                             {
                                 val meta = catalog[widgetId]
                                 if (meta != null) {
+                                    AnimatedVisibility(
+                                        visible = addingWidgetId != widgetId,
+                                        exit = fadeOut(tween(170)) +
+                                            shrinkVertically(
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            ) +
+                                            scaleOut(targetScale = 0.94f, animationSpec = tween(170))
+                                    ) {
                                     ExpressiveListItem(
                                         onClick = { addWidget(widgetId) },
                                         leadingContent = {
@@ -761,6 +824,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                             }
                                         }
                                     )
+                                    }
                                 }
                             }
                         }
@@ -877,27 +941,6 @@ internal fun NetworkClockBannerPreviewCard(
                     )
                 )
         )
-        Surface(
-            shape = CircleShape,
-            color = scheme.surfaceContainerLowest.copy(alpha = 0.80f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding((8f * uiScale).dp)
-        ) {
-            Text(
-                text = if (bannerUri != null) "Custom" else "Default",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = (10.5f * uiScale).sp,
-                    lineHeight = (13f * uiScale).sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = scheme.onSurface,
-                modifier = Modifier.padding(
-                    horizontal = (8f * uiScale).dp,
-                    vertical = (3f * uiScale).dp
-                )
-            )
-        }
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
