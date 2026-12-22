@@ -288,16 +288,24 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                         .then(profileTileModifier),
                                     hidden = showProfileDialog
                                 ) { tileModifier ->
+                                    val isServiceSuspended =
+                                        uiState.serviceStatusRes == R.string.status_suspended
+                                    val profileDisplayValue = if (isServiceSuspended) {
+                                        stringResource(R.string.status_unknown)
+                                    } else {
+                                        stringResource(uiState.currentProfileRes)
+                                    }
                                     InfoTile(
                                         modifier = tileModifier,
                                         icon = Icons.Rounded.Token,
                                         label = stringResource(R.string.current_profile),
-                                        value = stringResource(uiState.currentProfileRes),
-                                        highlight = (uiState.currentProfileRes != R.string.status_initializing),
+                                        value = profileDisplayValue,
+                                        highlight = !isServiceSuspended &&
+                                            (uiState.currentProfileRes != R.string.status_initializing),
                                         isLoading = uiState.isProfileApplying,
                                         horizontalNav = HorizontalNav.PASS_BOTH,
                                         expandIconBox = true,
-                                        bentoProfileValue = uiState.currentProfileValue,
+                                        bentoProfileValue = if (isServiceSuspended) "" else uiState.currentProfileValue,
                                         isManualMode = uiState.autoMode == "0",
                                         onLongClick = {
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -431,15 +439,23 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                     .then(profileTileModifier),
                                 hidden = showProfileDialog
                             ) { tileModifier ->
+                                val isServiceSuspended =
+                                    uiState.serviceStatusRes == R.string.status_suspended
+                                val profileDisplayValue = if (isServiceSuspended) {
+                                    stringResource(R.string.status_unknown)
+                                } else {
+                                    stringResource(uiState.currentProfileRes)
+                                }
                                 InfoTile(
                                     modifier = tileModifier,
                                     icon = Icons.Rounded.Token,
                                     label = stringResource(R.string.current_profile),
-                                    value = stringResource(uiState.currentProfileRes),
-                                    highlight = (uiState.currentProfileRes != R.string.status_initializing),
+                                    value = profileDisplayValue,
+                                    highlight = !isServiceSuspended &&
+                                        (uiState.currentProfileRes != R.string.status_initializing),
                                     isLoading = uiState.isProfileApplying,
                                     horizontalNav = HorizontalNav.BLOCK_LEFT,
-                                    bentoProfileValue = uiState.currentProfileValue,
+                                    bentoProfileValue = if (isServiceSuspended) "" else uiState.currentProfileValue,
                                     isManualMode = uiState.autoMode == "0",
                                     onLongClick = {
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
