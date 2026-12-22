@@ -299,7 +299,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
         ) {
             item(key = "banner_section") {
                 ExpressiveList(
-                    title = "Network & Clock Banner (3:1)",
+                    title = "Network & Clock Banner",
                     content = listOf(
                         {
                             Column(
@@ -313,7 +313,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                     gradientAlpha = gradientAlpha
                                 )
                                 Text(
-                                    text = "Custom sidepanel banner is stored separately from the Manager header banner and cropped to 3:1.",
+                                    text = "Custom sidepanel banner is stored separately from the Manager header banner.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant
                                 )
@@ -335,8 +335,8 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                 headlineContent = { Text("Choose Custom Banner") },
                                 supportingContent = {
                                     Text(
-                                        if (customBannerUri != null) "Replace custom 3:1 image, GIF or video"
-                                        else "Pick an image, GIF or video (3:1 crop)"
+                                        if (customBannerUri != null) "Replace custom image, GIF or video"
+                                        else "Pick an image, GIF or video"
                                     )
                                 }
                             )
@@ -885,7 +885,7 @@ internal fun NetworkClockBannerPreviewCard(
                 .padding((8f * uiScale).dp)
         ) {
             Text(
-                text = if (bannerUri != null) "Custom • 3:1" else "Default • 3:1",
+                text = if (bannerUri != null) "Custom" else "Default",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = (10.5f * uiScale).sp,
                     lineHeight = (13f * uiScale).sp,

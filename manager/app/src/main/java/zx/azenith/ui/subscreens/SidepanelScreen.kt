@@ -312,9 +312,9 @@ fun SidepanelScreen(navController: NavController) {
                                     supportingContent = {
                                         Text(
                                             if (hasCustomSidepanelBanner) {
-                                                "$activeWidgetCount active • Custom 3:1 banner"
+                                                "$activeWidgetCount active • Custom banner"
                                             } else {
-                                                "$activeWidgetCount active • Default 3:1 banner"
+                                                "$activeWidgetCount active • Default banner"
                                             }
                                         )
                                     },
