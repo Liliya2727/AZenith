@@ -26,6 +26,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -147,7 +149,22 @@ internal fun SidepanelWidgetsSubPane(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
+    val settleOffsets = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val itemGapPx = with(density) { 10.dp.toPx() }
+
+    fun animateShift(targetId: String, initialOffsetPx: Float) {
+        val anim = settleOffsets.getOrPut(targetId) { Animatable(0f) }
+        scope.launch {
+            anim.snapTo(anim.value + initialOffsetPx)
+            anim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
 
     val latestActive by rememberUpdatedState(activeWidgets)
     val latestLibrary by rememberUpdatedState(libraryWidgets)
@@ -438,6 +455,8 @@ internal fun SidepanelWidgetsSubPane(
                                 label = "BentoWidgetDragBorder"
                             )
 
+                            val settleY = settleOffsets[widgetId]?.value ?: 0f
+
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = rowBg,
@@ -445,14 +464,14 @@ internal fun SidepanelWidgetsSubPane(
                                 border = if (borderColor != Color.Transparent) BorderStroke(1.2.dp, borderColor) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .zIndex(if (isDragging) 10f else 0f)
+                                    .zIndex(if (isDragging) 10f else if (abs(settleY) > 0.5f) 2f else 0f)
                                     .onGloballyPositioned { coords ->
                                         rowHeights[widgetId] = coords.size.height.toFloat()
                                     }
                                     .graphicsLayer {
                                         scaleX = itemScale
                                         scaleY = itemScale
-                                        translationY = if (isDragging) dragOffsetY else 0f
+                                        translationY = if (isDragging) dragOffsetY else settleY
                                     }
                             ) {
                                 Row(
@@ -572,6 +591,7 @@ internal fun SidepanelWidgetsSubPane(
                                                                                     mutable.add(curIdx + 1, mutable.removeAt(curIdx))
                                                                                     dragOffsetY -= step
                                                                                     updateLayout(mutable, latestLibrary, persist = false)
+                                                                                    animateShift(nextId, step)
                                                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                                 }
                                                                             } else if (dragOffsetY < 0f && curIdx > 0) {
@@ -582,6 +602,7 @@ internal fun SidepanelWidgetsSubPane(
                                                                                     mutable.add(curIdx - 1, mutable.removeAt(curIdx))
                                                                                     dragOffsetY += step
                                                                                     updateLayout(mutable, latestLibrary, persist = false)
+                                                                                    animateShift(prevId, -step)
                                                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                                 }
                                                                             }
@@ -600,6 +621,7 @@ internal fun SidepanelWidgetsSubPane(
                                                             }
                                                         } finally {
                                                             holdJob.cancel()
+                                                            val residual = dragOffsetY
                                                             if (dragStarted) {
                                                                 ZXSidePanelConfigStore.saveWidgetLayout(prefs, latestActive, latestLibrary)
                                                             }
@@ -607,6 +629,9 @@ internal fun SidepanelWidgetsSubPane(
                                                             if (draggingWidgetId == widgetId) {
                                                                 draggingWidgetId = null
                                                                 dragOffsetY = 0f
+                                                            }
+                                                            if (dragStarted && abs(residual) > 0.5f) {
+                                                                animateShift(widgetId, residual)
                                                             }
                                                         }
                                                     }
