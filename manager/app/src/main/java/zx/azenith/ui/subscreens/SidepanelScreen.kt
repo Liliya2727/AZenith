@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Height
@@ -80,6 +81,7 @@ import zx.azenith.R
 import zx.azenith.ui.component.ConnectedToggleRow
 import zx.azenith.ui.component.ExpressiveDropdownItem
 import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSliderItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.HorizontalNav
@@ -295,6 +297,34 @@ fun SidepanelScreen(navController: NavController) {
                                         enabled = sidepanelOn
                                     )
                                 }
+                            },
+                            {
+                                ExpressiveListItem(
+                                    onClick = { navController.navigate("sidepanelwidgets") },
+                                    enabled = sidepanelOn,
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.Widgets,
+                                            contentDescription = "Widgets & Banner"
+                                        )
+                                    },
+                                    headlineContent = { Text("Widgets & Banner") },
+                                    supportingContent = {
+                                        Text(
+                                            if (hasCustomSidepanelBanner) {
+                                                "$activeWidgetCount active • Custom 3:1 banner"
+                                            } else {
+                                                "$activeWidgetCount active • Default 3:1 banner"
+                                            }
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
                             }
                         )
                     )
@@ -310,16 +340,6 @@ fun SidepanelScreen(navController: NavController) {
                         else -> "720"
                     }
                     val featureTiles = buildList {
-                        add(
-                            SidepanelFeatureTile(
-                                label = "Widgets & Banner",
-                                value = if (hasCustomSidepanelBanner) "$activeWidgetCount active • Custom" else "$activeWidgetCount active",
-                                highlight = hasCustomSidepanelBanner,
-                                icon = Icons.Rounded.Widgets,
-                                focusKey = "sidepanel.widgets",
-                                onClick = { navController.navigate("sidepanelwidgets") }
-                            )
-                        )
                         if (screenRecSupported) {
                             add(
                                 SidepanelFeatureTile(
