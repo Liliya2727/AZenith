@@ -311,6 +311,7 @@ fn real_main() -> c_int {
             | "--set-render"
             | "--prefs"
             | "--thermal-simulate"
+            | "--thermal-replay"
             | "--thermal-collect"
     ) {
         let needs_arg = matches!(
@@ -323,6 +324,7 @@ fn real_main() -> c_int {
                 | "--set-refresh-rates"
                 | "--set-render"
                 | "--thermal-simulate"
+                | "--thermal-replay"
         );
         if needs_arg && args.len() < 3 {
             eprintln!("Usage: {cmd} <VALUE>");
@@ -332,6 +334,13 @@ fn real_main() -> c_int {
             return thermalcore_bin::daemon_entry::run(vec![
                 "sys.azenith-rianixiathermalcore".to_string(),
                 "--simulate".to_string(),
+                args[2].clone(),
+            ]);
+        }
+        if cmd == "--thermal-replay" {
+            return thermalcore_bin::daemon_entry::run(vec![
+                "sys.azenith-rianixiathermalcore".to_string(),
+                "--replay".to_string(),
                 args[2].clone(),
             ]);
         }

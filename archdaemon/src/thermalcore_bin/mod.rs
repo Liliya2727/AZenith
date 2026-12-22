@@ -23,6 +23,7 @@ pub mod dvfsrc;
 pub mod effectiveness;
 pub mod learning;
 pub mod monitor;
+pub mod offline;
 pub mod policy_manager;
 pub mod prediction;
 pub mod state;

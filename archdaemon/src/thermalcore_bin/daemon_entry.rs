@@ -19,6 +19,13 @@ pub(crate) fn run(args: Vec<String>) -> i32 {
                 }
             }
         }
+        if args.len() > 1 && args[1] == "--replay" {
+            if args.len() < 3 {
+                eprintln!("Usage: {} --replay <thermal-decisions.jsonl>", args[0]);
+                return 1;
+            }
+            return crate::thermalcore_bin::offline::run(&args[2]);
+        }
     }
 
     let term_flag = Arc::new(AtomicBool::new(false));
