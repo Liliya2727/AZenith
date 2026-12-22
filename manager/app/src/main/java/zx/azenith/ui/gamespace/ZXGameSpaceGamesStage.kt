@@ -204,6 +204,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.gamepadFocusOutline
@@ -1046,10 +1047,12 @@ internal fun WelcomeHubStage(
                                 val state = if (nextAuto) "1" else "0"
                                 ConfigUtils.setBool("auto_mode", nextAuto)
                                 AutoModeBus.notify(state)
-                                RootUtils.writeRootFile(
-                                    "/data/adb/.config/AZenith/API/current_modes",
-                                    "$state\n"
-                                )
+                                if (!AZenithIpcClient.setAutoMode(if (nextAuto) 1 else 0)) {
+                                    RootUtils.writeRootFile(
+                                        "/data/adb/.config/AZenith/API/current_modes",
+                                        "$state\n"
+                                    )
+                                }
                             }
                         },
                         profileDropDownState = profileDropDown,
