@@ -904,7 +904,8 @@ private fun RebootRequiredBanner(
     val sharedScope = LocalSharedTransitionScope.current
     val cardShape = currentPersonalization().widgetCorner(26.dp)
     val subtitle = if (dirtyCount > 0) {
-        "$dirtyCount pending change${if (dirtyCount == 1) "" else "s"} require a reboot"
+        if (dirtyCount == 1) "1 pending change requires a reboot"
+        else "$dirtyCount pending changes require a reboot"
     } else {
         stringResource(R.string.dialog_reboot_required_content)
     }
@@ -1008,7 +1009,8 @@ private fun PendingRebootDialog(
             }
             Text(
                 text = if (count > 0) {
-                    "$count pending change${if (count == 1) "" else "s"} require a device reboot:"
+                    if (count == 1) "1 pending change requires a device reboot:"
+                    else "$count pending changes require a device reboot:"
                 } else {
                     stringResource(R.string.dialog_reboot_required_content)
                 },
@@ -1035,40 +1037,55 @@ private fun PendingRebootDialog(
                     }
                 }
             }
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = onDismiss
+                            )
+                    ) {
+                        Text("Later", maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = onRebootNow,
+                        modifier = Modifier
+                            .weight(1f)
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = onRebootNow
+                            )
+                    ) {
+                        Text("Reboot now", maxLines = 1, softWrap = false)
+                    }
+                }
                 if (dirtyKeys.isNotEmpty()) {
                     TextButton(
                         onClick = onCancelChanges,
-                        modifier = Modifier.gamepadFocusOutline(
-                            shape = CircleShape,
-                            onActivate = onCancelChanges
-                        )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = onCancelChanges
+                            )
                     ) {
-                        Text("Cancel changes", color = colorScheme.error)
+                        Text(
+                            text = "Cancel changes",
+                            color = colorScheme.error,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.gamepadFocusOutline(
-                        shape = CircleShape,
-                        onActivate = onDismiss
-                    )
-                ) {
-                    Text("Later")
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Button(
-                    onClick = onRebootNow,
-                    modifier = Modifier.gamepadFocusOutline(
-                        shape = CircleShape,
-                        onActivate = onRebootNow
-                    )
-                ) {
-                    Text("Reboot now")
                 }
             }
         }
