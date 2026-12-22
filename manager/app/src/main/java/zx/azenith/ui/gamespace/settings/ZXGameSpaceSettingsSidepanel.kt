@@ -554,15 +554,10 @@ private fun SidepanelMainSubPane(
             initialLength = sidePanelLength,
             onSideChanged = onSideChanged,
             onLengthCommitted = onLengthCommitted,
+            activeWidgetCount = activeWidgetCount,
+            hasCustomSidepanelBanner = hasCustomSidepanelBanner,
+            onOpenWidgetsAndBanner = onOpenWidgetsAndBanner,
             enabled = sidepanelOn
-        )
-
-        SettingsActionCard(
-            icon = Icons.Rounded.Widgets,
-            title = "Widgets & Banner",
-            summary = if (hasCustomSidepanelBanner) "$activeWidgetCount active • Custom 3:1 banner" else "$activeWidgetCount active • Default 3:1 banner",
-            enabled = sidepanelOn,
-            onClick = onOpenWidgetsAndBanner
         )
 
         if (screenRecSupported) {
@@ -918,6 +913,9 @@ internal fun CustomizeSidePanelSection(
     initialLength: Int,
     onSideChanged: (String) -> Unit,
     onLengthCommitted: (Int) -> Unit,
+    activeWidgetCount: Int = 0,
+    hasCustomSidepanelBanner: Boolean = false,
+    onOpenWidgetsAndBanner: (() -> Unit)? = null,
     enabled: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1197,6 +1195,78 @@ internal fun CustomizeSidePanelSection(
                             }
                         }
 
+                    }
+                }
+            }
+
+            if (onOpenWidgetsAndBanner != null) {
+                val widgetsShape = RoundedCornerShape(18.dp)
+                val openWidgetsAction: () -> Unit = { if (enabled) onOpenWidgetsAndBanner() }
+                Surface(
+                    shape = widgetsShape,
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (enabled) {
+                                Modifier.gamepadFocusOutline(
+                                    shape = widgetsShape,
+                                    register = true,
+                                    onActivate = openWidgetsAction
+                                )
+                            } else Modifier
+                        )
+                        .clip(widgetsShape)
+                        .focusProperties { canFocus = false }
+                        .clickable(enabled = enabled, onClick = openWidgetsAction)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = scheme.primaryContainer,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Widgets,
+                                    contentDescription = "Widgets & Banner",
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Widgets & Banner",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (hasCustomSidepanelBanner) {
+                                    "$activeWidgetCount active • Custom 3:1 banner"
+                                } else {
+                                    "$activeWidgetCount active • Default 3:1 banner"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

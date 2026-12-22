@@ -25,7 +25,16 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,25 +51,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Reorder
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,12 +85,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import zx.azenith.R
 import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.MediaBannerEditorDialog
@@ -90,6 +115,7 @@ import zx.azenith.ui.util.clearSidepanelBannerImage
 import zx.azenith.ui.util.getBannerGradientAlpha
 import zx.azenith.ui.util.getSidepanelBannerImage
 import zx.azenith.ui.util.saveSidepanelBannerImage
+import kotlin.math.abs
 
 @Composable
 internal fun SidepanelWidgetsSubPane(
@@ -100,6 +126,9 @@ internal fun SidepanelWidgetsSubPane(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
     val catalog = remember { ZXSidePanelConfigStore.overviewWidgetCatalog() }
@@ -112,8 +141,20 @@ internal fun SidepanelWidgetsSubPane(
     var pendingEditorUri by remember { mutableStateOf<Uri?>(null) }
     var showResetDialog by remember { mutableStateOf(false) }
 
+    // Drag-to-reorder & press-down animation state
+    var pressingWidgetId by remember { mutableStateOf<String?>(null) }
+    var draggingWidgetId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
+    val rowHeights = remember { mutableStateMapOf<String, Float>() }
+    val itemGapPx = with(density) { 10.dp.toPx() }
+
+    val latestActive by rememberUpdatedState(activeWidgets)
+    val latestLibrary by rememberUpdatedState(libraryWidgets)
+
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (draggingWidgetId != null) return@OnSharedPreferenceChangeListener
             when (key) {
                 ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
                 ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
@@ -162,39 +203,31 @@ internal fun SidepanelWidgetsSubPane(
         )
     }
 
-    fun updateLayout(newActive: List<String>, newLibrary: List<String>) {
+    fun updateLayout(newActive: List<String>, newLibrary: List<String>, persist: Boolean = true) {
         layoutPair = newActive to newLibrary
-        ZXSidePanelConfigStore.saveWidgetLayout(prefs, newActive, newLibrary)
-    }
-
-    fun moveWidget(index: Int, delta: Int) {
-        val target = index + delta
-        if (index !in activeWidgets.indices || target !in activeWidgets.indices) return
-        AudioUtil.playOk(context)
-        val mutable = activeWidgets.toMutableList()
-        val item = mutable.removeAt(index)
-        mutable.add(target, item)
-        updateLayout(mutable, libraryWidgets)
+        if (persist) {
+            ZXSidePanelConfigStore.saveWidgetLayout(prefs, newActive, newLibrary)
+        }
     }
 
     fun hideWidget(widgetId: String) {
-        if (!activeWidgets.contains(widgetId)) return
+        if (!latestActive.contains(widgetId)) return
         AudioUtil.playOk(context)
-        val nextActive = activeWidgets.filter { it != widgetId }
-        val nextLibrary = if (libraryWidgets.contains(widgetId)) libraryWidgets else libraryWidgets + widgetId
+        val nextActive = latestActive.filter { it != widgetId }
+        val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
         updateLayout(nextActive, nextLibrary)
     }
 
     fun addWidget(widgetId: String) {
-        if (activeWidgets.contains(widgetId)) return
+        if (latestActive.contains(widgetId)) return
         AudioUtil.playOk(context)
-        val nextActive = activeWidgets + widgetId
-        val nextLibrary = libraryWidgets.filter { it != widgetId }
+        val nextActive = latestActive + widgetId
+        val nextLibrary = latestLibrary.filter { it != widgetId }
         updateLayout(nextActive, nextLibrary)
     }
 
     RegisterGamepadActions(
-        enabled = !showResetDialog && pendingEditorUri == null,
+        enabled = !showResetDialog && pendingEditorUri == null && openMenuWidgetId == null,
         columnScrollState = scrollState,
         onBack = { onBackClick(); true }
     )
@@ -202,7 +235,7 @@ internal fun SidepanelWidgetsSubPane(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .verticalScroll(scrollState, enabled = draggingWidgetId == null)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -288,7 +321,7 @@ internal fun SidepanelWidgetsSubPane(
             }
         }
 
-        // Bento Card 2: Active Widgets Order
+        // Bento Card 2: Active Widgets Order (Hold 3-bar handle to drag, tap to hide)
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = scheme.surfaceContainerLow,
@@ -312,7 +345,7 @@ internal fun SidepanelWidgetsSubPane(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Reorder widgets shown on the sidepanel dashboard",
+                            text = "Hold the 3-bar handle to drag & reorder, or tap to hide",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -365,95 +398,256 @@ internal fun SidepanelWidgetsSubPane(
                 } else {
                     activeWidgets.forEachIndexed { index, widgetId ->
                         val meta = catalog[widgetId] ?: return@forEachIndexed
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = scheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
+                        key(widgetId) {
+                            val isDragging = draggingWidgetId == widgetId
+                            val isPressing = pressingWidgetId == widgetId && !isDragging
+
+                            val itemScale by animateFloatAsState(
+                                targetValue = when {
+                                    isPressing -> 0.965f
+                                    isDragging -> 1.02f
+                                    else -> 1f
+                                },
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "BentoWidgetDragScale"
+                            )
+                            val itemElevation by animateDpAsState(
+                                targetValue = if (isDragging) 10.dp else 0.dp,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "BentoWidgetDragElevation"
+                            )
+                            val rowBg by animateColorAsState(
+                                targetValue = when {
+                                    isDragging -> scheme.surfaceContainerHighest
+                                    isPressing -> scheme.surfaceContainerHigh
+                                    else -> scheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                                },
+                                animationSpec = tween(180),
+                                label = "BentoWidgetDragBg"
+                            )
+                            val borderColor by animateColorAsState(
+                                targetValue = when {
+                                    isDragging -> scheme.primary.copy(alpha = 0.7f)
+                                    isPressing -> scheme.outlineVariant.copy(alpha = 0.6f)
+                                    else -> Color.Transparent
+                                },
+                                animationSpec = tween(180),
+                                label = "BentoWidgetDragBorder"
+                            )
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = rowBg,
+                                shadowElevation = itemElevation,
+                                border = if (borderColor != Color.Transparent) BorderStroke(1.2.dp, borderColor) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(11.dp),
-                                    color = scheme.primaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = ZXSidePanelIcons.get(meta.icon),
-                                            contentDescription = meta.title,
-                                            tint = scheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    .zIndex(if (isDragging) 10f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        rowHeights[widgetId] = coords.size.height.toFloat()
                                     }
-                                }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    .graphicsLayer {
+                                        scaleX = itemScale
+                                        scaleY = itemScale
+                                        translationY = if (isDragging) dragOffsetY else 0f
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(11.dp),
+                                        color = if (isDragging) scheme.primary else scheme.primaryContainer,
+                                        modifier = Modifier.size(36.dp)
                                     ) {
-                                        Text(
-                                            text = meta.title,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = scheme.surfaceContainerLowest
-                                        ) {
-                                            Text(
-                                                text = "#${index + 1}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = scheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = ZXSidePanelIcons.get(meta.icon),
+                                                contentDescription = meta.title,
+                                                tint = if (isDragging) scheme.onPrimary else scheme.onPrimaryContainer,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = meta.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    BentoIconCircleButton(
-                                        icon = Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = "Move up",
-                                        enabled = index > 0,
-                                        containerColor = scheme.surfaceContainerHighest,
-                                        contentColor = scheme.onSurface,
-                                        onClick = { moveWidget(index, -1) }
-                                    )
-                                    BentoIconCircleButton(
-                                        icon = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = "Move down",
-                                        enabled = index < activeWidgets.lastIndex,
-                                        containerColor = scheme.surfaceContainerHighest,
-                                        contentColor = scheme.onSurface,
-                                        onClick = { moveWidget(index, 1) }
-                                    )
-                                    BentoIconCircleButton(
-                                        icon = Icons.Rounded.Remove,
-                                        contentDescription = "Hide widget",
-                                        enabled = true,
-                                        containerColor = scheme.errorContainer,
-                                        contentColor = scheme.onErrorContainer,
-                                        onClick = { hideWidget(widgetId) }
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = meta.title,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = scheme.surfaceContainerLowest
+                                            ) {
+                                                Text(
+                                                    text = "#${index + 1}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = meta.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Box(contentAlignment = Alignment.Center) {
+                                        val handleShape = RoundedCornerShape(12.dp)
+                                        Surface(
+                                            shape = handleShape,
+                                            color = if (isDragging || isPressing) {
+                                                scheme.primaryContainer.copy(alpha = 0.85f)
+                                            } else {
+                                                scheme.surfaceContainerHighest.copy(alpha = 0.7f)
+                                            },
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .gamepadFocusOutline(
+                                                    shape = handleShape,
+                                                    onActivate = {
+                                                        AudioUtil.playOk(context)
+                                                        openMenuWidgetId = widgetId
+                                                    }
+                                                )
+                                                .clip(handleShape)
+                                                .pointerInput(widgetId) {
+                                                    awaitEachGesture {
+                                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                                        pressingWidgetId = widgetId
+                                                        var dragStarted = false
+                                                        var cancelledByScroll = false
+                                                        val holdJob = scope.launch {
+                                                            delay(220L)
+                                                            if (pressingWidgetId == widgetId && !cancelledByScroll) {
+                                                                dragStarted = true
+                                                                draggingWidgetId = widgetId
+                                                                dragOffsetY = 0f
+                                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            }
+                                                        }
+                                                        try {
+                                                            while (true) {
+                                                                val event = awaitPointerEvent()
+                                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                                if (!change.pressed) {
+                                                                    if (!dragStarted && !cancelledByScroll) {
+                                                                        AudioUtil.playOk(context)
+                                                                        openMenuWidgetId = widgetId
+                                                                    }
+                                                                    break
+                                                                }
+                                                                if (dragStarted) {
+                                                                    val deltaY = change.positionChange().y
+                                                                    if (deltaY != 0f) {
+                                                                        change.consume()
+                                                                        dragOffsetY += deltaY
+                                                                        val list = latestActive
+                                                                        val curIdx = list.indexOf(widgetId)
+                                                                        if (curIdx != -1) {
+                                                                            if (dragOffsetY > 0f && curIdx < list.lastIndex) {
+                                                                                val nextId = list[curIdx + 1]
+                                                                                val step = (rowHeights[nextId] ?: 140f) + itemGapPx
+                                                                                if (dragOffsetY > step * 0.52f) {
+                                                                                    val mutable = list.toMutableList()
+                                                                                    mutable.add(curIdx + 1, mutable.removeAt(curIdx))
+                                                                                    dragOffsetY -= step
+                                                                                    updateLayout(mutable, latestLibrary, persist = false)
+                                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                                }
+                                                                            } else if (dragOffsetY < 0f && curIdx > 0) {
+                                                                                val prevId = list[curIdx - 1]
+                                                                                val step = (rowHeights[prevId] ?: 140f) + itemGapPx
+                                                                                if (dragOffsetY < -step * 0.52f) {
+                                                                                    val mutable = list.toMutableList()
+                                                                                    mutable.add(curIdx - 1, mutable.removeAt(curIdx))
+                                                                                    dragOffsetY += step
+                                                                                    updateLayout(mutable, latestLibrary, persist = false)
+                                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    val moved = abs(change.position.y - down.position.y) +
+                                                                        abs(change.position.x - down.position.x)
+                                                                    if (moved > viewConfiguration.touchSlop) {
+                                                                        cancelledByScroll = true
+                                                                        holdJob.cancel()
+                                                                        if (pressingWidgetId == widgetId) pressingWidgetId = null
+                                                                        break
+                                                                    }
+                                                                }
+                                                            }
+                                                        } finally {
+                                                            holdJob.cancel()
+                                                            if (dragStarted) {
+                                                                ZXSidePanelConfigStore.saveWidgetLayout(prefs, latestActive, latestLibrary)
+                                                            }
+                                                            if (pressingWidgetId == widgetId) pressingWidgetId = null
+                                                            if (draggingWidgetId == widgetId) {
+                                                                draggingWidgetId = null
+                                                                dragOffsetY = 0f
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Reorder,
+                                                    contentDescription = "Hold to reorder, tap to hide",
+                                                    tint = if (isDragging) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = openMenuWidgetId == widgetId,
+                                            onDismissRequest = { openMenuWidgetId = null },
+                                            shape = RoundedCornerShape(16.dp),
+                                            containerColor = scheme.surfaceContainerHigh
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Hide widget") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                colors = MenuDefaults.itemColors(
+                                                    textColor = scheme.error,
+                                                    leadingIconColor = scheme.error
+                                                ),
+                                                onClick = {
+                                                    openMenuWidgetId = null
+                                                    hideWidget(widgetId)
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
