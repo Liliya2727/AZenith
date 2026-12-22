@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -94,6 +95,8 @@ import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.sidepanel.ZXSidePanelService
 import zx.azenith.ui.sidepanel.snapSidePanelLength
+import zx.azenith.ui.util.KEY_SIDEPANEL_BANNER_IMAGE
+import zx.azenith.ui.util.getSidepanelBannerImage
 
 @Composable
 fun SidepanelScreen(navController: NavController) {
@@ -120,6 +123,8 @@ fun SidepanelScreen(navController: NavController) {
     var enabledColorCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, prefs).size) }
     var enabledCrosshairCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadEnabledPerAppCrosshairs(context, prefs).size) }
     var touchMacroCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadTouchMacros(context).size) }
+    var activeWidgetCount by remember { mutableIntStateOf(ZXSidePanelConfigStore.loadWidgetLayout(prefs).first.size) }
+    var hasCustomSidepanelBanner by remember { mutableStateOf(context.getSidepanelBannerImage() != null) }
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -130,6 +135,13 @@ fun SidepanelScreen(navController: NavController) {
                 "gs_rec_resolution" -> recResolution = sp.getString("gs_rec_resolution", "720p") ?: "720p"
                 "gs_rec_fps" -> recFps = sp.getInt("gs_rec_fps", 60).coerceIn(30, 120)
                 "gs_rec_bitrate_mbps" -> recBitrate = sp.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
+                ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
+                ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
+                    activeWidgetCount = ZXSidePanelConfigStore.loadWidgetLayout(sp).first.size
+                }
+                KEY_SIDEPANEL_BANNER_IMAGE -> {
+                    hasCustomSidepanelBanner = context.getSidepanelBannerImage() != null
+                }
                 ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> touchMacroCount = ZXSidePanelConfigStore.loadTouchMacros(context).size
                 ZXSidePanelConfigStore.PREF_PERAPP_REV -> {
                     enabledColorCount = ZXSidePanelConfigStore.loadEnabledPerAppColorSchemes(context, sp).size
@@ -298,6 +310,16 @@ fun SidepanelScreen(navController: NavController) {
                         else -> "720"
                     }
                     val featureTiles = buildList {
+                        add(
+                            SidepanelFeatureTile(
+                                label = "Widgets & Banner",
+                                value = if (hasCustomSidepanelBanner) "$activeWidgetCount active • Custom" else "$activeWidgetCount active",
+                                highlight = hasCustomSidepanelBanner,
+                                icon = Icons.Rounded.Widgets,
+                                focusKey = "sidepanel.widgets",
+                                onClick = { navController.navigate("sidepanelwidgets") }
+                            )
+                        )
                         if (screenRecSupported) {
                             add(
                                 SidepanelFeatureTile(
