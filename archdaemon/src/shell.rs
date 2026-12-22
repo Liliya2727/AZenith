@@ -152,11 +152,13 @@ pub fn capture_tool(program: &str, args: &[&str]) -> Option<String> {
     )
 }
 
-/// `am broadcast -a <action> -n <component> <extras…>` without a shell.
-/// Replaces the old `su -c "am broadcast …"` form: this process already
-/// runs as root, so the extra `su` layer only added quoting hazards.
+/// `am broadcast -a <action> -n <component> <extras…>` via native Binder
+/// (`SHELL_COMMAND_TRANSACTION` on `activity`), falling back to spawning `am`.
 pub fn am_broadcast(action: &str, component: &str, extras: &[&str]) -> bool {
     let mut args: Vec<&str> = vec!["broadcast", "-a", action, "-n", component];
     args.extend_from_slice(extras);
+    if crate::rbinder::shell_command("activity", &args) {
+        return true;
+    }
     run_tool("am", &args)
 }

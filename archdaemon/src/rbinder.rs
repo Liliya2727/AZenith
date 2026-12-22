@@ -162,3 +162,38 @@ pub(crate) fn dump_service(name: &str, args: &[&str]) -> Option<String> {
         }
     }
 }
+
+/// Run a service's `SHELL_COMMAND_TRANSACTION` directly over Binder
+/// (equivalent to `cmd <name> <args…>` without spawning a child process).
+/// Returns `true` only when the remote handler completes with exit code `0`.
+pub(crate) fn shell_command(name: &str, args: &[&str]) -> bool {
+    let Some(binder) = service(name) else {
+        return false;
+    };
+    let Ok(devnull) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/null")
+    else {
+        return false;
+    };
+    let fd = std::os::fd::AsFd::as_fd(&devnull);
+    let io = rsbinder::shell::Stdio {
+        stdin: fd,
+        stdout: fd,
+        stderr: fd,
+    };
+    let arg_strings: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    match rsbinder::shell::run(&binder, &arg_strings, io, None) {
+        Ok(0) => true,
+        Ok(rc) => {
+            log_debug!("binder", "shell_command {name} exited rc={rc}");
+            false
+        }
+        Err(e) => {
+            log_debug!("binder", "shell_command {name} failed: {e}");
+            evict(name);
+            false
+        }
+    }
+}
