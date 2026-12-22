@@ -465,7 +465,7 @@ class TweakViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_cpu_gov", selectedGov)
             val currentProfile = RootUtils.getCurrentProfileValue()
-            if (currentProfile == "3") {
+            if (currentProfile == "1") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
             }
         }
