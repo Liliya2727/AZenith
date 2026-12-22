@@ -404,6 +404,7 @@ fn write_gameinfo(session: &Option<(String, i32, i32)>) {
     };
     let _ = write_atomic(GAMEINFO_PATH, &line);
     mirror_to_app_api("gameinfo", &line);
+    crate::binder_ipc::notify_game_info(session);
 }
 
 /// Publish a pending session change to gameinfo. Called after the state
@@ -647,6 +648,7 @@ pub(crate) fn publish(why: &str) {
     if status != s.last_status {
         if write_atomic(STATUS_FILE, &status) {
             mirror_to_app_api("system_status", &status);
+            crate::binder_ipc::notify_system_status(&status);
             s.last_status = status;
             debug!("system_status updated ({why})");
         }

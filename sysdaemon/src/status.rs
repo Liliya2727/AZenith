@@ -473,6 +473,7 @@ fn dump_refresh_rate_modes() {
 
     if write_atomic(RR_MODES_PATH, &json) {
         crate::state::mirror_to_app_api("rr_modes.json", &json);
+        crate::binder_ipc::notify_rr_modes(&json);
         info!("rr_modes written via binder count={}", modes.len());
     } else {
         warn!("rr_modes: failed to write {RR_MODES_PATH}");

@@ -374,6 +374,7 @@ fn mark_idle() {
     let line = format!("{NO_GAME_MARKER}\n");
     let _ = crate::state::write_atomic(FPS_FILE, &line);
     crate::state::mirror_to_app_api("current_fps", &line);
+    crate::binder_ipc::notify_fps(0, 0);
 }
 
 /// Replace current_frametime with the same no-game marker (archdaemon parses it as
@@ -2353,10 +2354,12 @@ fn read_sf_timestats() -> Option<SfTimestats> {
 
 /// Publish "<fps> <epoch_ms>", the format the manager parses.
 fn publish(fps: i64) -> bool {
-    let line = format!("{fps} {}\n", now_ms());
+    let ts_ms = now_ms();
+    let line = format!("{fps} {ts_ms}\n");
     let ok = crate::state::write_atomic(FPS_FILE, &line);
     if ok {
         crate::state::mirror_to_app_api("current_fps", &line);
+        crate::binder_ipc::notify_fps(fps.clamp(0, i32::MAX as i64) as i32, ts_ms as i64);
     }
     ok
 }

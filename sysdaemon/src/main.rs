@@ -33,10 +33,12 @@
 //   observer  IProcessObserver callbacks -> event channel -> worker
 //   status    screen/battery saver/zen mode/battery level & charging
 //   state     the monitor state + atomic publishing of system_status
+mod binder_ipc;
 mod codes;
 mod dex;
 mod focused;
 mod fps;
+mod inotify;
 mod lock;
 mod log;
 mod observer;
@@ -46,7 +48,6 @@ mod rbinder;
 mod recent;
 mod state;
 mod status;
-mod inotify;
 
 use std::fs;
 
@@ -287,6 +288,7 @@ fn main() {
     // The rsbinder thread pool was started by rbinder::init() above.
     init_status(); // display callback + screen/saver/zen/battery
     seed();        // process table + initial system_status/gameinfo
+    binder_ipc::start(); // expose azenith.sysdaemon over rsbinder
     focused::start(); // correct a foreground callback missed by AMS
     info!("ready, waiting for callbacks from AMS");
     let _ = rsbinder::ProcessState::join_thread_pool();
