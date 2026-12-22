@@ -27,6 +27,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -165,7 +167,22 @@ fun SidepanelWidgetsScreen(navController: NavController) {
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
+    val settleOffsets = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val itemGapPx = with(density) { 4.dp.toPx() }
+
+    fun animateShift(targetId: String, initialOffsetPx: Float) {
+        val anim = settleOffsets.getOrPut(targetId) { Animatable(0f) }
+        scope.launch {
+            anim.snapTo(anim.value + initialOffsetPx)
+            anim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
 
     val latestActive by rememberUpdatedState(activeWidgets)
     val latestLibrary by rememberUpdatedState(libraryWidgets)
@@ -451,13 +468,31 @@ fun SidepanelWidgetsScreen(navController: NavController) {
 
                                     val isFirst = index == 0
                                     val isLast = index == activeWidgets.lastIndex
-                                    val cardShape = when {
-                                        isDragging -> RoundedCornerShape(18.dp)
-                                        isFirst && isLast -> RoundedCornerShape(22.dp)
-                                        isFirst -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-                                        isLast -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
-                                        else -> RoundedCornerShape(6.dp)
-                                    }
+                                    val topCorner by animateDpAsState(
+                                        targetValue = when {
+                                            isDragging -> 18.dp
+                                            isFirst -> 22.dp
+                                            else -> 6.dp
+                                        },
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "M3WidgetTopCorner"
+                                    )
+                                    val bottomCorner by animateDpAsState(
+                                        targetValue = when {
+                                            isDragging -> 18.dp
+                                            isLast -> 22.dp
+                                            else -> 6.dp
+                                        },
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "M3WidgetBottomCorner"
+                                    )
+                                    val cardShape = RoundedCornerShape(
+                                        topStart = topCorner,
+                                        topEnd = topCorner,
+                                        bottomStart = bottomCorner,
+                                        bottomEnd = bottomCorner
+                                    )
+                                    val settleY = settleOffsets[widgetId]?.value ?: 0f
 
                                     Surface(
                                         shape = cardShape,
@@ -466,14 +501,14 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                         border = if (borderColor != Color.Transparent) BorderStroke(1.2.dp, borderColor) else null,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .zIndex(if (isDragging) 10f else 0f)
+                                            .zIndex(if (isDragging) 10f else if (abs(settleY) > 0.5f) 2f else 0f)
                                             .onGloballyPositioned { coords ->
                                                 rowHeights[widgetId] = coords.size.height.toFloat()
                                             }
                                             .graphicsLayer {
                                                 scaleX = itemScale
                                                 scaleY = itemScale
-                                                translationY = if (isDragging) dragOffsetY else 0f
+                                                translationY = if (isDragging) dragOffsetY else settleY
                                             }
                                     ) {
                                         Row(
@@ -584,6 +619,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                                                             mutable.add(curIdx + 1, mutable.removeAt(curIdx))
                                                                                             dragOffsetY -= step
                                                                                             updateLayout(mutable, latestLibrary, persist = false)
+                                                                                            animateShift(nextId, step)
                                                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                                         }
                                                                                     } else if (dragOffsetY < 0f && curIdx > 0) {
@@ -594,6 +630,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                                                             mutable.add(curIdx - 1, mutable.removeAt(curIdx))
                                                                                             dragOffsetY += step
                                                                                             updateLayout(mutable, latestLibrary, persist = false)
+                                                                                            animateShift(prevId, -step)
                                                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                                         }
                                                                                     }
@@ -612,6 +649,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                                     }
                                                                 } finally {
                                                                     holdJob.cancel()
+                                                                    val residual = dragOffsetY
                                                                     if (dragStarted) {
                                                                         ZXSidePanelConfigStore.saveWidgetLayout(prefs, latestActive, latestLibrary)
                                                                     }
@@ -619,6 +657,9 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                                     if (draggingWidgetId == widgetId) {
                                                                         draggingWidgetId = null
                                                                         dragOffsetY = 0f
+                                                                    }
+                                                                    if (dragStarted && abs(residual) > 0.5f) {
+                                                                        animateShift(widgetId, residual)
                                                                     }
                                                                 }
                                                             }
