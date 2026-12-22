@@ -33,19 +33,46 @@ pub mod simulator;
 pub(crate) mod collector;
 pub(crate) mod daemon_entry;
 
-/// Spawn the thermal control loop as a detached child of this binary
-/// (`--thermal-run`, handled in `main`). Process isolation is retained:
-/// the loop stays its own process exactly as the former standalone
-/// binary was, so a panic/hang there cannot take the daemon down.
-/// Returns the child pid when the spawn succeeded.
-pub(crate) fn spawn_loop() -> Option<i32> {
+fn spawn_loop_inner(bind_to_parent: bool) -> Option<i32> {
+    use std::os::unix::process::CommandExt;
+
     let exe = std::env::current_exe().ok()?;
-    let child = std::process::Command::new(exe)
-        .arg("--thermal-run")
-        .stdin(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
+    let parent_pid = unsafe { libc::getpid() };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--thermal-run")
+        .stdin(std::process::Stdio::null());
+
+    // SAFETY: only async-signal-safe syscalls (prctl, getppid, _exit) are used.
+    unsafe {
+        cmd.pre_exec(move || {
+            let comm = b"az-thermalcore\0";
+            libc::prctl(libc::PR_SET_NAME, comm.as_ptr(), 0, 0, 0);
+            if bind_to_parent {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0);
+                // Guard against the parent dying between fork() and prctl().
+                if libc::getppid() != parent_pid {
+                    libc::_exit(0);
+                }
+            }
+            Ok(())
+        });
+    }
+
+    let child = cmd.spawn().ok()?;
     Some(child.id() as i32)
+}
+
+/// Spawn the thermal control loop as a detached child of this binary
+/// (`--thermal-run`, handled in `main`). Used by short-lived CLI calls
+/// (`--set-thermalcore 1`) where the parent exits immediately.
+pub(crate) fn spawn_loop() -> Option<i32> {
+    spawn_loop_inner(false)
+}
+
+/// Spawn the thermal control loop bound to the calling main daemon via
+/// `PR_SET_PDEATHSIG(SIGTERM)` so it terminates immediately if archdaemon dies.
+pub(crate) fn spawn_loop_bound() -> Option<i32> {
+    spawn_loop_inner(true)
 }
 
 /// Pids of running thermal-loop children (argv1 is `--thermal-run`),

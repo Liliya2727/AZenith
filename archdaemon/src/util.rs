@@ -299,7 +299,7 @@ pub fn update_module_description(pid: i32) {
 // ---------------------------------------------------------------------------
 pub fn runthermalcore() {
     if archconfig::load().thermalcore {
-        match crate::thermalcore_bin::spawn_loop() {
+        match crate::thermalcore_bin::spawn_loop_bound() {
             Some(pid) => log_info!("thermal", "thermalcore started pid={pid}"),
             None => log_warn!("thermal", "thermalcore spawn failed"),
         }
