@@ -391,11 +391,14 @@ cleanup/uninstall scripts remove them when present.
   `DECISION_LOG_MAX_BYTES` (4 MiB) it rotates to `thermal-decisions.jsonl.1`
   (active + one backup). Fields: `t_mono_ms`, `t_wall_s`,
   `raw_temp_deg10`, `filtered_temp_deg10`, `soc_temp_deg10`,
-  `control_temp_deg10`, `target_temp_deg10`, `mode`, `screen_on`,
-  `cpu_load`, `load_variance`, `is_charging`, `current_now_abs`,
-  `temp_gradient_deg10`, `pid_output`, `predict_bias`,
-  `predictor_confidence`, `predictor_samples`, `predictor_forecast_deg10`
-  (null until the model is ready), `blended_intensity`, `actuator_mode`.
+  `control_temp_deg10`, `base_target_temp_deg10`,
+  `adaptive_target_offset_deg10`, `target_temp_deg10`,
+  `adaptive_gain_scale`, `adaptive_level`, `effectiveness_score`, `mode`,
+  `screen_on`, `cpu_load`, `load_variance`, `is_charging`,
+  `current_now_abs`, `temp_gradient_deg10`, `pid_output`, `predict_bias`,
+  `predict_bias_weight`, `predictor_confidence`, `predictor_samples`,
+  `predictor_forecast_deg10` (null until the model is ready),
+  `blended_intensity`, `actuator_mode`.
   Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
   milliseconds and epoch seconds. Logging failures disable only the logger
   and never block control.
@@ -408,6 +411,16 @@ cleanup/uninstall scripts remove them when present.
   `samples_trained`, `mae_ema`) is stored in `learning.dat` and restored on
   boot; legacy profiles without a predictor migrate in place, while
   invalid/unsupported snapshots fall back to a fresh model.
+* **Adaptive policy**: the deterministic PID remains the baseline. A bounded
+  feedback layer uses mitigation outcomes (thermal gain vs CPU-load loss,
+  measured on `control_temp`) to adjust three knobs with hysteresis and a
+  minimum dwell: a target offset of at most ±2°C inside
+  `[TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL]` (disabled in Idle/Critical), a
+  discrete PID gain scale clamped to `ADAPTIVE_GAIN_MIN..MAX`, and the
+  predictor bias weight clamped to `ADAPTIVE_BIAS_MIN..MAX`. Mode changes
+  between Boost/Sustained also require `MODE_DWELL_TICKS`; Critical and
+  screen-off Idle transitions are immediate. Missing/non-finite effectiveness
+  data leaves the layer neutral.
 * **Simulator** (`--thermal-simulate FILE`): input is a JSON array of
   trace entries `{ "timestamp": <seconds>, "temperature": <deci-°C>,
   "cpu_load": <0..1> }` plus optional `load_variance`, `is_charging`,
@@ -417,8 +430,10 @@ cleanup/uninstall scripts remove them when present.
   then logs a summary (`samples`, max filtered temp, time over
   sustained/critical targets, mean/max intensity, intensity changes,
   effectiveness samples, plus one-step `pred_mae`, `persistence_mae` in
-  deci-°C and `pred_samples` on the same samples). Legacy traces with only
-  the three required fields remain valid.
+  deci-°C and `pred_samples` on the same samples, and adaptive
+  `adaptive_level_changes`, `adaptive_target_changes`,
+  `mean_bias_weight`). Legacy traces with only the three required fields
+  remain valid.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
