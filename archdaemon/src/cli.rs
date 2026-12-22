@@ -559,20 +559,21 @@ pub fn expose_telemetry_access() {
     }
     fileops::create_dir_all_best_effort("/data/adb/.config/AZenith/API");
     archconfig::sync_mirror();
-    let mirror_pairs = [
-        ("/data/adb/.config/AZenith/API/current_profile", "/data/data/zx.azenith/API/current_profile"),
-        ("/data/adb/.config/AZenith/API/gameinfo", "/data/data/zx.azenith/API/gameinfo"),
-        ("/data/adb/.config/AZenith/API/current_modes", "/data/data/zx.azenith/API/current_modes"),
-        ("/data/adb/.config/AZenith/API/record_state", "/data/data/zx.azenith/API/record_state"),
-        ("/data/adb/.config/AZenith/API/screenrec_state", "/data/data/zx.azenith/API/screenrec_state"),
-        ("/data/adb/.config/AZenith/API/current_fps", "/data/data/zx.azenith/API/current_fps"),
-        ("/data/adb/.config/AZenith/API/system_status", "/data/data/zx.azenith/API/system_status"),
-        ("/data/adb/.config/AZenith/gamelist/azenithApplist.json", "/data/data/zx.azenith/API/azenithApplist.json"),
-    ];
-    for (src, dst) in &mirror_pairs {
-        if let Ok(content) = std::fs::read_to_string(src) {
-            let _ = crate::io::write2file(dst, false, false, &content);
-        }
+    if let Ok(content) = std::fs::read_to_string(crate::core::GAMELIST) {
+        let _ = crate::io::write2file(crate::core::GAMELIST_APP, false, false, &content);
+    }
+    // Remove legacy transient IPC mirrors superseded by rsbinder services.
+    for obsolete in [
+        "/data/data/zx.azenith/API/current_profile",
+        "/data/data/zx.azenith/API/gameinfo",
+        "/data/data/zx.azenith/API/current_modes",
+        "/data/data/zx.azenith/API/record_state",
+        "/data/data/zx.azenith/API/screenrec_state",
+        "/data/data/zx.azenith/API/current_fps",
+        "/data/data/zx.azenith/API/system_status",
+        "/data/data/zx.azenith/API/rr_modes.json",
+    ] {
+        let _ = std::fs::remove_file(obsolete);
     }
     chmod("/data/data/zx.azenith/API", 0o777);
     chmodg("/data/data/zx.azenith/API/*", 0o644);

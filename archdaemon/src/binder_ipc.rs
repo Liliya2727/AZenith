@@ -473,7 +473,6 @@ fn handle_rpc_set_profile(mode: i32) -> bool {
     }
     let line = format!("{mode}\n");
     let _ = crate::io::write2file(PROFILE_MODE, false, false, &line);
-    let _ = crate::io::write2file(crate::core::PROFILE_MODE_APP, false, false, &line);
     notify_profile_changed(mode);
     let mode_str = mode.to_string();
     crate::profiles_bin::run_detached(&[&mode_str]);
@@ -484,7 +483,6 @@ fn handle_rpc_set_auto_mode(mode: i32) -> bool {
     let normalized = if mode != 0 { 1 } else { 0 };
     let line = format!("{normalized}\n");
     let ok = crate::io::write2file(DAEMON_MODES, false, false, &line) == 0;
-    let _ = crate::io::write2file(crate::core::DAEMON_MODES_APP, false, false, &line);
     notify_auto_mode_changed(normalized);
     ok
 }

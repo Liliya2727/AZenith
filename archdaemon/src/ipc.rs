@@ -442,12 +442,6 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                     if let Ok(mode) = ai_state.parse::<i32>() {
                         crate::binder_ipc::notify_auto_mode_changed(mode);
                     }
-                    let _ = crate::io::write2file(
-                        super::core::DAEMON_MODES_APP,
-                        false,
-                        false,
-                        &format!("{ai_state}\n"),
-                    );
                     if let Some(b) = archconfig::parse_bool_flexible(&ai_state) {
                         if ctx.config.auto_mode != b {
                             ctx.config.auto_mode = b;
@@ -611,7 +605,7 @@ fn handle_config_json_event(ctx: &mut DaemonContext) {
     if old_cfg.auto_mode != new_cfg.auto_mode {
         let ai_state = if new_cfg.auto_mode { "1" } else { "0" };
         let _ = crate::io::write2file(DAEMON_MODES, false, false, &format!("{ai_state}\n"));
-        let _ = crate::io::write2file(super::core::DAEMON_MODES_APP, false, false, &format!("{ai_state}\n"));
+        crate::binder_ipc::notify_auto_mode_changed(if new_cfg.auto_mode { 1 } else { 0 });
         if ctx.is_initialize_complete && ctx.prev_ai_state_str() != ai_state {
             log_info!("inotify", "config.json auto_mode toggled action=reapply_balanced");
             ctx.power.manual_screen_off_dropped_perf = false;

@@ -19,7 +19,7 @@ use crate::fileops;
 use crate::config::refresh_rate::{apply_dynamic_refresh_rate, get_current_refresh_rate};
 use crate::core::{
     DaemonContext, GameConfig, ProfileMode,
-    SystemStateCache, GAME_INFO, DAEMON_STATE_FILE, PROFILE_MODE, PROFILE_MODE_APP,
+    SystemStateCache, GAME_INFO, DAEMON_STATE_FILE, PROFILE_MODE,
 };
 use crate::{IS_DEFAULT, IS_FALSE, IS_TRUE};
 use crate::config::state::save_daemon_state;
@@ -74,7 +74,6 @@ pub fn run_profiler(profile: i32, _ctx: &DaemonContext) {
     crate::module::is_kanged();
 
     let _ = write2file(PROFILE_MODE, false, false, &format!("{profile}\n"));
-    let _ = write2file(PROFILE_MODE_APP, false, false, &format!("{profile}\n"));
     crate::binder_ipc::notify_profile_changed(profile);
 
     let profile_str = profile.to_string();

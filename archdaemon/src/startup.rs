@@ -262,9 +262,6 @@ pub fn verify_system_integrity() {
         std::process::exit(1);
     }
 
-    let _ = std::fs::File::create(crate::core::PROFILE_MODE_APP);
-    let _ = std::fs::File::create(crate::core::GAME_INFO_APP);
-
     if is_file_empty("/system/bin/dumpsys") == 1 {
         eprintln!("\u{1b}[31mFATAL ERROR:\u{1b}[0m /system/bin/dumpsys was tampered by kill logger module.");
         log_fatal!("startup", "dumpsys tampered path=/system/bin/dumpsys");

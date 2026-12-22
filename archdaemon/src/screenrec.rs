@@ -32,7 +32,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SCREENREC_CMD_PATH: &str = "/data/adb/.config/AZenith/API/screenrec_cmd";
 pub const SCREENREC_STATE_PATH: &str = "/data/adb/.config/AZenith/API/screenrec_state";
-pub const SCREENREC_STATE_APP_PATH: &str = "/data/data/zx.azenith/API/screenrec_state";
 const SCREENREC_LOG_PATH: &str = "/data/adb/.config/AZenith/API/screenrec.log";
 
 const RUNTIME_DIR: &str = "/data/local/tmp/azenith_screenrec";
@@ -102,10 +101,6 @@ fn write_state(content: &str) {
     let payload = format!("{content}\n");
     write_atomic_str(SCREENREC_STATE_PATH, &payload);
     chmod_path(SCREENREC_STATE_PATH, 0o644);
-    if Path::new("/data/data/zx.azenith/API").exists() {
-        write_atomic_str(SCREENREC_STATE_APP_PATH, &payload);
-        chmod_path(SCREENREC_STATE_APP_PATH, 0o644);
-    }
 }
 
 fn ensure_file_bytes(path: &str, expected: &[u8], mode: u32) -> std::io::Result<()> {
