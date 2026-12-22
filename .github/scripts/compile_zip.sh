@@ -22,6 +22,7 @@ need_integrity=(
 	"mainfiles/action.sh"
 	"mainfiles/cleanup.sh"
 	"mainfiles/uninstall.sh"
+	"mainfiles/sepolicy.rule"
 	"mainfiles/module.prop"
     "mainfiles/module.banner.jpg"
     "mainfiles/AZenith.apk"
