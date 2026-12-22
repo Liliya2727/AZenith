@@ -262,8 +262,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val DAEMON_SCREENREC_CMD_PATH = "/data/adb/.config/AZenith/API/screenrec_cmd"
         private const val DAEMON_SCREENREC_STATE_PATH = "/data/adb/.config/AZenith/API/screenrec_state"
         private const val APP_SCREENREC_STATE_PATH = "/data/data/zx.azenith/API/screenrec_state"
-        private const val DAEMON_FPS_PATH = "/data/adb/.config/AZenith/API/current_fps"
-        private const val APP_FPS_PATH = "/data/data/zx.azenith/API/current_fps"
         private const val FRAMERATEDATA_DIR = "/data/adb/.config/AZenith/frameratedata"
         private const val LITE_PROP = "sys.azenith.litemode"
         private const val PREF_QUICK_APPS = "gamespace_sidepanel_quick_apps"
