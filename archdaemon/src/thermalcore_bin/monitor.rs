@@ -14,13 +14,14 @@
 
 use std::io::{ self };
 use std::os::unix::io::{ AsRawFd, BorrowedFd };
-use std::path::Path;
+use std::path::{ Path, PathBuf };
 use std::sync::{ atomic::{ AtomicBool, Ordering }, Arc };
 use std::time::Duration;
 use nix::poll::{ poll, PollFd, PollFlags, PollTimeout };
 use inotify::{ Inotify, WatchMask };
 
 use crate::thermalcore_bin::android_ffi::Logger;
+use crate::thermalcore_bin::bandit::ContextualBandit;
 use crate::thermalcore_bin::cooling::CoolingDevice;
 use crate::thermalcore_bin::dvfsrc::DvfsrcActuator;
 use crate::thermalcore_bin::decision_log::{ DecisionLogger, DecisionRecord };
@@ -66,6 +67,7 @@ pub struct ThermalMonitor {
     last_loop_time_ms: u64,
     last_log_time_ms: u64,
     battery_temp_path: String,
+    data_path: PathBuf,
     events_since_last_save: usize,
     last_save_time_ms: u64,
     decision_logger: Option<DecisionLogger>,
@@ -154,6 +156,13 @@ impl ThermalMonitor {
             learning_data.predictor = predictive_model.snapshot();
         }
 
+        let (bandit, bandit_loaded) = ContextualBandit::load(&data_path);
+        if bandit_loaded {
+            logger.info(
+                &format!("Bandit policy loaded: updates={}", bandit.total_updates())
+            );
+        }
+
         let decision_logger = match DecisionLogger::new(&data_path) {
             Ok(l) => Some(l),
             Err(e) => {
@@ -173,6 +182,7 @@ impl ThermalMonitor {
         let ki = learning_data.ki.clamp(PID_KI_MIN, PID_KI_MAX);
         let kd = learning_data.kd.clamp(PID_KD_MIN, PID_KD_MAX);
         policy_manager.update_params(kp, ki, kd);
+        policy_manager.bandit = bandit;
 
         let now_ms = get_monotonic_time_ms();
 
@@ -187,6 +197,7 @@ impl ThermalMonitor {
             last_loop_time_ms: now_ms,
             last_log_time_ms: 0,
             battery_temp_path: thermal_path,
+            data_path,
             events_since_last_save: 0,
             last_save_time_ms: now_ms,
             decision_logger,
@@ -280,6 +291,12 @@ impl ThermalMonitor {
         }
     }
 
+    fn save_bandit(&self) {
+        if let Err(e) = self.policy_manager.bandit.save(&self.data_path) {
+            self.logger.error(&format!("Failed to save bandit data: {}", e));
+        }
+    }
+
     fn handle_temperature_change(&mut self) {
         if let Ok(raw_temp) = self.read_temperature() {
             let now_ms = get_monotonic_time_ms();
@@ -334,13 +351,37 @@ impl ThermalMonitor {
                 base_target_temp,
                 effectiveness_score
             );
-            self.policy_manager.apply_gain_scale(adaptive.gain_scale);
-            let adaptive_target_offset_deg10 = match self.learning_data.current_mode {
+            let adaptive_target_offset = match self.learning_data.current_mode {
                 OperationalMode::Idle | OperationalMode::Critical => 0,
                 _ => adaptive.target_offset_deg10,
             };
+            let adaptive_target = (base_target_temp + adaptive_target_offset)
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+
+            // Residual contextual bandit: it only nudges the bounded
+            // adaptive/PID knobs. Warmup is neutral and critical temperatures
+            // trigger the safety shield (conservative arm, no exploration).
+            let bandit_decision = self.policy_manager.bandit.decide(
+                control_temp,
+                adaptive_target,
+                adaptive.pressure,
+                effectiveness_score,
+                is_screen_on,
+                self.external_context.power_features.is_charging,
+                cpu_features.load_variance
+            );
+            let bandit_arm = bandit_decision.arm.min(BANDIT_ARM_COUNT - 1);
+            let adaptive_target_offset_deg10 = match self.learning_data.current_mode {
+                OperationalMode::Idle | OperationalMode::Critical => 0,
+                _ => adaptive_target_offset + BANDIT_ARM_TARGET_DELTA[bandit_arm],
+            };
             let target_temp = (base_target_temp + adaptive_target_offset_deg10)
                 .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+            let gain_scale = (adaptive.gain_scale + BANDIT_ARM_GAIN_DELTA[bandit_arm])
+                .clamp(ADAPTIVE_GAIN_MIN, ADAPTIVE_GAIN_MAX);
+            self.policy_manager.apply_gain_scale(gain_scale);
+            let (bandit_arm_pulls, bandit_arm_mean_reward) = self.policy_manager.bandit
+                .arm_pulls_and_mean(bandit_decision.context, bandit_arm);
 
             let throttle_intensity = self.policy_manager.pid.compute(
                 control_temp,
@@ -373,7 +414,8 @@ impl ThermalMonitor {
             // Keep the in-memory profile snapshot current so every save path
             // (periodic, clean exit, fatal exit) persists the latest model.
             self.learning_data.predictor = self.predictive_model.snapshot();
-            let predict_bias_weight = adaptive.bias_weight;
+            let predict_bias_weight = (adaptive.bias_weight + BANDIT_ARM_BIAS_DELTA[bandit_arm])
+                .clamp(ADAPTIVE_BIAS_MIN, ADAPTIVE_BIAS_MAX);
             let blended_raw = throttle_intensity + predict_bias_weight * predict_bias;
             let blended_intensity = if blended_raw.is_finite() {
                 blended_raw.clamp(0.0, 1.0)
@@ -382,6 +424,11 @@ impl ThermalMonitor {
             };
 
             self.apply_intensity(blended_intensity, control_temp, cpu_features.cpu_load);
+            let _ = self.policy_manager.bandit.observe(
+                control_temp,
+                blended_intensity,
+                action_intensity
+            );
 
             self.learning_data.record_event(
                 temp,
@@ -401,7 +448,7 @@ impl ThermalMonitor {
                     base_target_temp_deg10: base_target_temp,
                     adaptive_target_offset_deg10,
                     target_temp_deg10: target_temp,
-                    adaptive_gain_scale: adaptive.gain_scale,
+                    adaptive_gain_scale: gain_scale,
                     adaptive_level: adaptive.level,
                     effectiveness_score: adaptive.effectiveness_score,
                     mode: format!("{:?}", self.learning_data.current_mode),
@@ -417,6 +464,12 @@ impl ThermalMonitor {
                     predictor_confidence,
                     predictor_samples,
                     predictor_forecast_deg10,
+                    bandit_arm: bandit_arm as u8,
+                    bandit_context: bandit_decision.context as u16,
+                    bandit_active: bandit_decision.active,
+                    bandit_shielded: bandit_decision.shielded,
+                    bandit_arm_pulls,
+                    bandit_arm_mean_reward,
                     blended_intensity,
                     actuator_mode: match self.actuator_mode {
                         ActuatorMode::Dvfsrc => "dvfsrc".to_string(),
@@ -440,6 +493,7 @@ impl ThermalMonitor {
                 if let Err(e) = self.learning_data.save() {
                     self.logger.error(&format!("Failed to save AI data: {}", e));
                 }
+                self.save_bandit();
                 self.events_since_last_save = 0;
                 self.last_save_time_ms = now_ms;
             }
@@ -447,7 +501,7 @@ impl ThermalMonitor {
             if now_ms.saturating_sub(self.last_log_time_ms) >= LOG_RATE_LIMIT_NORMAL_SECS * 1000 {
                 self.logger.debug(
                     &format!(
-                        "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C (base:{} off:{:+}) | {:?} L{} G{:.2} | Var:{:.3} | PID:{:.2} Bias:{:.2}×{:.2} Conf:{:.2} Out:{:.2}",
+                        "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C (base:{} off:{:+}) | {:?} L{} G{:.2} B:{} | Var:{:.3} | PID:{:.2} Bias:{:.2}×{:.2} Conf:{:.2} Out:{:.2}",
                         temp / 10,
                         soc_temp_deg10 / 10,
                         control_temp / 10,
@@ -456,7 +510,8 @@ impl ThermalMonitor {
                         adaptive_target_offset_deg10,
                         self.learning_data.current_mode,
                         adaptive.level,
-                        adaptive.gain_scale,
+                        gain_scale,
+                        bandit_decision.arm_name(),
                         cpu_features.load_variance,
                         throttle_intensity,
                         predict_bias,
@@ -500,6 +555,7 @@ impl ThermalMonitor {
 
         loop {
             if term_flag.load(Ordering::Relaxed) {
+                self.save_bandit();
                 return Ok(());
             }
 

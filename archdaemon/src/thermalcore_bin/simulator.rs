@@ -18,6 +18,7 @@ use std::io;
 use serde::{ Deserialize, Serialize };
 
 use super::android_ffi::Logger;
+use super::bandit::ContextualBandit;
 use super::constants::*;
 use super::effectiveness::EffectivenessTracker;
 use super::learning::{ OperationalMode, ThermalAI };
@@ -63,6 +64,11 @@ struct SimulationMetrics {
     adaptive_level_changes: usize,
     adaptive_target_changes: usize,
     bias_weight_sum: f32,
+    bandit_arm_counts: [usize; BANDIT_ARM_COUNT],
+    bandit_updates: usize,
+    bandit_reward_sum: f32,
+    bandit_active_ticks: usize,
+    bandit_shielded_ticks: usize,
 }
 
 /// Accumulate one-step prediction error (deg10) against a persistence
@@ -145,6 +151,7 @@ impl ThermalSimulator {
         );
         let mut predictive_model = PredictiveModel::new();
         let mut effectiveness_tracker = EffectivenessTracker::new();
+        let mut bandit = ContextualBandit::new();
         let mut metrics = SimulationMetrics::default();
 
         let mut last_timestamp_ms: Option<u64> = None;
@@ -203,13 +210,41 @@ impl ThermalSimulator {
                 base_target,
                 effectiveness_score
             );
-            policy_manager.apply_gain_scale(adaptive.gain_scale);
-            let target_offset = match self.learning_data.current_mode {
+            let adaptive_offset = match self.learning_data.current_mode {
                 OperationalMode::Idle | OperationalMode::Critical => 0,
                 _ => adaptive.target_offset_deg10,
             };
+            let adaptive_target = (base_target + adaptive_offset)
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+            let bandit_decision = bandit.decide(
+                smoothed_temp,
+                adaptive_target,
+                adaptive.pressure,
+                effectiveness_score,
+                screen_on,
+                is_charging,
+                variance
+            );
+            let bandit_arm = bandit_decision.arm.min(BANDIT_ARM_COUNT - 1);
+            metrics.bandit_arm_counts[bandit_arm] += 1;
+            if bandit_decision.active {
+                metrics.bandit_active_ticks += 1;
+            }
+            if bandit_decision.shielded {
+                metrics.bandit_shielded_ticks += 1;
+            }
+
+            let target_offset = match self.learning_data.current_mode {
+                OperationalMode::Idle | OperationalMode::Critical => 0,
+                _ => adaptive_offset + BANDIT_ARM_TARGET_DELTA[bandit_arm],
+            };
             let target = (base_target + target_offset)
                 .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+            let gain_scale = (adaptive.gain_scale + BANDIT_ARM_GAIN_DELTA[bandit_arm])
+                .clamp(ADAPTIVE_GAIN_MIN, ADAPTIVE_GAIN_MAX);
+            policy_manager.apply_gain_scale(gain_scale);
+            let bias_weight = (adaptive.bias_weight + BANDIT_ARM_BIAS_DELTA[bandit_arm])
+                .clamp(ADAPTIVE_BIAS_MIN, ADAPTIVE_BIAS_MAX);
 
             if let Some(prev) = last_adaptive_level {
                 if prev != adaptive.level {
@@ -223,7 +258,7 @@ impl ThermalSimulator {
                 }
             }
             last_target = Some(target);
-            metrics.bias_weight_sum += adaptive.bias_weight;
+            metrics.bias_weight_sum += bias_weight;
 
             let pid_output = policy_manager.pid.compute(smoothed_temp, target, dt_secs);
             predictive_model.observe(
@@ -243,12 +278,20 @@ impl ThermalSimulator {
                 smoothed_temp
             );
             let predict_bias = predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
-            let raw_blend = pid_output + adaptive.bias_weight * predict_bias;
+            let raw_blend = pid_output + bias_weight * predict_bias;
             let blended_intensity = if raw_blend.is_finite() {
                 raw_blend.clamp(0.0, 1.0)
             } else {
                 0.0
             };
+            if let Some(reward) = bandit.observe(
+                smoothed_temp,
+                blended_intensity,
+                last_intensity
+            ) {
+                metrics.bandit_updates += 1;
+                metrics.bandit_reward_sum += reward;
+            }
 
             if blended_intensity > 0.1 && last_intensity <= 0.1 {
                 effectiveness_tracker.start_mitigation(
@@ -328,9 +371,14 @@ impl ThermalSimulator {
         } else {
             0.0
         };
+        let bandit_mean_reward = if metrics.bandit_updates > 0 {
+            metrics.bandit_reward_sum / metrics.bandit_updates as f32
+        } else {
+            0.0
+        };
         self.logger.info(
             &format!(
-                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={} adaptive_level_changes={} adaptive_target_changes={} mean_bias_weight={:.3}",
+                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={} adaptive_level_changes={} adaptive_target_changes={} mean_bias_weight={:.3} bandit_updates={} bandit_mean_reward={:.3} bandit_arms=[{}, {}, {}] bandit_active_ticks={} bandit_shielded_ticks={}",
                 metrics.samples,
                 metrics.max_filtered_temp_deg10,
                 metrics.over_sustained_s,
@@ -344,7 +392,14 @@ impl ThermalSimulator {
                 metrics.prediction_samples,
                 metrics.adaptive_level_changes,
                 metrics.adaptive_target_changes,
-                mean_bias_weight
+                mean_bias_weight,
+                metrics.bandit_updates,
+                bandit_mean_reward,
+                metrics.bandit_arm_counts[0],
+                metrics.bandit_arm_counts[1],
+                metrics.bandit_arm_counts[2],
+                metrics.bandit_active_ticks,
+                metrics.bandit_shielded_ticks
             )
         );
     }

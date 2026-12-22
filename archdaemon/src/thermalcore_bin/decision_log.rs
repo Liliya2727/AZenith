@@ -48,6 +48,12 @@ pub struct DecisionRecord {
     pub predictor_confidence: f32,
     pub predictor_samples: u32,
     pub predictor_forecast_deg10: Option<i32>,
+    pub bandit_arm: u8,
+    pub bandit_context: u16,
+    pub bandit_active: bool,
+    pub bandit_shielded: bool,
+    pub bandit_arm_pulls: u32,
+    pub bandit_arm_mean_reward: f32,
     pub blended_intensity: f32,
     pub actuator_mode: String,
 }
@@ -148,6 +154,12 @@ mod tests {
             predictor_confidence: 0.42,
             predictor_samples: 12,
             predictor_forecast_deg10: Some(412),
+            bandit_arm: 1,
+            bandit_context: 27,
+            bandit_active: true,
+            bandit_shielded: false,
+            bandit_arm_pulls: 8,
+            bandit_arm_mean_reward: 0.73,
             blended_intensity: 0.3,
             actuator_mode: "Dvfsrc".to_string(),
         }
@@ -188,6 +200,9 @@ mod tests {
         assert_eq!(value["adaptive_level"], 2);
         assert_eq!(value["predictor_samples"], 12);
         assert_eq!(value["predictor_forecast_deg10"], 412);
+        assert_eq!(value["bandit_arm"], 1);
+        assert_eq!(value["bandit_context"], 27);
+        assert_eq!(value["bandit_active"], true);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

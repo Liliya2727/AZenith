@@ -107,6 +107,20 @@ pub const EFFECTIVENESS_EMA_ALPHA: f32 = 0.2;
 pub const EFFECTIVENESS_GAIN_SCALE: f32 = 4.0;
 pub const EFFECTIVENESS_PERF_PENALTY: f32 = 0.5;
 
+// Bounded residual contextual bandit (discrete arm selection only).
+pub const BANDIT_DATA_FILENAME: &str = "bandit.dat";
+pub const BANDIT_SCHEMA_VERSION: u16 = 1;
+pub const BANDIT_ARM_COUNT: usize = 3;
+pub const BANDIT_REWARD_WINDOW_TICKS: u32 = 10;
+pub const BANDIT_MIN_OUTCOMES: u64 = 5;
+pub const BANDIT_UCB_EXPLORATION: f32 = 0.35;
+pub const BANDIT_PERF_WEIGHT: f32 = 0.3;
+pub const BANDIT_OSC_THRESHOLD: f32 = 0.2;
+pub const BANDIT_OSC_PENALTY: f32 = 0.2;
+pub const BANDIT_ARM_TARGET_DELTA: [i32; BANDIT_ARM_COUNT] = [-5, 0, 5];
+pub const BANDIT_ARM_GAIN_DELTA: [f32; BANDIT_ARM_COUNT] = [-0.03, 0.0, 0.03];
+pub const BANDIT_ARM_BIAS_DELTA: [f32; BANDIT_ARM_COUNT] = [-0.03, 0.0, 0.03];
+
 pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
 
 // Controller decision log (JSONL, bounded rotation: active + one backup).

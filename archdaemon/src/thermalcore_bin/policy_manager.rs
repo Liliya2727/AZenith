@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::bandit::ContextualBandit;
 use super::constants::*;
 
 // ============================================================================
@@ -235,6 +236,7 @@ impl AdaptivePolicy {
 pub struct PolicyManager {
     pub pid: PidController,
     pub adaptive: AdaptivePolicy,
+    pub bandit: ContextualBandit,
     base_kp: f32,
     base_ki: f32,
     base_kd: f32,
@@ -245,6 +247,7 @@ impl PolicyManager {
         PolicyManager {
             pid: PidController::new(PID_KP, PID_KI, PID_KD),
             adaptive: AdaptivePolicy::new(),
+            bandit: ContextualBandit::new(),
             base_kp: PID_KP,
             base_ki: PID_KI,
             base_kd: PID_KD,

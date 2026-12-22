@@ -13,6 +13,7 @@
 // limitations under the License.
 
 pub mod android_ffi;
+pub mod bandit;
 pub mod constants;
 pub mod context;
 pub mod cooling;
