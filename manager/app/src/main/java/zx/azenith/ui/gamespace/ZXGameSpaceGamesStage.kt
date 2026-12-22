@@ -785,7 +785,8 @@ internal fun WelcomeHubStage(
     onLaunchGame: (ApplistViewmodel.AppInfo) -> Unit,
     onOpenLibrary: () -> Unit = {},
     onOpenHomeWallpaper: () -> Unit = {},
-    onOpenPendingRebootDialog: () -> Unit = {}
+    onOpenPendingRebootDialog: () -> Unit = {},
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val uriHandler = LocalUriHandler.current
     val scheme = MaterialTheme.colorScheme
@@ -963,7 +964,7 @@ internal fun WelcomeHubStage(
             ) {
             val stageH = maxHeight
             val dynamicCompactH = (stageH * 0.22f).coerceIn(52.dp, 72.dp)
-            val restBottomSpacer = (14.dp + 4.dp * (scaleRatio - 0.8f)).coerceIn(12.dp, 20.dp)
+            val restBottomSpacer = (14.dp + 4.dp * (scaleRatio - 0.8f)).coerceIn(12.dp, 20.dp) + bottomInset
             val dynamicGap = (stageH * 0.04f).coerceIn(4.dp, 12.dp)
             val dynamicRestTopRoom = (stageH - dynamicCompactH - dynamicGap - restBottomSpacer)
                 .coerceAtLeast(32.dp)
@@ -1996,7 +1997,8 @@ internal fun GameHeroStage(
     movingForward: Boolean = true,
     onLaunch: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onOpenWallpaperSettings: () -> Unit = {}
+    onOpenWallpaperSettings: () -> Unit = {},
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -2070,7 +2072,7 @@ internal fun GameHeroStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(bottom = 12.dp, end = 12.dp),
+                .padding(bottom = 12.dp + bottomInset, end = 12.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             AnimatedContent(

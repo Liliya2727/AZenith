@@ -853,8 +853,15 @@ fun ZXGameSpaceHub(
         val endSafePad = maxOf(32.dp, cutoutInsets.calculateEndPadding(layoutDirection))
         val topSafePad = maxOf(14.dp, cutoutInsets.calculateTopPadding())
 
-        val screenHeightPx = with(LocalDensity.current) {
+        val screenDensity = LocalDensity.current
+        val screenHeightPx = with(screenDensity) {
             LocalConfiguration.current.screenHeightDp.dp.toPx()
+        }
+        var hintBarHeightPx by remember { mutableIntStateOf(0) }
+        val hintBarBottomInset = if (GameSpaceHintState.isVisible && hintBarHeightPx > 0) {
+            with(screenDensity) { hintBarHeightPx.toDp() }
+        } else {
+            0.dp
         }
 
         Column(
@@ -1176,7 +1183,8 @@ fun ZXGameSpaceHub(
                                                     selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
                                                 },
                                                 onOpenHomeWallpaper = { wallpaperPkg = "home" },
-                                                onOpenPendingRebootDialog = { pendingRebootDialogOpen = true }
+                                                onOpenPendingRebootDialog = { pendingRebootDialogOpen = true },
+                                                bottomInset = hintBarBottomInset
                                             )
 
                                             RibbonStageType.Game -> {
@@ -1187,7 +1195,8 @@ fun ZXGameSpaceHub(
                                                         movingForward = isNavigatingForward,
                                                         onLaunch = { requestAppLaunch(currentGame) },
                                                         onOpenAppSettings = { tuningPkg = currentGame.packageName },
-                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName }
+                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName },
+                                                        bottomInset = hintBarBottomInset
                                                     )
                                                 }
                                             }
@@ -1224,7 +1233,9 @@ fun ZXGameSpaceHub(
                                 deviceName = deviceName,
                                 chipsetName = chipsetName,
                                 onApplyProfile = onApplyProfile,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = hintBarBottomInset)
                             )
                         }
                     }
@@ -1493,7 +1504,8 @@ fun ZXGameSpaceHub(
             modifier = Modifier.align(Alignment.BottomCenter),
             startPadding = startSafePad,
             endPadding = endSafePad,
-            inPopup = isPopupConfinementActive
+            inPopup = isPopupConfinementActive,
+            onHeightMeasured = { hintBarHeightPx = it }
         )
         } // end Hub UI + popups layer
 

@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -140,6 +141,7 @@ internal fun GameSpaceHintBar(
     startPadding: Dp = 32.dp,
     endPadding: Dp = 32.dp,
     inPopup: Boolean = false,
+    onHeightMeasured: ((Int) -> Unit)? = null,
 ) {
     val screen = GameSpaceHintState.screen
     val focusKind = GameSpaceHintState.focusKind
@@ -203,7 +205,17 @@ internal fun GameSpaceHintBar(
         Surface(
             color = scheme.surfaceContainerLowest.copy(alpha = 0.94f),
             contentColor = contentTint,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (onHeightMeasured != null) {
+                        Modifier.onSizeChanged { size ->
+                            if (size.height > 0) onHeightMeasured(size.height)
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
@@ -224,12 +236,12 @@ internal fun GameSpaceHintBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 38.dp)
+                            .heightIn(min = 32.dp)
                             .padding(
                                 start = startPadding,
                                 end = endPadding,
-                                top = 6.dp,
-                                bottom = 6.dp + navBottomPad,
+                                top = 5.dp,
+                                bottom = 5.dp + navBottomPad,
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End),
