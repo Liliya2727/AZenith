@@ -49,7 +49,8 @@ Persistent configuration lives in `/data/adb/.config/AZenith/config.json`
 (managed via the shared `archconfig` crate and mirrored to
 `/data/data/zx.azenith/API/config.json`). Live runtime state uses
 non-persistent `sys.azenith.*` properties (`state`, `service`,
-`litemode`), plus `persist.sys.rynx.*` for `thermalcore`.
+`litemode`). Thermalcore configuration is hardcoded in
+`src/thermalcore_bin/constants.rs` (no `persist.sys.rynx.*` props).
 
 | Capability | Detail |
 |---|---|
@@ -220,9 +221,7 @@ When launched with `-r` / `--run`:
    `sysdaemon` exits).
 6. `read_system_status` + `reload_gamelist_cache` (primes game cache and
    mirrors `azenithApplist.json` to app API).
-7. Sets `persist.sys.rynx.learning_enabled=true`,
-   `persist.sys.rynx.thermalcore-bigdata.path=/data/adb/.config/AZenith/debug`,
-   and `sys.azenith.state=running`.
+7. Sets `sys.azenith.state=running`.
 8. `validateprop()` (`migrate_props_to_json_once()`) and
    `load_initial_config_files()`.
 9. `setup_inotify_watchers()`, `binder_ipc::start()` (publishes
@@ -377,9 +376,12 @@ daemon).
 | `sys.azenith.state` | `running` / `stopped` |
 | `sys.azenith.service` | Daemon PID or empty |
 | `sys.azenith.litemode` | `0` / `1` (read by `profiles_bin`) |
-| `persist.sys.rynx.learning_enabled` | Set to `true` for `thermalcore` |
-| `persist.sys.rynx.thermalcore-bigdata.path` | Set to `/data/adb/.config/AZenith/debug` |
 | `debug.hwui.renderer`, `ro.build.version.sdk` | Read-only system queries |
+
+Thermalcore configuration (data path, sensor path, actuator auto-detect,
+debug logging) is hardcoded in `src/thermalcore_bin/constants.rs`.
+Legacy `persist.sys.rynx.*` properties are no longer read; the
+cleanup/uninstall scripts remove them when present.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
