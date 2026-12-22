@@ -33,14 +33,19 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +58,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import zx.azenith.R
 import zx.azenith.ui.component.gamepadNotFocusable
 
@@ -122,13 +130,15 @@ internal fun resolveGameSpaceHints(
 }
 
 /**
- * Compact console-style button legend anchored at the bottom of `ZXGameSpaceHub`,
- * free from top-bar contention with the `AZenith [GAME SPACE]` wordmark, search bar,
- * and Now Playing chip. Purely decorative: never takes focus and never consumes touches.
+ * SteamOS / Steam Deck style full-width bottom legend bar anchored flush at
+ * the bottom edge of `ZXGameSpaceHub`. Purely decorative: never takes focus
+ * and never consumes touches.
  */
 @Composable
 internal fun GameSpaceHintBar(
     modifier: Modifier = Modifier,
+    startPadding: Dp = 32.dp,
+    endPadding: Dp = 32.dp,
 ) {
     val screen = GameSpaceHintState.screen
     val focusKind = GameSpaceHintState.focusKind
@@ -151,7 +161,7 @@ internal fun GameSpaceHintBar(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
-                initialOffsetY = { it / 2 },
+                initialOffsetY = { it },
             ) +
             expandVertically(
                 animationSpec = spring(
@@ -166,7 +176,7 @@ internal fun GameSpaceHintBar(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMedium,
                 ),
-                targetOffsetY = { it / 2 },
+                targetOffsetY = { it },
             ) +
             shrinkVertically(
                 animationSpec = spring(
@@ -180,26 +190,20 @@ internal fun GameSpaceHintBar(
             .gamepadNotFocusable(),
     ) {
         val scheme = MaterialTheme.colorScheme
-        val contentTint = scheme.onSurfaceVariant.copy(alpha = 0.88f)
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 2.dp),
+        val contentTint = scheme.onSurface
+        val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Surface(
+            color = scheme.surfaceContainerLowest.copy(alpha = 0.94f),
+            contentColor = contentTint,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = scheme.surfaceContainerHigh.copy(alpha = 0.82f),
-                contentColor = contentTint,
-                modifier = Modifier
-                    .height(34.dp)
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        )
-                    ),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(scheme.outlineVariant.copy(alpha = 0.25f)),
+                )
                 AnimatedContent(
                     targetState = hints,
                     transitionSpec = {
@@ -207,27 +211,39 @@ internal fun GameSpaceHintBar(
                             .togetherWith(fadeOut(animationSpec = motion.defaultEffectsSpec()))
                     },
                     label = "GameSpaceHintItems",
+                    modifier = Modifier.fillMaxWidth(),
                 ) { currentHints ->
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp)
+                            .padding(
+                                start = startPadding,
+                                end = endPadding,
+                                top = 8.dp,
+                                bottom = 8.dp + navBottomPad,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End),
                     ) {
                         currentHints.forEach { item ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
                                 Icon(
                                     painter = painterResource(item.glyphRes),
                                     contentDescription = null,
                                     tint = contentTint,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = stringResource(item.labelRes),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = contentTint,
+                                    text = stringResource(item.labelRes).uppercase(),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.6.sp,
+                                    ),
+                                    color = contentTint.copy(alpha = 0.92f),
                                     maxLines = 1,
                                 )
                             }

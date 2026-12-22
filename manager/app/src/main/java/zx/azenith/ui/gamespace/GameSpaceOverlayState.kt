@@ -133,6 +133,14 @@ internal object GameSpaceOverlayState {
     val isAnyOpen: Boolean
         get() = stack.isNotEmpty()
 
+    /** True when a real popup/dialog overlay is open (ignoring inline Settings subtabs). */
+    val isNonSubtabOverlayOpen: Boolean
+        get() = stack.any { entry ->
+            !entry.name.startsWith("Tweaks:") &&
+                !entry.name.startsWith("Audio:") &&
+                !entry.name.startsWith("Sidepanel:")
+        }
+
     /** Last focused requester on the base GameSpace screen before any popup opened. */
     var lastBaseRequester: FocusRequester? = null
         private set

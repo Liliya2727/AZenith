@@ -348,7 +348,7 @@ fun ZXGameSpaceHub(
         else -> GameSpaceScreenId.WrapToFirst
     }
     val hintOverlayOpen = introActive ||
-        GameSpaceOverlayState.isAnyOpen ||
+        GameSpaceOverlayState.isNonSubtabOverlayOpen ||
         ZXDropDownNav.isActive ||
         exitPrompt ||
         sidePanelPromptOpen ||
@@ -866,21 +866,18 @@ fun ZXGameSpaceHub(
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(overlayHazeState, zIndex = 1f)
-                .padding(
-                    start = startSafePad,
-                    end = endSafePad,
-                    top = topSafePad,
-                    bottom = 0.dp
-                )
+                .padding(top = topSafePad)
         ) {
             Box(
-                modifier = Modifier.graphicsLayer {
-                    val p = introReveal?.chromeProgress?.value ?: 1f
-                    alpha = p
-                    val s = 0.9f + 0.1f * p
-                    scaleX = s
-                    scaleY = s
-                }
+                modifier = Modifier
+                    .padding(start = startSafePad, end = endSafePad)
+                    .graphicsLayer {
+                        val p = introReveal?.chromeProgress?.value ?: 1f
+                        alpha = p
+                        val s = 0.9f + 0.1f * p
+                        scaleX = s
+                        scaleY = s
+                    }
             ) {
                 ZXGameSpaceTopBar(
                 selectedCategory = category,
@@ -959,7 +956,12 @@ fun ZXGameSpaceHub(
 
             Spacer(Modifier.height(6.dp))
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = startSafePad, end = endSafePad)
+            ) {
                 AnimatedContent(
                     targetState = category,
                     transitionSpec = {
@@ -1269,7 +1271,10 @@ fun ZXGameSpaceHub(
                 }
             }
 
-            GameSpaceHintBar()
+            GameSpaceHintBar(
+                startPadding = startSafePad,
+                endPadding = endSafePad
+            )
 
             BackHandler(enabled = !introActive) {
                 handleBack()
