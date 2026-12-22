@@ -302,7 +302,7 @@ hardlinks), `-i <pat>` (ignore), `-I <pat>` (include), `-b <file>`
 | `--set-governor` / `--set-performance-governor <GOV>`, `--set-io-scheduler <SCHED>`, `--set-mali-governor <GOV>` | Apply CPU governor / I/O scheduler / Mali governor immediately |
 | `--set-thermalcore <0\|1>`, `--check-mali-path` | Start/stop thermalcore daemon, or print whether the Mali devfreq path exists |
 | `--fstrim`, `--enable-dnd`, `--disable-dnd`, `--set-refresh-rates <HZ>`, `--set-render <TYPE>`, `--prefs` | Trim filesystems, toggle DND, apply refresh rate / renderer / preference tweaks now |
-| `--thermal-simulate <FILE>`, `--thermal-collect` | Run thermal simulator on a trace or observe-only dataset collector |
+| `--thermal-simulate <FILE>`, `--thermal-replay <FILE>`, `--thermal-collect` | Run thermal simulator on a trace, replay a decision JSONL offline, or run the observe-only dataset collector |
 
 ### Root + running daemon required
 
@@ -446,6 +446,14 @@ cleanup/uninstall scripts remove them when present.
   `mean_bias_weight`, and bandit `bandit_updates`, `bandit_mean_reward`,
   `bandit_arms`, `bandit_active_ticks`, `bandit_shielded_ticks`). Legacy
   traces with only the three required fields remain valid.
+* **Offline decision replay** (`--thermal-replay FILE`): read-only evaluator
+  for `thermal-decisions.jsonl`. It accepts both pre-bandit and current
+  schemas, skips malformed/incomplete lines, reports duration, control/target
+  ranges, mode/adaptive-level distribution, time over sustained/critical
+  targets, oscillation count, and residual-bandit arm/window reward means. It
+  also evaluates the logged 45 s forecast against the nearest actual future
+  control temperature and compares it with the persistence baseline. It
+  never writes `bandit.dat` and never changes the live policy.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
