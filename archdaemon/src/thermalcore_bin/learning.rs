@@ -21,6 +21,7 @@ use postcard::{ from_bytes, to_allocvec };
 
 use super::android_ffi::Logger;
 use super::constants::*;
+use super::prediction::PredictorSnapshot;
 use super::utils::get_monotonic_time;
 
 // ============================================================================
@@ -54,9 +55,22 @@ pub struct ThermalAI {
 
     pub current_mode: OperationalMode,
     pub last_target: i32,
+    pub predictor: PredictorSnapshot,
 
     #[serde(skip)]
     data_path: PathBuf,
+}
+
+/// Previous `learning.dat` layout without the predictor snapshot. Used only
+/// to migrate existing profiles in place on first load.
+#[derive(Serialize, Deserialize)]
+struct ThermalAILegacy {
+    events: VecDeque<ThermalEvent>,
+    kp: f32,
+    ki: f32,
+    kd: f32,
+    current_mode: OperationalMode,
+    last_target: i32,
 }
 
 impl ThermalAI {
@@ -68,6 +82,7 @@ impl ThermalAI {
             kd: PID_KD,
             current_mode: OperationalMode::Idle,
             last_target: TARGET_TEMP_IDLE,
+            predictor: PredictorSnapshot::default(),
             data_path,
         }
     }
@@ -78,7 +93,18 @@ impl ThermalAI {
             let mut bytes = Vec::new();
             if file.read_to_end(&mut bytes).is_ok() {
                 if let Ok(mut data) = from_bytes::<ThermalAI>(&bytes) {
-                    data.data_path = base_path;
+                    data.data_path = base_path.clone();
+                    data.sanitize_gains();
+                    return (data, false);
+                }
+                if let Ok(legacy) = from_bytes::<ThermalAILegacy>(&bytes) {
+                    let mut data = Self::new(base_path.clone());
+                    data.events = legacy.events;
+                    data.kp = legacy.kp;
+                    data.ki = legacy.ki;
+                    data.kd = legacy.kd;
+                    data.current_mode = legacy.current_mode;
+                    data.last_target = legacy.last_target;
                     data.sanitize_gains();
                     return (data, false);
                 }
@@ -232,5 +258,74 @@ mod tests {
             ai.record_event(400 + (i as i32 % 5), 0.1, 400, 0.2);
         }
         assert_eq!(ai.events.len(), HISTORY_WINDOW);
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(
+            format!("azenith-learning-{}-{}-{}", label, std::process::id(), nanos)
+        )
+    }
+
+    #[test]
+    fn save_and_load_persists_predictor_snapshot() {
+        let dir = temp_dir("snapshot");
+        fs::create_dir_all(&dir).unwrap();
+        let mut ai = ThermalAI::new(dir.clone());
+        ai.last_target = TARGET_TEMP_BOOST;
+        ai.predictor = PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights: [0.3, 0.1, 0.2, 0.03, -0.4],
+            bias: 0.05,
+            samples_trained: 12,
+            mae_ema: 0.25,
+        };
+        ai.save().unwrap();
+
+        let (loaded, is_new) = ThermalAI::load(dir.clone());
+        assert!(!is_new);
+        assert_eq!(loaded.last_target, TARGET_TEMP_BOOST);
+        assert_eq!(loaded.predictor, ai.predictor);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_migrates_legacy_profile_without_predictor() {
+        let dir = temp_dir("legacy");
+        fs::create_dir_all(&dir).unwrap();
+        let legacy = ThermalAILegacy {
+            events: VecDeque::new(),
+            kp: PID_KP_MAX + 1.0,
+            ki: PID_KI,
+            kd: PID_KD,
+            current_mode: OperationalMode::Sustained,
+            last_target: TARGET_TEMP_SUSTAINED,
+        };
+        fs::write(
+            dir.join(LEARNING_DATA_FILENAME),
+            to_allocvec(&legacy).unwrap()
+        ).unwrap();
+
+        let (loaded, is_new) = ThermalAI::load(dir.clone());
+        assert!(!is_new);
+        assert_eq!(loaded.current_mode, OperationalMode::Sustained);
+        assert_eq!(loaded.last_target, TARGET_TEMP_SUSTAINED);
+        assert_eq!(loaded.kp, PID_KP_MAX);
+        assert_eq!(loaded.predictor, PredictorSnapshot::default());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_profile_falls_back_to_new_profile() {
+        let dir = temp_dir("corrupt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(LEARNING_DATA_FILENAME), b"not-postcard").unwrap();
+        let (loaded, is_new) = ThermalAI::load(dir.clone());
+        assert!(is_new);
+        assert_eq!(loaded.predictor, PredictorSnapshot::default());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -61,16 +61,30 @@ pub const SMOOTHING_ALPHA: f32 = 0.3;
 pub const LOG_RATE_LIMIT_NORMAL_SECS: u64 = 15;
 pub const PREDICT_HISTORY: usize = 60;
 pub const PREDICT_MIN_SAMPLES: usize = 5;
-pub const PREDICT_AVG_WINDOW: usize = 8;
-pub const PREDICT_LEARNING_RATE: f32 = 0.01;
-pub const PREDICT_DAMP: f32 = 0.01;
 pub const PREDICT_BIAS_WEIGHT: f32 = 0.5;
 pub const PREDICT_BIAS_HORIZON_SECS: u64 = 45;
 pub const PREDICT_STATS_LOG_INTERVAL: usize = 50;
-pub const PREDICT_WEIGHT_LIMIT: f32 = 20.0;
-pub const PREDICT_BIAS_LIMIT: f32 = 5.0;
 pub const PREDICT_DT_MIN_SECS: f32 = 0.2;
 pub const PREDICT_DT_MAX_SECS: f32 = 30.0;
+pub const PREDICT_SCHEMA_VERSION: u16 = 1;
+
+// Physics-inspired RC/RLS predictor:
+// rate = w_load*load + w_cool*(T_ref-T)/100 + w_charge*charging
+//        + w_current*|I|/10 + w_action*intensity + bias
+pub const PREDICT_FEATURE_COUNT: usize = 5;
+pub const PREDICT_AMBIENT_REF_DEG10: f32 = 300.0; // 30.0C reference ambient
+pub const PREDICT_RLS_FORGETTING: f32 = 0.995;
+pub const PREDICT_RLS_INIT_COVARIANCE: f32 = 1.0;
+pub const PREDICT_RLS_COV_MIN: f32 = 1e-5;
+pub const PREDICT_RLS_COV_MAX: f32 = 10.0;
+pub const PREDICT_RATE_LIMIT: f32 = 20.0; // deg10/s, also bounds training labels
+pub const PREDICT_CONFIDENCE_SAMPLES: f32 = 20.0;
+pub const PREDICT_MAE_REFERENCE: f32 = 0.5; // deg10/s
+pub const PREDICT_MIN_CONFIDENCE: f32 = 0.15;
+pub const PREDICT_FORECAST_MAX_STEPS: u64 = 120;
+pub const PREDICT_WEIGHT_MIN: [f32; PREDICT_FEATURE_COUNT] = [0.0, 0.0, 0.0, -2.0, -5.0];
+pub const PREDICT_WEIGHT_MAX: [f32; PREDICT_FEATURE_COUNT] = [5.0, 2.0, 2.0, 2.0, 0.0];
+pub const PREDICT_BIAS_LIMIT: f32 = 2.0;
 pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
 
 // Controller decision log (JSONL, bounded rotation: active + one backup).

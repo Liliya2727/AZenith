@@ -39,6 +39,9 @@ pub struct DecisionRecord {
     pub temp_gradient_deg10: f32,
     pub pid_output: f32,
     pub predict_bias: f32,
+    pub predictor_confidence: f32,
+    pub predictor_samples: u32,
+    pub predictor_forecast_deg10: Option<i32>,
     pub blended_intensity: f32,
     pub actuator_mode: String,
 }
@@ -130,6 +133,9 @@ mod tests {
             temp_gradient_deg10: 2.0,
             pid_output: 0.25,
             predict_bias: 0.1,
+            predictor_confidence: 0.42,
+            predictor_samples: 12,
+            predictor_forecast_deg10: Some(412),
             blended_intensity: 0.3,
             actuator_mode: "Dvfsrc".to_string(),
         }
@@ -165,6 +171,8 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(active.lines().next().unwrap()).unwrap();
         assert_eq!(value["control_temp_deg10"], 404);
         assert_eq!(value["mode"], "Sustained");
+        assert_eq!(value["predictor_samples"], 12);
+        assert_eq!(value["predictor_forecast_deg10"], 412);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

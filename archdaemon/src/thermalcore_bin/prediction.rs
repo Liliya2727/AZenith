@@ -13,38 +13,98 @@
 // limitations under the License.
 
 use std::collections::VecDeque;
+use serde::{ Deserialize, Serialize };
 use super::android_ffi::Logger;
 use super::constants::*;
+
+const PARAM_COUNT: usize = PREDICT_FEATURE_COUNT + 1;
+
+// Conservative initial weights: the model starts from a simple RC-like prior
+// (load/charging heat up, warmer temperature cools toward reference ambient,
+// throttling action cools) and RLS adapts from there within hard bounds.
+const INITIAL_WEIGHTS: [f32; PREDICT_FEATURE_COUNT] = [0.2, 0.05, 0.2, 0.02, -0.2];
 
 // ============================================================================
 // PREDICTIVE THERMAL MODEL
 // ============================================================================
 //
-// Learns a mapping from observed features to the *temperature change* (delta)
-// over one sample. Using delta instead of absolute temperature keeps the model
-// from memorizing an absolute offset and lets it model "where the temperature
-// is heading". Predictions are used to bias the controller forward so the
-// daemon reacts before the temperature actually climbs.
+// Lightweight physics-inspired RC/RLS model. It learns one-step temperature
+// rate (deg C * 10 per second) from normalized features:
+//
+//   load, (T_ref - T)/100, charging, |current|/10, action_intensity, bias
+//
+// The RC cooling term lets extrapolation decay toward ambient instead of
+// drifting linearly, while the action-intensity feature teaches the model how
+// much the controller's own mitigation reduces heating. Predictions are only
+// used after enough valid samples and with confidence scaling so noisy or
+// immature models cannot trigger phantom throttling.
 
 #[derive(Clone, Debug)]
 pub struct PredictiveSample {
-    pub last_temp: f32,      // temperature at previous sample (deg C * 10)
+    pub last_temp: f32,      // temperature at start of interval (deg C * 10)
     pub load: f32,           // cpu load 0..1
     pub load_variance: f32,  // recent load variance
     pub is_charging: f32,    // 0 or 1
     pub current_now: f32,    // battery current in A
     pub avg_gradient: f32,   // internal-batt gradient (deg C * 10)
+    pub intensity: f32,      // mitigation action during interval, 0..1
     pub dt: f32,             // seconds since last sample
     pub temp_delta: f32,     // measured change in temp over this sample
+}
+
+/// Persistent predictor state stored inside `learning.dat`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PredictorSnapshot {
+    pub schema_version: u16,
+    pub weights: [f32; PREDICT_FEATURE_COUNT],
+    pub bias: f32,
+    pub samples_trained: u32,
+    pub mae_ema: f32,
+}
+
+impl Default for PredictorSnapshot {
+    fn default() -> Self {
+        PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights: INITIAL_WEIGHTS,
+            bias: 0.0,
+            samples_trained: 0,
+            mae_ema: 0.0,
+        }
+    }
+}
+
+impl PredictorSnapshot {
+    fn sanitized(&self) -> Option<Self> {
+        if self.schema_version != PREDICT_SCHEMA_VERSION
+            || !self.bias.is_finite()
+            || !self.mae_ema.is_finite()
+            || self.weights.iter().any(|w| !w.is_finite())
+        {
+            return None;
+        }
+        let mut weights = INITIAL_WEIGHTS;
+        for i in 0..PREDICT_FEATURE_COUNT {
+            weights[i] = self.weights[i].clamp(PREDICT_WEIGHT_MIN[i], PREDICT_WEIGHT_MAX[i]);
+        }
+        Some(PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights,
+            bias: self.bias.clamp(-PREDICT_BIAS_LIMIT, PREDICT_BIAS_LIMIT),
+            samples_trained: self.samples_trained.min(10_000_000),
+            mae_ema: self.mae_ema.clamp(0.0, PREDICT_RATE_LIMIT * 2.0),
+        })
+    }
 }
 
 pub struct PredictiveModel {
     pub history: VecDeque<PredictiveSample>,
 
-    // weights over [temp, load, load_variance, charging, current, gradient]
-    weights: [f32; 6],
-    bias: f32,
-    learning_rate: f32,
+    // params = [weights..., bias]
+    params: [f32; PARAM_COUNT],
+    cov: [[f32; PARAM_COUNT]; PARAM_COUNT],
+    samples_trained: u32,
+    mae_ema: f32,
 
     last_temp: Option<f32>,
     last_time: Option<u64>,
@@ -58,28 +118,37 @@ impl Default for PredictiveModel {
 
 impl PredictiveModel {
     pub fn new() -> Self {
+        let blank = PredictorSnapshot::default();
+        let mut params = [0.0f32; PARAM_COUNT];
+        params[..PREDICT_FEATURE_COUNT].copy_from_slice(&blank.weights);
+        params[PREDICT_FEATURE_COUNT] = blank.bias;
+
+        let mut cov = [[0.0f32; PARAM_COUNT]; PARAM_COUNT];
+        for (i, row) in cov.iter_mut().enumerate() {
+            row[i] = PREDICT_RLS_INIT_COVARIANCE;
+        }
+
         PredictiveModel {
             history: VecDeque::with_capacity(PREDICT_HISTORY),
-            // Initial weights: temperature itself dominates short-term change
-            // (feedback - warmer tends to relax), load drives it up, etc.
-            weights: [
-                0.001,   // temp (deg C*10 -> 1C)
-                6.0,     // cpu load
-                0.1,     // load variance
-                0.8,     // is_charging
-                0.1,     // battery current
-                0.01,    // avg gradient
-            ],
-            bias: 0.0,
-            learning_rate: PREDICT_LEARNING_RATE,
+            params,
+            cov,
+            samples_trained: 0,
+            mae_ema: 0.0,
             last_temp: None,
             last_time: None,
         }
     }
 
+    fn reset_covariance(&mut self) {
+        self.cov = [[0.0f32; PARAM_COUNT]; PARAM_COUNT];
+        for (i, row) in self.cov.iter_mut().enumerate() {
+            row[i] = PREDICT_RLS_INIT_COVARIANCE;
+        }
+    }
+
     /// Called every loop with a millisecond monotonic timestamp. Feeds a new
-    /// observation (current features) and the current temperature, computing
-    /// the delta against the previous accepted sample.
+    /// observation and the currently applied mitigation intensity (the action
+    /// held over the interval that just elapsed).
     pub fn observe(
         &mut self,
         now_ms: u64,
@@ -89,6 +158,7 @@ impl PredictiveModel {
         is_charging: f32,
         current_now: f32,
         avg_gradient: f32,
+        intensity: f32,
     ) {
         if !temp.is_finite()
             || !load.is_finite()
@@ -96,6 +166,7 @@ impl PredictiveModel {
             || !is_charging.is_finite()
             || !current_now.is_finite()
             || !avg_gradient.is_finite()
+            || !intensity.is_finite()
         {
             return;
         }
@@ -105,6 +176,7 @@ impl PredictiveModel {
         let is_charging = is_charging.clamp(0.0, 1.0);
         let current_now = current_now.clamp(-100.0, 100.0);
         let avg_gradient = avg_gradient.clamp(-200.0, 200.0);
+        let intensity = intensity.clamp(0.0, 1.0);
 
         let (Some(last_time), Some(prev_temp)) = (self.last_time, self.last_temp) else {
             // First valid sample: seed baseline only.
@@ -142,6 +214,7 @@ impl PredictiveModel {
             is_charging,
             current_now,
             avg_gradient,
+            intensity,
             dt,
             temp_delta,
         });
@@ -153,135 +226,238 @@ impl PredictiveModel {
         self.last_temp = Some(temp);
         self.last_time = Some(now_ms);
 
-        // Train incrementally on the sample we just completed.
+        // Train incrementally on the interval that just completed.
         self.train_on_last();
     }
 
-    fn features(&self, s: &PredictiveSample) -> [f32; 6] {
+    fn features_for(
+        &self,
+        temp: f32,
+        load: f32,
+        is_charging: f32,
+        current_now: f32,
+        intensity: f32,
+    ) -> [f32; PREDICT_FEATURE_COUNT] {
         [
-            s.last_temp,
-            s.load,
-            s.load_variance,
-            s.is_charging,
-            s.current_now,
-            s.avg_gradient,
+            load.clamp(0.0, 1.0),
+            ((PREDICT_AMBIENT_REF_DEG10 - temp) / 100.0).clamp(-10.0, 10.0),
+            is_charging.clamp(0.0, 1.0),
+            (current_now.abs().clamp(0.0, 100.0)) / 10.0,
+            intensity.clamp(0.0, 1.0),
         ]
     }
 
-    fn predict_delta_for(&self, s: &PredictiveSample) -> f32 {
-        if !s.dt.is_finite() || s.dt <= 0.0 {
-            return 0.0;
+    fn rate_for_features(&self, features: &[f32; PREDICT_FEATURE_COUNT]) -> f32 {
+        let mut rate = self.params[PREDICT_FEATURE_COUNT];
+        for i in 0..PREDICT_FEATURE_COUNT {
+            rate += self.params[i] * features[i];
         }
-        let f = self.features(s);
-        if f.iter().any(|v| !v.is_finite()) {
-            return 0.0;
-        }
-        let mut pred = self.bias;
-        for i in 0..f.len() {
-            pred += f[i] * self.weights[i];
-        }
-        let rate = pred / s.dt;
-        if rate.is_finite() { rate } else { 0.0 }
-    }
-
-    fn bound_model(&mut self) {
-        for w in &mut self.weights {
-            *w = if w.is_finite() {
-                w.clamp(-PREDICT_WEIGHT_LIMIT, PREDICT_WEIGHT_LIMIT)
-            } else {
-                0.0
-            };
-        }
-        self.bias = if self.bias.is_finite() {
-            self.bias.clamp(-PREDICT_BIAS_LIMIT, PREDICT_BIAS_LIMIT)
+        if rate.is_finite() {
+            rate.clamp(-PREDICT_RATE_LIMIT, PREDICT_RATE_LIMIT)
         } else {
             0.0
+        }
+    }
+
+    fn rls_update(&mut self, features: &[f32; PREDICT_FEATURE_COUNT], actual_rate: f32) {
+        if !actual_rate.is_finite() || features.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+
+        let mut x = [0.0f32; PARAM_COUNT];
+        x[..PREDICT_FEATURE_COUNT].copy_from_slice(features);
+        x[PREDICT_FEATURE_COUNT] = 1.0;
+
+        let mut px = [0.0f32; PARAM_COUNT];
+        for i in 0..PARAM_COUNT {
+            let mut sum = 0.0;
+            for j in 0..PARAM_COUNT {
+                sum += self.cov[i][j] * x[j];
+            }
+            if !sum.is_finite() {
+                self.reset_covariance();
+                return;
+            }
+            px[i] = sum;
+        }
+
+        let mut denom = PREDICT_RLS_FORGETTING;
+        for i in 0..PARAM_COUNT {
+            denom += x[i] * px[i];
+        }
+        if !denom.is_finite() || denom <= 1e-6 {
+            self.reset_covariance();
+            return;
+        }
+
+        let mut gain = [0.0f32; PARAM_COUNT];
+        for i in 0..PARAM_COUNT {
+            gain[i] = px[i] / denom;
+        }
+
+        let prediction = self.rate_for_features(features);
+        let error = actual_rate - prediction;
+        if !error.is_finite() {
+            return;
+        }
+
+        let mut params = self.params;
+        for i in 0..PARAM_COUNT {
+            params[i] += gain[i] * error;
+        }
+        if params.iter().any(|v| !v.is_finite()) {
+            self.reset_covariance();
+            return;
+        }
+        for i in 0..PREDICT_FEATURE_COUNT {
+            params[i] = params[i].clamp(PREDICT_WEIGHT_MIN[i], PREDICT_WEIGHT_MAX[i]);
+        }
+        params[PREDICT_FEATURE_COUNT] = params[PREDICT_FEATURE_COUNT]
+            .clamp(-PREDICT_BIAS_LIMIT, PREDICT_BIAS_LIMIT);
+
+        let lambda = PREDICT_RLS_FORGETTING.clamp(0.9, 1.0);
+        let mut new_cov = [[0.0f32; PARAM_COUNT]; PARAM_COUNT];
+        for i in 0..PARAM_COUNT {
+            for j in 0..PARAM_COUNT {
+                let value = (self.cov[i][j] - gain[i] * px[j]) / lambda;
+                new_cov[i][j] = if value.is_finite() {
+                    value.clamp(-PREDICT_RLS_COV_MAX, PREDICT_RLS_COV_MAX)
+                } else {
+                    0.0
+                };
+            }
+        }
+        // Keep covariance symmetric and diagonally bounded against drift.
+        for i in 0..PARAM_COUNT {
+            for j in (i + 1)..PARAM_COUNT {
+                let sym = 0.5 * (new_cov[i][j] + new_cov[j][i]);
+                let sym = if sym.is_finite() {
+                    sym.clamp(-PREDICT_RLS_COV_MAX, PREDICT_RLS_COV_MAX)
+                } else {
+                    0.0
+                };
+                new_cov[i][j] = sym;
+                new_cov[j][i] = sym;
+            }
+            let diag = if new_cov[i][i].is_finite() {
+                new_cov[i][i].clamp(PREDICT_RLS_COV_MIN, PREDICT_RLS_COV_MAX)
+            } else {
+                PREDICT_RLS_INIT_COVARIANCE
+            };
+            new_cov[i][i] = diag;
+        }
+
+        self.params = params;
+        self.cov = new_cov;
+        self.samples_trained = self.samples_trained.saturating_add(1);
+        let abs_error = error.abs();
+        self.mae_ema = if self.samples_trained <= 1 || !self.mae_ema.is_finite() {
+            abs_error
+        } else {
+            0.95 * self.mae_ema + 0.05 * abs_error
         };
+        if !self.mae_ema.is_finite() {
+            self.mae_ema = 0.0;
+        } else {
+            self.mae_ema = self.mae_ema.clamp(0.0, PREDICT_RATE_LIMIT * 2.0);
+        }
     }
 
     fn train_on_last(&mut self) {
         if self.history.len() < 2 {
             return;
         }
-        let prev_idx = self.history.len() - 2;
-        let actual_idx = self.history.len() - 1;
-
-        let prev = self.history[prev_idx].clone();
-        let actual = self.history[actual_idx].clone();
-
-        if !prev.dt.is_finite() || prev.dt <= 0.0
-            || !actual.dt.is_finite() || actual.dt <= 0.0
+        let actual = self.history.back().cloned();
+        let Some(actual) = actual else {
+            return;
+        };
+        if !actual.dt.is_finite()
+            || actual.dt <= 0.0
+            || !actual.temp_delta.is_finite()
+            || !actual.last_temp.is_finite()
+            || !actual.load_variance.is_finite()
+            || !actual.avg_gradient.is_finite()
         {
             return;
         }
-
-        let pred_delta = self.predict_delta_for(&prev);
-        // Actual observed per-second delta.
-        let actual_delta = actual.temp_delta / actual.dt;
-        let error = pred_delta - actual_delta;
-        if !error.is_finite() || !self.learning_rate.is_finite() {
+        let actual_rate = (actual.temp_delta / actual.dt)
+            .clamp(-PREDICT_RATE_LIMIT, PREDICT_RATE_LIMIT);
+        if !actual_rate.is_finite() {
             return;
         }
-
-        let f = self.features(&prev);
-        for i in 0..self.weights.len() {
-            // weight -= lr * error * feature / dt scale
-            let step = self.learning_rate * error * f[i] * (1.0 / prev.dt);
-            if step.is_finite() {
-                self.weights[i] -= step;
-            } else {
-                self.weights[i] = 0.0;
-            }
-        }
-        let bias_step = self.learning_rate * error * (1.0 / prev.dt);
-        if bias_step.is_finite() {
-            self.bias -= bias_step;
-        } else {
-            self.bias = 0.0;
-        }
-        self.bound_model();
+        let features = self.features_for(
+            actual.last_temp,
+            actual.load,
+            actual.is_charging,
+            actual.current_now,
+            actual.intensity,
+        );
+        self.rls_update(&features, actual_rate);
     }
 
-    /// Predict temperature `horizon_secs` into the future using the latest
-    /// learned trend. Returns None if not enough data yet.
+    pub fn samples_trained(&self) -> u32 {
+        self.samples_trained
+    }
+
+    /// Confidence in the current model (0..1): grows with sample count and
+    /// decays when recent one-step error is high.
+    pub fn confidence(&self) -> f32 {
+        if (self.samples_trained as usize) < PREDICT_MIN_SAMPLES || !self.mae_ema.is_finite() {
+            return 0.0;
+        }
+        let sample_factor = (self.samples_trained as f32 / PREDICT_CONFIDENCE_SAMPLES)
+            .clamp(0.0, 1.0);
+        let error_factor = 1.0 / (1.0 + self.mae_ema / PREDICT_MAE_REFERENCE);
+        if !sample_factor.is_finite() || !error_factor.is_finite() {
+            0.0
+        } else {
+            (sample_factor * error_factor).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Predict temperature `horizon_secs` into the future by integrating the
+    /// learned RC rate at 1-second steps. Returns None until the model has
+    /// enough history and trained samples.
     pub fn predict_future_temp(&self, horizon_secs: u64) -> Option<i32> {
-        if self.history.len() < PREDICT_MIN_SAMPLES {
+        if self.history.len() < PREDICT_MIN_SAMPLES
+            || (self.samples_trained as usize) < PREDICT_MIN_SAMPLES
+        {
             return None;
         }
         let last = self.history.back()?;
-        let current = last.last_temp + last.temp_delta;
-        if !current.is_finite() {
+        let mut temp = last.last_temp + last.temp_delta;
+        if !temp.is_finite() {
             return None;
         }
-        // A more stable rate estimate: average delta over the recent window,
-        // weighted toward the newest. This avoids trusting a single noisy step.
-        let mut weighted_delta = 0.0;
-        let mut total_w = 0.0;
-        for (i, s) in self.history.iter().rev().take(PREDICT_AVG_WINDOW).enumerate() {
-            let w = (i as f32 + 1.0) / (PREDICT_AVG_WINDOW as f32);
-            weighted_delta += self.predict_delta_for(s) * w;
-            total_w += w;
+        let steps = horizon_secs.min(PREDICT_FORECAST_MAX_STEPS);
+        for _ in 0..steps {
+            let features = self.features_for(
+                temp,
+                last.load,
+                last.is_charging,
+                last.current_now,
+                last.intensity,
+            );
+            let rate = self.rate_for_features(&features);
+            if !rate.is_finite() {
+                return None;
+            }
+            temp += rate;
+            if !temp.is_finite() || !(-1000.0..=2000.0).contains(&temp) {
+                return None;
+            }
         }
-        let rate = if total_w > 0.0 { weighted_delta / total_w } else { 0.0 };
-        if !rate.is_finite() {
-            return None;
-        }
-
-        // Dampen long-horizon extrapolation so we don't over-react.
-        let damp = 1.0 / (1.0 + horizon_secs as f32 * PREDICT_DAMP);
-        let future = current + rate * (horizon_secs as f32) * damp;
-        if !future.is_finite() || !(-1000.0..=2000.0).contains(&future) {
-            return None;
-        }
-
-        Some(future as i32)
+        Some(temp as i32)
     }
 
     /// Produce a proactive throttle bias (0..1) from the predicted future
-    /// temperature. Bias grows the closer the forecast is to the critical
-    /// threshold, and is zero below the sustained comfort target so idle
-    /// prediction never causes throttling.
+    /// temperature. Bias is confidence-gated and scaled, and stays zero below
+    /// the sustained comfort target so idle prediction never causes throttling.
     pub fn predictive_bias(&self, horizon_secs: u64) -> f32 {
+        let confidence = self.confidence();
+        if confidence < PREDICT_MIN_CONFIDENCE {
+            return 0.0;
+        }
         let Some(future) = self.predict_future_temp(horizon_secs).map(|t| t as f32) else {
             return 0.0;
         };
@@ -292,26 +468,55 @@ impl PredictiveModel {
             return 0.0;
         }
 
-        // Ramp to 1.0 approaching critical.
+        // Ramp to 1.0 approaching critical, scaled by model confidence.
         let span = (TARGET_TEMP_CRITICAL - TARGET_TEMP_SUSTAINED) as f32; // 80
         let raw = (future - floor) / span;
         if !raw.is_finite() {
             return 0.0;
         }
-        raw.clamp(0.0, 1.0)
+        raw.clamp(0.0, 1.0) * confidence
+    }
+
+    pub fn snapshot(&self) -> PredictorSnapshot {
+        let mut weights = INITIAL_WEIGHTS;
+        weights.copy_from_slice(&self.params[..PREDICT_FEATURE_COUNT]);
+        PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights,
+            bias: self.params[PREDICT_FEATURE_COUNT],
+            samples_trained: self.samples_trained,
+            mae_ema: self.mae_ema,
+        }
+    }
+
+    /// Restore persisted weights/bias after validating schema and finiteness.
+    /// Returns false without modifying the model when the snapshot is invalid.
+    pub fn restore(&mut self, snapshot: &PredictorSnapshot) -> bool {
+        let Some(clean) = snapshot.sanitized() else {
+            return false;
+        };
+        let mut model = Self::new();
+        model.params[..PREDICT_FEATURE_COUNT].copy_from_slice(&clean.weights);
+        model.params[PREDICT_FEATURE_COUNT] = clean.bias;
+        model.samples_trained = clean.samples_trained;
+        model.mae_ema = clean.mae_ema;
+        *self = model;
+        true
     }
 
     pub fn log_stats(&self, logger: &Logger) {
         logger.debug(&format!(
-            "PredictiveModel n={} w=[{:.3},{:.2},{:.2},{:.2},{:.2},{:.2}] b={:.2}",
+            "PredictiveModel rc/rls n={} trained={} conf={:.2} mae={:.3} w=[{:.3},{:.3},{:.3},{:.3},{:.3}] b={:.3}",
             self.history.len(),
-            self.weights[0],
-            self.weights[1],
-            self.weights[2],
-            self.weights[3],
-            self.weights[4],
-            self.weights[5],
-            self.bias
+            self.samples_trained,
+            self.confidence(),
+            self.mae_ema,
+            self.params[0],
+            self.params[1],
+            self.params[2],
+            self.params[3],
+            self.params[4],
+            self.params[5]
         ));
     }
 }
@@ -320,24 +525,35 @@ impl PredictiveModel {
 mod tests {
     use super::*;
 
+    fn feed(
+        model: &mut PredictiveModel,
+        now_ms: u64,
+        temp: f32,
+        load: f32,
+        intensity: f32,
+    ) {
+        model.observe(now_ms, temp, load, 0.05, 0.0, 0.0, 0.0, intensity);
+    }
+
     #[test]
     fn prediction_needs_minimum_samples() {
         let model = PredictiveModel::new();
         assert_eq!(model.predict_future_temp(PREDICT_BIAS_HORIZON_SECS), None);
         assert_eq!(model.predictive_bias(PREDICT_BIAS_HORIZON_SECS), 0.0);
+        assert_eq!(model.confidence(), 0.0);
     }
 
     #[test]
     fn observe_uses_millisecond_dt_and_skips_tiny_intervals() {
         let mut model = PredictiveModel::new();
-        model.observe(1000, 400.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        feed(&mut model, 1000, 400.0, 0.5, 0.0);
         // Same/too-close event is skipped without replacing the baseline.
-        model.observe(1100, 450.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        feed(&mut model, 1100, 450.0, 0.5, 0.0);
         assert!(model.history.is_empty());
         assert_eq!(model.last_time, Some(1000));
         assert_eq!(model.last_temp, Some(400.0));
 
-        model.observe(1500, 401.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        feed(&mut model, 1500, 401.0, 0.5, 0.0);
         assert_eq!(model.history.len(), 1);
         assert!((model.history.back().unwrap().dt - 0.5).abs() < 1e-5);
     }
@@ -345,13 +561,14 @@ mod tests {
     #[test]
     fn observe_ignores_non_finite_inputs() {
         let mut model = PredictiveModel::new();
-        model.observe(1000, 400.0, 0.5, 0.1, 0.0, 0.0, 0.0);
-        model.observe(2000, f32::NAN, 0.5, 0.1, 0.0, 0.0, 0.0);
+        feed(&mut model, 1000, 400.0, 0.5, 0.0);
+        feed(&mut model, 2000, f32::NAN, 0.5, 0.0);
+        model.observe(2000, 405.0, 0.6, 0.1, 0.0, 0.0, 0.0, f32::NAN);
         assert!(model.history.is_empty());
         assert_eq!(model.last_temp, Some(400.0));
         assert_eq!(model.last_time, Some(1000));
 
-        model.observe(2000, 405.0, 0.6, 0.1, 0.0, 0.0, 0.0);
+        feed(&mut model, 2000, 405.0, 0.6, 0.0);
         assert_eq!(model.history.len(), 1);
         assert_eq!(model.history.back().unwrap().last_temp, 400.0);
     }
@@ -359,27 +576,126 @@ mod tests {
     #[test]
     fn observe_resyncs_after_long_gap_without_training() {
         let mut model = PredictiveModel::new();
-        model.observe(1000, 400.0, 0.5, 0.1, 0.0, 0.0, 0.0);
-        model.observe(1000 + (PREDICT_DT_MAX_SECS as u64 + 10) * 1000, 420.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        feed(&mut model, 1000, 400.0, 0.5, 0.0);
+        feed(
+            &mut model,
+            1000 + (PREDICT_DT_MAX_SECS as u64 + 10) * 1000,
+            420.0,
+            0.5,
+            0.0,
+        );
         assert!(model.history.is_empty());
         assert_eq!(model.last_temp, Some(420.0));
     }
 
     #[test]
-    fn model_weights_and_bias_stay_bounded_under_extreme_inputs() {
+    fn model_parameters_and_covariance_stay_bounded_under_extreme_inputs() {
         let mut model = PredictiveModel::new();
-        model.observe(1000, 400.0, 1.0, 1.0, 1.0, 50.0, 200.0);
+        feed(&mut model, 1000, 400.0, 1.0, 1.0);
         for step in 1..=80u64 {
             let temp = 400.0 + (step as f32) * 50.0;
-            model.observe(1000 + step * 1000, temp, 1.0, 1.0, 1.0, 50.0, 200.0);
+            model.observe(
+                1000 + step * 1000,
+                temp,
+                1.0,
+                1.0,
+                1.0,
+                50.0,
+                200.0,
+                1.0,
+            );
         }
-        for w in model.weights {
+        for i in 0..PREDICT_FEATURE_COUNT {
+            let w = model.params[i];
             assert!(w.is_finite());
-            assert!(w.abs() <= PREDICT_WEIGHT_LIMIT);
+            assert!(w >= PREDICT_WEIGHT_MIN[i] && w <= PREDICT_WEIGHT_MAX[i]);
         }
-        assert!(model.bias.is_finite());
-        assert!(model.bias.abs() <= PREDICT_BIAS_LIMIT);
+        let bias = model.params[PREDICT_FEATURE_COUNT];
+        assert!(bias.is_finite());
+        assert!(bias.abs() <= PREDICT_BIAS_LIMIT);
+        for i in 0..PARAM_COUNT {
+            for j in 0..PARAM_COUNT {
+                assert!(model.cov[i][j].is_finite());
+                assert!(model.cov[i][j].abs() <= PREDICT_RLS_COV_MAX);
+            }
+            assert!(model.cov[i][i] >= PREDICT_RLS_COV_MIN);
+        }
         let bias = model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
         assert!(bias.is_finite() && (0.0..=1.0).contains(&bias));
+    }
+
+    #[test]
+    fn features_are_normalized_and_include_action_intensity() {
+        let model = PredictiveModel::new();
+        let f = model.features_for(420.0, 0.75, 1.0, -20.0, 0.5);
+        assert_eq!(f[0], 0.75);
+        assert!((f[1] - (-1.2)).abs() < 1e-5);
+        assert_eq!(f[2], 1.0);
+        assert!((f[3] - 2.0).abs() < 1e-5);
+        assert_eq!(f[4], 0.5);
+    }
+
+    #[test]
+    fn restored_snapshot_predicts_learned_heating_and_cooling() {
+        let heating = PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights: [1.0, 0.0, 0.0, 0.0, 0.0],
+            bias: 0.0,
+            samples_trained: 20,
+            mae_ema: 0.0,
+        };
+        let mut model = PredictiveModel::new();
+        assert!(model.restore(&heating));
+        let mut temp = 420.0;
+        feed(&mut model, 1000, temp, 1.0, 0.0);
+        for step in 1..=6u64 {
+            temp += 1.0;
+            feed(&mut model, 1000 + step * 1000, temp, 1.0, 0.0);
+        }
+        assert!(model.confidence() > 0.9);
+        // Current temp 426, learned rate +1 deg10/s for 10 seconds.
+        assert_eq!(model.predict_future_temp(10), Some(436));
+
+        let cooling = PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights: [0.0, 0.0, 0.0, 0.0, -1.0],
+            bias: 0.0,
+            samples_trained: 20,
+            mae_ema: 0.0,
+        };
+        let mut model = PredictiveModel::new();
+        assert!(model.restore(&cooling));
+        let mut temp = 430.0;
+        feed(&mut model, 1000, temp, 0.0, 1.0);
+        for step in 1..=6u64 {
+            temp -= 1.0;
+            feed(&mut model, 1000 + step * 1000, temp, 0.0, 1.0);
+        }
+        assert_eq!(model.predict_future_temp(5), Some(419));
+    }
+
+    #[test]
+    fn snapshot_roundtrip_and_invalid_snapshot_rejection() {
+        let mut model = PredictiveModel::new();
+        feed(&mut model, 1000, 400.0, 0.5, 0.0);
+        for step in 1..=10u64 {
+            feed(&mut model, 1000 + step * 1000, 400.0 + step as f32, 0.5, 0.1);
+        }
+        let snapshot = model.snapshot();
+        let mut restored = PredictiveModel::new();
+        assert!(restored.restore(&snapshot));
+        assert_eq!(restored.snapshot(), snapshot);
+
+        let mut bad_schema = snapshot.clone();
+        bad_schema.schema_version = PREDICT_SCHEMA_VERSION + 1;
+        assert!(!PredictiveModel::new().restore(&bad_schema));
+
+        let mut bad_weight = snapshot.clone();
+        bad_weight.weights[0] = f32::NAN;
+        assert!(!PredictiveModel::new().restore(&bad_weight));
+
+        let mut bad_mae = snapshot.clone();
+        bad_mae.mae_ema = f32::INFINITY;
+        assert!(!PredictiveModel::new().restore(&bad_mae));
     }
 }

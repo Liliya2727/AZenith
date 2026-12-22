@@ -131,10 +131,27 @@ impl ThermalMonitor {
             );
             ActuatorMode::Soft
         };
-        let (learning_data, is_new) = ThermalAI::load(data_path.clone());
+        let (mut learning_data, is_new) = ThermalAI::load(data_path.clone());
 
         if is_new {
             logger.info("New AI Context Profile created.");
+        }
+
+        let mut predictive_model = PredictiveModel::new();
+        if predictive_model.restore(&learning_data.predictor) {
+            if predictive_model.samples_trained() > 0 {
+                logger.info(
+                    &format!(
+                        "Predictor snapshot restored: samples={} mae={:.3} confidence={:.2}",
+                        predictive_model.samples_trained(),
+                        learning_data.predictor.mae_ema,
+                        predictive_model.confidence()
+                    )
+                );
+            }
+        } else {
+            logger.warn("Predictor snapshot invalid or unsupported; starting fresh model");
+            learning_data.predictor = predictive_model.snapshot();
         }
 
         let decision_logger = match DecisionLogger::new(&data_path) {
@@ -178,7 +195,7 @@ impl ThermalMonitor {
             effectiveness_tracker: EffectivenessTracker::new(),
             policy_manager,
 
-            predictive_model: PredictiveModel::new(),
+            predictive_model,
             predict_log_counter: 0,
 
             thermal_fusion,
@@ -314,9 +331,11 @@ impl ThermalMonitor {
                 dt
             );
 
-            // Feed the predictive model with current state, then blend its
-            // proactive bias into the throttle so we act before temp climbs.
+            // Feed the predictive model with current state and the action held
+            // over the elapsed interval, then blend its proactive bias into
+            // the throttle so we act before temp climbs.
             let gradient_proxy = self.estimate_temp_gradient();
+            let action_intensity = self.current_intensity;
             self.predictive_model.observe(
                 now_ms,
                 control_temp as f32,
@@ -325,9 +344,18 @@ impl ThermalMonitor {
                 self.external_context.power_features.is_charging,
                 self.external_context.power_features.current_now_abs,
                 gradient_proxy,
+                action_intensity,
             );
 
             let predict_bias = self.predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
+            let predictor_forecast_deg10 = self.predictive_model.predict_future_temp(
+                PREDICT_BIAS_HORIZON_SECS
+            );
+            let predictor_confidence = self.predictive_model.confidence();
+            let predictor_samples = self.predictive_model.samples_trained();
+            // Keep the in-memory profile snapshot current so every save path
+            // (periodic, clean exit, fatal exit) persists the latest model.
+            self.learning_data.predictor = self.predictive_model.snapshot();
             let blended_raw = throttle_intensity + PREDICT_BIAS_WEIGHT * predict_bias;
             let blended_intensity = if blended_raw.is_finite() {
                 blended_raw.clamp(0.0, 1.0)
@@ -362,6 +390,9 @@ impl ThermalMonitor {
                     temp_gradient_deg10: gradient_proxy,
                     pid_output: throttle_intensity,
                     predict_bias,
+                    predictor_confidence,
+                    predictor_samples,
+                    predictor_forecast_deg10,
                     blended_intensity,
                     actuator_mode: match self.actuator_mode {
                         ActuatorMode::Dvfsrc => "dvfsrc".to_string(),
@@ -392,7 +423,7 @@ impl ThermalMonitor {
             if now_ms.saturating_sub(self.last_log_time_ms) >= LOG_RATE_LIMIT_NORMAL_SECS * 1000 {
                 self.logger.debug(
                     &format!(
-                        "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C | {:?} | Var:{:.3} | PID:{:.2} Bias:{:.2} Out:{:.2}",
+                        "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C | {:?} | Var:{:.3} | PID:{:.2} Bias:{:.2} Conf:{:.2} Out:{:.2}",
                         temp / 10,
                         soc_temp_deg10 / 10,
                         control_temp / 10,
@@ -401,6 +432,7 @@ impl ThermalMonitor {
                         cpu_features.load_variance,
                         throttle_intensity,
                         predict_bias,
+                        predictor_confidence,
                         blended_intensity
                     )
                 );

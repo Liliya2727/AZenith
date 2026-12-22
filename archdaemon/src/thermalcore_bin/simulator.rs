@@ -57,6 +57,34 @@ struct SimulationMetrics {
     max_intensity: f32,
     intensity_changes: usize,
     effectiveness_samples: usize,
+    prediction_error_sum: f32,
+    persistence_error_sum: f32,
+    prediction_samples: usize,
+}
+
+/// Accumulate one-step prediction error (deg10) against a persistence
+/// baseline (previous smoothed temperature) on the same samples.
+fn record_prediction_errors(
+    metrics: &mut SimulationMetrics,
+    predicted: Option<f32>,
+    persistence: Option<f32>,
+    actual: i32,
+) {
+    let (Some(predicted), Some(persistence)) = (predicted, persistence) else {
+        return;
+    };
+    if !predicted.is_finite() || !persistence.is_finite() {
+        return;
+    }
+    let actual_f = actual as f32;
+    let pred_err = (predicted - actual_f).abs();
+    let pers_err = (persistence - actual_f).abs();
+    if !pred_err.is_finite() || !pers_err.is_finite() {
+        return;
+    }
+    metrics.prediction_error_sum += pred_err;
+    metrics.persistence_error_sum += pers_err;
+    metrics.prediction_samples += 1;
 }
 
 pub struct ThermalSimulator {
@@ -118,6 +146,7 @@ impl ThermalSimulator {
 
         let mut last_timestamp_ms: Option<u64> = None;
         let mut last_intensity = 0.0f32;
+        let mut last_smoothed_temp: Option<i32> = None;
 
         for trace in &self.traces {
             if !trace.cpu_load.is_finite() {
@@ -150,6 +179,9 @@ impl ThermalSimulator {
                 1.0
             };
 
+            let predicted_next = predictive_model.predict_future_temp(1).map(|t| t as f32);
+            let persistence_prediction = last_smoothed_temp.map(|t| t as f32);
+
             temp_filter.add(trace.temperature);
             let smoothed_temp = temp_filter.get_ewma(0.3);
             let gradient_proxy = estimate_temp_gradient(&temp_filter);
@@ -169,7 +201,14 @@ impl ThermalSimulator {
                 variance,
                 is_charging,
                 current_now_abs,
-                gradient_proxy
+                gradient_proxy,
+                last_intensity
+            );
+            record_prediction_errors(
+                &mut metrics,
+                predicted_next,
+                persistence_prediction,
+                smoothed_temp
             );
             let predict_bias = predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
             let raw_blend = pid_output + PREDICT_BIAS_WEIGHT * predict_bias;
@@ -233,6 +272,7 @@ impl ThermalSimulator {
 
             last_timestamp_ms = Some(now_ms);
             last_intensity = blended_intensity;
+            last_smoothed_temp = Some(smoothed_temp);
         }
 
         metrics.effectiveness_samples = effectiveness_tracker.history.len();
@@ -241,9 +281,19 @@ impl ThermalSimulator {
         } else {
             0.0
         };
+        let pred_mae = if metrics.prediction_samples > 0 {
+            metrics.prediction_error_sum / metrics.prediction_samples as f32
+        } else {
+            0.0
+        };
+        let persistence_mae = if metrics.prediction_samples > 0 {
+            metrics.persistence_error_sum / metrics.prediction_samples as f32
+        } else {
+            0.0
+        };
         self.logger.info(
             &format!(
-                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={}",
+                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={}",
                 metrics.samples,
                 metrics.max_filtered_temp_deg10,
                 metrics.over_sustained_s,
@@ -251,7 +301,10 @@ impl ThermalSimulator {
                 mean_intensity,
                 metrics.max_intensity,
                 metrics.intensity_changes,
-                metrics.effectiveness_samples
+                metrics.effectiveness_samples,
+                pred_mae,
+                persistence_mae,
+                metrics.prediction_samples
             )
         );
     }
@@ -282,5 +335,16 @@ mod tests {
         filter.add(430);
         let gradient = estimate_temp_gradient(&filter);
         assert!((gradient - 15.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn prediction_metrics_compare_against_persistence_baseline() {
+        let mut metrics = SimulationMetrics::default();
+        record_prediction_errors(&mut metrics, Some(402.0), Some(399.0), 401);
+        record_prediction_errors(&mut metrics, None, Some(399.0), 401);
+        record_prediction_errors(&mut metrics, Some(f32::NAN), Some(399.0), 401);
+        assert_eq!(metrics.prediction_samples, 1);
+        assert!((metrics.prediction_error_sum - 1.0).abs() < 1e-5);
+        assert!((metrics.persistence_error_sum - 2.0).abs() < 1e-5);
     }
 }
