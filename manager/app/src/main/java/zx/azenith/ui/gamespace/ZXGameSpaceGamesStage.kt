@@ -784,7 +784,8 @@ internal fun WelcomeHubStage(
     onSelectGame: (ApplistViewmodel.AppInfo) -> Unit,
     onLaunchGame: (ApplistViewmodel.AppInfo) -> Unit,
     onOpenLibrary: () -> Unit = {},
-    onOpenHomeWallpaper: () -> Unit = {}
+    onOpenHomeWallpaper: () -> Unit = {},
+    onOpenPendingRebootDialog: () -> Unit = {}
 ) {
     val uriHandler = LocalUriHandler.current
     val scheme = MaterialTheme.colorScheme
@@ -1005,7 +1006,8 @@ internal fun WelcomeHubStage(
                         deviceName = deviceName,
                         chipsetName = chipsetName,
                         scaleRatio = scaleRatio,
-                        onOpenHomeWallpaper = onOpenHomeWallpaper
+                        onOpenHomeWallpaper = onOpenHomeWallpaper,
+                        onOpenPendingRebootDialog = onOpenPendingRebootDialog
                     )
                 }
 
@@ -1137,7 +1139,8 @@ internal fun HomeWordmark(
     deviceName: String,
     chipsetName: String,
     scaleRatio: Float = 1f,
-    onOpenHomeWallpaper: () -> Unit = {}
+    onOpenHomeWallpaper: () -> Unit = {},
+    onOpenPendingRebootDialog: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val introReveal = LocalIntroRevealState.current
@@ -1245,35 +1248,91 @@ internal fun HomeWordmark(
             )
         }
 
+        val pendingReboot by RebootManager.pendingReboot.collectAsState()
+        val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
         val penShape = CircleShape
-        Surface(
-            shape = penShape,
-            color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
-            contentColor = scheme.onSurfaceVariant,
-            modifier = Modifier
-                .graphicsLayer {
-                    val p = introReveal?.chromeProgress?.value ?: 1f
-                    alpha = headerAlpha * p
-                    val s = headerScale * (0.9f + 0.1f * p)
-                    scaleX = s
-                    scaleY = s
-                    translationY = headerTranslationY
-                    transformOrigin = TransformOrigin(1f, 1f)
-                }
-                .size(penSize)
-                .clip(penShape)
-                // The wordmark pen sits above the Bento grid. A focusable node here
-                // is where Up from the top card escapes, so keep it touch-only.
-                .pointerInput(onOpenHomeWallpaper) {
-                    detectTapGestures { onOpenHomeWallpaper() }
-                }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.graphicsLayer {
+                val p = introReveal?.chromeProgress?.value ?: 1f
+                alpha = headerAlpha * p
+                val s = headerScale * (0.9f + 0.1f * p)
+                scaleX = s
+                scaleY = s
+                translationY = headerTranslationY
+                transformOrigin = TransformOrigin(1f, 1f)
+            }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Edit Home Wallpaper",
-                    modifier = Modifier.size(penSize * 0.54f)
-                )
+            AnimatedVisibility(
+                visible = pendingReboot,
+                enter = fadeIn() + expandHorizontally(),
+                exit = fadeOut() + shrinkHorizontally()
+            ) {
+                Box {
+                    Surface(
+                        shape = penShape,
+                        color = scheme.errorContainer,
+                        contentColor = scheme.onErrorContainer,
+                        modifier = Modifier
+                            .size(penSize)
+                            .clip(penShape)
+                            .pointerInput(onOpenPendingRebootDialog) {
+                                detectTapGestures { onOpenPendingRebootDialog() }
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = stringResource(R.string.reboot),
+                                modifier = Modifier.size(penSize * 0.56f)
+                            )
+                        }
+                    }
+                    if (dirtyRebootKeys.isNotEmpty()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.error,
+                            contentColor = scheme.onError,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .size(15.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = dirtyRebootKeys.size.coerceAtMost(9).toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = penShape,
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                contentColor = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(penSize)
+                    .clip(penShape)
+                    // The wordmark pen sits above the Bento grid. A focusable node here
+                    // is where Up from the top card escapes, so keep it touch-only.
+                    .pointerInput(onOpenHomeWallpaper) {
+                        detectTapGestures { onOpenHomeWallpaper() }
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit Home Wallpaper",
+                        modifier = Modifier.size(penSize * 0.54f)
+                    )
+                }
             }
         }
     }
@@ -1937,8 +1996,7 @@ internal fun GameHeroStage(
     movingForward: Boolean = true,
     onLaunch: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onOpenWallpaperSettings: () -> Unit = {},
-    onOpenPendingRebootDialog: () -> Unit = {}
+    onOpenWallpaperSettings: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -2138,65 +2196,10 @@ internal fun GameHeroStage(
                 label = "PlayBtnTonal"
             )
 
-            val pendingReboot by RebootManager.pendingReboot.collectAsState()
-            val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
-
-            LaunchedEffect(Unit) {
-                RebootManager.refreshModuleFlag()
-            }
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                AnimatedVisibility(
-                    visible = pendingReboot,
-                    enter = fadeIn() + expandHorizontally(),
-                    exit = fadeOut() + shrinkHorizontally()
-                ) {
-                    Box {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.errorContainer,
-                            contentColor = scheme.onErrorContainer,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .focusProperties { canFocus = false }
-                                .clickable(onClick = onOpenPendingRebootDialog)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.RestartAlt,
-                                    contentDescription = stringResource(R.string.reboot),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (dirtyRebootKeys.isNotEmpty()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = scheme.error,
-                                contentColor = scheme.onError,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 3.dp, y = (-3).dp)
-                                    .size(16.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = dirtyRebootKeys.size.coerceAtMost(9).toString(),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // Two-stack of circular action buttons: Pen (wallpaper) & Gear (settings).
                 // On a gamepad these actions are bound to X (Square), Y (Triangle) and Start,
                 // so keep the buttons touch-only to prevent stray focus landing on Pen after

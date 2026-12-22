@@ -210,6 +210,7 @@ fun ZXGameSpaceHub(
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
     val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
     LaunchedEffect(Unit) {
+        RebootManager.attachContext(context)
         RebootManager.refreshModuleFlag()
     }
     val launchController = remember { GameLaunchController() }
@@ -1177,7 +1178,8 @@ fun ZXGameSpaceHub(
                                                     homeExpanded = false
                                                     selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
                                                 },
-                                                onOpenHomeWallpaper = { wallpaperPkg = "home" }
+                                                onOpenHomeWallpaper = { wallpaperPkg = "home" },
+                                                onOpenPendingRebootDialog = { pendingRebootDialogOpen = true }
                                             )
 
                                             RibbonStageType.Game -> {
@@ -1188,8 +1190,7 @@ fun ZXGameSpaceHub(
                                                         movingForward = isNavigatingForward,
                                                         onLaunch = { requestAppLaunch(currentGame) },
                                                         onOpenAppSettings = { tuningPkg = currentGame.packageName },
-                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName },
-                                                        onOpenPendingRebootDialog = { pendingRebootDialogOpen = true }
+                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName }
                                                     )
                                                 }
                                             }

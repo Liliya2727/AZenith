@@ -80,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.topjohnwu.superuser.Shell
@@ -197,6 +198,16 @@ internal fun SettingsGeneralPane(
     var isLauncherVisible by remember { mutableStateOf(isLauncherIconEnabled(context)) }
     var isGameSpaceLauncherVisible by remember { mutableStateOf(isGameSpaceLauncherEnabled(context)) }
     val scheme = MaterialTheme.colorScheme
+
+    val revertVersion by RebootManager.revertVersion.collectAsState()
+    LaunchedEffect(revertVersion) {
+        if (revertVersion > 0) {
+            val latest = withContext(Dispatchers.IO) { ConfigUtils.load().disableTweak }
+            if (latest != uiState.disableTweak) {
+                settingsViewModel.setDisableTweak(latest)
+            }
+        }
+    }
 
     LaunchedEffect(uiState.isLoaded) {
         if (uiState.isLoaded) {
