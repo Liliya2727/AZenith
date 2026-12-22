@@ -279,10 +279,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-manager-
 
-      - name: Decode keystore
-        env:
-          KEYSTORE: ${{ secrets.KEYSTORE }}
-        run: echo "$KEYSTORE" | base64 -d > manager/app/azenith.jks
+      - name: Generate keystore
+        run: keytool -genkeypair -keystore manager/app/azenith.jks -storepass azenith123 -keypass azenith123 -alias azenith -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AZenith"
 
       - name: Build Manager APK
         working-directory: ./manager
@@ -294,8 +292,8 @@ jobs:
             ./gradlew clean assembleRelease
           fi
         env:
-          KS_PWD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KS_PWD: azenith123
+          KS_ALIAS: azenith
 
       - name: Cleanup Temporary Keystore
         if: always()
@@ -431,19 +429,9 @@ jobs:
         id: compileZip
         run: bash .github/scripts/compile_zip.sh
 
-      - name: Upload To Telegram
-        env:
-          CHAT_ID: ${{ secrets.CHAT_ID }}
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: AZenith
-        run: |
-          if [ -n "$CHAT_ID" ] && [ -n "$BOT_TOKEN" ]; then
-            export VERSION=$(git rev-list --count HEAD)
-            bash .github/scripts/telebot.sh "${{ steps.compileZip.outputs.zipName }}"
-          else
-            echo "Telegram bot token or chatid is undefined!"
-            exit 1
-          fi
+      - name: Upload Flashable Zip
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          path: ${{ steps.compileZip.outputs.zipName }}
+          archive: false
+          if-no-files-found: error
