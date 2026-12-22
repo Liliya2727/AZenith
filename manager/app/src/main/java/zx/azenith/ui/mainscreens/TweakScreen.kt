@@ -186,6 +186,13 @@ fun TweakScreen(
     val loadingDialog = rememberLoadingDialog()
     val confirmDialog = rememberConfirmDialog(onConfirm = {}, onDismiss = {})
 
+    val revertVersion by RebootManager.revertVersion.collectAsState()
+    LaunchedEffect(revertVersion) {
+        if (revertVersion > 0) {
+            viewModel.refreshDisableTweak()
+        }
+    }
+
     LaunchedEffect(viewModel.disableTweakState) {
         viewModel.disableTweakState?.let {
             RebootManager.captureBaselineOnce("disable_tweak", it)

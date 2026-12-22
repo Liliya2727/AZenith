@@ -421,6 +421,15 @@ class TweakViewModel : ViewModel() {
 
     
 
+    fun refreshDisableTweak() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val latest = ConfigUtils.load().disableTweak
+            withContext(Dispatchers.Main) {
+                disableTweakState = latest
+            }
+        }
+    }
+
     fun updateDisableTweak(checked: Boolean) {
         disableTweakState = checked
         viewModelScope.launch(Dispatchers.IO) {

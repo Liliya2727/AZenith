@@ -136,8 +136,10 @@ fun PreferenceTweakScreen(navController: NavController) {
     var dlogcat by remember { mutableStateOf<Boolean?>(null) }
     var distherm by remember { mutableStateOf<Boolean?>(null) }
 
+    val revertVersion by RebootManager.revertVersion.collectAsState()
+
     // Load all properties asynchronously - skeleton shows immediately while loading
-    LaunchedEffect(Unit) {
+    LaunchedEffect(revertVersion) {
         RebootManager.refreshModuleFlag()
         isFullModeEnabled = DebugUtils.isFullModeEnabled()
         val (loadedVendor, cfg) = withContext(Dispatchers.IO) {

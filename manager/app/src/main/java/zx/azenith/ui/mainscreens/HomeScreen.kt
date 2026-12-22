@@ -86,6 +86,7 @@ import zx.azenith.ui.viewmodel.StartupStage
 
 private const val LAUNCH_SPACE_SHARED_KEY = "home_launch_azenith_space_shared"
 private const val PROFILE_DIALOG_SHARED_KEY = "home_profile_dialog_shared"
+private const val REBOOT_DIALOG_SHARED_KEY = "home_pending_reboot_dialog_shared"
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
@@ -111,6 +112,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     var enteringGameSpace by remember { mutableStateOf(false) }
     val profileDialogOrigin = rememberDialogOrigin()
     val profileTileModifier = profileDialogOrigin.trackedModifier()
+    val rebootDialogOrigin = rememberDialogOrigin()
+    val rebootBannerModifier = rebootDialogOrigin.trackedModifier()
     val sharedScope = LocalSharedTransitionScope.current
 
     val configuration = LocalConfiguration.current
@@ -121,6 +124,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     }
     
     LaunchedEffect(Unit) {
+        RebootManager.attachContext(context)
         viewModel.refreshAiMode()
         isBlurEnabled = settingsPrefs.getBoolean("expressive_blur_ui", false)
     }
@@ -140,6 +144,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             when {
                 enteringGameSpace -> { enteringGameSpace = false; true }
                 showRebootSheet && !requestHideRebootSheet -> { requestHideRebootSheet = true; true }
+                showPendingRebootDialog -> { showPendingRebootDialog = false; true }
                 showProfileDialog -> { showProfileDialog = false; true }
                 else -> false
             }
@@ -362,6 +367,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 RebootRequiredBanner(
                                     dirtyCount = dirtyRebootKeys.size,
+                                    hidden = showPendingRebootDialog,
+                                    modifier = rebootBannerModifier,
                                     onClick = { showPendingRebootDialog = true }
                                 )
                             }
@@ -424,6 +431,8 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 RebootRequiredBanner(
                                     dirtyCount = dirtyRebootKeys.size,
+                                    hidden = showPendingRebootDialog,
+                                    modifier = rebootBannerModifier,
                                     onClick = { showPendingRebootDialog = true }
                                 )
                             }
@@ -584,9 +593,11 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
         )
     }
 
-    if (showPendingRebootDialog) {
+    RootAppDialog {
         PendingRebootDialog(
+            show = showPendingRebootDialog,
             dirtyKeys = dirtyRebootKeys,
+            origin = rebootDialogOrigin.origin,
             onDismiss = { showPendingRebootDialog = false },
             onRebootNow = {
                 showPendingRebootDialog = false
@@ -884,66 +895,77 @@ private fun LaunchAZenithSpaceCard(
 @Composable
 private fun RebootRequiredBanner(
     dirtyCount: Int,
+    hidden: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
+    val sharedScope = LocalSharedTransitionScope.current
+    val cardShape = currentPersonalization().widgetCorner(26.dp)
     val subtitle = if (dirtyCount > 0) {
         "$dirtyCount pending change${if (dirtyCount == 1) "" else "s"} require a reboot"
     } else {
         stringResource(R.string.dialog_reboot_required_content)
     }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(azShape(28.dp))
-            .clickable(onClick = onClick),
-        shape = azShape(28.dp),
-        color = colorScheme.errorContainer,
-        contentColor = colorScheme.onErrorContainer
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+    Box(modifier = modifier.fillMaxWidth()) {
+        AnimatedVisibility(
+            visible = !hidden,
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120)))
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(
-                        color = colorScheme.error.copy(alpha = 0.16f),
-                        shape = azShape(14.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.RestartAlt,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = colorScheme.onErrorContainer
-                )
+            val sharedModifier = if (sharedScope != null) {
+                with(sharedScope) {
+                    Modifier.sharedBounds(
+                        sharedContentState = rememberSharedContentState(key = REBOOT_DIALOG_SHARED_KEY),
+                        animatedVisibilityScope = this@AnimatedVisibility,
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
+                        zIndexInOverlay = if (hidden) 2f else 0f,
+                        clipInOverlayDuringTransition = OverlayClip(cardShape)
+                    )
+                }
+            } else {
+                Modifier
             }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.dialog_reboot_required_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onErrorContainer
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.reboot),
-                modifier = Modifier.size(22.dp),
-                tint = colorScheme.onErrorContainer.copy(alpha = 0.8f)
+            ExpressiveList(
+                modifier = sharedModifier.fillMaxWidth(),
+                containerColor = colorScheme.primaryContainer,
+                content = listOf {
+                    ExpressiveListItem(
+                        onClick = onClick,
+                        focusKey = "home.pending_reboot",
+                        leadingContent = {
+                            LeadingIcon(
+                                icon = Icons.Rounded.RestartAlt,
+                                contentDescription = stringResource(R.string.reboot),
+                                contentColor = colorScheme.onPrimaryContainer
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                text = stringResource(R.string.dialog_reboot_required_title),
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.onPrimaryContainer
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = subtitle,
+                                color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        },
+                        trailingContent = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.reboot),
+                                modifier = Modifier.size(22.dp),
+                                tint = colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    )
+                }
             )
         }
     }
@@ -951,66 +973,105 @@ private fun RebootRequiredBanner(
 
 @Composable
 private fun PendingRebootDialog(
+    show: Boolean,
     dirtyKeys: Set<String>,
+    origin: androidx.compose.ui.geometry.Offset,
     onDismiss: () -> Unit,
     onRebootNow: () -> Unit,
     onCancelChanges: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val count = dirtyKeys.size
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
-        title = { Text(stringResource(R.string.dialog_reboot_required_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = if (count > 0) {
-                        "$count pending change${if (count == 1) "" else "s"} require a device reboot:"
-                    } else {
-                        stringResource(R.string.dialog_reboot_required_content)
-                    },
-                    style = MaterialTheme.typography.bodyMedium
+    AZenithDialog(
+        visible = show,
+        onDismiss = onDismiss,
+        origin = origin,
+        sharedKey = REBOOT_DIALOG_SHARED_KEY
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
                 )
-                if (dirtyKeys.isNotEmpty()) {
-                    Surface(
-                        shape = azShape(14.dp),
-                        color = colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = stringResource(R.string.dialog_reboot_required_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
+            }
+            Text(
+                text = if (count > 0) {
+                    "$count pending change${if (count == 1) "" else "s"} require a device reboot:"
+                } else {
+                    stringResource(R.string.dialog_reboot_required_content)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant
+            )
+            if (dirtyKeys.isNotEmpty()) {
+                Surface(
+                    shape = azShape(14.dp),
+                    color = colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            dirtyKeys.forEach { key ->
-                                Text(
-                                    text = "• ${RebootManager.labelFor(key)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colorScheme.onSurfaceVariant
-                                )
-                            }
+                        dirtyKeys.forEach { key ->
+                            Text(
+                                text = "• ${RebootManager.labelFor(key)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 if (dirtyKeys.isNotEmpty()) {
-                    TextButton(onClick = onCancelChanges) {
+                    TextButton(
+                        onClick = onCancelChanges,
+                        modifier = Modifier.gamepadFocusOutline(
+                            shape = CircleShape,
+                            onActivate = onCancelChanges
+                        )
+                    ) {
                         Text("Cancel changes", color = colorScheme.error)
                     }
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        onActivate = onDismiss
+                    )
+                ) {
                     Text("Later")
                 }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onRebootNow) {
-                Text("Reboot now")
+                Spacer(modifier = Modifier.width(4.dp))
+                Button(
+                    onClick = onRebootNow,
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        onActivate = onRebootNow
+                    )
+                ) {
+                    Text("Reboot now")
+                }
             }
         }
-    )
+    }
 }
 

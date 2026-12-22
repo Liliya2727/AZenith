@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.util
 
+import android.app.NotificationManager
+import android.content.Context
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 
 /**
  * Tracks boolean settings whose changes require a device reboot to take effect.
@@ -55,18 +58,36 @@ object RebootManager {
     )
 
     private const val FLAG_PATH = "/data/adb/modules/AZenith/reboot"
+    private const val DAEMON_INFO_NOTIF_TITLE = "Daemon Info"
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val dirtyKeySet = linkedSetOf<String>()
     private val baselineValues = mutableMapOf<String, Boolean>()
     private var moduleFlagWithoutKeys = false
+    @Volatile
+    private var appContextRef: WeakReference<Context>? = null
 
     private val _dirtyKeys = MutableStateFlow<Set<String>>(emptySet())
     val dirtyKeys: StateFlow<Set<String>> = _dirtyKeys.asStateFlow()
 
     private val _pendingReboot = MutableStateFlow(false)
     val pendingReboot: StateFlow<Boolean> = _pendingReboot.asStateFlow()
+
+    private val _revertVersion = MutableStateFlow(0)
+    val revertVersion: StateFlow<Int> = _revertVersion.asStateFlow()
+
+    fun attachContext(context: Context) {
+        appContextRef = WeakReference(context.applicationContext)
+    }
+
+    private fun cancelConfigUpdatedNotification() {
+        val ctx = appContextRef?.get() ?: return
+        runCatching {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(DAEMON_INFO_NOTIF_TITLE.hashCode())
+        }
+    }
 
     fun labelFor(key: String): String = TRACKED_SETTINGS[key]?.label ?: key
 
@@ -89,6 +110,9 @@ object RebootManager {
             if (dirtyKeySet.isEmpty()) moduleFlagWithoutKeys = false
             recomputeLocked()
             dirtyKeySet.toList()
+        }
+        if (snapshotToWrite.isEmpty()) {
+            cancelConfigUpdatedNotification()
         }
         persistFlagAsync(snapshotToWrite)
     }
@@ -163,11 +187,13 @@ object RebootManager {
             ConfigUtils.setBool(cfgKey, value)
         }
         RootUtils.deleteRootFile(FLAG_PATH)
+        cancelConfigUpdatedNotification()
         synchronized(lock) {
             dirtyKeySet.clear()
             moduleFlagWithoutKeys = false
             recomputeLocked()
         }
+        _revertVersion.value = _revertVersion.value + 1
     }
 
     fun rebootNow() {
