@@ -25,7 +25,9 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
@@ -33,6 +35,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -148,6 +155,8 @@ internal fun SidepanelWidgetsSubPane(
     var draggingWidgetId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
+    var hidingWidgetId by remember { mutableStateOf<String?>(null) }
+    var addingWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
     val settleOffsets = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val itemGapPx = with(density) { 10.dp.toPx() }
@@ -228,19 +237,29 @@ internal fun SidepanelWidgetsSubPane(
     }
 
     fun hideWidget(widgetId: String) {
-        if (!latestActive.contains(widgetId)) return
+        if (!latestActive.contains(widgetId) || hidingWidgetId != null) return
         AudioUtil.playOk(context)
-        val nextActive = latestActive.filter { it != widgetId }
-        val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
-        updateLayout(nextActive, nextLibrary)
+        hidingWidgetId = widgetId
+        scope.launch {
+            delay(200L)
+            val nextActive = latestActive.filter { it != widgetId }
+            val nextLibrary = if (latestLibrary.contains(widgetId)) latestLibrary else latestLibrary + widgetId
+            updateLayout(nextActive, nextLibrary)
+            hidingWidgetId = null
+        }
     }
 
     fun addWidget(widgetId: String) {
-        if (latestActive.contains(widgetId)) return
+        if (latestActive.contains(widgetId) || addingWidgetId != null) return
         AudioUtil.playOk(context)
-        val nextActive = latestActive + widgetId
-        val nextLibrary = latestLibrary.filter { it != widgetId }
-        updateLayout(nextActive, nextLibrary)
+        addingWidgetId = widgetId
+        scope.launch {
+            delay(190L)
+            val nextActive = latestActive + widgetId
+            val nextLibrary = latestLibrary.filter { it != widgetId }
+            updateLayout(nextActive, nextLibrary)
+            addingWidgetId = null
+        }
     }
 
     RegisterGamepadActions(
@@ -347,6 +366,12 @@ internal fun SidepanelWidgetsSubPane(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -416,6 +441,17 @@ internal fun SidepanelWidgetsSubPane(
                     activeWidgets.forEachIndexed { index, widgetId ->
                         val meta = catalog[widgetId] ?: return@forEachIndexed
                         key(widgetId) {
+                            AnimatedVisibility(
+                                visible = hidingWidgetId != widgetId,
+                                exit = fadeOut(tween(180)) +
+                                    shrinkVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) +
+                                    scaleOut(targetScale = 0.94f, animationSpec = tween(180))
+                            ) {
                             val isDragging = draggingWidgetId == widgetId
                             val isPressing = pressingWidgetId == widgetId && !isDragging
 
@@ -675,6 +711,7 @@ internal fun SidepanelWidgetsSubPane(
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -682,7 +719,21 @@ internal fun SidepanelWidgetsSubPane(
         }
 
         // Bento Card 3: Hidden Widgets (Library)
-        if (libraryWidgets.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = libraryWidgets.isNotEmpty(),
+            enter = fadeIn(tween(220)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
+            exit = fadeOut(tween(180)) + shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        ) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = scheme.surfaceContainerLow,
@@ -691,6 +742,12 @@ internal fun SidepanelWidgetsSubPane(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -709,58 +766,72 @@ internal fun SidepanelWidgetsSubPane(
 
                     libraryWidgets.forEach { widgetId ->
                         val meta = catalog[widgetId] ?: return@forEach
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = scheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        key(widgetId) {
+                            AnimatedVisibility(
+                                visible = addingWidgetId != widgetId,
+                                exit = fadeOut(tween(170)) +
+                                    shrinkVertically(
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) +
+                                    scaleOut(targetScale = 0.94f, animationSpec = tween(170))
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(11.dp),
-                                    color = scheme.surfaceContainerHighest,
-                                    modifier = Modifier.size(36.dp)
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = scheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = ZXSidePanelIcons.get(meta.icon),
-                                            contentDescription = meta.title,
-                                            tint = scheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(11.dp),
+                                            color = scheme.surfaceContainerHighest,
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = ZXSidePanelIcons.get(meta.icon),
+                                                    contentDescription = meta.title,
+                                                    tint = scheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = meta.title,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = meta.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        BentoIconCircleButton(
+                                            icon = Icons.Rounded.Add,
+                                            contentDescription = "Add widget",
+                                            enabled = true,
+                                            containerColor = scheme.primaryContainer,
+                                            contentColor = scheme.onPrimaryContainer,
+                                            onClick = { addWidget(widgetId) }
                                         )
                                     }
                                 }
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = meta.title,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = meta.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                BentoIconCircleButton(
-                                    icon = Icons.Rounded.Add,
-                                    contentDescription = "Add widget",
-                                    enabled = true,
-                                    containerColor = scheme.primaryContainer,
-                                    contentColor = scheme.onPrimaryContainer,
-                                    onClick = { addWidget(widgetId) }
-                                )
                             }
                         }
                     }
