@@ -1073,7 +1073,7 @@ internal fun WelcomeHubStage(
                     )
                 }
 
-                val bottomSpacer = lerp(restBottomSpacer, 32.dp, expandProgress.coerceIn(0f, 1f))
+                val bottomSpacer = lerp(restBottomSpacer, 32.dp + bottomInset, expandProgress.coerceIn(0f, 1f))
                 Spacer(Modifier.height(bottomSpacer))
             }
         }

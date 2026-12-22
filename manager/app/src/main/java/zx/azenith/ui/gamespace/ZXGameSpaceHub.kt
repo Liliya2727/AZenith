@@ -1285,7 +1285,8 @@ fun ZXGameSpaceHub(
         // Floating Quick Settings Panel (overlay on right side, does not distort background)
         ZXGameSpaceQuickSettingsOverlay(
             visible = quickSettingsOpen,
-            onClose = { quickSettingsOpen = false }
+            onClose = { quickSettingsOpen = false },
+            bottomInset = hintBarBottomInset
         )
 
         // Floating Now Playing Media Panel (morphing popover anchored to dot)
@@ -1322,7 +1323,8 @@ fun ZXGameSpaceHub(
             hazeState = overlayHazeState,
             onLaunch = requestAppLaunch,
             onLaunchPackage = { pkg -> requestPackageLaunch(pkg, null) },
-            onClose = { tuningPkg = null }
+            onClose = { tuningPkg = null },
+            bottomInset = hintBarBottomInset
         )
 
         ZXGameSpaceWallpaperOverlay(
@@ -1332,7 +1334,8 @@ fun ZXGameSpaceHub(
             hazeState = overlayHazeState,
             onLaunch = requestAppLaunch,
             onLaunchPackage = { pkg -> requestPackageLaunch(pkg, null) },
-            onClose = { wallpaperPkg = null }
+            onClose = { wallpaperPkg = null },
+            bottomInset = hintBarBottomInset
         )
 
         ZXGameSpaceSidePanelOnboardingOverlay(

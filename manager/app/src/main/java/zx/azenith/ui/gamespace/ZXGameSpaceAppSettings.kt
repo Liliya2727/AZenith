@@ -120,6 +120,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -206,6 +207,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
     onLaunch: (ApplistViewmodel.AppInfo) -> Unit,
     onLaunchPackage: ((String) -> Unit)? = null,
     onClose: () -> Unit,
+    bottomInset: Dp = 0.dp,
     viewModel: AppSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -362,7 +364,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
         val startPad = maxOf(24.dp, insets.calculateStartPadding(layoutDirection))
         val endPad = maxOf(24.dp, insets.calculateEndPadding(layoutDirection))
         val topPad = maxOf(18.dp, insets.calculateTopPadding())
-        val bottomPad = 14.dp
+        val bottomPad = 14.dp + bottomInset
 
         val doLaunch = {
             android.util.Log.d("PAD", "gs appsettings launch pkg=$pkg")
@@ -1214,7 +1216,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
     hazeState: HazeState,
     onLaunch: (ApplistViewmodel.AppInfo) -> Unit,
     onLaunchPackage: ((String) -> Unit)? = null,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    bottomInset: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1362,7 +1365,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
         val startPad = maxOf(24.dp, insets.calculateStartPadding(layoutDirection))
         val endPad = maxOf(24.dp, insets.calculateEndPadding(layoutDirection))
         val topPad = maxOf(18.dp, insets.calculateTopPadding())
-        val bottomPad = 14.dp
+        val bottomPad = 14.dp + bottomInset
 
         val isOverrideActive = selectedMode != "default"
         val modeBadgeText = when (selectedMode) {

@@ -124,6 +124,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topjohnwu.superuser.Shell
@@ -145,7 +146,8 @@ import zx.azenith.ui.component.gamepadFocusOutline
 @Composable
 internal fun ZXGameSpaceQuickSettingsOverlay(
     visible: Boolean,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    bottomInset: Dp = 0.dp
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -309,7 +311,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(end = endSafePad, top = 16.dp, bottom = 16.dp),
+                    .padding(end = endSafePad, top = 16.dp, bottom = 16.dp + bottomInset),
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Surface(
