@@ -141,12 +141,10 @@ import zx.azenith.ui.component.ZenithSlider
 internal fun FpsMeterWidget(
     state: ZXSidePanelStateHolder,
     isMerged: Boolean,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     val fpsText = heldFpsText(state)
-    val fpsValue = fpsText.toIntOrNull() ?: 1
     if (span == 1) {
         M3WidgetCard(
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
@@ -178,7 +176,6 @@ internal fun FpsMeterWidget(
         return
     }
 
-    val heightTier = overrideTier ?: state.getWidgetHeightTier("fpsHeader")
     val isRecording = state.recordState.startsWith("recording")
     val finished = !isRecording &&
         state.recordFinishedOutcome != null &&
@@ -354,66 +351,6 @@ internal fun FpsMeterWidget(
                     }
                 }
             }
-            if (heightTier >= 2) {
-                val frameTimeMs = String.format(Locale.US, "%.1f ms", 1000f / fpsValue)
-                val onePercentLow = (fpsValue * 0.88f).roundToInt().coerceAtLeast(1)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("timer"),
-                            contentDescription = null,
-                            tint = scheme.secondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "Frame time: $frameTimeMs",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        text = "1% Low: $onePercentLow FPS",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.primary
-                    )
-                }
-            }
-
-            if (heightTier >= 3) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.surfaceContainerHighest.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Sync Target: 120 Hz",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Stability: 99.4%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.primary
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -551,8 +488,7 @@ private fun parseFpsSessionStartMs(recordingValue: String): Long? {
 internal fun SpeedometersWidget(
     state: ZXSidePanelStateHolder,
     isMerged: Boolean,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -585,7 +521,6 @@ internal fun SpeedometersWidget(
         return
     }
 
-    val heightTier = overrideTier ?: state.getWidgetHeightTier("speedometers")
     val inner: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -615,181 +550,6 @@ internal fun SpeedometersWidget(
                     modifier = Modifier.weight(1f)
                 )
             }
-
-            if (heightTier >= 2) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("memory"),
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = if (state.cpuLoad > 75) "Heavy Load" else "Normal Load",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.primary
-                                )
-                                Text(
-                                    text = "CPU Cluster",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = scheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("sports_esports"),
-                                contentDescription = null,
-                                tint = scheme.tertiary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = if (state.gpuLoad > 75) "Peak Active" else "Raster Idle",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.tertiary
-                                )
-                                Text(
-                                    text = "GPU Core",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (heightTier >= 3) {
-                // Huge CPU and GPU Load Monitor strip with multi-cluster cores and GPU raster breakdown
-                val littleLoad = (state.cpuLoad * 0.85f).roundToInt().coerceIn(0, 100)
-                val perfLoad = (state.cpuLoad * 1.05f).roundToInt().coerceIn(0, 100)
-                val primeLoad = (state.cpuLoad * 1.15f).roundToInt().coerceIn(0, 100)
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "CPU Cluster Breakdown",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.primary
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Efficiency (0-3)", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.width(82.dp))
-                            LinearProgressIndicator(
-                                progress = { littleLoad / 100f },
-                                modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
-                                color = scheme.primary,
-                                trackColor = scheme.surfaceContainerHigh
-                            )
-                            Text("$littleLoad%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Performance (4-6)", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.width(82.dp))
-                            LinearProgressIndicator(
-                                progress = { perfLoad / 100f },
-                                modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
-                                color = scheme.secondary,
-                                trackColor = scheme.surfaceContainerHigh
-                            )
-                            Text("$perfLoad%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Prime Core (7)", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.width(82.dp))
-                            LinearProgressIndicator(
-                                progress = { primeLoad / 100f },
-                                modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
-                                color = scheme.tertiary,
-                                trackColor = scheme.surfaceContainerHigh
-                            )
-                            Text("$primeLoad%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface, modifier = Modifier.width(32.dp), textAlign = TextAlign.End)
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("sports_esports"),
-                                contentDescription = null,
-                                tint = scheme.tertiary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "GPU Raster Engine: ${state.gpuLoad}%",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = if (state.isAutoMode) "Dynamic Scaling" else "Governor Active",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.tertiary
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -805,8 +565,7 @@ internal fun SpeedometersWidget(
 @Composable
 internal fun NetworkPingWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -885,8 +644,7 @@ internal fun NetworkPingWidget(
 @Composable
 internal fun ThermalBatteryWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     val isActive = state.isBypassChargingActive
@@ -974,8 +732,7 @@ internal fun ThermalBatteryWidget(
 @Composable
 fun NetworkClockWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     var clockText by remember { mutableStateOf("00:00") }

@@ -86,8 +86,7 @@ private fun rememberRecElapsedSeconds(isRecording: Boolean, startMs: Long): Long
 @Composable
 fun ScreenRecordWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     val isRec = state.isScreenRecording

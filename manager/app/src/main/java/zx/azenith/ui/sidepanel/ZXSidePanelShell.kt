@@ -494,7 +494,6 @@ private fun SidepanelWorkspaceRow(
 
     val editCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val editRemoveBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    val editResizeGripBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     val libraryAddBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
     var dropPlaceholderBounds by remember { mutableStateOf(Rect.Zero) }
@@ -661,12 +660,10 @@ private fun SidepanelWorkspaceRow(
                         state.activeWidgets.firstOrNull { wId ->
                             val cardRect = editCardBoundsMap[wId]
                             val removeRect = editRemoveBtnBoundsMap[wId]
-                            val gripRect = editResizeGripBoundsMap[wId]
                             cardRect != null &&
                                 cardRect.width > 0f &&
                                 cardRect.contains(downInRoot) &&
-                                (removeRect == null || !removeRect.inflate(4f).contains(downInRoot)) &&
-                                (gripRect == null || !gripRect.inflate(6f).contains(downInRoot))
+                                (removeRect == null || !removeRect.inflate(4f).contains(downInRoot))
                         }
                     } else {
                         null
@@ -775,15 +772,13 @@ private fun SidepanelWorkspaceRow(
                 onClick = {}
             )
     ) {
-        val reportActiveCardBounds: (String, Rect, Rect, Rect) -> Unit = { wId, cardRect, removeBtnRect, gripRect ->
+        val reportActiveCardBounds: (String, Rect, Rect) -> Unit = { wId, cardRect, removeBtnRect ->
             editCardBoundsMap[wId] = cardRect
             editRemoveBtnBoundsMap[wId] = removeBtnRect
-            editResizeGripBoundsMap[wId] = gripRect
         }
         val clearActiveCardBounds: (String) -> Unit = { wId ->
             editCardBoundsMap.remove(wId)
             editRemoveBtnBoundsMap.remove(wId)
-            editResizeGripBoundsMap.remove(wId)
         }
         val reportLibraryCardBounds: (String, Rect, Rect) -> Unit = { wId, cardRect, addBtnRect ->
             libraryCardBoundsMap[wId] = cardRect
@@ -1329,7 +1324,7 @@ private fun MainSidepanelContent(
     dashboardBlocks: List<SidePanelFeedBlock>,
     feedListState: androidx.compose.foundation.lazy.LazyListState,
     onFeedBoundsChanged: (Rect) -> Unit,
-    onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
+    onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect) -> Unit,
     onClearActiveCardBounds: (widgetId: String) -> Unit = {},
     onPlaceholderBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
@@ -1722,12 +1717,11 @@ private fun MainSidepanelContent(
                                                             index = entry.originalIndex,
                                                             state = state,
                                                             span = span,
-                                                            onReportBounds = { cardBounds, removeBtnBounds, resizeGripBounds ->
+                                                            onReportBounds = { cardBounds, removeBtnBounds ->
                                                                 onReportActiveCardBounds(
                                                                     entry.widgetId,
                                                                     cardBounds,
-                                                                    removeBtnBounds,
-                                                                    resizeGripBounds
+                                                                    removeBtnBounds
                                                                 )
                                                             }
                                                         )

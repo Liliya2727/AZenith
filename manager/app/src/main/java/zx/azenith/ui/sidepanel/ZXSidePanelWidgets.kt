@@ -146,25 +146,24 @@ fun SidePanelWidgetContent(
     widgetId: String,
     state: ZXSidePanelStateHolder,
     isMerged: Boolean = false,
-    span: Int = state.getWidgetSpan(widgetId),
-    overrideTier: Int? = null
+    span: Int = state.getWidgetSpan(widgetId)
 ) {
     when (widgetId) {
-        "fpsHeader" -> FpsMeterWidget(state, isMerged, span, overrideTier)
-        "speedometers" -> SpeedometersWidget(state, isMerged, span, overrideTier)
-        "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span, overrideTier)
-        "refreshRate" -> RefreshRateWidget(state, span, overrideTier)
-        "nowPlaying" -> NowPlayingWidget(state, span, overrideTier)
-        "screenRecord" -> ScreenRecordWidget(state, span, overrideTier)
-        "sliders" -> BrightnessVolumeSliderWidget(state, span, overrideTier)
-        "quickTools" -> QuickToolsWidget(state, span, overrideTier)
-        "antiInterference" -> AntiInterferenceWidget(state, span, overrideTier)
-        "liveMonitor" -> LiveMonitorWidget(state, span, overrideTier)
-        "crosshair" -> CrosshairWidget(state, span, overrideTier)
-        "displayTouch" -> DisplayTouchWidget(state, span, overrideTier)
-        "networkPing" -> NetworkPingWidget(state, span, overrideTier)
-        "thermalBattery" -> ThermalBatteryWidget(state, span, overrideTier)
-        "networkClock" -> NetworkClockWidget(state, span, overrideTier)
+        "fpsHeader" -> FpsMeterWidget(state, isMerged, span)
+        "speedometers" -> SpeedometersWidget(state, isMerged, span)
+        "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span)
+        "refreshRate" -> RefreshRateWidget(state, span)
+        "nowPlaying" -> NowPlayingWidget(state, span)
+        "screenRecord" -> ScreenRecordWidget(state, span)
+        "sliders" -> BrightnessVolumeSliderWidget(state, span)
+        "quickTools" -> QuickToolsWidget(state, span)
+        "antiInterference" -> AntiInterferenceWidget(state, span)
+        "liveMonitor" -> LiveMonitorWidget(state, span)
+        "crosshair" -> CrosshairWidget(state, span)
+        "displayTouch" -> DisplayTouchWidget(state, span)
+        "networkPing" -> NetworkPingWidget(state, span)
+        "thermalBattery" -> ThermalBatteryWidget(state, span)
+        "networkClock" -> NetworkClockWidget(state, span)
     }
 }
 
@@ -172,8 +171,7 @@ fun SidePanelWidgetContent(
 private fun ProfileSegmentedWidget(
     state: ZXSidePanelStateHolder,
     isMerged: Boolean,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -369,8 +367,7 @@ private fun ProfileSegmentedWidget(
 @Composable
 private fun RefreshRateWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     val rates = state.supportedRefreshRates.ifEmpty { listOf(60, 90, 120) }
@@ -515,8 +512,7 @@ private fun RefreshRateWidget(
 @Composable
 private fun NowPlayingWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     val np = state.nowPlaying
@@ -885,8 +881,7 @@ private fun formatMediaTime(ms: Long): String {
 @Composable
 private fun BrightnessVolumeSliderWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -1188,8 +1183,7 @@ private fun ConnectedFilledSlider(
 @Composable
 private fun QuickToolsWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -1342,8 +1336,7 @@ private fun QuickToolsWidget(
 @Composable
 private fun AntiInterferenceWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -1478,8 +1471,7 @@ private fun AntiInterferenceWidget(
 @Composable
 private fun CrosshairWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {
@@ -1648,8 +1640,7 @@ private fun CrosshairWidget(
 @Composable
 private fun DisplayTouchWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {

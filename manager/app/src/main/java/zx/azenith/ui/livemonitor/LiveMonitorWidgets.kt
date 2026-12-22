@@ -68,8 +68,7 @@ import kotlin.math.roundToInt
 @Composable
 fun LiveMonitorWidget(
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    span: Int = 3
 ) {
     val scheme = MaterialTheme.colorScheme
     if (span == 1) {

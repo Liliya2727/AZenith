@@ -140,7 +140,7 @@ fun EditModeWidgetCard(
     index: Int,
     state: ZXSidePanelStateHolder,
     span: Int = state.getWidgetSpan(widgetId),
-    onReportBounds: (cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
+    onReportBounds: (cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val meta = state.widgetCatalog[widgetId] ?: return
@@ -148,8 +148,6 @@ fun EditModeWidgetCard(
     val haptic = LocalHapticFeedback.current
     var cardBounds by remember { mutableStateOf(Rect.Zero) }
     var removeBtnBounds by remember { mutableStateOf(Rect.Zero) }
-    var resizeGripBounds by remember { mutableStateOf(Rect.Zero) }
-    var previewTier by remember { mutableStateOf<Int?>(null) }
 
     val isBeingDragged = state.draggingWidgetId == widgetId && !state.draggingFromLibrary
 
@@ -159,7 +157,7 @@ fun EditModeWidgetCard(
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
             .onGloballyPositioned { coords ->
                 cardBounds = coords.boundsInRoot()
-                onReportBounds(cardBounds, removeBtnBounds, resizeGripBounds)
+                onReportBounds(cardBounds, removeBtnBounds)
             }
             .graphicsLayer {
                 alpha = if (isBeingDragged) 0.22f else 1f
@@ -167,7 +165,7 @@ fun EditModeWidgetCard(
                 scaleY = if (isBeingDragged) 0.96f else 1f
             }
     ) {
-        // Inner Widget with live resizing preview + touch shield so child controls cannot be clicked in edit mode
+        // Inner Widget with touch shield so child controls cannot be clicked in edit mode
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -177,8 +175,7 @@ fun EditModeWidgetCard(
                 widgetId = widgetId,
                 state = state,
                 isMerged = false,
-                span = span,
-                overrideTier = previewTier
+                span = span
             )
             Box(
                 modifier = Modifier
@@ -207,7 +204,7 @@ fun EditModeWidgetCard(
                 .clip(CircleShape)
                 .onGloballyPositioned { coords ->
                     removeBtnBounds = coords.boundsInRoot()
-                    onReportBounds(cardBounds, removeBtnBounds, resizeGripBounds)
+                    onReportBounds(cardBounds, removeBtnBounds)
                 }
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -220,109 +217,6 @@ fun EditModeWidgetCard(
                     contentDescription = "Remove widget",
                     tint = scheme.onErrorContainer,
                     modifier = Modifier.size(15.dp)
-                )
-            }
-        }
-
-        // Corner Mirrored 'L' Resize Grip at Bottom-Right
-        Box(
-            contentAlignment = Alignment.BottomEnd,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 4.dp, end = 4.dp)
-                .size(34.dp)
-                .clip(RoundedCornerShape(bottomEnd = 16.dp))
-                .onGloballyPositioned { coords ->
-                    resizeGripBounds = coords.boundsInRoot()
-                    onReportBounds(cardBounds, removeBtnBounds, resizeGripBounds)
-                }
-                .pointerInput(widgetId) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var totalDy = 0f
-                        var dragged = false
-                        val initialTier = state.getWidgetHeightTier(widgetId)
-                        var pendingTier = initialTier
-                        val vStepThreshold = 46.dp.toPx()
-
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                previewTier = null
-                                if (dragged) {
-                                    if (pendingTier != initialTier) {
-                                        state.setWidgetHeightTier(widgetId, pendingTier)
-                                    }
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                } else {
-                                    val nextTier = if (initialTier >= 3) 1 else initialTier + 1
-                                    state.setWidgetHeightTier(widgetId, nextTier)
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                                break
-                            }
-                            val dy = change.position.y - down.position.y
-                            totalDy = dy
-                            if (abs(totalDy) > viewConfiguration.touchSlop) {
-                                dragged = true
-                                change.consume()
-                                val stepV = (totalDy / vStepThreshold).toInt()
-                                val nextTier = (initialTier + stepV).coerceIn(1, 3)
-                                if (nextTier != pendingTier) {
-                                    pendingTier = nextTier
-                                    previewTier = nextTier
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-                        }
-                    }
-                }
-        ) {
-            Canvas(modifier = Modifier.size(22.dp).padding(3.dp)) {
-                val strokeW = 2.4.dp.toPx()
-                val w = size.width
-                val h = size.height
-                val cornerRadius = 3.dp.toPx()
-                val gripColor = scheme.primary
-
-                // Outer mirrored 'L' corner bracket: _|
-                val path = Path().apply {
-                    moveTo(w * 0.35f, h - strokeW / 2f)
-                    lineTo(w - cornerRadius, h - strokeW / 2f)
-                    quadraticTo(w, h - strokeW / 2f, w, h - cornerRadius)
-                    lineTo(w, h * 0.35f)
-                }
-                drawPath(
-                    path = path,
-                    color = gripColor,
-                    style = Stroke(
-                        width = strokeW,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-
-                // Inner mirrored 'L' corner bracket
-                val innerPath = Path().apply {
-                    moveTo(w * 0.65f, h - strokeW * 2.5f)
-                    lineTo(w - cornerRadius - strokeW * 1.4f, h - strokeW * 2.5f)
-                    quadraticTo(
-                        w - strokeW * 1.4f,
-                        h - strokeW * 2.5f,
-                        w - strokeW * 1.4f,
-                        h - cornerRadius - strokeW * 1.4f
-                    )
-                    lineTo(w - strokeW * 1.4f, h * 0.65f)
-                }
-                drawPath(
-                    path = innerPath,
-                    color = gripColor.copy(alpha = 0.65f),
-                    style = Stroke(
-                        width = strokeW * 0.85f,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
                 )
             }
         }

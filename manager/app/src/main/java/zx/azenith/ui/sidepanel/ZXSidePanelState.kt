@@ -347,9 +347,6 @@ class ZXSidePanelStateHolder {
     // Dynamic 3-Column Grid Spans (1..3)
     val widgetSpans = mutableStateMapOf<String, Int>()
 
-    // Dynamic Downward Height Tiers (1 = Standard, 2 = Tall, 3 = Huge)
-    val widgetHeightTiers = mutableStateMapOf<String, Int>()
-
     fun getWidgetSpan(widgetId: String): Int {
         return widgetSpans[widgetId] ?: 3
     }
@@ -364,23 +361,6 @@ class ZXSidePanelStateHolder {
         val current = getWidgetSpan(widgetId)
         val next = if (current >= 3) 1 else current + 1
         setWidgetSpan(widgetId, next)
-        return next
-    }
-
-    fun getWidgetHeightTier(widgetId: String): Int {
-        return widgetHeightTiers[widgetId] ?: 1
-    }
-
-    fun setWidgetHeightTier(widgetId: String, tier: Int) {
-        val clamped = tier.coerceIn(1, 3)
-        widgetHeightTiers[widgetId] = clamped
-        saveWidgetLayoutPreferences()
-    }
-
-    fun cycleWidgetHeightTier(widgetId: String): Int {
-        val current = getWidgetHeightTier(widgetId)
-        val next = if (current >= 3) 1 else current + 1
-        setWidgetHeightTier(widgetId, next)
         return next
     }
 
@@ -660,31 +640,15 @@ class ZXSidePanelStateHolder {
                 }
             }
         }
-
-        val savedHeights = prefs.getString("gs_global_widget_height_tiers", null)
-        widgetHeightTiers.clear()
-        if (savedHeights != null) {
-            savedHeights.split(";").forEach { pair ->
-                val parts = pair.split(":")
-                if (parts.size == 2) {
-                    val tier = parts[1].toIntOrNull()
-                    if (tier != null && parts[0].isNotEmpty()) {
-                        widgetHeightTiers[parts[0]] = tier.coerceIn(1, 3)
-                    }
-                }
-            }
-        }
     }
 
     fun saveWidgetLayoutPreferences() {
         val prefs = boundPrefs ?: return
         val spansString = widgetSpans.entries.joinToString(";") { (k, v) -> "$k:$v" }
-        val heightsString = widgetHeightTiers.entries.joinToString(";") { (k, v) -> "$k:$v" }
         prefs.edit()
             .putString("gs_global_active_widgets", activeWidgets.joinToString(","))
             .putString("gs_global_library_widgets", libraryWidgets.joinToString(","))
             .putString("gs_global_widget_spans", spansString)
-            .putString("gs_global_widget_height_tiers", heightsString)
             .putFloat("gs_global_hud_offset_x", hudOffsetX)
             .putFloat("gs_global_hud_offset_y", hudOffsetY)
             .apply()
@@ -1020,7 +984,6 @@ class ZXSidePanelStateHolder {
         libraryWidgets.clear()
         libraryWidgets.addAll(DEFAULT_LIBRARY_WIDGETS)
         widgetSpans.clear()
-        widgetHeightTiers.clear()
         saveWidgetLayoutPreferences()
     }
 
