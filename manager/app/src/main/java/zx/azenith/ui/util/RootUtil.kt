@@ -257,6 +257,8 @@ object RootUtils {
 
     private fun readGameInfoFromDisk(): GameInfo {
         val raw = readDirectOrRoot("/data/data/zx.azenith/API/gameinfo")
+            ?.takeIf { it.isNotBlank() }
+            ?: readRootFile("$DAEMON_API_DIR_PATH/gameinfo")
         if (raw.isNullOrBlank()) return GameInfo(null, null)
         val lines = raw.lines()
         val firstLine = lines[0].split(" ")
