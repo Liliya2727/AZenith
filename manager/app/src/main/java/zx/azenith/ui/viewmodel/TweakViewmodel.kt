@@ -440,7 +440,7 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_default_cpu_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
             }
@@ -452,7 +452,7 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_powersave_cpu_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
             }
@@ -464,7 +464,7 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_cpu_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
             }
@@ -485,7 +485,7 @@ class TweakViewModel : ViewModel() {
         val selectedIO = availableIOSchedulers?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_default_io", selectedIO)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
             }
@@ -497,7 +497,7 @@ class TweakViewModel : ViewModel() {
         val selectedIO = availableIOSchedulers?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_io", selectedIO)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
             }
@@ -509,7 +509,7 @@ class TweakViewModel : ViewModel() {
         val selectedIO = availableIOSchedulers?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_powersave_io", selectedIO)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
             }
@@ -522,7 +522,7 @@ class TweakViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_default_mali_gov", selectedGov)
 
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
             }
@@ -534,7 +534,7 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableMaliGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_performance_mali_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
             }
@@ -546,7 +546,7 @@ class TweakViewModel : ViewModel() {
         val selectedGov = availableMaliGovernors?.getOrNull(index) ?: return
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.set("custom_powersave_mali_gov", selectedGov)
-            val currentProfile = RootUtils.readRootFile("/data/adb/.config/AZenith/API/current_profile")
+            val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
                 Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
             }

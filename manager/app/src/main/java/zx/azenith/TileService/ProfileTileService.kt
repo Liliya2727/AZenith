@@ -43,6 +43,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.util.ConfigUtils
 import zx.azenith.ui.util.RootUtils
 
@@ -83,6 +84,7 @@ class ProfileTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        AZenithIpcClient.ensureConnected()
         updateTileState()
     }
 
@@ -292,9 +294,16 @@ class ProfileTileService : TileService() {
     }
 
     private fun applyProfile(nextProfile: String) {
-        Shell.cmd("$DAEMON_BIN -p $nextProfile").submit { result ->
-            if (result.isSuccess) {
+        serviceScope.launch {
+            val modeInt = nextProfile.toIntOrNull()
+            if (modeInt != null && AZenithIpcClient.setProfile(modeInt)) {
                 updateTileState()
+            } else {
+                Shell.cmd("$DAEMON_BIN -p $nextProfile").submit { result ->
+                    if (result.isSuccess) {
+                        updateTileState()
+                    }
+                }
             }
         }
     }
@@ -302,7 +311,11 @@ class ProfileTileService : TileService() {
     private fun updateTileState() {
         val tile = qsTile ?: return
         serviceScope.launch {
-            val aiEnabled = ConfigUtils.load().autoMode
+            val aiEnabled = if (AZenithIpcClient.daemonConnected.value) {
+                AZenithIpcClient.autoMode.value == 1
+            } else {
+                ConfigUtils.load().autoMode
+            }
 
             if (aiEnabled) {
                 withContext(Dispatchers.Main) {
