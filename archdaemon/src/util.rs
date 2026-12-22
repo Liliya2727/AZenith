@@ -136,10 +136,14 @@ pub fn toast(message: &str) {
     }
 }
 
-/// Current foreground user id via `am get-current-user` spawned directly
-/// (no shell). Falls back to user 0 (primary) on any failure.
+/// Current foreground user id via Binder `SHELL_COMMAND_TRANSACTION` on
+/// `activity` (`get-current-user`), with `am` binary as fallback.
 pub fn current_user_id() -> i32 {
-    match crate::shell::capture_tool("am", &["get-current-user"]) {
+    let out = crate::rbinder::shell_command_capture("activity", &["get-current-user"])
+        .filter(|r| r.exit_code == 0)
+        .map(|r| r.output)
+        .or_else(|| crate::shell::capture_tool("am", &["get-current-user"]));
+    match out {
         Some(out) => out.trim().parse::<i32>().unwrap_or(0),
         None => {
             log_warn!("util", "am get-current-user failed, defaulting to user 0");
@@ -172,7 +176,10 @@ pub fn restart_target_app(pkg: &str) {
     // Resolve the launch component directly, then start it — the old
     // form nested this inside one `sh -c` command substitution.
     let resolved =
-        crate::shell::capture_tool("cmd", &["package", "resolve-activity", "--brief", pkg])
+        crate::rbinder::shell_command_capture("package", &["resolve-activity", "--brief", pkg])
+            .filter(|r| r.exit_code == 0)
+            .map(|r| r.output)
+            .or_else(|| crate::shell::capture_tool("cmd", &["package", "resolve-activity", "--brief", pkg]))
             .and_then(|out| {
                 out.lines()
                     .filter_map(|l| {
@@ -183,7 +190,8 @@ pub fn restart_target_app(pkg: &str) {
             });
     match resolved {
         Some(component) => {
-            let res = crate::shell::capture_tool_both("am", &["start", "-n", &component]);
+            let res = crate::rbinder::shell_command_capture("activity", &["start", "-n", &component])
+                .unwrap_or_else(|| crate::shell::capture_tool_both("am", &["start", "-n", &component]));
             if res.exit_code != 0
                 || res.output.contains("Error")
                 || res.output.contains("Exception")

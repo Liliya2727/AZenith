@@ -197,3 +197,52 @@ pub(crate) fn shell_command(name: &str, args: &[&str]) -> bool {
         }
     }
 }
+
+/// Run a service's `SHELL_COMMAND_TRANSACTION` directly over Binder and
+/// capture combined stdout+stderr plus exit code (equivalent to
+/// `cmd <name> <args…>` without spawning a child process).
+pub(crate) fn shell_command_capture(name: &str, args: &[&str]) -> Option<crate::shell::CmdResult> {
+    let binder = service(name)?;
+    let devnull = std::fs::OpenOptions::new()
+        .read(true)
+        .open("/dev/null")
+        .ok()?;
+    let tmp_path = format!(
+        "/data/local/tmp/.azenith_cmd_{}_{}.txt",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let out_file = match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .read(true)
+        .write(true)
+        .open(&tmp_path)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            log_warn!("binder", "shell_command_capture {name}: create temp file failed: {e}");
+            return None;
+        }
+    };
+    let io = rsbinder::shell::Stdio {
+        stdin: std::os::fd::AsFd::as_fd(&devnull),
+        stdout: std::os::fd::AsFd::as_fd(&out_file),
+        stderr: std::os::fd::AsFd::as_fd(&out_file),
+    };
+    let arg_strings: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let res = rsbinder::shell::run(&binder, &arg_strings, io, None);
+    let output = std::fs::read_to_string(&tmp_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&tmp_path);
+    match res {
+        Ok(exit_code) => Some(crate::shell::CmdResult { exit_code, output }),
+        Err(e) => {
+            log_debug!("binder", "shell_command_capture {name} failed: {e}");
+            evict(name);
+            None
+        }
+    }
+}

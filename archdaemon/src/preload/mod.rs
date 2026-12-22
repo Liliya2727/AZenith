@@ -65,7 +65,10 @@ pub fn GamePreload(package: &str) {
         return;
     }
 
-    let apk_path = match crate::shell::capture_tool("cmd", &["package", "path", package])
+    let apk_path = match crate::rbinder::shell_command_capture("package", &["path", package])
+        .filter(|r| r.exit_code == 0)
+        .map(|r| r.output)
+        .or_else(|| crate::shell::capture_tool("cmd", &["package", "path", package]))
         .and_then(|out| {
             out.lines()
                 .next()

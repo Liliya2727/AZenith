@@ -69,13 +69,23 @@ fn fallback_capability_from_sdk(sdk: i32) -> GameCapability {
     }
 }
 
+fn cmd_service_capture(service: &str, args: &[&str]) -> CmdResult {
+    if let Some(res) = crate::rbinder::shell_command_capture(service, args) {
+        return res;
+    }
+    let mut full = Vec::with_capacity(args.len() + 1);
+    full.push(service);
+    full.extend_from_slice(args);
+    capture_tool_both("cmd", &full)
+}
+
 /// Probes `cmd game help` once at startup (cached). Never uses `--help`,
 /// and ignores rc=255 because AOSP's `ShellCommand.handleDefaultCommands("help")`
 /// returns `-1`.
 pub fn probe_game_capability() -> GameCapability {
     *GAME_CAPABILITY.get_or_init(|| {
         // Never use `--help`; `cmd game help` returns rc=255 (-1) even on success.
-        let res = capture_tool_both("cmd", &["game", "help"]);
+        let res = cmd_service_capture("game", &["help"]);
         let parsed = parse_help_capability(&res.output);
         if parsed != GameCapability::None {
             log_info!(
@@ -119,10 +129,11 @@ fn run_res_cmd(cmd: &str) -> (CmdResult, bool) {
     // quoted segments, so whitespace-splitting into argv preserves the
     // old `sh -c` behaviour without the shell (and without the former
     // 1 KiB output cap).
-    let mut parts = cmd.split_whitespace();
-    let res = match parts.next() {
-        Some(program) => capture_tool_both(program, &parts.collect::<Vec<_>>()),
-        None => CmdResult {
+    let parts: Vec<&str> = cmd.split_whitespace().collect();
+    let res = match parts.as_slice() {
+        ["cmd", service, rest @ ..] => cmd_service_capture(service, rest),
+        [program, rest @ ..] => capture_tool_both(program, rest),
+        [] => CmdResult {
             exit_code: -1,
             output: String::new(),
         },
@@ -309,7 +320,7 @@ fn capture_game_snapshot(pkg: &str, cap: GameCapability) -> GameSnapshot {
 
     // Capture any pre-existing device_config game_overlay entry so we never
     // wipe a value AZenith did not create.
-    let dc_res = capture_tool_both("cmd", &["device_config", "get", "game_overlay", pkg]);
+    let dc_res = cmd_service_capture("device_config", &["get", "game_overlay", pkg]);
     if dc_res.exit_code == 0 {
         let v = dc_res.output.trim();
         if !v.is_empty() && v != "null" && !output_has_error(v) {
@@ -321,8 +332,8 @@ fn capture_game_snapshot(pkg: &str, cap: GameCapability) -> GameSnapshot {
         return snap;
     }
 
-    let modes_res = capture_tool_both("cmd", &["game", "list-modes", pkg]);
-    let configs_res = capture_tool_both("cmd", &["game", "list-configs", pkg]);
+    let modes_res = cmd_service_capture("game", &["list-modes", pkg]);
+    let configs_res = cmd_service_capture("game", &["list-configs", pkg]);
 
     if modes_res.exit_code != 0 || configs_res.exit_code != 0 {
         log_warn!(
@@ -470,7 +481,7 @@ fn restore_from_snapshot(pkg: &str, snap: Option<&GameSnapshot>, cap: GameCapabi
 // Post-apply verification (Stage 6)
 // ---------------------------------------------------------------------------
 fn verify_a14_custom_applied(pkg: &str, expected_downscale: &str) -> bool {
-    let res = capture_tool_both("cmd", &["game", "list-configs", pkg]);
+    let res = cmd_service_capture("game", &["list-configs", pkg]);
     if res.exit_code != 0 || output_has_error(&res.output) {
         log_error!(
             "resolution",
