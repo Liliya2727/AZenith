@@ -31,6 +31,9 @@ done
 for prop in \
     persist.sys.rynx.learning_enabled \
     persist.sys.rynx.thermalcore-bigdata.path \
+    persist.sys.rynx.thermal_path \
+    persist.sys.rynx.actuator \
+    persist.sys.rynx.thermalcore-debug \
     persist.sys.rianixia.learning_enabled \
     persist.sys.rianixia.thermalcore-bigdata.path; do
     resetprop -p --delete "$prop"
