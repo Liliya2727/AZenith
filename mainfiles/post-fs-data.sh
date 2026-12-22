@@ -29,9 +29,11 @@ if [ -f "$LOCK_FILE" ]; then
     prev_ts=$(cat "$LOCK_FILE" 2>/dev/null || echo 0)
     case "$prev_ts" in
         ''|*[!0-9]*) prev_ts=0 ;;
+        *) ;;
     esac
     case "$now_ts" in
         ''|*[!0-9]*) now_ts=0 ;;
+        *) ;;
     esac
     if [ "$now_ts" -eq 0 ] || [ "$prev_ts" -eq 0 ] || \
        { [ "$now_ts" -ge "$prev_ts" ] && [ $((now_ts - prev_ts)) -lt 30 ]; }; then

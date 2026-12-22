@@ -228,6 +228,8 @@ extract "$ZIPFILE" module.prop "$MODPATH"
 cp "$MODPATH/module.prop" "$MODPATH/module.prop.orig"
 echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
+echo "- Extracting sepolicy.rule..."
+extract "$ZIPFILE" sepolicy.rule "$MODPATH"
 if [ ! -f "$MODULE_CONFIG/gamelist/azenithApplist.json" ]; then
     echo "- Generating Applist.json from installed games..."
     BIN_STAGE="$TMP_DIR/sys.azenith-service"
