@@ -1901,17 +1901,9 @@ private fun PreferencedTweaksSubPane(
     var disableLogd by remember { mutableStateOf(false) }
     var maliSched by remember { mutableStateOf(false) }
     var disableThermal by remember { mutableStateOf(false) }
-    var pendingRebootAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingRebootAction = apply
-        } else {
-            apply()
-        }
-    }
 
     LaunchedEffect(Unit) {
+        RebootManager.refreshModuleFlag()
         withContext(Dispatchers.IO) {
             isFullModeEnabled = DebugUtils.isFullModeEnabled()
             val cfg = ConfigUtils.load()
@@ -1946,15 +1938,13 @@ private fun PreferencedTweaksSubPane(
             focusRequester = firstFocusRequester,
             onPositioned = onFirstPositioned,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_schedtunes", isChecked) {
-                    schedTunes = isChecked
-                    ConfigUtils.setBool("schedtunes", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
-                    if (isChecked && waltTunes) {
-                        waltTunes = false
-                        ConfigUtils.setBool("walttunes", false)
-                        RebootManager.checkAgainstBaseline("pref_walttunes", false)
-                    }
+                schedTunes = isChecked
+                ConfigUtils.setBool("schedtunes", isChecked)
+                RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
+                if (isChecked && waltTunes) {
+                    waltTunes = false
+                    ConfigUtils.setBool("walttunes", false)
+                    RebootManager.checkAgainstBaseline("pref_walttunes", false)
                 }
             },
             shape = shape
@@ -1969,15 +1959,13 @@ private fun PreferencedTweaksSubPane(
             checked = waltTunes,
             enabled = isSnapdragon,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_walttunes", isChecked) {
-                    waltTunes = isChecked
-                    ConfigUtils.setBool("walttunes", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
-                    if (isChecked && schedTunes) {
-                        schedTunes = false
-                        ConfigUtils.setBool("schedtunes", false)
-                        RebootManager.checkAgainstBaseline("pref_schedtunes", false)
-                    }
+                waltTunes = isChecked
+                ConfigUtils.setBool("walttunes", isChecked)
+                RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
+                if (isChecked && schedTunes) {
+                    schedTunes = false
+                    ConfigUtils.setBool("schedtunes", false)
+                    RebootManager.checkAgainstBaseline("pref_schedtunes", false)
                 }
             },
             shape = shape
@@ -1991,11 +1979,9 @@ private fun PreferencedTweaksSubPane(
             summary = stringResource(R.string.sfl_latency_desc),
             checked = sflState,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_SFL", isChecked) {
-                    sflState = isChecked
-                    ConfigUtils.setBool("sfl", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
-                }
+                sflState = isChecked
+                ConfigUtils.setBool("sfl", isChecked)
+                RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
             },
             shape = shape
         )
@@ -2009,11 +1995,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.jit_compilation_desc),
                 checked = jitState,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_justintime", isChecked) {
-                        jitState = isChecked
-                        ConfigUtils.setBool("justintime", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
-                    }
+                    jitState = isChecked
+                    ConfigUtils.setBool("justintime", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
                 },
                 shape = shape
             )
@@ -2026,11 +2010,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_trace_desc),
                 checked = disableTrace,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_disabletrace", isChecked) {
-                        disableTrace = isChecked
-                        ConfigUtils.setBool("disable_trace", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
-                    }
+                    disableTrace = isChecked
+                    ConfigUtils.setBool("disable_trace", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
                 },
                 shape = shape
             )
@@ -2043,11 +2025,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_logging_desc),
                 checked = disableLogd,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_logd", isChecked) {
-                        disableLogd = isChecked
-                        ConfigUtils.setBool("kill_logd", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_logd", isChecked)
-                    }
+                    disableLogd = isChecked
+                    ConfigUtils.setBool("kill_logd", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_logd", isChecked)
                 },
                 shape = shape
             )
@@ -2062,11 +2042,9 @@ private fun PreferencedTweaksSubPane(
             checked = maliSched,
             enabled = isMediaTek,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_malisched", isChecked) {
-                    maliSched = isChecked
-                    ConfigUtils.setBool("mali_sched", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
-                }
+                maliSched = isChecked
+                ConfigUtils.setBool("mali_sched", isChecked)
+                RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
             },
             shape = shape
         )
@@ -2079,11 +2057,9 @@ private fun PreferencedTweaksSubPane(
             summary = stringResource(R.string.disable_thermals_desc),
             checked = disableThermal,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_DThermal", isChecked) {
-                    disableThermal = isChecked
-                    ConfigUtils.setBool("disable_thermal", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
-                }
+                disableThermal = isChecked
+                ConfigUtils.setBool("disable_thermal", isChecked)
+                RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
             },
             shape = shape
         )
@@ -2118,100 +2094,6 @@ private fun PreferencedTweaksSubPane(
                     else -> blockMiddleShape
                 }
                 cardComposable(shape)
-            }
-        }
-    }
-
-    val noRequester = remember { FocusRequester() }
-    val confirmRequester = remember { FocusRequester() }
-    val confirmRebootAction = {
-        AudioUtil.playOk(context)
-        pendingRebootAction?.invoke()
-        pendingRebootAction = null
-    }
-    val dismissRebootAction = {
-        AudioUtil.playCancel(context)
-        pendingRebootAction = null
-    }
-
-    GameSpaceDialog(
-        visible = pendingRebootAction != null,
-        overlayTag = "PrefTweaksRebootDialog",
-        onDismiss = { pendingRebootAction = null },
-        spec = DialogSpec(
-            minWidth = 360.dp,
-            maxWidth = 480.dp,
-            cornerRadius = 24.dp,
-            contentPadding = 20.dp
-        )
-    ) {
-        LaunchedEffect(pendingRebootAction) {
-            if (pendingRebootAction != null &&
-                (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected)
-            ) {
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
-                }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = stringResource(R.string.dialog_reboot_required_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-            }
-            Text(
-                text = stringResource(R.string.reboot_required_content),
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = dismissRebootAction,
-                    colors = ButtonDefaults.textButtonColors(),
-                    modifier = Modifier
-                        .focusRequester(noRequester)
-                        .focusProperties { right = confirmRequester }
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = dismissRebootAction
-                        )
-                        .focusProperties { canFocus = false }
-                ) {
-                    Text(stringResource(R.string.no), color = scheme.outline)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = confirmRebootAction,
-                    modifier = Modifier
-                        .focusRequester(confirmRequester)
-                        .focusProperties { left = noRequester }
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = confirmRebootAction
-                        )
-                        .focusProperties { canFocus = false }
-                ) {
-                    Text(stringResource(R.string.yes))
-                }
             }
         }
     }

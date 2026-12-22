@@ -111,6 +111,7 @@ import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Smartphone
@@ -213,6 +214,7 @@ import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.rememberZXDropDownState
 import zx.azenith.ui.component.zxDropDownAnchor
 import zx.azenith.ui.util.ConfigUtils
+import zx.azenith.ui.util.RebootManager
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.viewmodel.AutoModeBus
 import zx.azenith.ui.viewmodel.ApplistViewmodel
@@ -1935,7 +1937,8 @@ internal fun GameHeroStage(
     movingForward: Boolean = true,
     onLaunch: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onOpenWallpaperSettings: () -> Unit = {}
+    onOpenWallpaperSettings: () -> Unit = {},
+    onOpenPendingRebootDialog: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -2135,10 +2138,65 @@ internal fun GameHeroStage(
                 label = "PlayBtnTonal"
             )
 
+            val pendingReboot by RebootManager.pendingReboot.collectAsState()
+            val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
+
+            LaunchedEffect(Unit) {
+                RebootManager.refreshModuleFlag()
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                AnimatedVisibility(
+                    visible = pendingReboot,
+                    enter = fadeIn() + expandHorizontally(),
+                    exit = fadeOut() + shrinkHorizontally()
+                ) {
+                    Box {
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.errorContainer,
+                            contentColor = scheme.onErrorContainer,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .focusProperties { canFocus = false }
+                                .clickable(onClick = onOpenPendingRebootDialog)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = stringResource(R.string.reboot),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (dirtyRebootKeys.isNotEmpty()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.error,
+                                contentColor = scheme.onError,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 3.dp, y = (-3).dp)
+                                    .size(16.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = dirtyRebootKeys.size.coerceAtMost(9).toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Two-stack of circular action buttons: Pen (wallpaper) & Gear (settings).
                 // On a gamepad these actions are bound to X (Square), Y (Triangle) and Start,
                 // so keep the buttons touch-only to prevent stray focus landing on Pen after

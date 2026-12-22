@@ -50,16 +50,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import zx.azenith.R
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.ui.util.RebootManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -195,6 +206,12 @@ fun ZXGameSpaceHub(
     var pendingLaunchApp by remember { mutableStateOf<ApplistViewmodel.AppInfo?>(null) }
     var pendingLaunchPkg by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var sidePanelPromptOpen by remember { mutableStateOf(false) }
+    var pendingRebootDialogOpen by remember { mutableStateOf(false) }
+    val pendingReboot by RebootManager.pendingReboot.collectAsState()
+    val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
+    LaunchedEffect(Unit) {
+        RebootManager.refreshModuleFlag()
+    }
     val launchController = remember { GameLaunchController() }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, launchController) {
@@ -334,6 +351,7 @@ fun ZXGameSpaceHub(
         ZXDropDownNav.isActive ||
         exitPrompt ||
         sidePanelPromptOpen ||
+        pendingRebootDialogOpen ||
         tuningPkg != null ||
         wallpaperPkg != null ||
         nowPlayingOpen ||
@@ -342,6 +360,7 @@ fun ZXGameSpaceHub(
 
     val isTopLevelPopupOpen = exitPrompt ||
         sidePanelPromptOpen ||
+        pendingRebootDialogOpen ||
         tuningPkg != null ||
         wallpaperPkg != null ||
         nowPlayingOpen ||
@@ -404,6 +423,8 @@ fun ZXGameSpaceHub(
         } else if (sidePanelPromptOpen) {
             sidePanelPromptOpen = false
             pendingLaunchApp = null
+        } else if (pendingRebootDialogOpen) {
+            pendingRebootDialogOpen = false
         } else if (tuningPkg != null) {
             tuningPkg = null
         } else if (wallpaperPkg != null) {
@@ -535,6 +556,16 @@ fun ZXGameSpaceHub(
                                         }
                                     }
                                     RibbonEntry.WrapToFirst -> backToStart()
+                                }
+                                true
+                            }
+                        }
+                        KeyEvent.KEYCODE_BUTTON_THUMBR -> {
+                            if (isPopupConfinementActive || !pendingReboot) {
+                                false
+                            } else {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    pendingRebootDialogOpen = true
                                 }
                                 true
                             }
@@ -1157,7 +1188,8 @@ fun ZXGameSpaceHub(
                                                         movingForward = isNavigatingForward,
                                                         onLaunch = { requestAppLaunch(currentGame) },
                                                         onOpenAppSettings = { tuningPkg = currentGame.packageName },
-                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName }
+                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName },
+                                                        onOpenPendingRebootDialog = { pendingRebootDialogOpen = true }
                                                     )
                                                 }
                                             }
@@ -1319,6 +1351,140 @@ fun ZXGameSpaceHub(
                 }
             }
         )
+
+        val rebootCancelRequester = remember { FocusRequester() }
+        val rebootLaterRequester = remember { FocusRequester() }
+        val rebootNowRequester = remember { FocusRequester() }
+        val dismissRebootDialog = { pendingRebootDialogOpen = false }
+        val triggerCancelChanges: () -> Unit = {
+            pendingRebootDialogOpen = false
+            scope.launch { RebootManager.cancelAllChanges() }
+        }
+        val triggerRebootNow = {
+            pendingRebootDialogOpen = false
+            RebootManager.rebootNow()
+        }
+        val hubScheme = MaterialTheme.colorScheme
+        GameSpaceDialog(
+            visible = pendingRebootDialogOpen,
+            overlayTag = "GameSpacePendingRebootDialog",
+            onDismiss = dismissRebootDialog,
+            spec = DialogSpec(
+                minWidth = 360.dp,
+                maxWidth = 480.dp,
+                cornerRadius = 24.dp,
+                contentPadding = 20.dp
+            )
+        ) {
+            LaunchedEffect(pendingRebootDialogOpen) {
+                if (pendingRebootDialogOpen) {
+                    for (attempt in 1..12) {
+                        withFrameNanos { }
+                        if (runCatching { rebootLaterRequester.requestFocus() }.getOrDefault(false)) break
+                    }
+                }
+            }
+            val count = dirtyRebootKeys.size
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        tint = hubScheme.error,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.dialog_reboot_required_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = hubScheme.onSurface
+                    )
+                }
+                Text(
+                    text = if (count > 0) {
+                        "$count pending change${if (count == 1) "" else "s"} require a device reboot:"
+                    } else {
+                        stringResource(R.string.dialog_reboot_required_content)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = hubScheme.onSurfaceVariant
+                )
+                if (dirtyRebootKeys.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = hubScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            dirtyRebootKeys.forEach { key ->
+                                Text(
+                                    text = "• ${RebootManager.labelFor(key)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = hubScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (dirtyRebootKeys.isNotEmpty()) {
+                        TextButton(
+                            onClick = triggerCancelChanges,
+                            modifier = Modifier
+                                .focusRequester(rebootCancelRequester)
+                                .focusProperties { right = rebootLaterRequester }
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    onActivate = triggerCancelChanges
+                                )
+                        ) {
+                            Text("Cancel changes", color = hubScheme.error)
+                        }
+                    }
+                    TextButton(
+                        onClick = dismissRebootDialog,
+                        modifier = Modifier
+                            .focusRequester(rebootLaterRequester)
+                            .focusProperties {
+                                if (dirtyRebootKeys.isNotEmpty()) left = rebootCancelRequester
+                                right = rebootNowRequester
+                            }
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = dismissRebootDialog
+                            )
+                    ) {
+                        Text("Later")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Button(
+                        onClick = triggerRebootNow,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = hubScheme.error,
+                            contentColor = hubScheme.onError
+                        ),
+                        modifier = Modifier
+                            .focusRequester(rebootNowRequester)
+                            .focusProperties { left = rebootLaterRequester }
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = triggerRebootNow
+                            )
+                    ) {
+                        Text("Reboot now")
+                    }
+                }
+            }
+        }
         } // end Hub UI + popups layer
 
         // Scrim, centered AZenith wordmark, and pointer lock overlay during game launch.

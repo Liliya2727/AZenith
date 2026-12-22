@@ -130,7 +130,6 @@ internal fun SettingsGeneralPane(
     var isSavingLog by remember { mutableStateOf(false) }
     var saveLogBadge by remember { mutableStateOf<String?>(null) }
     var saveLogSummary by remember { mutableStateOf<String?>(null) }
-    var pendingDisableTweakValue by remember { mutableStateOf<Boolean?>(null) }
 
     // Backup & Restore state (mirrors Main Manager TweakScreen)
     var showBackupOptionsDialog by remember { mutableStateOf(false) }
@@ -201,6 +200,7 @@ internal fun SettingsGeneralPane(
 
     LaunchedEffect(uiState.isLoaded) {
         if (uiState.isLoaded) {
+            RebootManager.refreshModuleFlag()
             RebootManager.captureBaselineOnce("disable_tweak", uiState.disableTweak)
         }
     }
@@ -280,11 +280,8 @@ internal fun SettingsGeneralPane(
                     summary = stringResource(R.string.disable_tweak_desc),
                     checked = uiState.disableTweak,
                     onCheckedChange = { isChecked ->
-                        if (RebootManager.wouldRequireReboot("disable_tweak", isChecked)) {
-                            pendingDisableTweakValue = isChecked
-                        } else {
-                            settingsViewModel.setDisableTweak(isChecked)
-                        }
+                        settingsViewModel.setDisableTweak(isChecked)
+                        RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
                     }
                 )
             },
@@ -463,93 +460,6 @@ internal fun SettingsGeneralPane(
             minColumnWidth = 340.dp,
             spacing = 10.dp
         )
-    }
-
-    var lastDisableTweakValue by remember { mutableStateOf(false) }
-    pendingDisableTweakValue?.let { lastDisableTweakValue = it }
-    val confirmRequester = remember { FocusRequester() }
-    val confirmAction = {
-        AudioUtil.playOk(context)
-        settingsViewModel.setDisableTweak(lastDisableTweakValue)
-        pendingDisableTweakValue = null
-    }
-    val dismissDisableTweak = {
-        AudioUtil.playCancel(context)
-        pendingDisableTweakValue = null
-    }
-
-    GameSpaceDialog(
-        visible = pendingDisableTweakValue != null,
-        overlayTag = "DisableTweakRebootDialog",
-        onDismiss = { pendingDisableTweakValue = null },
-        spec = DialogSpec(
-            minWidth = 360.dp,
-            maxWidth = 480.dp,
-            cornerRadius = 24.dp,
-            contentPadding = 20.dp
-        )
-    ) {
-        LaunchedEffect(pendingDisableTweakValue) {
-            if (pendingDisableTweakValue != null && GameSpaceInputSource.isGamepadLast) {
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
-                }
-            }
-        }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = stringResource(R.string.dialog_reboot_required_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-            }
-            Text(
-                text = stringResource(R.string.reboot_required_content),
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = dismissDisableTweak,
-                    colors = ButtonDefaults.textButtonColors(),
-                    modifier = Modifier.gamepadFocusOutline(
-                        shape = CircleShape,
-                        onActivate = dismissDisableTweak
-                    )
-                ) {
-                    Text(stringResource(R.string.no), color = scheme.outline)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = confirmAction,
-                    modifier = Modifier
-                        .focusRequester(confirmRequester)
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            onActivate = confirmAction
-                        )
-                ) {
-                    Text(stringResource(R.string.yes))
-                }
-            }
-        }
     }
 
     // Backup Options Dialog
