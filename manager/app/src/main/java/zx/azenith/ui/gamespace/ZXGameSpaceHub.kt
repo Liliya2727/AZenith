@@ -1385,7 +1385,9 @@ fun ZXGameSpaceHub(
                     }
                 }
             }
-            val count = dirtyRebootKeys.size
+            var displayedRebootKeys by remember { mutableStateOf(dirtyRebootKeys) }
+            if (dirtyRebootKeys.isNotEmpty()) displayedRebootKeys = dirtyRebootKeys
+            val count = displayedRebootKeys.size
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1413,7 +1415,7 @@ fun ZXGameSpaceHub(
                     style = MaterialTheme.typography.bodyMedium,
                     color = hubScheme.onSurfaceVariant
                 )
-                if (dirtyRebootKeys.isNotEmpty()) {
+                if (displayedRebootKeys.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = hubScheme.surfaceContainerHigh,
@@ -1423,7 +1425,7 @@ fun ZXGameSpaceHub(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            dirtyRebootKeys.forEach { key ->
+                            displayedRebootKeys.forEach { key ->
                                 Text(
                                     text = "• ${RebootManager.labelFor(key)}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1438,7 +1440,7 @@ fun ZXGameSpaceHub(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (dirtyRebootKeys.isNotEmpty()) {
+                    if (displayedRebootKeys.isNotEmpty()) {
                         TextButton(
                             onClick = triggerCancelChanges,
                             modifier = Modifier
@@ -1457,7 +1459,7 @@ fun ZXGameSpaceHub(
                         modifier = Modifier
                             .focusRequester(rebootLaterRequester)
                             .focusProperties {
-                                if (dirtyRebootKeys.isNotEmpty()) left = rebootCancelRequester
+                                if (displayedRebootKeys.isNotEmpty()) left = rebootCancelRequester
                                 right = rebootNowRequester
                             }
                             .gamepadFocusOutline(
