@@ -1,7 +1,21 @@
+// Copyright (C) 2026-2027 rianixia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::fs::File;
 use std::io::{ Read, Seek, SeekFrom };
 use std::collections::{ HashMap, VecDeque };
-use super::utils::get_monotonic_time;
+use super::utils::get_monotonic_time_ms;
 use super::android_ffi::Logger;
 use super::constants::CPU_LOAD_WINDOW;
 
@@ -258,8 +272,8 @@ impl CpuMonitor {
     }
 
     fn refresh_and_parse(&mut self, logger: &Logger) -> Result<CpuFeatures, &'static str> {
-        let now = get_monotonic_time();
-        if now.saturating_sub(self.last_sample_time) < 1 {
+        let now = get_monotonic_time_ms();
+        if now.saturating_sub(self.last_sample_time) < 1000 {
             return Err("Throttled: sample interval not elapsed");
         }
         self.last_sample_time = now;
@@ -277,11 +291,11 @@ impl CpuMonitor {
         }
     }
 
-    /// Same 1 s throttle as [`Self::get_features`]; returns the raw
+    /// Same 1000 ms throttle as [`Self::get_features`]; returns the raw
     /// `/proc/stat` bytes on success without touching derived features.
     fn refresh_snapshot(&mut self, logger: &Logger) -> Option<String> {
-        let now = get_monotonic_time();
-        if now.saturating_sub(self.last_sample_time) < 1 {
+        let now = get_monotonic_time_ms();
+        if now.saturating_sub(self.last_sample_time) < 1000 {
             return None;
         }
         self.last_sample_time = now;
@@ -417,5 +431,38 @@ impl CpuMonitor {
         }
 
         Err("File handle is None")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proc_stat_parses_and_computes_busy_fraction() {
+        let line = "cpu 50 0 0 150 0 0 0 0 0 0";
+        let current = ProcStatValues::from_line(line).expect("parse cpu line");
+        let last = CpuDeltaState { last_total: 100, last_idle: 100 };
+        let (load, next) = CpuMonitor::calculate_load(&current, &last);
+        assert!((load - 0.5).abs() < 1e-5);
+        assert_eq!(next.last_total, 200);
+        assert_eq!(next.last_idle, 150);
+    }
+
+    #[test]
+    fn first_sample_returns_zero_load() {
+        let current = ProcStatValues::from_line("cpu 10 0 0 90 0 0 0 0 0 0").unwrap();
+        let (load, next) = CpuMonitor::calculate_load(&current, &CpuDeltaState::default());
+        assert_eq!(load, 0.0);
+        assert_eq!(next.last_total, 100);
+    }
+
+    #[test]
+    fn load_variance_is_population_stddev() {
+        let mut monitor = CpuMonitor::new();
+        monitor.load_history.push_back(0.0);
+        monitor.load_history.push_back(1.0);
+        let stddev = monitor.calculate_variance();
+        assert!((stddev - 0.5).abs() < 1e-5);
     }
 }

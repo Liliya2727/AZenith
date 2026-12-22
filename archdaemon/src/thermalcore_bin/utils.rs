@@ -1,4 +1,4 @@
-// Copyright (C) 2026-2027 Zexshia
+// Copyright (C) 2026-2027 rianixia
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -26,6 +26,17 @@ use super::constants::*; // Import constants
 pub fn get_monotonic_time() -> u64 {
     clock_gettime(ClockId::CLOCK_MONOTONIC)
         .map(|ts| ts.tv_sec() as u64)
+        .unwrap_or(0)
+}
+
+/// Subsecond monotonic clock for control/predictor timing.
+pub fn get_monotonic_time_ms() -> u64 {
+    clock_gettime(ClockId::CLOCK_MONOTONIC)
+        .map(|ts| {
+            let secs = ts.tv_sec().max(0) as u64;
+            let nanos = ts.tv_nsec().max(0) as u64;
+            secs.saturating_mul(1000).saturating_add(nanos / 1_000_000)
+        })
         .unwrap_or(0)
 }
 
@@ -113,5 +124,32 @@ impl TemperatureFilter {
             ewma += alpha * ((val as f32) - ewma);
         }
         ewma as i32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temperature_filter_rejects_empty_and_smooths_samples() {
+        let mut filter = TemperatureFilter::new(3);
+        assert_eq!(filter.get_ewma(0.3), 0);
+        filter.add(400);
+        assert_eq!(filter.get_ewma(0.3), 400);
+        filter.add(500);
+        filter.add(450);
+        let value = filter.get_ewma(0.3);
+        assert!((400..=500).contains(&value));
+    }
+
+    #[test]
+    fn temperature_filter_keeps_only_window() {
+        let mut filter = TemperatureFilter::new(2);
+        filter.add(400);
+        filter.add(410);
+        filter.add(420);
+        assert_eq!(filter.values.len(), 2);
+        assert_eq!(filter.values.front().copied(), Some(410));
     }
 }

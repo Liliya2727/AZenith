@@ -1,4 +1,4 @@
-// Copyright (C) 2026-2027 Zexshia
+// Copyright (C) 2026-2027 rianixia
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -28,7 +28,6 @@ pub const LEARNING_DATA_FILENAME: &str = "learning.dat";
 // ============================================================================
 
 pub const VAR_HIGH_THRESHOLD: f32 = 0.15;
-pub const VAR_LOW_THRESHOLD: f32 = 0.05;
 
 pub const TARGET_TEMP_IDLE: i32 = 360;
 pub const TARGET_TEMP_SUSTAINED: i32 = 400;
@@ -68,7 +67,15 @@ pub const PREDICT_DAMP: f32 = 0.01;
 pub const PREDICT_BIAS_WEIGHT: f32 = 0.5;
 pub const PREDICT_BIAS_HORIZON_SECS: u64 = 45;
 pub const PREDICT_STATS_LOG_INTERVAL: usize = 50;
+pub const PREDICT_WEIGHT_LIMIT: f32 = 20.0;
+pub const PREDICT_BIAS_LIMIT: f32 = 5.0;
+pub const PREDICT_DT_MIN_SECS: f32 = 0.2;
+pub const PREDICT_DT_MAX_SECS: f32 = 30.0;
 pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
+
+// Controller decision log (JSONL, bounded rotation: active + one backup).
+pub const DECISION_LOG_FILENAME: &str = "thermal-decisions.jsonl";
+pub const DECISION_LOG_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 // DVFSRC actuation
 pub const DVFSRC_SYSFS_PATH: &str = "/sys/kernel/helio-dvfsrc";

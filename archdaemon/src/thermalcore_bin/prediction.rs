@@ -1,4 +1,4 @@
-// Copyright (C) 2026-2027 Zexshia
+// Copyright (C) 2026-2027 rianixia
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -77,11 +77,12 @@ impl PredictiveModel {
         }
     }
 
-    /// Called every loop. Feeds a new observation (current features) and the
-    /// current temperature, computing the delta against the previous sample.
+    /// Called every loop with a millisecond monotonic timestamp. Feeds a new
+    /// observation (current features) and the current temperature, computing
+    /// the delta against the previous accepted sample.
     pub fn observe(
         &mut self,
-        now: u64,
+        now_ms: u64,
         temp: f32,
         load: f32,
         load_variance: f32,
@@ -89,29 +90,59 @@ impl PredictiveModel {
         current_now: f32,
         avg_gradient: f32,
     ) {
-        let dt = match self.last_time {
-            Some(t) if now > t => (now - t) as f32,
-            _ => 1.0,
+        if !temp.is_finite()
+            || !load.is_finite()
+            || !load_variance.is_finite()
+            || !is_charging.is_finite()
+            || !current_now.is_finite()
+            || !avg_gradient.is_finite()
+        {
+            return;
+        }
+
+        let load = load.clamp(0.0, 1.0);
+        let load_variance = load_variance.clamp(0.0, 1.0);
+        let is_charging = is_charging.clamp(0.0, 1.0);
+        let current_now = current_now.clamp(-100.0, 100.0);
+        let avg_gradient = avg_gradient.clamp(-200.0, 200.0);
+
+        let (Some(last_time), Some(prev_temp)) = (self.last_time, self.last_temp) else {
+            // First valid sample: seed baseline only.
+            self.last_temp = Some(temp);
+            self.last_time = Some(now_ms);
+            return;
         };
 
-        let temp_delta = match self.last_temp {
-            Some(prev) => temp - prev,
-            None => {
-                // first sample; seed history and prime the delta
-                self.last_temp = Some(temp);
-                self.last_time = Some(now);
-                return;
-            }
-        };
+        if now_ms <= last_time {
+            return;
+        }
+
+        let dt = (now_ms - last_time) as f32 / 1000.0;
+        if !dt.is_finite() || dt < PREDICT_DT_MIN_SECS {
+            // Too close/duplicate inotify event: keep the previous baseline so
+            // the next accepted interval spans the real elapsed time.
+            return;
+        }
+        if dt > PREDICT_DT_MAX_SECS {
+            // Long suspension/gap: resync without training on a stale jump.
+            self.last_temp = Some(temp);
+            self.last_time = Some(now_ms);
+            return;
+        }
+
+        let temp_delta = temp - prev_temp;
+        if !temp_delta.is_finite() {
+            return;
+        }
 
         self.history.push_back(PredictiveSample {
-            last_temp: self.last_temp.unwrap_or(temp),
+            last_temp: prev_temp,
             load,
             load_variance,
             is_charging,
             current_now,
             avg_gradient,
-            dt: dt.max(0.1),
+            dt,
             temp_delta,
         });
 
@@ -120,7 +151,7 @@ impl PredictiveModel {
         }
 
         self.last_temp = Some(temp);
-        self.last_time = Some(now);
+        self.last_time = Some(now_ms);
 
         // Train incrementally on the sample we just completed.
         self.train_on_last();
@@ -138,13 +169,34 @@ impl PredictiveModel {
     }
 
     fn predict_delta_for(&self, s: &PredictiveSample) -> f32 {
+        if !s.dt.is_finite() || s.dt <= 0.0 {
+            return 0.0;
+        }
         let f = self.features(s);
+        if f.iter().any(|v| !v.is_finite()) {
+            return 0.0;
+        }
         let mut pred = self.bias;
         for i in 0..f.len() {
             pred += f[i] * self.weights[i];
         }
-        // Normalize by sample duration so prediction is per-second.
-        pred / s.dt
+        let rate = pred / s.dt;
+        if rate.is_finite() { rate } else { 0.0 }
+    }
+
+    fn bound_model(&mut self) {
+        for w in &mut self.weights {
+            *w = if w.is_finite() {
+                w.clamp(-PREDICT_WEIGHT_LIMIT, PREDICT_WEIGHT_LIMIT)
+            } else {
+                0.0
+            };
+        }
+        self.bias = if self.bias.is_finite() {
+            self.bias.clamp(-PREDICT_BIAS_LIMIT, PREDICT_BIAS_LIMIT)
+        } else {
+            0.0
+        };
     }
 
     fn train_on_last(&mut self) {
@@ -157,18 +209,37 @@ impl PredictiveModel {
         let prev = self.history[prev_idx].clone();
         let actual = self.history[actual_idx].clone();
 
+        if !prev.dt.is_finite() || prev.dt <= 0.0
+            || !actual.dt.is_finite() || actual.dt <= 0.0
+        {
+            return;
+        }
+
         let pred_delta = self.predict_delta_for(&prev);
         // Actual observed per-second delta.
         let actual_delta = actual.temp_delta / actual.dt;
-
         let error = pred_delta - actual_delta;
+        if !error.is_finite() || !self.learning_rate.is_finite() {
+            return;
+        }
 
         let f = self.features(&prev);
         for i in 0..self.weights.len() {
             // weight -= lr * error * feature / dt scale
-            self.weights[i] -= self.learning_rate * error * f[i] * (1.0 / prev.dt);
+            let step = self.learning_rate * error * f[i] * (1.0 / prev.dt);
+            if step.is_finite() {
+                self.weights[i] -= step;
+            } else {
+                self.weights[i] = 0.0;
+            }
         }
-        self.bias -= self.learning_rate * error * (1.0 / prev.dt);
+        let bias_step = self.learning_rate * error * (1.0 / prev.dt);
+        if bias_step.is_finite() {
+            self.bias -= bias_step;
+        } else {
+            self.bias = 0.0;
+        }
+        self.bound_model();
     }
 
     /// Predict temperature `horizon_secs` into the future using the latest
@@ -179,6 +250,9 @@ impl PredictiveModel {
         }
         let last = self.history.back()?;
         let current = last.last_temp + last.temp_delta;
+        if !current.is_finite() {
+            return None;
+        }
         // A more stable rate estimate: average delta over the recent window,
         // weighted toward the newest. This avoids trusting a single noisy step.
         let mut weighted_delta = 0.0;
@@ -189,10 +263,16 @@ impl PredictiveModel {
             total_w += w;
         }
         let rate = if total_w > 0.0 { weighted_delta / total_w } else { 0.0 };
+        if !rate.is_finite() {
+            return None;
+        }
 
         // Dampen long-horizon extrapolation so we don't over-react.
         let damp = 1.0 / (1.0 + horizon_secs as f32 * PREDICT_DAMP);
         let future = current + rate * (horizon_secs as f32) * damp;
+        if !future.is_finite() || !(-1000.0..=2000.0).contains(&future) {
+            return None;
+        }
 
         Some(future as i32)
     }
@@ -215,6 +295,9 @@ impl PredictiveModel {
         // Ramp to 1.0 approaching critical.
         let span = (TARGET_TEMP_CRITICAL - TARGET_TEMP_SUSTAINED) as f32; // 80
         let raw = (future - floor) / span;
+        if !raw.is_finite() {
+            return 0.0;
+        }
         raw.clamp(0.0, 1.0)
     }
 
@@ -230,5 +313,73 @@ impl PredictiveModel {
             self.weights[5],
             self.bias
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prediction_needs_minimum_samples() {
+        let model = PredictiveModel::new();
+        assert_eq!(model.predict_future_temp(PREDICT_BIAS_HORIZON_SECS), None);
+        assert_eq!(model.predictive_bias(PREDICT_BIAS_HORIZON_SECS), 0.0);
+    }
+
+    #[test]
+    fn observe_uses_millisecond_dt_and_skips_tiny_intervals() {
+        let mut model = PredictiveModel::new();
+        model.observe(1000, 400.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        // Same/too-close event is skipped without replacing the baseline.
+        model.observe(1100, 450.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        assert!(model.history.is_empty());
+        assert_eq!(model.last_time, Some(1000));
+        assert_eq!(model.last_temp, Some(400.0));
+
+        model.observe(1500, 401.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        assert_eq!(model.history.len(), 1);
+        assert!((model.history.back().unwrap().dt - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn observe_ignores_non_finite_inputs() {
+        let mut model = PredictiveModel::new();
+        model.observe(1000, 400.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        model.observe(2000, f32::NAN, 0.5, 0.1, 0.0, 0.0, 0.0);
+        assert!(model.history.is_empty());
+        assert_eq!(model.last_temp, Some(400.0));
+        assert_eq!(model.last_time, Some(1000));
+
+        model.observe(2000, 405.0, 0.6, 0.1, 0.0, 0.0, 0.0);
+        assert_eq!(model.history.len(), 1);
+        assert_eq!(model.history.back().unwrap().last_temp, 400.0);
+    }
+
+    #[test]
+    fn observe_resyncs_after_long_gap_without_training() {
+        let mut model = PredictiveModel::new();
+        model.observe(1000, 400.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        model.observe(1000 + (PREDICT_DT_MAX_SECS as u64 + 10) * 1000, 420.0, 0.5, 0.1, 0.0, 0.0, 0.0);
+        assert!(model.history.is_empty());
+        assert_eq!(model.last_temp, Some(420.0));
+    }
+
+    #[test]
+    fn model_weights_and_bias_stay_bounded_under_extreme_inputs() {
+        let mut model = PredictiveModel::new();
+        model.observe(1000, 400.0, 1.0, 1.0, 1.0, 50.0, 200.0);
+        for step in 1..=80u64 {
+            let temp = 400.0 + (step as f32) * 50.0;
+            model.observe(1000 + step * 1000, temp, 1.0, 1.0, 1.0, 50.0, 200.0);
+        }
+        for w in model.weights {
+            assert!(w.is_finite());
+            assert!(w.abs() <= PREDICT_WEIGHT_LIMIT);
+        }
+        assert!(model.bias.is_finite());
+        assert!(model.bias.abs() <= PREDICT_BIAS_LIMIT);
+        let bias = model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
+        assert!(bias.is_finite() && (0.0..=1.0).contains(&bias));
     }
 }

@@ -1,27 +1,87 @@
+// Copyright (C) 2026-2027 rianixia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use serde::{ Deserialize, Serialize };
 
 use super::android_ffi::Logger;
+use super::constants::*;
+use super::effectiveness::EffectivenessTracker;
 use super::learning::ThermalAI;
+use super::policy_manager::PolicyManager;
+use super::prediction::PredictiveModel;
 use super::utils::TemperatureFilter;
 
 // ============================================================================
 // SIMULATOR FOR TESTING
 // ============================================================================
 
+/// Input trace entry. `timestamp` is seconds, `temperature` is deci-degrees.
+/// Optional fields allow replaying the full pipeline; legacy traces with only
+/// timestamp/temperature/cpu_load keep working via defaults.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SimulationTrace {
     timestamp: u64,
     temperature: i32,
     cpu_load: f32,
+    #[serde(default)]
+    load_variance: Option<f32>,
+    #[serde(default)]
+    is_charging: Option<f32>,
+    #[serde(default)]
+    current_now_abs: Option<f32>,
+    #[serde(default)]
+    screen_on: Option<bool>,
+}
+
+#[derive(Debug, Default, Clone)]
+struct SimulationMetrics {
+    samples: usize,
+    max_filtered_temp_deg10: i32,
+    over_sustained_s: f32,
+    over_critical_s: f32,
+    intensity_sum: f32,
+    max_intensity: f32,
+    intensity_changes: usize,
+    effectiveness_samples: usize,
 }
 
 pub struct ThermalSimulator {
     traces: VecDeque<SimulationTrace>,
     learning_data: ThermalAI,
     logger: Logger,
+}
+
+fn estimate_temp_gradient(filter: &TemperatureFilter) -> f32 {
+    if filter.values.len() < 2 {
+        return 0.0;
+    }
+    let mut delta_sum = 0.0;
+    let mut count = 0;
+    let mut prev = *filter.values.front().unwrap();
+    for &v in filter.values.iter().skip(1) {
+        delta_sum += (v - prev) as f32;
+        prev = v;
+        count += 1;
+    }
+    if count == 0 {
+        0.0
+    } else {
+        delta_sum / count as f32
+    }
 }
 
 impl ThermalSimulator {
@@ -38,34 +98,189 @@ impl ThermalSimulator {
 
         Ok(ThermalSimulator {
             traces,
-            learning_data: ThermalAI::new(std::path::PathBuf::from("/tmp")),
+            learning_data: ThermalAI::new(std::env::temp_dir()),
             logger,
         })
     }
 
     pub fn run_simulation(&mut self) {
-        self.logger.info("Starting deterministic simulation");
+        self.logger.info("Starting deterministic full-pipeline simulation");
         let mut temp_filter = TemperatureFilter::new(5);
-        let mut last_time = 0;
+        let mut policy_manager = PolicyManager::new();
+        policy_manager.update_params(
+            self.learning_data.kp,
+            self.learning_data.ki,
+            self.learning_data.kd
+        );
+        let mut predictive_model = PredictiveModel::new();
+        let mut effectiveness_tracker = EffectivenessTracker::new();
+        let mut metrics = SimulationMetrics::default();
+
+        let mut last_timestamp_ms: Option<u64> = None;
+        let mut last_intensity = 0.0f32;
 
         for trace in &self.traces {
+            if !trace.cpu_load.is_finite() {
+                self.logger.warn("Skipping trace entry with non-finite cpu_load");
+                continue;
+            }
+            let cpu_load = trace.cpu_load.clamp(0.0, 1.0);
+            let fallback_variance = if cpu_load > 0.8 { 0.02 } else { 0.2 };
+            let variance = trace.load_variance
+                .filter(|v| v.is_finite())
+                .map(|v| v.clamp(0.0, 1.0))
+                .unwrap_or(fallback_variance);
+            let is_charging = trace.is_charging
+                .filter(|v| v.is_finite())
+                .map(|v| v.clamp(0.0, 1.0))
+                .unwrap_or(0.0);
+            let current_now_abs = trace.current_now_abs
+                .filter(|v| v.is_finite())
+                .map(|v| v.abs().clamp(0.0, 100.0))
+                .unwrap_or(0.0);
+            let screen_on = trace.screen_on.unwrap_or(true);
+
+            let now_ms = trace.timestamp.saturating_mul(1000);
+            let elapsed_s = last_timestamp_ms
+                .map(|prev| now_ms.saturating_sub(prev) as f32 / 1000.0)
+                .unwrap_or(0.0);
+            let dt_secs = if elapsed_s >= 0.1 {
+                elapsed_s.min(PREDICT_DT_MAX_SECS)
+            } else {
+                1.0
+            };
+
             temp_filter.add(trace.temperature);
             let smoothed_temp = temp_filter.get_ewma(0.3);
+            let gradient_proxy = estimate_temp_gradient(&temp_filter);
 
-            let variance = if trace.cpu_load > 0.8 { 0.02 } else { 0.2 };
             let target = self.learning_data.determine_target(
                 smoothed_temp,
                 variance,
-                true,
+                screen_on,
                 &self.logger
             );
 
-            if trace.timestamp > last_time {
-                self.logger.info(
-                    &format!("[Sim {}s] T:{} -> Target:{}", trace.timestamp, smoothed_temp, target)
+            let pid_output = policy_manager.pid.compute(smoothed_temp, target, dt_secs);
+            predictive_model.observe(
+                now_ms,
+                smoothed_temp as f32,
+                cpu_load,
+                variance,
+                is_charging,
+                current_now_abs,
+                gradient_proxy
+            );
+            let predict_bias = predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
+            let raw_blend = pid_output + PREDICT_BIAS_WEIGHT * predict_bias;
+            let blended_intensity = if raw_blend.is_finite() {
+                raw_blend.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+
+            if blended_intensity > 0.1 && last_intensity <= 0.1 {
+                effectiveness_tracker.start_mitigation(
+                    blended_intensity,
+                    smoothed_temp,
+                    cpu_load
                 );
-                last_time = trace.timestamp;
+            } else if blended_intensity <= 0.1 && last_intensity > 0.1 {
+                effectiveness_tracker.end_mitigation(
+                    smoothed_temp,
+                    cpu_load,
+                    &self.logger
+                );
             }
+            if (blended_intensity - last_intensity).abs() > 0.05 {
+                metrics.intensity_changes += 1;
+            }
+            self.learning_data.record_event(
+                smoothed_temp,
+                variance,
+                target,
+                blended_intensity
+            );
+
+            metrics.samples += 1;
+            if smoothed_temp > metrics.max_filtered_temp_deg10 {
+                metrics.max_filtered_temp_deg10 = smoothed_temp;
+            }
+            if smoothed_temp >= TARGET_TEMP_SUSTAINED {
+                metrics.over_sustained_s += elapsed_s;
+            }
+            if smoothed_temp >= TARGET_TEMP_CRITICAL {
+                metrics.over_critical_s += elapsed_s;
+            }
+            metrics.intensity_sum += blended_intensity;
+            if blended_intensity > metrics.max_intensity {
+                metrics.max_intensity = blended_intensity;
+            }
+
+            if last_timestamp_ms.map_or(true, |prev| now_ms > prev) {
+                self.logger.info(
+                    &format!(
+                        "[Sim {}s] T:{} Target:{} PID:{:.2} Bias:{:.2} Out:{:.2}",
+                        trace.timestamp,
+                        smoothed_temp,
+                        target,
+                        pid_output,
+                        predict_bias,
+                        blended_intensity
+                    )
+                );
+            }
+
+            last_timestamp_ms = Some(now_ms);
+            last_intensity = blended_intensity;
         }
+
+        metrics.effectiveness_samples = effectiveness_tracker.history.len();
+        let mean_intensity = if metrics.samples > 0 {
+            metrics.intensity_sum / metrics.samples as f32
+        } else {
+            0.0
+        };
+        self.logger.info(
+            &format!(
+                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={}",
+                metrics.samples,
+                metrics.max_filtered_temp_deg10,
+                metrics.over_sustained_s,
+                metrics.over_critical_s,
+                mean_intensity,
+                metrics.max_intensity,
+                metrics.intensity_changes,
+                metrics.effectiveness_samples
+            )
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_trace_json_defaults_optional_fields() {
+        let input = r#"[{"timestamp":0,"temperature":400,"cpu_load":0.5}]"#;
+        let traces: Vec<SimulationTrace> = serde_json::from_str(input).unwrap();
+        assert_eq!(traces.len(), 1);
+        assert_eq!(traces[0].timestamp, 0);
+        assert!(traces[0].load_variance.is_none());
+        assert!(traces[0].is_charging.is_none());
+        assert!(traces[0].current_now_abs.is_none());
+        assert!(traces[0].screen_on.is_none());
+    }
+
+    #[test]
+    fn gradient_proxy_is_average_delta() {
+        let mut filter = TemperatureFilter::new(5);
+        assert_eq!(estimate_temp_gradient(&filter), 0.0);
+        filter.add(400);
+        filter.add(410);
+        filter.add(430);
+        let gradient = estimate_temp_gradient(&filter);
+        assert!((gradient - 15.0).abs() < 1e-5);
     }
 }

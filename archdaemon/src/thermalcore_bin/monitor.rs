@@ -1,4 +1,4 @@
-// Copyright (C) 2026-2027 Zexshia
+// Copyright (C) 2026-2027 rianixia
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -23,15 +23,21 @@ use inotify::{ Inotify, WatchMask };
 use crate::thermalcore_bin::android_ffi::Logger;
 use crate::thermalcore_bin::cooling::CoolingDevice;
 use crate::thermalcore_bin::dvfsrc::DvfsrcActuator;
+use crate::thermalcore_bin::decision_log::{ DecisionLogger, DecisionRecord };
 use crate::thermalcore_bin::learning::ThermalAI;
 use crate::thermalcore_bin::policy_manager::PolicyManager;
 use crate::thermalcore_bin::prediction::PredictiveModel;
 use crate::thermalcore_bin::thermal_zones::ThermalFusion;
-use crate::thermalcore_bin::utils::{ TemperatureFilter, get_thermal_path, get_data_path };
+use crate::thermalcore_bin::utils::{
+    TemperatureFilter,
+    get_data_path,
+    get_monotonic_time_ms,
+    get_thermal_path,
+    get_wall_time,
+};
 use crate::thermalcore_bin::cpu::CpuMonitor;
 use crate::thermalcore_bin::context::{ ExternalContext, ScreenState };
 use crate::thermalcore_bin::effectiveness::EffectivenessTracker;
-use crate::thermalcore_bin::utils::{ get_monotonic_time };
 use crate::thermalcore_bin::constants::*;
 
 // ============================================================================
@@ -57,11 +63,12 @@ pub struct ThermalMonitor {
     temp_filter: TemperatureFilter,
     cpu_monitor: CpuMonitor,
     last_temp: i32,
-    last_loop_time: u64,
-    last_log_time: u64,
+    last_loop_time_ms: u64,
+    last_log_time_ms: u64,
     battery_temp_path: String,
     events_since_last_save: usize,
-    last_save_time: u64,
+    last_save_time_ms: u64,
+    decision_logger: Option<DecisionLogger>,
 
     current_intensity: f32,
 
@@ -130,6 +137,14 @@ impl ThermalMonitor {
             logger.info("New AI Context Profile created.");
         }
 
+        let decision_logger = match DecisionLogger::new(&data_path) {
+            Ok(l) => Some(l),
+            Err(e) => {
+                logger.warn(&format!("Decision log disabled: {}", e));
+                None
+            }
+        };
+
         let external_context = ExternalContext::new();
         let thermal_fusion = ThermalFusion::new(&logger);
         let mut policy_manager = PolicyManager::new();
@@ -142,7 +157,7 @@ impl ThermalMonitor {
         let kd = learning_data.kd.clamp(PID_KD_MIN, PID_KD_MAX);
         policy_manager.update_params(kp, ki, kd);
 
-        let now = get_monotonic_time();
+        let now_ms = get_monotonic_time_ms();
 
         ThermalMonitor {
             logger,
@@ -152,11 +167,12 @@ impl ThermalMonitor {
             temp_filter: TemperatureFilter::new(5),
             cpu_monitor: CpuMonitor::new(),
             last_temp: 0,
-            last_loop_time: now,
-            last_log_time: 0,
+            last_loop_time_ms: now_ms,
+            last_log_time_ms: 0,
             battery_temp_path: thermal_path,
             events_since_last_save: 0,
-            last_save_time: now,
+            last_save_time_ms: now_ms,
+            decision_logger,
             current_intensity: 0.0,
             external_context,
             effectiveness_tracker: EffectivenessTracker::new(),
@@ -202,6 +218,11 @@ impl ThermalMonitor {
     }
 
     fn apply_intensity(&mut self, intensity: f32, temp: i32, cpu_load: f32) {
+        let intensity = if intensity.is_finite() {
+            intensity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         if intensity > 0.1 && self.current_intensity <= 0.1 {
             self.effectiveness_tracker.start_mitigation(intensity, temp, cpu_load);
         } else if intensity <= 0.1 && self.current_intensity > 0.1 {
@@ -213,11 +234,15 @@ impl ThermalMonitor {
         match self.actuator_mode {
             ActuatorMode::Dvfsrc => {
                 // Primary lever: coordinated SoC OPP via DVFSRC.
-                let _ = self.dvfsrc_actuator.apply(intensity, &self.logger);
+                if let Err(e) = self.dvfsrc_actuator.apply(intensity, &self.logger) {
+                    self.logger.warn(&format!("DVFSRC apply failed: {}", e));
+                }
                 // Also tick soft devices (gpu devfreq, cpu_adaptive) for
                 // secondary knobs that DVFSRC alone doesn't cover.
                 for device in &mut self.soft_devices {
-                    let _ = device.apply_intensity(intensity, &self.logger);
+                    if let Err(e) = device.apply_intensity(intensity, &self.logger) {
+                        self.logger.warn(&format!("Cooling device apply failed: {}", e));
+                    }
                 }
             }
             ActuatorMode::Soft => {
@@ -230,7 +255,9 @@ impl ThermalMonitor {
                     &mut self.soft_devices
                 };
                 for device in targets {
-                    let _ = device.apply_intensity(intensity, &self.logger);
+                    if let Err(e) = device.apply_intensity(intensity, &self.logger) {
+                        self.logger.warn(&format!("Cooling device apply failed: {}", e));
+                    }
                 }
             }
         }
@@ -238,11 +265,15 @@ impl ThermalMonitor {
 
     fn handle_temperature_change(&mut self) {
         if let Ok(raw_temp) = self.read_temperature() {
-            let now = get_monotonic_time();
+            let now_ms = get_monotonic_time_ms();
 
-            let dt = now.saturating_sub(self.last_loop_time) as f32;
-            let dt = if dt < 0.1 { 1.0 } else { dt };
-            self.last_loop_time = now;
+            let dt = now_ms.saturating_sub(self.last_loop_time_ms) as f32 / 1000.0;
+            let dt = if !dt.is_finite() || dt < 0.1 {
+                1.0
+            } else {
+                dt.min(PREDICT_DT_MAX_SECS)
+            };
+            self.last_loop_time_ms = now_ms;
 
             self.temp_filter.add(raw_temp);
             let temp = self.temp_filter.get_ewma(0.3);
@@ -280,15 +311,14 @@ impl ThermalMonitor {
             let throttle_intensity = self.policy_manager.pid.compute(
                 control_temp,
                 target_temp,
-                dt,
-                &self.logger
+                dt
             );
 
             // Feed the predictive model with current state, then blend its
             // proactive bias into the throttle so we act before temp climbs.
             let gradient_proxy = self.estimate_temp_gradient();
             self.predictive_model.observe(
-                now,
+                now_ms,
                 control_temp as f32,
                 cpu_features.cpu_load,
                 cpu_features.load_variance,
@@ -298,7 +328,12 @@ impl ThermalMonitor {
             );
 
             let predict_bias = self.predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
-            let blended_intensity = (throttle_intensity + PREDICT_BIAS_WEIGHT * predict_bias).min(1.0);
+            let blended_raw = throttle_intensity + PREDICT_BIAS_WEIGHT * predict_bias;
+            let blended_intensity = if blended_raw.is_finite() {
+                blended_raw.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
 
             self.apply_intensity(blended_intensity, temp, cpu_features.cpu_load);
 
@@ -309,6 +344,33 @@ impl ThermalMonitor {
                 blended_intensity
             );
 
+            if let Some(decision_logger) = self.decision_logger.as_mut() {
+                let record = DecisionRecord {
+                    t_mono_ms: now_ms,
+                    t_wall_s: get_wall_time(),
+                    raw_temp_deg10: raw_temp,
+                    filtered_temp_deg10: temp,
+                    soc_temp_deg10,
+                    control_temp_deg10: control_temp,
+                    target_temp_deg10: target_temp,
+                    mode: format!("{:?}", self.learning_data.current_mode),
+                    screen_on: is_screen_on,
+                    cpu_load: cpu_features.cpu_load,
+                    load_variance: cpu_features.load_variance,
+                    is_charging: self.external_context.power_features.is_charging,
+                    current_now_abs: self.external_context.power_features.current_now_abs,
+                    temp_gradient_deg10: gradient_proxy,
+                    pid_output: throttle_intensity,
+                    predict_bias,
+                    blended_intensity,
+                    actuator_mode: match self.actuator_mode {
+                        ActuatorMode::Dvfsrc => "dvfsrc".to_string(),
+                        ActuatorMode::Soft => "soft".to_string(),
+                    },
+                };
+                decision_logger.log(&record);
+            }
+
             self.predict_log_counter += 1;
             if self.predict_log_counter >= PREDICT_STATS_LOG_INTERVAL {
                 self.predict_log_counter = 0;
@@ -318,16 +380,16 @@ impl ThermalMonitor {
             self.events_since_last_save += 1;
             if
                 self.events_since_last_save >= SAVE_INTERVAL_EVENTS ||
-                now.saturating_sub(self.last_save_time) >= SAVE_INTERVAL_SECS
+                now_ms.saturating_sub(self.last_save_time_ms) >= SAVE_INTERVAL_SECS * 1000
             {
                 if let Err(e) = self.learning_data.save() {
                     self.logger.error(&format!("Failed to save AI data: {}", e));
                 }
                 self.events_since_last_save = 0;
-                self.last_save_time = now;
+                self.last_save_time_ms = now_ms;
             }
 
-            if now.saturating_sub(self.last_log_time) >= LOG_RATE_LIMIT_NORMAL_SECS {
+            if now_ms.saturating_sub(self.last_log_time_ms) >= LOG_RATE_LIMIT_NORMAL_SECS * 1000 {
                 self.logger.debug(
                     &format!(
                         "Batt:{}°C SoC:{}°C Ctrl:{}°C | Tgt:{}°C | {:?} | Var:{:.3} | PID:{:.2} Bias:{:.2} Out:{:.2}",
@@ -342,7 +404,7 @@ impl ThermalMonitor {
                         blended_intensity
                     )
                 );
-                self.last_log_time = now;
+                self.last_log_time_ms = now_ms;
             }
 
             self.last_temp = temp;
