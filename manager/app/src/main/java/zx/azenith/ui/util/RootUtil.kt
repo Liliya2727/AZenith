@@ -458,7 +458,15 @@ object RootUtils {
         // fork per poll is the cheaper shape.
         val result = Shell.cmd("pidof sys.azenith-service").exec()
         return if (result.isSuccess) {
-            val pid = result.out.firstOrNull() ?: ""
+            // `profiles_bin::run_detached` briefly spawns a child `sys.azenith-service --profiles-run`,
+            // so `pidof` can return two PIDs. Pick the smallest (the long-lived main daemon).
+            val pid = result.out.firstOrNull()
+                ?.trim()
+                ?.split(Regex("\\s+"))
+                ?.mapNotNull { it.toIntOrNull() }
+                ?.minOrNull()
+                ?.toString()
+                .orEmpty()
             R.string.status_alive to pid
         } else {
             R.string.status_suspended to ""
