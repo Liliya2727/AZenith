@@ -28,13 +28,9 @@ done
 # Reset anti bootloop
 echo "BOOTCOUNT=0" > "$MODDIR/count.sh"
 
-# Clear Old Logs (skip when restarted via --rerun so crash logs stay intact)
+# Clear Old Logs and reboot flag (skip when restarted via --rerun so crash logs & pending reboot stay intact)
 if [ "${AZENITH_KEEP_LOGS:-0}" != "1" ]; then
     "$BIN_SVC" --clearlogs
-fi
-
-# Remove reboot flag
-if [ -f "$MODDIR/reboot" ]; then
     rm -f "$MODDIR/reboot"
 fi
 
