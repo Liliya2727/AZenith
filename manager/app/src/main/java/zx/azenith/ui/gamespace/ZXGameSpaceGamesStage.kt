@@ -926,6 +926,9 @@ internal fun WelcomeHubStage(
         else -> stringResource(R.string.status_checking)
     }
     val suspended = stringResource(R.string.status_suspended)
+    val isServiceSuspended = moduleInstalled == true && service.first == R.string.status_suspended
+    val displayedProfile = if (isServiceSuspended) stringResource(R.string.status_unknown) else profile
+    val displayedProfileValue = if (isServiceSuspended) "unknown" else profileValue
     val pidBadge = if (service.second.isNotBlank()) {
         stringResource(R.string.pid_format, service.second)
     } else {
@@ -1029,8 +1032,8 @@ internal fun WelcomeHubStage(
                         servicePid = service.second.takeIf { moduleInstalled == true && it.isNotBlank() },
                         rootGranted = rootGranted,
                         rootValue = rootValue,
-                        profile = profile,
-                        profileValue = profileValue,
+                        profile = displayedProfile,
+                        profileValue = displayedProfileValue,
                         isManualMode = isManualMode,
                         isProfileApplying = isProfileApplying,
                         onProfileClick = if (isManualMode && !isProfileApplying) {
@@ -1584,6 +1587,7 @@ internal fun OptimizationTrophiesBentoCard(
         "1" -> 3
         "2" -> 2
         "3" -> 1
+        "unknown" -> 0
         else -> 2
     }
 
