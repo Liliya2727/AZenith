@@ -1405,7 +1405,8 @@ fun ZXGameSpaceHub(
                 }
                 Text(
                     text = if (count > 0) {
-                        "$count pending change${if (count == 1) "" else "s"} require a device reboot:"
+                        if (count == 1) "1 pending change requires a device reboot:"
+                        else "$count pending changes require a device reboot:"
                     } else {
                         stringResource(R.string.dialog_reboot_required_content)
                     },
