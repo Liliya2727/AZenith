@@ -20,30 +20,44 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
 import org.json.JSONArray
+import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import kotlin.math.roundToInt
 
 private const val APP_API_RR_MODES = "/data/data/zx.azenith/API/rr_modes.json"
 
-/**
- * Reads distinct sorted refresh rates from `rr_modes.json` mirrored by sysdaemon
- * (`AIBinder_dump("SurfaceFlinger")`), keeping Manager & AZenith Space aligned
- * with the daemon's hardware mode ID table.
- */
-private fun getRrModesFromJson(context: Context): List<Int> {
+private fun parseRrModesJson(raw: String): List<Int> {
+    if (raw.isBlank()) return emptyList()
     return try {
-        val candidates = listOf(
-            File(context.dataDir, "API/rr_modes.json"),
-            File(APP_API_RR_MODES)
-        )
-        val file = candidates.firstOrNull { it.isFile && it.canRead() } ?: return emptyList()
-        val arr = JSONArray(file.readText().trim())
+        val arr = JSONArray(raw.trim())
         val rates = mutableListOf<Int>()
         for (i in 0 until arr.length()) {
             val hz = arr.optJSONObject(i)?.optInt("hz", -1) ?: -1
             if (hz > 0) rates.add(hz)
         }
         rates.distinct().sorted()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+/**
+ * Reads distinct sorted refresh rates from `azenith.sysdaemon` Binder IPC when
+ * connected, falling back to `rr_modes.json` mirrored on disk.
+ */
+private fun getRrModesFromJson(context: Context): List<Int> {
+    AZenithIpcClient.ensureConnected()
+    if (AZenithIpcClient.sysDaemonConnected.value) {
+        val fromIpc = parseRrModesJson(AZenithIpcClient.rrModesJson.value)
+        if (fromIpc.isNotEmpty()) return fromIpc
+    }
+    return try {
+        val candidates = listOf(
+            File(context.dataDir, "API/rr_modes.json"),
+            File(APP_API_RR_MODES)
+        )
+        val file = candidates.firstOrNull { it.isFile && it.canRead() } ?: return emptyList()
+        parseRrModesJson(file.readText())
     } catch (_: Exception) {
         emptyList()
     }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.util.ConfigUtils
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.isBannerImageEnabled
@@ -228,7 +229,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $profileReason").submit()
+            val modeInt = profileReason.toIntOrNull()
+            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
+                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $profileReason").submit()
+            }
             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
         }
     }
@@ -270,7 +274,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val state = if (nextAuto) "1" else "0"
             ConfigUtils.setBool("auto_mode", nextAuto)
             AutoModeBus.notify(state)
-            RootUtils.writeRootFile("/data/adb/.config/AZenith/API/current_modes", "$state\n")
+            if (!AZenithIpcClient.setAutoMode(if (nextAuto) 1 else 0)) {
+                RootUtils.writeRootFile("/data/adb/.config/AZenith/API/current_modes", "$state\n")
+            }
             _uiState.update { it.copy(autoMode = state) }
         }
     }

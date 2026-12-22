@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.util.ConfigUtils
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.TapHapticState
@@ -140,7 +141,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         AutoModeBus.notify(state)
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.setBool("auto_mode", !enabled)
-            RootUtils.writeRootFile("/data/adb/.config/AZenith/API/current_modes", "$state\n")
+            if (!AZenithIpcClient.setAutoMode(if (enabled) 0 else 1)) {
+                RootUtils.writeRootFile("/data/adb/.config/AZenith/API/current_modes", "$state\n")
+            }
         }
     }
 
