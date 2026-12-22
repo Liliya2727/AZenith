@@ -287,7 +287,7 @@ pub fn restartservice() {
             libc::kill(pid, libc::SIGTERM);
         }
     }
-    for _ in 0..6 {
+    for _ in 0..40 {
         if targets.iter().all(|pid| !Path::new(&format!("/proc/{pid}")).exists()) {
             break;
         }
@@ -303,7 +303,7 @@ pub fn restartservice() {
 
     setprop("sys.azenith.state", "stopped");
 
-    if systemv("sh /data/adb/modules/AZenith/service.sh &") != 0 {
+    if systemv("AZENITH_KEEP_LOGS=1 sh /data/adb/modules/AZenith/service.sh &") != 0 {
         log_error("daemon", "service restart failed");
     } else {
         log_info("daemon", "services restarted");

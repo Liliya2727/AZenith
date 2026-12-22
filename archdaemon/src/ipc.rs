@@ -198,37 +198,57 @@ pub fn process_inotify_events(
         .map(|p| p.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(-1);
 
-    let mut fds = [
-        unsafe { PollFd::new(BorrowedFd::borrow_raw(inotify_fd), PollFlags::POLLIN) },
-        unsafe { PollFd::new(BorrowedFd::borrow_raw(pipe_read), PollFlags::POLLIN) },
-    ];
-
     let timeout = if timeout_ms < 0 {
         None
     } else {
         Some(PollTimeout::from(timeout_ms as u16))
     };
     crate::log_debug!("inotify", "poll start timeout={:?} inotify_fd={} pipe_fd={}", timeout, inotify_fd, pipe_read);
-    let poll_result = poll(&mut fds, timeout);
-    crate::log_debug!("inotify", "poll returned result={:?}", poll_result);
-    match poll_result {
-        Ok(n) => {
-            if n > 0 {
-                crate::log_debug!("inotify", "poll ready n={} inotify_revents={:?} pipe_revents={:?}",
-                    n, fds[0].revents(), fds[1].revents());
+    let mut pipe_ready = false;
+    let inotify_ready = if pipe_read >= 0 {
+        let mut fds = [
+            unsafe { PollFd::new(BorrowedFd::borrow_raw(inotify_fd), PollFlags::POLLIN) },
+            unsafe { PollFd::new(BorrowedFd::borrow_raw(pipe_read), PollFlags::POLLIN) },
+        ];
+        let poll_result = poll(&mut fds, timeout);
+        crate::log_debug!("inotify", "poll returned result={:?}", poll_result);
+        match poll_result {
+            Ok(n) => {
+                if n > 0 {
+                    crate::log_debug!("inotify", "poll ready n={} inotify_revents={:?} pipe_revents={:?}",
+                        n, fds[0].revents(), fds[1].revents());
+                }
             }
+            Err(_) => return false,
         }
-        Err(_) => return false,
-    }
+        pipe_ready = fds[1].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty());
+        fds[0].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty())
+    } else {
+        let mut fds = [
+            unsafe { PollFd::new(BorrowedFd::borrow_raw(inotify_fd), PollFlags::POLLIN) },
+        ];
+        let poll_result = poll(&mut fds, timeout);
+        crate::log_debug!("inotify", "poll returned result={:?}", poll_result);
+        match poll_result {
+            Ok(n) => {
+                if n > 0 {
+                    crate::log_debug!("inotify", "poll ready n={} inotify_revents={:?}",
+                        n, fds[0].revents());
+                }
+            }
+            Err(_) => return false,
+        }
+        fds[0].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty())
+    };
 
     // Check binder companion lock pipe
-    if fds[1].revents().map_or(false, |r| r & PollFlags::POLLIN != PollFlags::empty()) {
+    if pipe_ready {
         crate::core::set_binder_companion_died(true);
         return true;
     }
 
     // Check inotify
-    if fds[0].revents().map_or(true, |r| r & PollFlags::POLLIN == PollFlags::empty()) {
+    if !inotify_ready {
         return false;
     }
 
