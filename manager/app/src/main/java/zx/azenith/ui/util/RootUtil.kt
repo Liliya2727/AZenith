@@ -451,22 +451,24 @@ object RootUtils {
     }
 
     fun getServiceStatusRes(): Pair<Int, String> {
-        // Stays a shell call. The obvious alternative -- scanning /proc for the
-        // daemon -- is much worse: libsu implements a SuFile read by running
-        // `dd` (ShellBlockIO), so a scan would fork one process per /proc entry
-        // on a device that runs a few hundred, every two seconds. One `pidof`
-        // fork per poll is the cheaper shape.
-        val result = Shell.cmd("pidof sys.azenith-service").exec()
-        return if (result.isSuccess) {
-            // `profiles_bin::run_detached` briefly spawns a child `sys.azenith-service --profiles-run`,
-            // so `pidof` can return two PIDs. Pick the smallest (the long-lived main daemon).
-            val pid = result.out.firstOrNull()
-                ?.trim()
-                ?.split(Regex("\\s+"))
-                ?.mapNotNull { it.toIntOrNull() }
-                ?.minOrNull()
-                ?.toString()
-                .orEmpty()
+        // Filter `pidof sys.azenith-service` by `/proc/$p/cmdline` in one shell call so
+        // child workers (`--thermal-run`, `--profiles-run`) or short-lived CLI invocations
+        // never produce a false-positive "Alive" status or double PID when archdaemon dies.
+        val result = Shell.cmd(
+            "for p in \$(pidof sys.azenith-service 2>/dev/null); do " +
+                "cmd=\$(tr '\\0' ' ' < \"/proc/\$p/cmdline\" 2>/dev/null); " +
+                "case \" \$cmd \" in " +
+                "*\" --thermal-run \"*|*\" --profiles-run \"*) ;; " +
+                "*\" --run \"*|*\" -r \"*) echo \"\$p\"; break ;; " +
+                "esac; " +
+                "done"
+        ).exec()
+        val pid = if (result.isSuccess) {
+            result.out.firstOrNull()?.trim()?.takeIf { it.all(Char::isDigit) && it.isNotEmpty() }.orEmpty()
+        } else {
+            ""
+        }
+        return if (pid.isNotEmpty()) {
             R.string.status_alive to pid
         } else {
             R.string.status_suspended to ""
