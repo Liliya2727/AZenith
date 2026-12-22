@@ -394,9 +394,20 @@ cleanup/uninstall scripts remove them when present.
   `control_temp_deg10`, `target_temp_deg10`, `mode`, `screen_on`,
   `cpu_load`, `load_variance`, `is_charging`, `current_now_abs`,
   `temp_gradient_deg10`, `pid_output`, `predict_bias`,
-  `blended_intensity`, `actuator_mode`. Temperatures are deci-degrees C
-  (360 = 36.0°C); timestamps are monotonic milliseconds and epoch seconds.
-  Logging failures disable only the logger and never block control.
+  `predictor_confidence`, `predictor_samples`, `predictor_forecast_deg10`
+  (null until the model is ready), `blended_intensity`, `actuator_mode`.
+  Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
+  milliseconds and epoch seconds. Logging failures disable only the logger
+  and never block control.
+* **Predictor & persistence**: physics-inspired RC/RLS model learns a
+  bounded one-step temperature rate from normalized features (CPU load,
+  `(T_ref - T)/100` cooling term, charging, `|current|/10`, applied
+  mitigation intensity, bias). RLS uses forgetting (`PREDICT_RLS_FORGETTING`),
+  covariance/parameter clamps and a confidence gate/scaling based on sample
+  count and recent MAE. Its snapshot (`schema_version`, `weights`, `bias`,
+  `samples_trained`, `mae_ema`) is stored in `learning.dat` and restored on
+  boot; legacy profiles without a predictor migrate in place, while
+  invalid/unsupported snapshots fall back to a fresh model.
 * **Simulator** (`--thermal-simulate FILE`): input is a JSON array of
   trace entries `{ "timestamp": <seconds>, "temperature": <deci-°C>,
   "cpu_load": <0..1> }` plus optional `load_variance`, `is_charging`,
@@ -405,8 +416,9 @@ cleanup/uninstall scripts remove them when present.
   model observe/bias, mitigation effectiveness tracker and event history —
   then logs a summary (`samples`, max filtered temp, time over
   sustained/critical targets, mean/max intensity, intensity changes,
-  effectiveness samples). Legacy traces with only the three required
-  fields remain valid.
+  effectiveness samples, plus one-step `pred_mae`, `persistence_mae` in
+  deci-°C and `pred_samples` on the same samples). Legacy traces with only
+  the three required fields remain valid.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
