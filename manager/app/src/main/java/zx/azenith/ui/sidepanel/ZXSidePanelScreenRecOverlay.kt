@@ -85,8 +85,7 @@ private fun rememberRecElapsedSeconds(isRecording: Boolean, startMs: Long): Long
 
 @Composable
 fun ScreenRecordWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
     val isRec = state.isScreenRecording
@@ -104,41 +103,6 @@ fun ScreenRecordWidget(
         animationSpec = tween(220),
         label = "ScreenRecBadgeFg"
     )
-
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.toggleScreenRecord() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("videocam"),
-                    contentDescription = null,
-                    tint = if (isRec) recAccent else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (isRec) timerText else "REC",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (isRec) recAccent else scheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-                Text(
-                    text = if (isRec) "Stop" else "Record",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-        return
-    }
 
     val resLabel = when (state.screenRecResolution) {
         "1080p" -> "1080"

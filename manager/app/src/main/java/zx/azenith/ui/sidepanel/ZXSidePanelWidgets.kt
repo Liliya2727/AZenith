@@ -145,85 +145,33 @@ import kotlin.math.sin
 fun SidePanelWidgetContent(
     widgetId: String,
     state: ZXSidePanelStateHolder,
-    isMerged: Boolean = false,
-    span: Int = state.getWidgetSpan(widgetId)
+    isMerged: Boolean = false
 ) {
     when (widgetId) {
-        "fpsHeader" -> FpsMeterWidget(state, isMerged, span)
-        "speedometers" -> SpeedometersWidget(state, isMerged, span)
-        "profileSwitch" -> ProfileSegmentedWidget(state, isMerged, span)
-        "refreshRate" -> RefreshRateWidget(state, span)
-        "nowPlaying" -> NowPlayingWidget(state, span)
-        "screenRecord" -> ScreenRecordWidget(state, span)
-        "sliders" -> BrightnessVolumeSliderWidget(state, span)
-        "quickTools" -> QuickToolsWidget(state, span)
-        "antiInterference" -> AntiInterferenceWidget(state, span)
-        "liveMonitor" -> LiveMonitorWidget(state, span)
-        "crosshair" -> CrosshairWidget(state, span)
-        "displayTouch" -> DisplayTouchWidget(state, span)
-        "networkPing" -> NetworkPingWidget(state, span)
-        "thermalBattery" -> ThermalBatteryWidget(state, span)
-        "networkClock" -> NetworkClockWidget(state, span)
+        "fpsHeader" -> FpsMeterWidget(state, isMerged)
+        "speedometers" -> SpeedometersWidget(state, isMerged)
+        "profileSwitch" -> ProfileSegmentedWidget(state, isMerged)
+        "refreshRate" -> RefreshRateWidget(state)
+        "nowPlaying" -> NowPlayingWidget(state)
+        "screenRecord" -> ScreenRecordWidget(state)
+        "sliders" -> BrightnessVolumeSliderWidget(state)
+        "quickTools" -> QuickToolsWidget(state)
+        "antiInterference" -> AntiInterferenceWidget(state)
+        "liveMonitor" -> LiveMonitorWidget(state)
+        "crosshair" -> CrosshairWidget(state)
+        "displayTouch" -> DisplayTouchWidget(state)
+        "networkPing" -> NetworkPingWidget(state)
+        "thermalBattery" -> ThermalBatteryWidget(state)
+        "networkClock" -> NetworkClockWidget(state)
     }
 }
 
 @Composable
 private fun ProfileSegmentedWidget(
     state: ZXSidePanelStateHolder,
-    isMerged: Boolean,
-    span: Int = 3
+    isMerged: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        val currentTitle = when (state.activeProfile) {
-            "saving" -> "Saving"
-            "balanced" -> "Balanced"
-            else -> "Perf"
-        }
-        val currentIcon = when (state.activeProfile) {
-            "saving" -> "eco"
-            "balanced" -> "balance"
-            else -> "bolt"
-        }
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val next = when (state.activeProfile) {
-                            "saving" -> "balanced"
-                            "balanced" -> "performance"
-                            else -> "saving"
-                        }
-                        state.selectPerformanceProfile(next)
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get(currentIcon),
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = currentTitle,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
-                Text(
-                    text = "Mode",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     val perfLabel = if (state.isLiteMode) "Perf Lite" else "Performance"
     val profiles = listOf(
         "saving" to "Power saving",
@@ -366,48 +314,11 @@ private fun ProfileSegmentedWidget(
 
 @Composable
 private fun RefreshRateWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
     val rates = state.supportedRefreshRates.ifEmpty { listOf(60, 90, 120) }
     val currentHz = state.currentRefreshRate
-
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            onClick = {
-                val idx = rates.indexOfFirst { kotlin.math.abs(it - currentHz) <= 2 }
-                val next = rates[(idx + 1) % rates.size]
-                state.selectRefreshRate(next)
-            }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("speed"),
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${currentHz}Hz",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
-                Text(
-                    text = "Refresh",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
 
     M3WidgetCard {
         Column(
@@ -511,46 +422,10 @@ private fun RefreshRateWidget(
 
 @Composable
 private fun NowPlayingWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
     val np = state.nowPlaying
-
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            onClick = {
-                if (!np.hasMedia && !np.listenerEnabled) {
-                    state.onMediaActionRequest?.invoke("open_access")
-                } else {
-                    state.onMediaActionRequest?.invoke("play_pause")
-                }
-            }
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (np.hasMedia) np.title.ifBlank { "Music" } else "Nothing",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        return
-    }
 
     val playBtnCorner by animateDpAsState(
         targetValue = if (np.isPlaying) 10.dp else 16.dp,
@@ -880,90 +755,9 @@ private fun formatMediaTime(ms: Long): String {
 
 @Composable
 private fun BrightnessVolumeSliderWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        val brightnessPercent = state.brightness.coerceIn(5, 100)
-        val brightnessIcon = when {
-            brightnessPercent < 33 -> Icons.Rounded.BrightnessLow
-            brightnessPercent < 66 -> Icons.Rounded.BrightnessMedium
-            else -> Icons.Rounded.BrightnessHigh
-        }
-        val volumePercent = if (state.muted) 0 else state.volume.coerceIn(0, 100)
-        val volumeIcon = when {
-            state.muted || volumePercent <= 1 -> Icons.AutoMirrored.Rounded.VolumeMute
-            volumePercent < 50 -> Icons.AutoMirrored.Rounded.VolumeDown
-            else -> Icons.AutoMirrored.Rounded.VolumeUp
-        }
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val next = when {
-                                state.brightness < 40 -> 60
-                                state.brightness < 80 -> 100
-                                else -> 25
-                            }
-                            state.updateHorizontalBrightness(next)
-                            state.commitHorizontalBrightness(next)
-                        }
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = brightnessIcon,
-                        contentDescription = null,
-                        tint = scheme.tertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "$brightnessPercent%",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.tertiary
-                    )
-                }
-                HorizontalDivider(
-                    color = scheme.outlineVariant.copy(alpha = 0.25f),
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { state.toggleMuteAudio() }
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = volumeIcon,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (state.muted) "Mute" else "$volumePercent%",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.primary
-                    )
-                }
-            }
-        }
-        return
-    }
-
     var isDraggingBrightness by remember { mutableStateOf(false) }
     var brightnessFraction by remember {
         mutableFloatStateOf((state.brightness / 100f).coerceIn(0.05f, 1f))
@@ -1182,73 +976,9 @@ private fun ConnectedFilledSlider(
 
 @Composable
 private fun QuickToolsWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(6.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    state.quickTools.take(2).forEach { tool ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (tool.active) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { state.triggerQuickTool(tool.id) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(tool.icon),
-                                    contentDescription = tool.name,
-                                    tint = if (tool.active) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    state.quickTools.drop(2).take(2).forEach { tool ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (tool.active) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { state.triggerQuickTool(tool.id) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(tool.icon),
-                                    contentDescription = tool.name,
-                                    tint = if (tool.active) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-
     M3WidgetCard(
         contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1335,73 +1065,9 @@ private fun QuickToolsWidget(
 
 @Composable
 private fun AntiInterferenceWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(6.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    state.antiInterference.take(2).forEach { item ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (item.active) scheme.errorContainer else scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { state.toggleAntiInterference(item.id) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(item.icon),
-                                    contentDescription = item.name,
-                                    tint = if (item.active) scheme.onErrorContainer else scheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    state.antiInterference.drop(2).take(2).forEach { item ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (item.active) scheme.errorContainer else scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { state.toggleAntiInterference(item.id) }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(item.icon),
-                                    contentDescription = item.name,
-                                    tint = if (item.active) scheme.onErrorContainer else scheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-
     M3WidgetCard(
         contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1470,43 +1136,9 @@ private fun AntiInterferenceWidget(
 
 @Composable
 private fun CrosshairWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.toggleCrosshairQuick() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("my_location"),
-                    contentDescription = null,
-                    tint = if (state.crosshair.enabled) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (state.crosshair.enabled) "ON" else "OFF",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (state.crosshair.enabled) scheme.primary else scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Crosshair",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     val styles = remember {
         listOf(
             "dot" to "Dot",
@@ -1639,45 +1271,9 @@ private fun CrosshairWidget(
 
 @Composable
 private fun DisplayTouchWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.openSubscreen("display") },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("display_settings"),
-                    contentDescription = null,
-                    tint = scheme.secondary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = state.visualFilter.replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Color",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     val filters = remember {
         listOf(
             "standard" to "Standard",

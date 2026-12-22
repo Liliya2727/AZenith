@@ -567,16 +567,8 @@ private fun SidepanelWorkspaceRow(
                     }
 
                     if (matching != null) {
-                        val (remIdx, wId, rect) = matching
-                        val sharesRow = state.getWidgetSpan(wId) < 3 && candidates.any { (otherIdx, _, otherRect) ->
-                            otherIdx != remIdx &&
-                                abs(otherRect.center.y - rect.center.y) < (rect.height * 0.5f).coerceAtLeast(16f)
-                        }
-                        val after = if (sharesRow) {
-                            pointerInRoot.x > rect.center.x
-                        } else {
-                            pointerInRoot.y > rect.center.y
-                        }
+                        val (remIdx, _, rect) = matching
+                        val after = pointerInRoot.y > rect.center.y
                         (if (after) remIdx + 1 else remIdx).coerceIn(0, maxIdx)
                     } else {
                         0
@@ -1251,42 +1243,11 @@ private sealed interface EditFeedRenderEntry {
     }
 }
 
-private data class EditFeedRow(
-    val key: String,
-    val items: List<EditFeedRenderEntry>
-)
-
-private sealed interface NormalFeedItem {
-    val key: String
-    val span: Int
-
-    data class Single(
-        val widgetId: String,
-        override val span: Int
-    ) : NormalFeedItem {
-        override val key: String get() = widgetId
-    }
-
-    data class Merged(
-        val groupIds: List<String>,
-        val mergeGroup: String,
-        override val span: Int
-    ) : NormalFeedItem {
-        override val key: String get() = groupIds.joinToString("_")
-    }
-}
-
-private data class NormalFeedRow(
-    val key: String,
-    val items: List<NormalFeedItem>
-)
-
 @Composable
 private fun MergedSidePanelWidgetContent(
     groupIds: List<String>,
     mergeGroup: String,
     state: ZXSidePanelStateHolder,
-    span: Int,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1308,8 +1269,7 @@ private fun MergedSidePanelWidgetContent(
                 SidePanelWidgetContent(
                     widgetId = wId,
                     state = state,
-                    isMerged = true,
-                    span = span
+                    isMerged = true
                 )
             }
         }
@@ -1363,42 +1323,6 @@ private fun MainSidepanelContent(
                 }
                 result
             }
-        }
-    }
-
-    val editRows by remember {
-        derivedStateOf {
-            val rows = mutableListOf<EditFeedRow>()
-            var currentRow = mutableListOf<EditFeedRenderEntry>()
-            var currentSpan = 0
-
-            for (entry in editEntries) {
-                val wId = when (entry) {
-                    is EditFeedRenderEntry.ActiveCard -> entry.widgetId
-                    is EditFeedRenderEntry.DropPlaceholder -> entry.widgetId
-                }
-                val span = state.getWidgetSpan(wId)
-                if (currentSpan + span <= 3) {
-                    currentRow.add(entry)
-                    currentSpan += span
-                } else {
-                    if (currentRow.isNotEmpty()) {
-                        rows.add(EditFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-                    }
-                    currentRow = mutableListOf(entry)
-                    currentSpan = span
-                }
-            }
-            if (currentRow.isNotEmpty()) {
-                rows.add(EditFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-            }
-            rows
-        }
-    }
-
-    val dashboardRows by remember(dashboardBlocks) {
-        derivedStateOf {
-            buildNormalFeedRows(dashboardBlocks) { widgetId -> state.getWidgetSpan(widgetId) }
         }
     }
 
@@ -1569,7 +1493,7 @@ private fun MainSidepanelContent(
                 when (currentSubscreen) {
                     "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            SidePanelWidgetContent(widgetId = currentSubscreen, state = state, span = 3)
+                            SidePanelWidgetContent(widgetId = currentSubscreen, state = state)
                         }
                     }
                     "liveMonitor" -> {
@@ -1661,17 +1585,10 @@ private fun MainSidepanelContent(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(
-                                    items = editRows,
+                                    items = editEntries,
                                     key = { it.key }
-                                ) { row ->
-                                    val rowSpanSum = row.items.sumOf { entry ->
-                                        val wId = when (entry) {
-                                            is EditFeedRenderEntry.ActiveCard -> entry.widgetId
-                                            is EditFeedRenderEntry.DropPlaceholder -> entry.widgetId
-                                        }
-                                        state.getWidgetSpan(wId)
-                                    }
-                                    Row(
+                                ) { entry ->
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .animateItem(
@@ -1679,58 +1596,40 @@ private fun MainSidepanelContent(
                                                     dampingRatio = 0.78f,
                                                     stiffness = Spring.StiffnessMediumLow
                                                 )
-                                            ),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            )
                                     ) {
-                                        row.items.forEach { entry ->
-                                            val wId = when (entry) {
-                                                is EditFeedRenderEntry.ActiveCard -> entry.widgetId
-                                                is EditFeedRenderEntry.DropPlaceholder -> entry.widgetId
-                                            }
-                                            val span = state.getWidgetSpan(wId)
-                                            Box(
-                                                modifier = Modifier.weight(span.toFloat())
-                                            ) {
-                                                when (entry) {
-                                                    is EditFeedRenderEntry.DropPlaceholder -> {
-                                                        Box(
-                                                            modifier = Modifier.onGloballyPositioned { coords ->
-                                                                onPlaceholderBoundsChanged(coords.boundsInRoot())
-                                                            }
-                                                        ) {
-                                                            WidgetDropLandingPlaceholder(
-                                                                widgetId = entry.widgetId,
-                                                                state = state,
-                                                                span = span
-                                                            )
-                                                        }
+                                        when (entry) {
+                                            is EditFeedRenderEntry.DropPlaceholder -> {
+                                                Box(
+                                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                                        onPlaceholderBoundsChanged(coords.boundsInRoot())
                                                     }
-                                                    is EditFeedRenderEntry.ActiveCard -> {
-                                                        DisposableEffect(entry.widgetId) {
-                                                            onDispose {
-                                                                onClearActiveCardBounds(entry.widgetId)
-                                                            }
-                                                        }
-                                                        EditModeWidgetCard(
-                                                            widgetId = entry.widgetId,
-                                                            index = entry.originalIndex,
-                                                            state = state,
-                                                            span = span,
-                                                            onReportBounds = { cardBounds, removeBtnBounds ->
-                                                                onReportActiveCardBounds(
-                                                                    entry.widgetId,
-                                                                    cardBounds,
-                                                                    removeBtnBounds
-                                                                )
-                                                            }
-                                                        )
-                                                    }
+                                                ) {
+                                                    WidgetDropLandingPlaceholder(
+                                                        widgetId = entry.widgetId,
+                                                        state = state
+                                                    )
                                                 }
                                             }
-                                        }
-                                        if (rowSpanSum < 3) {
-                                            Spacer(modifier = Modifier.weight((3 - rowSpanSum).toFloat()))
+                                            is EditFeedRenderEntry.ActiveCard -> {
+                                                DisposableEffect(entry.widgetId) {
+                                                    onDispose {
+                                                        onClearActiveCardBounds(entry.widgetId)
+                                                    }
+                                                }
+                                                EditModeWidgetCard(
+                                                    widgetId = entry.widgetId,
+                                                    index = entry.originalIndex,
+                                                    state = state,
+                                                    onReportBounds = { cardBounds, removeBtnBounds ->
+                                                        onReportActiveCardBounds(
+                                                            entry.widgetId,
+                                                            cardBounds,
+                                                            removeBtnBounds
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1764,7 +1663,7 @@ private fun MainSidepanelContent(
                                 when (page) {
                                     0 -> {
                                         SidePanelNormalFeedList(
-                                            rows = dashboardRows,
+                                            blocks = dashboardBlocks,
                                             state = state,
                                             listState = feedListState,
                                             emptyTitle = "No widgets on home screen",
@@ -1795,54 +1694,16 @@ private fun MainSidepanelContent(
 }
 }
 
-private fun buildNormalFeedRows(
-    blocks: List<SidePanelFeedBlock>,
-    spanFor: (String) -> Int
-): List<NormalFeedRow> {
-    val rows = mutableListOf<NormalFeedRow>()
-    var currentRow = mutableListOf<NormalFeedItem>()
-    var currentSpan = 0
-
-    for (block in blocks) {
-        val item: NormalFeedItem = when (block) {
-            is SidePanelFeedBlock.Single -> NormalFeedItem.Single(
-                widgetId = block.widgetId,
-                span = spanFor(block.widgetId)
-            )
-            is SidePanelFeedBlock.Merged -> NormalFeedItem.Merged(
-                groupIds = block.groupIds,
-                mergeGroup = block.mergeGroup,
-                span = spanFor(block.groupIds.first())
-            )
-        }
-
-        if (currentSpan + item.span <= 3) {
-            currentRow.add(item)
-            currentSpan += item.span
-        } else {
-            if (currentRow.isNotEmpty()) {
-                rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-            }
-            currentRow = mutableListOf(item)
-            currentSpan = item.span
-        }
-    }
-    if (currentRow.isNotEmpty()) {
-        rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-    }
-    return rows
-}
-
 @Composable
 private fun SidePanelNormalFeedList(
-    rows: List<NormalFeedRow>,
+    blocks: List<SidePanelFeedBlock>,
     state: ZXSidePanelStateHolder,
     listState: androidx.compose.foundation.lazy.LazyListState,
     emptyTitle: String,
     emptySubtitle: String
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (rows.isEmpty() && state.draggingWidgetId == null) {
+    if (blocks.isEmpty() && state.draggingWidgetId == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1889,11 +1750,15 @@ private fun SidePanelNormalFeedList(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(
-                items = rows,
-                key = { it.key }
-            ) { row ->
-                val rowSpanSum = row.items.sumOf { it.span }
-                Row(
+                items = blocks,
+                key = { block ->
+                    when (block) {
+                        is SidePanelFeedBlock.Single -> block.widgetId
+                        is SidePanelFeedBlock.Merged -> block.groupIds.joinToString("_")
+                    }
+                }
+            ) { block ->
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
@@ -1901,36 +1766,23 @@ private fun SidePanelNormalFeedList(
                                 dampingRatio = 0.78f,
                                 stiffness = Spring.StiffnessMediumLow
                             )
-                        ),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        )
                 ) {
-                    row.items.forEach { item ->
-                        Box(
-                            modifier = Modifier.weight(item.span.toFloat())
-                        ) {
-                            when (item) {
-                                is NormalFeedItem.Single -> {
-                                    SidePanelWidgetContent(
-                                        widgetId = item.widgetId,
-                                        state = state,
-                                        isMerged = false,
-                                        span = item.span
-                                    )
-                                }
-                                is NormalFeedItem.Merged -> {
-                                    MergedSidePanelWidgetContent(
-                                        groupIds = item.groupIds,
-                                        mergeGroup = item.mergeGroup,
-                                        state = state,
-                                        span = item.span
-                                    )
-                                }
-                            }
+                    when (block) {
+                        is SidePanelFeedBlock.Single -> {
+                            SidePanelWidgetContent(
+                                widgetId = block.widgetId,
+                                state = state,
+                                isMerged = false
+                            )
                         }
-                    }
-                    if (rowSpanSum < 3) {
-                        Spacer(modifier = Modifier.weight((3 - rowSpanSum).toFloat()))
+                        is SidePanelFeedBlock.Merged -> {
+                            MergedSidePanelWidgetContent(
+                                groupIds = block.groupIds,
+                                mergeGroup = block.mergeGroup,
+                                state = state
+                            )
+                        }
                     }
                 }
             }

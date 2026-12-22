@@ -140,42 +140,10 @@ import zx.azenith.ui.component.ZenithSlider
 @Composable
 internal fun FpsMeterWidget(
     state: ZXSidePanelStateHolder,
-    isMerged: Boolean,
-    span: Int = 3
+    isMerged: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
     val fpsText = heldFpsText(state)
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("speed"),
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = fpsText,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
-                Text(
-                    text = "FPS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     val isRecording = state.recordState.startsWith("recording")
     val finished = !isRecording &&
         state.recordFinishedOutcome != null &&
@@ -487,40 +455,9 @@ private fun parseFpsSessionStartMs(recordingValue: String): Long? {
 @Composable
 internal fun SpeedometersWidget(
     state: ZXSidePanelStateHolder,
-    isMerged: Boolean,
-    span: Int = 3
+    isMerged: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("CPU", style = MaterialTheme.typography.labelSmall, color = scheme.primary)
-                    Text("${state.cpuLoad}%", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = scheme.primary)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("GPU", style = MaterialTheme.typography.labelSmall, color = scheme.tertiary)
-                    Text("${state.gpuLoad}%", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = scheme.tertiary)
-                }
-            }
-        }
-        return
-    }
-
     val inner: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -564,41 +501,9 @@ internal fun SpeedometersWidget(
 
 @Composable
 internal fun NetworkPingWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("wifi_tethering"),
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${state.pingMs}ms",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
-                Text(
-                    text = "Ping",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     M3WidgetCard(
         contentPadding = PaddingValues(10.dp)
     ) {
@@ -643,42 +548,10 @@ internal fun NetworkPingWidget(
 
 @Composable
 internal fun ThermalBatteryWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
     val isActive = state.isBypassChargingActive
-
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("thermostat"),
-                    contentDescription = null,
-                    tint = if (isActive) scheme.tertiary else scheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${state.tempCelsius}°C",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (isActive) scheme.tertiary else scheme.primary
-                )
-                Text(
-                    text = "${state.batteryLevel}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
 
     M3WidgetCard(
         contentPadding = PaddingValues(10.dp)
@@ -731,8 +604,7 @@ internal fun ThermalBatteryWidget(
 
 @Composable
 fun NetworkClockWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
     var clockText by remember { mutableStateOf("00:00") }
@@ -754,42 +626,6 @@ fun NetworkClockWidget(
         state.pingMs < 50 -> scheme.primary
         state.pingMs < 100 -> Color(0xFFFFB300)
         else -> scheme.error
-    }
-
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = clockText,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get(networkIcon),
-                        contentDescription = null,
-                        tint = pingColor,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "${state.pingMs}ms",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = pingColor
-                    )
-                }
-            }
-        }
-        return
     }
 
     val context = LocalContext.current

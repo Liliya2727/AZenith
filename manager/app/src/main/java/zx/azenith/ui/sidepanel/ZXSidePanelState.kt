@@ -344,26 +344,6 @@ class ZXSidePanelStateHolder {
     var droppingWidgetId by mutableStateOf<String?>(null)
     var droppingWidgetOffset by mutableStateOf(Offset.Zero)
 
-    // Dynamic 3-Column Grid Spans (1..3)
-    val widgetSpans = mutableStateMapOf<String, Int>()
-
-    fun getWidgetSpan(widgetId: String): Int {
-        return widgetSpans[widgetId] ?: 3
-    }
-
-    fun setWidgetSpan(widgetId: String, span: Int) {
-        val clamped = span.coerceIn(1, 3)
-        widgetSpans[widgetId] = clamped
-        saveWidgetLayoutPreferences()
-    }
-
-    fun cycleWidgetSpan(widgetId: String): Int {
-        val current = getWidgetSpan(widgetId)
-        val next = if (current >= 3) 1 else current + 1
-        setWidgetSpan(widgetId, next)
-        return next
-    }
-
     val quickTools = mutableStateListOf<SidePanelQuickTool>().apply {
         add(SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false))
         if (isScreenRecordSupported) {
@@ -626,29 +606,13 @@ class ZXSidePanelStateHolder {
             libraryWidgets.clear()
             libraryWidgets.addAll(libList)
         }
-
-        val savedSpans = prefs.getString("gs_global_widget_spans", null)
-        widgetSpans.clear()
-        if (savedSpans != null) {
-            savedSpans.split(";").forEach { pair ->
-                val parts = pair.split(":")
-                if (parts.size == 2) {
-                    val span = parts[1].toIntOrNull()
-                    if (span != null && parts[0].isNotEmpty()) {
-                        widgetSpans[parts[0]] = span.coerceIn(1, 3)
-                    }
-                }
-            }
-        }
     }
 
     fun saveWidgetLayoutPreferences() {
         val prefs = boundPrefs ?: return
-        val spansString = widgetSpans.entries.joinToString(";") { (k, v) -> "$k:$v" }
         prefs.edit()
             .putString("gs_global_active_widgets", activeWidgets.joinToString(","))
             .putString("gs_global_library_widgets", libraryWidgets.joinToString(","))
-            .putString("gs_global_widget_spans", spansString)
             .putFloat("gs_global_hud_offset_x", hudOffsetX)
             .putFloat("gs_global_hud_offset_y", hudOffsetY)
             .apply()
@@ -754,17 +718,13 @@ class ZXSidePanelStateHolder {
                 continue
             }
             val mg = meta.mergeGroup
-            val span = getWidgetSpan(wId)
             if (mg != null) {
                 val groupIds = mutableListOf(wId)
                 var j = i + 1
                 while (j < activeWidgets.size) {
                     val nextId = activeWidgets[j]
                     val nextMeta = widgetCatalog[nextId]
-                    if (nextMeta != null &&
-                        nextMeta.mergeGroup == mg &&
-                        getWidgetSpan(nextId) == span
-                    ) {
+                    if (nextMeta != null && nextMeta.mergeGroup == mg) {
                         groupIds.add(nextId)
                         j++
                     } else {
@@ -983,7 +943,6 @@ class ZXSidePanelStateHolder {
         activeWidgets.addAll(DEFAULT_ACTIVE_WIDGETS)
         libraryWidgets.clear()
         libraryWidgets.addAll(DEFAULT_LIBRARY_WIDGETS)
-        widgetSpans.clear()
         saveWidgetLayoutPreferences()
     }
 

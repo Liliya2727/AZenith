@@ -67,43 +67,9 @@ import kotlin.math.roundToInt
 
 @Composable
 fun LiveMonitorWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.toggleFloatingHud() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("monitoring"),
-                    contentDescription = null,
-                    tint = if (state.liveMonitor.enabled) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (state.liveMonitor.enabled) "ON" else "OFF",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (state.liveMonitor.enabled) scheme.primary else scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Monitor",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     val styles = remember {
         listOf(
             "default" to "Default",

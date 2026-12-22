@@ -139,7 +139,6 @@ fun EditModeWidgetCard(
     widgetId: String,
     index: Int,
     state: ZXSidePanelStateHolder,
-    span: Int = state.getWidgetSpan(widgetId),
     onReportBounds: (cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,8 +173,7 @@ fun EditModeWidgetCard(
             SidePanelWidgetContent(
                 widgetId = widgetId,
                 state = state,
-                isMerged = false,
-                span = span
+                isMerged = false
             )
             Box(
                 modifier = Modifier
@@ -227,17 +225,15 @@ fun EditModeWidgetCard(
 fun WidgetDropLandingPlaceholder(
     widgetId: String,
     state: ZXSidePanelStateHolder,
-    span: Int = 3,
     modifier: Modifier = Modifier
 ) {
     val meta = state.widgetCatalog[widgetId] ?: return
     val scheme = MaterialTheme.colorScheme
-    val targetHeight = if (span == 1) 96.dp else if (span == 2) 90.dp else 84.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(targetHeight)
+            .height(84.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(scheme.primaryContainer.copy(alpha = 0.18f))
     ) {
@@ -266,15 +262,13 @@ fun WidgetDropLandingPlaceholder(
                 imageVector = ZXSidePanelIcons.get(meta.icon),
                 contentDescription = null,
                 tint = scheme.primary,
-                modifier = Modifier.size(if (span == 1) 22.dp else 20.dp)
+                modifier = Modifier.size(20.dp)
             )
-            if (span >= 2) {
-                Text(
-                    text = "Drop here",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.primary
-                )
-            }
+            Text(
+                text = "Drop here",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = scheme.primary
+            )
         }
     }
 }
