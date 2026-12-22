@@ -347,12 +347,14 @@ if [ ! -f "$MODULE_CONFIG/API/current_modes" ]; then
 fi
 
 echo "- Setting up config.json..."
+CONFIG_EXISTED=false
+[ -f "$MODULE_CONFIG/config.json" ] && CONFIG_EXISTED=true
 BIN_STAGE="$TMP_DIR/sys.azenith-service"
 if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
     cp "$MODPATH/system/bin/sys.azenith-service" "$BIN_STAGE" && {
         chmod 0755 "$BIN_STAGE"
         "$BIN_STAGE" --config-set soc_type "$soctype"
-        "$BIN_STAGE" --config-set debug_mode false
+        [ "$CONFIG_EXISTED" = "false" ] && "$BIN_STAGE" --config-set debug_mode false
         rm -f "$BIN_STAGE"
     }
 fi

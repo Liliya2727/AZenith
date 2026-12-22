@@ -33,7 +33,8 @@ if [ -f "$LOCK_FILE" ]; then
     case "$now_ts" in
         ''|*[!0-9]*) now_ts=0 ;;
     esac
-    if [ "$now_ts" -eq 0 ] || [ "$prev_ts" -eq 0 ] || [ $((now_ts - prev_ts)) -lt 30 ]; then
+    if [ "$now_ts" -eq 0 ] || [ "$prev_ts" -eq 0 ] || \
+       { [ "$now_ts" -ge "$prev_ts" ] && [ $((now_ts - prev_ts)) -lt 30 ]; }; then
         exit 1
     fi
 fi
