@@ -19,6 +19,7 @@
 package zx.azenith.ui.sidepanel
 
 import zx.azenith.RefreshRateReceiver
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.gamespace.ZXFloatingAppManager
 import zx.azenith.ui.livemonitor.FloatingMonitorPill
 import zx.azenith.ui.livemonitor.LiveMonitorSubscreen
@@ -436,6 +437,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var isViewAttached = false
     private var monitorJob: Job? = null
     private var telemetryJob: Job? = null
+    private var ipcSyncJob: Job? = null
     /** stopServiceIfIdle forks `pidof` through root; the monitor tick is 550 ms. */
     private var lastIdleCheckMs = 0L
     private var windowTransitionJob: Job? = null
@@ -687,6 +689,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         startMediaSessionMonitor()
         startRefreshRateMonitor()
         loadInstalledLauncherApps()
+        startIpcStateCollectors()
         startAppMonitorWatcher()
         startRealTelemetryMonitor()
     }
@@ -825,7 +828,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         stopMediaSessionMonitor()
         unregisterHardwareSyncObservers()
         stopFpsChoreographer()
+        AZenithIpcClient.setFpsStreamWanted("sidepanel", false)
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+        ipcSyncJob?.cancel()
         monitorJob?.cancel()
         telemetryJob?.cancel()
         windowTransitionJob?.cancel()
@@ -1142,6 +1147,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         onCollapseRequest = { handleBackPress() },
                         onHudVisibilityChanged = { visible ->
                             hudTargetVisible = visible
+                            syncFpsStreamSubscription()
                             if (visible) {
                                 hudView?.visibility = View.VISIBLE
                                 hudView?.post { hudView?.requestLayout() }
@@ -1964,6 +1970,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun isGameActiveInGameInfo(rootGranted: Boolean): Boolean {
+        if (AZenithIpcClient.sysDaemonConnected.value) {
+            val info = AZenithIpcClient.gameInfo.value
+            if (!info.isActive) return false
+            if (info.pid > 0) {
+                val procAlive = try {
+                    File("/proc/${info.pid}").exists()
+                } catch (_: Exception) {
+                    false
+                }
+                if (procAlive) return true
+            }
+            return isPackageRunning(info.packageName, rootGranted)
+        }
         return isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
             isGameInfoFileActive(DAEMON_GAMEINFO_PATH, rootGranted)
     }
@@ -2070,6 +2089,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 // Allow WindowManager 1 frame to expand surface before starting smooth morph animation
                 delay(16)
                 isPanelExpanded = true
+                syncFpsStreamSubscription()
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -2090,6 +2110,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             panelState.editMode = false
         }
         isPanelExpanded = false
+        syncFpsStreamSubscription()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val view = rootOverlayView
             val params = view?.layoutParams as? WindowManager.LayoutParams
@@ -2279,8 +2300,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     var focusedPkg: String? = null
 
                     val daemonRunning = PropertyUtils.get("sys.azenith.state", "") == "running"
-                    if (daemonRunning) {
-                        val statusText = telemetryCollector.readFileTextDirectOrSu(APP_STATUS_MIRROR_PATH, false)
+                    if (daemonRunning || AZenithIpcClient.sysDaemonConnected.value) {
+                        val statusText = AZenithIpcClient.systemStatusRaw.value
+                            .takeIf { AZenithIpcClient.sysDaemonConnected.value && it.isNotBlank() }
+                            ?: telemetryCollector.readFileTextDirectOrSu(APP_STATUS_MIRROR_PATH, false)
                             ?: telemetryCollector.readFileTextDirectOrSu(APP_STATUS_PATH, rootGranted)
                         if (!statusText.isNullOrBlank()) {
                             val focusedLine = statusText.lineSequence().firstOrNull { it.startsWith("focused_app ") }
@@ -2455,9 +2478,62 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private fun syncFpsStreamSubscription() {
+        val wanted = fpsTrackingActive &&
+            (isPanelExpanded || hudTargetVisible || panelState.floatingHudVisible)
+        AZenithIpcClient.setFpsStreamWanted("sidepanel", wanted)
+    }
+
+    private fun startIpcStateCollectors() {
+        AZenithIpcClient.ensureConnected()
+        ipcSyncJob?.cancel()
+        ipcSyncJob = serviceScope.launch(Dispatchers.IO) {
+            launch {
+                AZenithIpcClient.profileMode.collect { mode ->
+                    if (!AZenithIpcClient.daemonConnected.value) return@collect
+                    val code = mode.toString()
+                    if (code !in listOf("0", "1", "2", "3")) return@collect
+                    val mapped = when (code) {
+                        "3" -> "saving"
+                        "2" -> "balanced"
+                        "1" -> "performance"
+                        else -> null
+                    }
+                    withContext(Dispatchers.Main) {
+                        panelState.currentProfileCode = code
+                        if (mapped != null) panelState.activeProfile = mapped
+                    }
+                }
+            }
+            launch {
+                AZenithIpcClient.autoMode.collect { mode ->
+                    if (!AZenithIpcClient.daemonConnected.value) return@collect
+                    val auto = mode == 1
+                    withContext(Dispatchers.Main) {
+                        panelState.isAutoMode = auto
+                    }
+                }
+            }
+            launch {
+                AZenithIpcClient.fps.collect { sample ->
+                    if (!AZenithIpcClient.sysDaemonConnected.value || !fpsTrackingActive) return@collect
+                    if (sample.fps <= 0 || sample.timestampMs <= 0L) return@collect
+                    if (System.currentTimeMillis() - sample.timestampMs > 3_000L) return@collect
+                    val cap = panelState.fpsCap.coerceAtLeast(60)
+                    val clamped = sample.fps.coerceIn(1, cap)
+                    withContext(Dispatchers.Main) {
+                        panelState.currentFps = clamped
+                        fpsHasReading = true
+                    }
+                }
+            }
+        }
+    }
+
     private fun startFpsChoreographer() {
         if (fpsTrackingActive) return
         fpsTrackingActive = true
+        syncFpsStreamSubscription()
         updateDisplayRefreshRateCap()
         fpsSamplerJob?.cancel()
         fpsSamplerJob = serviceScope.launch(Dispatchers.IO) {
@@ -2482,6 +2558,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun stopFpsChoreographer() {
         if (!fpsTrackingActive) return
         fpsTrackingActive = false
+        syncFpsStreamSubscription()
         fpsHasReading = false
         fpsSamplerJob?.cancel()
         fpsSamplerJob = null
@@ -2999,17 +3076,22 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val stateStr = if (enableAuto) "1" else "0"
             ConfigUtils.setBool("auto_mode", enableAuto)
             AutoModeBus.notify(stateStr)
-            runCatching { File(APP_MODES_PATH).writeText("$stateStr\n") }
-            if (checkRootGranted()) {
-                RootUtils.writeRootFile(DAEMON_MODES_PATH, "$stateStr\n")
+            if (!AZenithIpcClient.setAutoMode(if (enableAuto) 1 else 0)) {
+                runCatching { File(APP_MODES_PATH).writeText("$stateStr\n") }
+                if (checkRootGranted()) {
+                    RootUtils.writeRootFile(DAEMON_MODES_PATH, "$stateStr\n")
+                }
             }
         }
     }
 
     private fun applyDaemonProfile(profileCode: String) {
         serviceScope.launch(Dispatchers.IO) {
-            if (checkRootGranted()) {
-                Shell.cmd("$DAEMON_BIN -p $profileCode").submit()
+            val modeInt = profileCode.toIntOrNull()
+            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
+                if (checkRootGranted()) {
+                    Shell.cmd("$DAEMON_BIN -p $profileCode").submit()
+                }
             }
         }
     }
@@ -3285,10 +3367,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         }
         serviceScope.launch(Dispatchers.IO) {
-            val rootGranted = checkRootGranted()
-            val cmd = if (wasRecording) "stop\n" else "start\n"
-            if (rootGranted) {
-                RootUtils.writeRootFile(DAEMON_RECORD_CMD_PATH, cmd)
+            val cmdRaw = if (wasRecording) "stop" else "start"
+            if (!AZenithIpcClient.sendRecordCmd(cmdRaw)) {
+                val rootGranted = checkRootGranted()
+                if (rootGranted) {
+                    RootUtils.writeRootFile(DAEMON_RECORD_CMD_PATH, "$cmdRaw\n")
+                }
             }
         }
     }
@@ -3322,6 +3406,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         telemetryJob = serviceScope.launch(Dispatchers.IO) {
             var lastPingAtMs = 0L
             var lastObservedProfileCode = ""
+            var lastObservedGamePkg = ""
             var lastParsedStartTimeStr = ""
             var lastObservedRecordState = ""
 
@@ -3349,9 +3434,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                     // 3. Read AZenith Auto Mode, Running Profile, and Profile Duration
                     val cfg = ConfigUtils.load()
-                    val daemonRunning = PropertyUtils.get("sys.azenith.state", "") == "running"
-                    val modesFileVal = (telemetryCollector.readFileTextDirectOrSu(APP_MODES_PATH, false)
-                        ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_MODES_PATH, rootGranted))?.trim()
+                    val daemonIpcUp = AZenithIpcClient.daemonConnected.value
+                    val sysIpcUp = AZenithIpcClient.sysDaemonConnected.value
+                    val daemonRunning = daemonIpcUp || PropertyUtils.get("sys.azenith.state", "") == "running"
+                    val modesFileVal = if (daemonIpcUp) {
+                        AZenithIpcClient.autoMode.value.toString()
+                    } else {
+                        (telemetryCollector.readFileTextDirectOrSu(APP_MODES_PATH, false)
+                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_MODES_PATH, rootGranted))?.trim()
+                    }
                     val resolvedAuto = when {
                         !modesFileVal.isNullOrEmpty() -> modesFileVal == "1"
                         else -> cfg.autoMode
@@ -3359,9 +3450,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
                     val bypassActive = cfg.standbyChg
 
-                    // Video screen recorder state (archdaemon-owned via API/screenrec_state).
-                    val screenRecStateText = (telemetryCollector.readFileTextDirectOrSu(APP_SCREENREC_STATE_PATH, false)
-                        ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_SCREENREC_STATE_PATH, rootGranted))?.trim()
+                    // Video screen recorder state (archdaemon-owned via Binder IPC or API/screenrec_state).
+                    val screenRecStateText = if (daemonIpcUp) {
+                        AZenithIpcClient.screenRecState.value.trim()
+                    } else {
+                        (telemetryCollector.readFileTextDirectOrSu(APP_SCREENREC_STATE_PATH, false)
+                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_SCREENREC_STATE_PATH, rootGranted))?.trim()
+                    }
                     if (!screenRecStateText.isNullOrEmpty() && screenRecStateText != lastObservedScreenRecState) {
                         val prevSr = lastObservedScreenRecState
                         lastObservedScreenRecState = screenRecStateText
@@ -3421,9 +3516,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         }
                     }
 
-                    // FPS Recorder status (daemon-owned state file, for the overlay).
-                    val recordStateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
-                        ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
+                    // FPS Recorder status (archdaemon-owned via Binder IPC or state file).
+                    val recordStateText = if (daemonIpcUp) {
+                        AZenithIpcClient.recordState.value.trim()
+                    } else {
+                        (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
+                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
+                    }
                     var nextRecordState: String? = null
                     var updateRecordOutcome = false
                     var nextRecordOutcome: String? = null
@@ -3448,10 +3547,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         nextRecordState = recordStateText
                         lastObservedRecordState = recordStateText
                     }
-                    val nextRecordGameActive = isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
-                        isGameInfoFileActive(DAEMON_GAMEINFO_PATH, rootGranted)
+                    val nextRecordGameActive = isGameActiveInGameInfo(rootGranted)
 
-                    val rawProfileCode = if (daemonRunning) {
+                    val rawProfileCode = if (daemonIpcUp) {
+                        AZenithIpcClient.profileMode.value.toString()
+                    } else if (daemonRunning) {
                         telemetryCollector.readFileTextDirectOrSu(APP_PROFILE_PATH, false)?.trim()
                             ?.takeIf { it.isNotEmpty() }
                             ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_PROFILE_PATH, rootGranted)?.trim()
@@ -3475,15 +3575,23 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                     var nextProfileSessionStartMs = panelState.profileSessionStartMs
                     if (daemonRunning) {
-                        val gameInfoRaw = telemetryCollector.readFileTextDirectOrSu(APP_GAMEINFO_PATH, false)
-                            ?.takeIf { it.isNotBlank() }
-                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_GAMEINFO_PATH, rootGranted)
-
-                        val startTimeLine = gameInfoRaw?.lineSequence()
-                            ?.firstOrNull { it.startsWith("Time:") }
-                            ?.substringAfter("Time:")
-                            ?.trim()
-                            .orEmpty()
+                        val currentIpcGamePkg = if (sysIpcUp) AZenithIpcClient.gameInfo.value.packageName else ""
+                        val shouldCheckStartTime = !sysIpcUp ||
+                            normalizedCode != lastObservedProfileCode ||
+                            currentIpcGamePkg != lastObservedGamePkg
+                        val startTimeLine = if (shouldCheckStartTime) {
+                            val gameInfoRaw = telemetryCollector.readFileTextDirectOrSu(APP_GAMEINFO_PATH, false)
+                                ?.takeIf { it.isNotBlank() }
+                                ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_GAMEINFO_PATH, rootGranted)
+                            gameInfoRaw?.lineSequence()
+                                ?.firstOrNull { it.startsWith("Time:") }
+                                ?.substringAfter("Time:")
+                                ?.trim()
+                                .orEmpty()
+                        } else {
+                            lastParsedStartTimeStr
+                        }
+                        if (sysIpcUp) lastObservedGamePkg = currentIpcGamePkg
 
                         if (normalizedCode != lastObservedProfileCode ||
                             (startTimeLine.isNotEmpty() && startTimeLine != lastParsedStartTimeStr)
@@ -3627,6 +3735,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun writeScreenRecCmd(cmd: String): Boolean {
+        if (AZenithIpcClient.sendScreenRecCmd(cmd)) {
+            return true
+        }
         try {
             val f = File(DAEMON_SCREENREC_CMD_PATH)
             if (f.canWrite()) {

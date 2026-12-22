@@ -19,6 +19,7 @@ package zx.azenith.ui.sidepanel
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.io.SuFile
 import com.topjohnwu.superuser.io.SuFileInputStream
+import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -501,11 +502,17 @@ internal class ZXRealTelemetryCollector {
     }
 
     /**
-     * The daemon's fps client writes "<fps> <epoch_ms>". Read the app-private mirror
-     * (/data/data/zx.azenith/API/current_fps) first via direct File IO, falling back to
-     * /data/adb/.config/AZenith/API/current_fps.
+     * Reads FPS from `azenith.sysdaemon` Binder IPC when connected, falling back to
+     * the app-private mirror (`/data/data/zx.azenith/API/current_fps`) and daemon file
+     * (`/data/adb/.config/AZenith/API/current_fps`).
      */
     private fun readDaemonFps(cap: Int, rootGranted: Boolean): Int? {
+        if (AZenithIpcClient.sysDaemonConnected.value) {
+            val sample = AZenithIpcClient.fps.value
+            if (sample.fps <= 0 || sample.timestampMs <= 0L) return null
+            if (System.currentTimeMillis() - sample.timestampMs > 3_000L) return null
+            return sample.fps.coerceIn(1, cap)
+        }
         val raw = readFileTextDirectOrSu("/data/data/zx.azenith/API/current_fps", false)
             ?: readFileTextDirectOrSu("/data/adb/.config/AZenith/API/current_fps", rootGranted)
             ?: return null
