@@ -99,10 +99,6 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
     val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
     var showPendingRebootDialog by remember { mutableStateOf(false) }
-    var cancellingReboot by remember { mutableStateOf(false) }
-    LaunchedEffect(pendingReboot) {
-        if (!pendingReboot) cancellingReboot = false
-    }
 
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     var isBlurEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("expressive_blur_ui", false)) }
@@ -367,22 +363,16 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                         AnimatedVisibility(
                             visible = pendingReboot && uiState.startupStage == StartupStage.Ready,
-                            enter = expandVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
-                                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)),
-                            exit = shrinkVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
-                                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                            enter = expandVertically(animationSpec = spring()) + fadeIn(),
+                            exit = shrinkVertically(animationSpec = spring()) + fadeOut()
                         ) {
                             Column {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 RebootRequiredBanner(
                                     dirtyCount = dirtyRebootKeys.size,
-                                    hidden = showPendingRebootDialog || cancellingReboot,
-                                    useSharedBounds = !cancellingReboot,
+                                    hidden = showPendingRebootDialog,
                                     modifier = rebootBannerModifier,
-                                    onClick = {
-                                        cancellingReboot = false
-                                        showPendingRebootDialog = true
-                                    }
+                                    onClick = { showPendingRebootDialog = true }
                                 )
                             }
                         }
@@ -437,22 +427,16 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                         AnimatedVisibility(
                             visible = pendingReboot && uiState.startupStage == StartupStage.Ready,
-                            enter = expandVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
-                                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)),
-                            exit = shrinkVertically(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
-                                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                            enter = expandVertically(animationSpec = spring()) + fadeIn(),
+                            exit = shrinkVertically(animationSpec = spring()) + fadeOut()
                         ) {
                             Column {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 RebootRequiredBanner(
                                     dirtyCount = dirtyRebootKeys.size,
-                                    hidden = showPendingRebootDialog || cancellingReboot,
-                                    useSharedBounds = !cancellingReboot,
+                                    hidden = showPendingRebootDialog,
                                     modifier = rebootBannerModifier,
-                                    onClick = {
-                                        cancellingReboot = false
-                                        showPendingRebootDialog = true
-                                    }
+                                    onClick = { showPendingRebootDialog = true }
                                 )
                             }
                         }
@@ -617,16 +601,17 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
             show = showPendingRebootDialog,
             dirtyKeys = dirtyRebootKeys,
             origin = rebootDialogOrigin.origin,
-            useSharedBounds = !cancellingReboot,
             onDismiss = { showPendingRebootDialog = false },
             onRebootNow = {
                 showPendingRebootDialog = false
                 viewModel.rebootDevice("")
             },
             onCancelChanges = {
-                cancellingReboot = true
                 showPendingRebootDialog = false
-                coroutineScope.launch { RebootManager.cancelAllChanges() }
+                coroutineScope.launch {
+                    delay(320)
+                    RebootManager.cancelAllChanges()
+                }
             }
         )
     }
@@ -917,7 +902,6 @@ private fun LaunchAZenithSpaceCard(
 private fun RebootRequiredBanner(
     dirtyCount: Int,
     hidden: Boolean,
-    useSharedBounds: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -954,7 +938,7 @@ private fun RebootRequiredBanner(
                 if (size.height > 0) slotHeightPx = size.height
             }
         ) {
-            val sharedModifier = if (useSharedBounds && sharedScope != null) {
+            val sharedModifier = if (sharedScope != null) {
                 with(sharedScope) {
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = REBOOT_DIALOG_SHARED_KEY),
@@ -1016,7 +1000,6 @@ private fun PendingRebootDialog(
     show: Boolean,
     dirtyKeys: Set<String>,
     origin: androidx.compose.ui.geometry.Offset,
-    useSharedBounds: Boolean = true,
     onDismiss: () -> Unit,
     onRebootNow: () -> Unit,
     onCancelChanges: () -> Unit
@@ -1028,8 +1011,8 @@ private fun PendingRebootDialog(
     AZenithDialog(
         visible = show,
         onDismiss = onDismiss,
-        origin = if (useSharedBounds) origin else androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
-        sharedKey = if (useSharedBounds) REBOOT_DIALOG_SHARED_KEY else null
+        origin = origin,
+        sharedKey = REBOOT_DIALOG_SHARED_KEY
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
