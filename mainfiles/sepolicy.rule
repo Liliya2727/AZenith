@@ -1,0 +1,5 @@
+# AZenith rsbinder AIDL IPC (Strategy A: ServiceManager + bidirectional callbacks)
+allow { ksu magisk su } default_android_service service_manager { add find }
+allow untrusted_app_all default_android_service service_manager find
+allow untrusted_app_all { ksu magisk su } binder { call transfer }
+allow { ksu magisk su } untrusted_app_all binder { call transfer }
