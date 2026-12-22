@@ -347,17 +347,7 @@ fun ZXGameSpaceHub(
         activeEntry == RibbonEntry.Library -> GameSpaceScreenId.Library
         else -> GameSpaceScreenId.WrapToFirst
     }
-    val hintOverlayOpen = introActive ||
-        GameSpaceOverlayState.isNonSubtabOverlayOpen ||
-        ZXDropDownNav.isActive ||
-        exitPrompt ||
-        sidePanelPromptOpen ||
-        pendingRebootDialogOpen ||
-        tuningPkg != null ||
-        wallpaperPkg != null ||
-        nowPlayingOpen ||
-        quickSettingsOpen ||
-        searchOpen
+    val hintOverlayOpen = introActive
 
     val isTopLevelPopupOpen = exitPrompt ||
         sidePanelPromptOpen ||
@@ -526,39 +516,23 @@ fun ZXGameSpaceHub(
                             }
                             true
                         }
-                        // Face buttons: Triangle = the stage's primary action,
-                        // Square = wallpaper settings, Start = launch the game.
-                        // Suppressed while any popup/overlay is open.
+                        // Face buttons: Cross (A) opens Welcome/Library/WrapToFirst,
+                        // Triangle (Y) opens game Tuning, Square (X) opens Wallpaper,
+                        // Start launches the game. Suppressed while any popup/overlay is open.
                         KeyEvent.KEYCODE_BUTTON_Y -> {
                             if (isPopupConfinementActive) {
                                 true
                             } else if (category != TopCategory.Games) {
                                 false
-                            } else {
+                            } else if (activeEntry is RibbonEntry.Game) {
                                 android.util.Log.d("PAD", "gs key Y idx=$safeIndex entry=$activeEntry")
-                                when (activeEntry) {
-                                    RibbonEntry.Welcome -> {
-                                        homeExpanded = true
-                                        // Drop focus into the Bento cards instead of letting
-                                        // it land back on the (now non-focusable) top bar.
-                                        scope.launch {
-                                            withFrameNanos { }
-                                            focusManager.moveFocus(FocusDirection.Down)
-                                        }
-                                    }
-                                    is RibbonEntry.Game -> tuningPkg = lastGameApp?.packageName
-                                    RibbonEntry.Library -> {
-                                        // Collapse the ribbon and drop focus straight into the
-                                        // filter bar / applist below it.
-                                        libraryExpanded = true
-                                        scope.launch {
-                                            withFrameNanos { }
-                                            runCatching { libraryFilterFocusRequester.requestFocus() }
-                                        }
-                                    }
-                                    RibbonEntry.WrapToFirst -> backToStart()
-                                }
+                                tuningPkg = lastGameApp?.packageName
                                 true
+                            } else if (activeEntry == RibbonEntry.WrapToFirst) {
+                                backToStart()
+                                true
+                            } else {
+                                false
                             }
                         }
                         KeyEvent.KEYCODE_BUTTON_THUMBR -> {
@@ -590,18 +564,39 @@ fun ZXGameSpaceHub(
                             }
                         }
                         KeyEvent.KEYCODE_BUTTON_A -> {
-                            // While a popup is open, pass Cross through to the popup's
-                            // focused control. On the end stop of the base ribbon, return
-                            // to the first entry.
-                            if (isPopupConfinementActive) {
+                            // While a popup or expanded stage is open, pass Cross through to
+                            // the focused control. On the base ribbon, Cross opens Welcome/Library
+                            // or wraps back to the first entry.
+                            if (isPopupConfinementActive || category != TopCategory.Games) {
                                 false
-                            } else if (category == TopCategory.Games &&
-                                activeEntry == RibbonEntry.WrapToFirst
-                            ) {
-                                backToStart()
-                                true
                             } else {
-                                false
+                                when (activeEntry) {
+                                    RibbonEntry.Welcome -> if (!homeExpanded) {
+                                        homeExpanded = true
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            focusManager.moveFocus(FocusDirection.Down)
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                    RibbonEntry.Library -> if (!libraryExpanded) {
+                                        libraryExpanded = true
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            runCatching { libraryFilterFocusRequester.requestFocus() }
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                    RibbonEntry.WrapToFirst -> {
+                                        backToStart()
+                                        true
+                                    }
+                                    is RibbonEntry.Game -> false
+                                }
                             }
                         }
                         KeyEvent.KEYCODE_BUTTON_START -> {
@@ -1271,11 +1266,6 @@ fun ZXGameSpaceHub(
                 }
             }
 
-            GameSpaceHintBar(
-                startPadding = startSafePad,
-                endPadding = endSafePad
-            )
-
             BackHandler(enabled = !introActive) {
                 handleBack()
             }
@@ -1496,6 +1486,15 @@ fun ZXGameSpaceHub(
                 }
             }
         }
+
+        // Persistent SteamOS-style bottom legend overlaid above popups/dialogs/overlays
+        // so it never shrinks the Home Bento cards and stays visible everywhere.
+        GameSpaceHintBar(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            startPadding = startSafePad,
+            endPadding = endSafePad,
+            inPopup = isPopupConfinementActive
+        )
         } // end Hub UI + popups layer
 
         // Scrim, centered AZenith wordmark, and pointer lock overlay during game launch.

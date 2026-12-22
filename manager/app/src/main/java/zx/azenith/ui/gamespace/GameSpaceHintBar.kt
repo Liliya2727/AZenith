@@ -93,7 +93,7 @@ internal fun resolveGameSpaceHints(
     )
 
     GameSpaceScreenId.Welcome -> listOf(
-        GameSpaceHintItem(R.drawable.ic_gp_triangle, R.string.gamespace_hint_open),
+        GameSpaceHintItem(R.drawable.ic_gp_cross, R.string.gamespace_hint_open),
         GameSpaceHintItem(R.drawable.ic_gp_square, R.string.gamespace_hint_wallpaper),
         GameSpaceHintItem(R.drawable.ic_gp_circle, R.string.gamespace_hint_exit),
     )
@@ -104,7 +104,7 @@ internal fun resolveGameSpaceHints(
     )
 
     GameSpaceScreenId.Library -> listOf(
-        GameSpaceHintItem(R.drawable.ic_gp_triangle, R.string.gamespace_hint_open),
+        GameSpaceHintItem(R.drawable.ic_gp_cross, R.string.gamespace_hint_open),
         GameSpaceHintItem(R.drawable.ic_gp_square, R.string.gamespace_hint_wallpaper),
         GameSpaceHintItem(R.drawable.ic_gp_circle, R.string.gamespace_hint_back),
     )
@@ -139,18 +139,26 @@ internal fun GameSpaceHintBar(
     modifier: Modifier = Modifier,
     startPadding: Dp = 32.dp,
     endPadding: Dp = 32.dp,
+    inPopup: Boolean = false,
 ) {
     val screen = GameSpaceHintState.screen
     val focusKind = GameSpaceHintState.focusKind
     val customConfirm = GameSpaceHintState.customConfirmLabelRes
     val visible = GameSpaceHintState.isVisible
-    val hints = resolveGameSpaceHints(screen, focusKind, customConfirm)
+    val hints = if (inPopup) {
+        listOf(
+            GameSpaceHintItem(R.drawable.ic_gp_cross, customConfirm ?: R.string.gamespace_hint_select),
+            GameSpaceHintItem(R.drawable.ic_gp_circle, R.string.gamespace_hint_back),
+        )
+    } else {
+        resolveGameSpaceHints(screen, focusKind, customConfirm)
+    }
     val context = LocalContext.current
     val motion = MaterialTheme.motionScheme
 
-    LaunchedEffect(screen, focusKind, customConfirm, visible) {
+    LaunchedEffect(screen, focusKind, customConfirm, visible, inPopup) {
         val labels = hints.joinToString(" | ") { context.getString(it.labelRes) }
-        Log.d("PAD", "gshint screen=$screen focus=$focusKind visible=$visible items=[$labels]")
+        Log.d("PAD", "gshint screen=$screen focus=$focusKind visible=$visible popup=$inPopup items=[$labels]")
     }
 
     AnimatedVisibility(
@@ -216,12 +224,12 @@ internal fun GameSpaceHintBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 38.dp)
                             .padding(
                                 start = startPadding,
                                 end = endPadding,
-                                top = 8.dp,
-                                bottom = 8.dp + navBottomPad,
+                                top = 6.dp,
+                                bottom = 6.dp + navBottomPad,
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End),
