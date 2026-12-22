@@ -108,6 +108,7 @@ private const val FIXED_BANNER_ASPECT_RATIO = 20f / 9f
 @Composable
 fun MediaBannerEditorDialog(
     sourceUri: Uri,
+    cropAspectRatio: Float = FIXED_BANNER_ASPECT_RATIO,
     maxVideoDurationMs: Long = MediaBannerProcessor.MAX_VIDEO_DURATION_MS,
     onDismiss: () -> Unit,
     onSaved: (savedUri: String) -> Unit
@@ -228,7 +229,7 @@ fun MediaBannerEditorDialog(
                 BannerMediaKind.IMAGE -> MediaBannerProcessor.exportCroppedImage(
                     context = context,
                     sourceUri = sourceUri,
-                    cropAspectRatio = FIXED_BANNER_ASPECT_RATIO,
+                    cropAspectRatio = cropAspectRatio,
                     transform = currentTransform
                 )
                 BannerMediaKind.GIF -> MediaBannerProcessor.exportGif(
@@ -314,7 +315,7 @@ fun MediaBannerEditorDialog(
                             EditorCropStage(
                                 sourceUri = sourceUri,
                                 probeInfo = probeInfo,
-                                aspectRatio = FIXED_BANNER_ASPECT_RATIO,
+                                aspectRatio = cropAspectRatio,
                                 transform = currentTransform,
                                 trimStartMs = trimStartMs,
                                 trimEndMs = trimEndMs,
@@ -449,7 +450,7 @@ fun MediaBannerEditorDialog(
                                 EditorCropStage(
                                     sourceUri = sourceUri,
                                     probeInfo = probeInfo,
-                                    aspectRatio = FIXED_BANNER_ASPECT_RATIO,
+                                    aspectRatio = cropAspectRatio,
                                     transform = currentTransform,
                                     trimStartMs = trimStartMs,
                                     trimEndMs = trimEndMs,
