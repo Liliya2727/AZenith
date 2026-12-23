@@ -87,6 +87,7 @@ pub struct ThermalMonitor {
 
     dvfsrc_actuator: DvfsrcActuator,
     actuator_mode: ActuatorMode,
+    broad_guard_active: bool,
 }
 
 impl ThermalMonitor {
@@ -217,6 +218,7 @@ impl ThermalMonitor {
 
             dvfsrc_actuator,
             actuator_mode,
+            broad_guard_active: false,
         }
     }
 
@@ -249,7 +251,13 @@ impl ThermalMonitor {
         }
     }
 
-    fn apply_intensity(&mut self, intensity: f32, control_temp: i32, cpu_load: f32) {
+    fn apply_intensity(
+        &mut self,
+        intensity: f32,
+        control_temp: i32,
+        soc_temp_deg10: i32,
+        cpu_load: f32,
+    ) {
         let intensity = if intensity.is_finite() {
             intensity.clamp(0.0, 1.0)
         } else {
@@ -262,6 +270,9 @@ impl ThermalMonitor {
         }
 
         self.current_intensity = intensity;
+
+        let need_broad_guard = self.learning_data.current_mode == OperationalMode::Critical
+            || soc_temp_deg10 >= SOC_TEMP_HARD_GUARD_DEG10;
 
         match self.actuator_mode {
             ActuatorMode::Dvfsrc => {
@@ -276,11 +287,28 @@ impl ThermalMonitor {
                         self.logger.warn(&format!("Cooling device apply failed: {}", e));
                     }
                 }
+                // Hard safety guard: when vendor thermal HAL is stopped and
+                // silicon approaches critical heat (>=85C or Critical mode),
+                // engage broad CPU cooling devices so frequency is actually capped.
+                if need_broad_guard {
+                    let guard_intensity = intensity.max(0.75);
+                    for device in &mut self.broad_devices {
+                        if let Err(e) = device.apply_intensity(guard_intensity, &self.logger) {
+                            self.logger.warn(&format!("Broad guard cooling failed: {}", e));
+                        }
+                    }
+                    self.broad_guard_active = true;
+                } else if self.broad_guard_active {
+                    for device in &mut self.broad_devices {
+                        let _ = device.apply_intensity(0.0, &self.logger);
+                    }
+                    self.broad_guard_active = false;
+                }
             }
             ActuatorMode::Soft => {
                 // Prefer soft-safe knobs that don't race the vendor thermal
-                // stack. Fall back to broad devices (cpuNN etc.) only if the
-                // device has no soft-safe cooling devices at all.
+                // stack. Fall back to broad devices (cpuNN etc.) if soft is empty
+                // or when the hard silicon safety guard triggers.
                 let targets = if self.soft_devices.is_empty() {
                     &mut self.broad_devices
                 } else {
@@ -289,6 +317,22 @@ impl ThermalMonitor {
                 for device in targets {
                     if let Err(e) = device.apply_intensity(intensity, &self.logger) {
                         self.logger.warn(&format!("Cooling device apply failed: {}", e));
+                    }
+                }
+                if !self.soft_devices.is_empty() {
+                    if need_broad_guard {
+                        let guard_intensity = intensity.max(0.75);
+                        for device in &mut self.broad_devices {
+                            if let Err(e) = device.apply_intensity(guard_intensity, &self.logger) {
+                                self.logger.warn(&format!("Broad guard cooling failed: {}", e));
+                            }
+                        }
+                        self.broad_guard_active = true;
+                    } else if self.broad_guard_active {
+                        for device in &mut self.broad_devices {
+                            let _ = device.apply_intensity(0.0, &self.logger);
+                        }
+                        self.broad_guard_active = false;
                     }
                 }
             }
@@ -342,11 +386,7 @@ impl ThermalMonitor {
                     temp
                 }
             };
-            let control_temp = if soc_temp_deg10 > temp {
-                (temp as f32 + SOC_TEMP_BLEND * (soc_temp_deg10 - temp) as f32) as i32
-            } else {
-                temp
-            };
+            let control_temp = compute_control_temp(temp, soc_temp_deg10);
 
             let mode_base_target = self.learning_data.determine_target(
                 control_temp,
@@ -444,7 +484,12 @@ impl ThermalMonitor {
                 0.0
             };
 
-            self.apply_intensity(blended_intensity, control_temp, cpu_features.cpu_load);
+            self.apply_intensity(
+                blended_intensity,
+                control_temp,
+                soc_temp_deg10,
+                cpu_features.cpu_load
+            );
             let _ = self.policy_manager.bandit.observe(
                 control_temp,
                 blended_intensity,
@@ -624,6 +669,15 @@ impl ThermalMonitor {
     }
 }
 
+/// Map raw SoC silicon temperature onto the battery-equivalent control scale
+/// (`soc - SOC_TEMP_OFFSET_DEG10`) and take `max(batt, soc_equiv)`.
+/// Keeps normal silicon load (55..74C) from tripping battery-scale Critical
+/// (48C) while escalating to Critical once SoC reaches >= 83C.
+fn compute_control_temp(batt_temp_deg10: i32, soc_temp_deg10: i32) -> i32 {
+    let soc_equiv = soc_temp_deg10.saturating_sub(SOC_TEMP_OFFSET_DEG10);
+    batt_temp_deg10.max(soc_equiv)
+}
+
 /// Apply AZenith profile thermal envelope (target offset + PID gain scale).
 /// Idle and Critical modes bypass profile shifts so safety ceilings stay fixed.
 fn apply_profile_envelope(
@@ -721,5 +775,17 @@ mod tests {
             apply_profile_envelope(OperationalMode::Idle, TARGET_TEMP_IDLE, AZenithProfile::Performance),
             (TARGET_TEMP_IDLE, 1.0)
         );
+    }
+
+    #[test]
+    fn compute_control_temp_keeps_normal_soc_on_battery_scale_and_guards_hot_soc() {
+        // Normal gaming SoC 68.0C with Battery 38.0C -> soc_equiv 33.0C < 38.0C -> Battery leads.
+        assert_eq!(compute_control_temp(380, 680), 380);
+        // Warm SoC 76.0C with Battery 39.0C -> soc_equiv 41.0C leads smoothly (Sustained).
+        assert_eq!(compute_control_temp(390, 760), 410);
+        // Hot SoC 83.0C with cool Battery 38.0C -> soc_equiv 48.0C trips Critical immediately.
+        assert_eq!(compute_control_temp(380, 830), TARGET_TEMP_CRITICAL);
+        // Very hot SoC 94.8C with Battery 44.0C -> 59.8C (still Critical, not diluted).
+        assert_eq!(compute_control_temp(440, 948), 598);
     }
 }

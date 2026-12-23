@@ -137,7 +137,8 @@ pub const BANDIT_ARM_TARGET_DELTA: [i32; BANDIT_ARM_COUNT] = [-5, 0, 5];
 pub const BANDIT_ARM_GAIN_DELTA: [f32; BANDIT_ARM_COUNT] = [-0.03, 0.0, 0.03];
 pub const BANDIT_ARM_BIAS_DELTA: [f32; BANDIT_ARM_COUNT] = [-0.03, 0.0, 0.03];
 
-pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
+pub const SOC_TEMP_OFFSET_DEG10: i32 = 350; // 35.0C silicon-to-battery offset (75C->40C, 83C->48C Critical)
+pub const SOC_TEMP_HARD_GUARD_DEG10: i32 = 850; // 85.0C SoC hard guard engages broad CPU cooling devices
 pub const SOC_TEMP_MAX_STEP_DEG10: i32 = 100; // 10.0C max single-tick slew on SoC zone spikes
 
 // Controller decision log (JSONL, bounded rotation: active + one backup).
