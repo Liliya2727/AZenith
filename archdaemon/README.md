@@ -404,22 +404,23 @@ cleanup/uninstall scripts remove them when present.
   Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
   milliseconds and epoch seconds. Logging failures disable only the logger
   and never block control.
-* **Predictor & persistence**: physics-inspired RC/RLS model learns a
-  bounded one-step temperature rate from normalized features (CPU load,
-  `(T_ref - T)/100` cooling term, charging, `|current|/10`, applied
-  mitigation intensity, bias). RLS uses forgetting (`PREDICT_RLS_FORGETTING`),
-  covariance/parameter clamps and a confidence gate/scaling based on sample
-  count and recent MAE. Predictive bias additionally requires confidence at
-  least `PREDICT_MIN_BIAS_CONFIDENCE` and an in-memory forecast trust gate:
-  completed 45 s forecasts are compared against persistence, and bias is
-  scaled to zero during warmup or whenever forecast MAE is not better than
-  persistence. The 45 s forecast integrates the RC rate using the average
-  recent load/charging/current features over `PREDICT_FORECAST_AVG_SAMPLES`
-  samples, while mitigation intensity stays tied to the latest sample. Its
-  snapshot (`schema_version`, `weights`, `bias`,
-  `samples_trained`, `mae_ema`) is stored in `learning.dat` and restored on
-  boot; legacy profiles without a predictor migrate in place, while
-  invalid/unsupported snapshots fall back to a fresh model.
+* **Predictor & persistence**: direct-horizon (45 s) physics-inspired
+  Huber-SGD model predicts the 45 s temperature delta directly from
+  averaged recent features over `PREDICT_FORECAST_AVG_SAMPLES` samples (CPU
+  load, `(T_ref - T)/100` RC cooling term, charging, `|current|/10`, applied
+  mitigation intensity — no free drift bias term). Each forecast is queued
+  in `pending_forecasts`; when it matures 45 s later, both the online trust
+  gate (vs persistence) and strided Huber-SGD updates
+  (`PREDICT_TRAIN_STRIDE_SECS` = 15 s, L2 weight decay, bounded physical
+  weights) run on the true 45 s delta. Raw SoC thermal zone readings are
+  slew-clamped (`SOC_TEMP_MAX_STEP_DEG10`) and EWMA-smoothed before blending
+  into `control_temp`, and charging/screen state prefers `API/system_status`
+  with `battery/status` and backlight sysfs fallbacks. Predictive bias
+  requires confidence at least `PREDICT_MIN_BIAS_CONFIDENCE` (0.60) and
+  positive online `forecast_trust` (beats persistence). Its snapshot
+  (`schema_version = 2`, `weights`, `bias`, `samples_trained`, `mae_ema`) is
+  stored in `learning.dat` and restored on boot; older v1 snapshots and
+  corrupt profiles cleanly fall back to a fresh model.
 * **Adaptive policy**: the deterministic PID remains the baseline. A bounded
   feedback layer uses mitigation outcomes (thermal gain vs CPU-load loss,
   measured on `control_temp`) to adjust three knobs with hysteresis and a
@@ -448,20 +449,23 @@ cleanup/uninstall scripts remove them when present.
   model observe/bias, mitigation effectiveness tracker and event history —
   then logs a summary (`samples`, max filtered temp, time over
   sustained/critical targets, mean/max intensity, intensity changes,
-  effectiveness samples, plus one-step `pred_mae`, `persistence_mae` in
-  deci-°C and `pred_samples` on the same samples, adaptive
+  effectiveness samples, plus one-step `pred_mae`/`persistence_mae` and
+  45 s `forecast45_mae`/`persistence45_mae` in deci-°C, adaptive
   `adaptive_level_changes`, `adaptive_target_changes`,
   `mean_bias_weight`, and bandit `bandit_updates`, `bandit_mean_reward`,
   `bandit_arms`, `bandit_active_ticks`, `bandit_shielded_ticks`). Legacy
   traces with only the three required fields remain valid.
 * **Offline decision replay** (`--thermal-replay FILE`): read-only evaluator
-  for `thermal-decisions.jsonl`. It accepts both pre-bandit and current
-  schemas, skips malformed/incomplete lines, reports duration, control/target
-  ranges, mode/adaptive-level distribution, time over sustained/critical
-  targets, oscillation count, and residual-bandit arm/window reward means. It
-  also evaluates the logged 45 s forecast against the nearest actual future
-  control temperature and compares it with the persistence baseline. It
-  never writes `bandit.dat` and never changes the live policy.
+  for `thermal-decisions.jsonl`. It splits logs into contiguous monotonic
+  sessions across reboots (preventing cross-reboot duration resets, forecast
+  pairs, or bandit windows), accepts both pre-bandit and current
+  schemas, skips malformed/incomplete lines, reports session count,
+  duration, control/target ranges, mode/adaptive-level distribution, time
+  over sustained/critical targets, oscillation count, and residual-bandit
+  arm/window reward means. It also evaluates the logged 45 s forecast
+  against the nearest actual future control temperature within the same
+  session and compares it with the persistence baseline. It never writes
+  `bandit.dat` and never changes the live policy.
 * **Offline bandit prior** (`--thermal-train-bandit FILE OUT`): rebuilds
   contiguous bandit reward windows from the decision log, aggregates them per
   `(context, arm)`, and atomically writes a versioned `bandit.dat` to the
