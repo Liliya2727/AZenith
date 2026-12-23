@@ -1,5 +1,52 @@
-use std::sync::{ atomic::{ AtomicBool }, Arc };
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use std::sync::{ atomic::{ AtomicBool, Ordering }, Arc };
+use std::time::Duration;
 use crate::thermalcore_bin::monitor::ThermalMonitor;
+
+const ARCHDAEMON_LOCK_PATH: &str = "/data/adb/.config/AZenith/.lock";
+
+fn archdaemon_lock_held() -> bool {
+    let Ok(c_path) = std::ffi::CString::new(ARCHDAEMON_LOCK_PATH) else { return false };
+    let fd = unsafe { libc::open(c_path.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return false;
+    }
+    let held = unsafe {
+        let mut fl = std::mem::zeroed::<libc::flock>();
+        fl.l_type = libc::F_WRLCK as i16;
+        fl.l_whence = libc::SEEK_SET as i16;
+        fl.l_start = 0;
+        fl.l_len = 0;
+        libc::fcntl(fd, libc::F_GETLK, &mut fl as *mut libc::flock) != -1
+            && fl.l_type != libc::F_UNLCK as i16
+    };
+    unsafe { libc::close(fd) };
+    held
+}
+
+fn spawn_archdaemon_watcher(term_flag: Arc<AtomicBool>) {
+    let _ = std::thread::Builder::new()
+        .name("az-thermal-parent".into())
+        .spawn(move || {
+            while archdaemon_lock_held() {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            term_flag.store(true, Ordering::SeqCst);
+        });
+}
 
 pub(crate) fn run(args: Vec<String>) -> i32 {
     {
@@ -38,7 +85,13 @@ pub(crate) fn run(args: Vec<String>) -> i32 {
         }
     }
 
+    if !archdaemon_lock_held() {
+        eprintln!("archdaemon is not running; refusing to start thermalcore");
+        return 1;
+    }
+
     let term_flag = Arc::new(AtomicBool::new(false));
+    spawn_archdaemon_watcher(Arc::clone(&term_flag));
     if
         let Err(e) = signal_hook::flag::register(
             signal_hook::consts::SIGTERM,

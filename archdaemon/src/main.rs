@@ -294,6 +294,13 @@ fn real_main() -> c_int {
             args.iter().map(|s| s.as_str()).collect::<Vec<&str>>().as_slice(),
         );
     }
+    // Starting thermalcore requires the main daemon to be alive.
+    if cmd == "--set-thermalcore" && args.get(2).map(|s| s.as_str()) == Some("1")
+        && !require_daemon_running()
+    {
+        return 1;
+    }
+
     // Former sys.azenith-profilesettings utility commands, now zx flags.
     // Like --config-*, these need root (checked above) but not the daemon.
     if matches!(
