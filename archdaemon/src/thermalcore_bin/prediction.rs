@@ -97,6 +97,13 @@ impl PredictorSnapshot {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PendingForecast {
+    target_ms: u64,
+    forecast_deg10: i32,
+    baseline_deg10: f32,
+}
+
 pub struct PredictiveModel {
     pub history: VecDeque<PredictiveSample>,
 
@@ -105,6 +112,11 @@ pub struct PredictiveModel {
     cov: [[f32; PARAM_COUNT]; PARAM_COUNT],
     samples_trained: u32,
     mae_ema: f32,
+
+    pending_forecasts: VecDeque<PendingForecast>,
+    forecast_error_ema: f32,
+    persistence_error_ema: f32,
+    forecast_pairs: u32,
 
     last_temp: Option<f32>,
     last_time: Option<u64>,
@@ -134,6 +146,10 @@ impl PredictiveModel {
             cov,
             samples_trained: 0,
             mae_ema: 0.0,
+            pending_forecasts: VecDeque::new(),
+            forecast_error_ema: 0.0,
+            persistence_error_ema: 0.0,
+            forecast_pairs: 0,
             last_temp: None,
             last_time: None,
         }
@@ -197,6 +213,7 @@ impl PredictiveModel {
         }
         if dt > PREDICT_DT_MAX_SECS {
             // Long suspension/gap: resync without training on a stale jump.
+            self.pending_forecasts.clear();
             self.last_temp = Some(temp);
             self.last_time = Some(now_ms);
             return;
@@ -228,6 +245,64 @@ impl PredictiveModel {
 
         // Train incrementally on the interval that just completed.
         self.train_on_last();
+        self.evaluate_pending_forecasts(now_ms, temp);
+        self.record_forecast(now_ms, temp);
+    }
+
+    fn evaluate_pending_forecasts(&mut self, now_ms: u64, temp: f32) {
+        if !temp.is_finite() {
+            return;
+        }
+        while let Some(front) = self.pending_forecasts.front().copied() {
+            if now_ms < front.target_ms {
+                break;
+            }
+            self.pending_forecasts.pop_front();
+            if now_ms > front.target_ms.saturating_add(PREDICT_FORECAST_ERROR_TOLERANCE_MS) {
+                continue;
+            }
+            let forecast_err = (front.forecast_deg10 as f32 - temp).abs();
+            let persistence_err = (front.baseline_deg10 - temp).abs();
+            if !forecast_err.is_finite() || !persistence_err.is_finite() {
+                continue;
+            }
+            if self.forecast_pairs == 0 {
+                self.forecast_error_ema = forecast_err;
+                self.persistence_error_ema = persistence_err;
+            } else {
+                let alpha = PREDICT_FORECAST_ERROR_ALPHA;
+                self.forecast_error_ema =
+                    alpha * forecast_err + (1.0 - alpha) * self.forecast_error_ema;
+                self.persistence_error_ema =
+                    alpha * persistence_err + (1.0 - alpha) * self.persistence_error_ema;
+            }
+            if !self.forecast_error_ema.is_finite()
+                || !self.persistence_error_ema.is_finite()
+            {
+                self.forecast_error_ema = 0.0;
+                self.persistence_error_ema = 0.0;
+                self.forecast_pairs = 0;
+                continue;
+            }
+            self.forecast_pairs = self.forecast_pairs.saturating_add(1);
+        }
+    }
+
+    fn record_forecast(&mut self, now_ms: u64, temp: f32) {
+        let Some(forecast) = self.predict_future_temp(PREDICT_BIAS_HORIZON_SECS) else {
+            return;
+        };
+        if !temp.is_finite() {
+            return;
+        }
+        self.pending_forecasts.push_back(PendingForecast {
+            target_ms: now_ms.saturating_add(PREDICT_BIAS_HORIZON_SECS * 1000),
+            forecast_deg10: forecast,
+            baseline_deg10: temp,
+        });
+        while self.pending_forecasts.len() > PREDICT_FORECAST_QUEUE_LIMIT {
+            self.pending_forecasts.pop_front();
+        }
     }
 
     fn features_for(
@@ -429,13 +504,32 @@ impl PredictiveModel {
         if !temp.is_finite() {
             return None;
         }
+        // Average exogenous features over recent samples so a single load or
+        // charging spike cannot dominate the whole 45 s forecast. The applied
+        // mitigation action stays tied to the latest sample.
+        let window = self.history.len().min(PREDICT_FORECAST_AVG_SAMPLES).max(1);
+        let mut load_sum = 0.0f32;
+        let mut charging_sum = 0.0f32;
+        let mut current_sum = 0.0f32;
+        for sample in self.history.iter().rev().take(window) {
+            load_sum += sample.load;
+            charging_sum += sample.is_charging;
+            current_sum += sample.current_now;
+        }
+        let inv = 1.0 / window as f32;
+        let avg_load = load_sum * inv;
+        let avg_charging = charging_sum * inv;
+        let avg_current = current_sum * inv;
+        if !avg_load.is_finite() || !avg_charging.is_finite() || !avg_current.is_finite() {
+            return None;
+        }
         let steps = horizon_secs.min(PREDICT_FORECAST_MAX_STEPS);
         for _ in 0..steps {
             let features = self.features_for(
                 temp,
-                last.load,
-                last.is_charging,
-                last.current_now,
+                avg_load,
+                avg_charging,
+                avg_current,
                 last.intensity,
             );
             let rate = self.rate_for_features(&features);
@@ -450,12 +544,39 @@ impl PredictiveModel {
         Some(temp as i32)
     }
 
+    /// Online trust (0..1) of the 45 s forecast relative to the persistence
+    /// baseline. Stays zero during warmup and when the forecast is not better
+    /// than persistence, so an immature or inaccurate model cannot add bias.
+    pub fn forecast_trust(&self) -> f32 {
+        if self.forecast_pairs < PREDICT_FORECAST_MIN_PAIRS
+            || !self.forecast_error_ema.is_finite()
+            || !self.persistence_error_ema.is_finite()
+        {
+            return 0.0;
+        }
+        if self.persistence_error_ema <= 1e-3 {
+            return if self.forecast_error_ema <= 1e-3 { 1.0 } else { 0.0 };
+        }
+        let ratio = self.forecast_error_ema / self.persistence_error_ema;
+        if !ratio.is_finite() {
+            return 0.0;
+        }
+        let span = (PREDICT_FORECAST_TRUST_BAD_RATIO - PREDICT_FORECAST_TRUST_GOOD_RATIO)
+            .max(1e-3);
+        ((PREDICT_FORECAST_TRUST_BAD_RATIO - ratio) / span).clamp(0.0, 1.0)
+    }
+
     /// Produce a proactive throttle bias (0..1) from the predicted future
-    /// temperature. Bias is confidence-gated and scaled, and stays zero below
-    /// the sustained comfort target so idle prediction never causes throttling.
+    /// temperature. Bias is confidence- and trust-gated and scaled, and stays
+    /// zero below the sustained comfort target so idle prediction never causes
+    /// throttling.
     pub fn predictive_bias(&self, horizon_secs: u64) -> f32 {
         let confidence = self.confidence();
-        if confidence < PREDICT_MIN_CONFIDENCE {
+        if confidence < PREDICT_MIN_BIAS_CONFIDENCE {
+            return 0.0;
+        }
+        let trust = self.forecast_trust();
+        if trust <= 0.0 {
             return 0.0;
         }
         let Some(future) = self.predict_future_temp(horizon_secs).map(|t| t as f32) else {
@@ -468,13 +589,13 @@ impl PredictiveModel {
             return 0.0;
         }
 
-        // Ramp to 1.0 approaching critical, scaled by model confidence.
+        // Ramp to 1.0 approaching critical, scaled by model confidence/trust.
         let span = (TARGET_TEMP_CRITICAL - TARGET_TEMP_SUSTAINED) as f32; // 80
         let raw = (future - floor) / span;
         if !raw.is_finite() {
             return 0.0;
         }
-        raw.clamp(0.0, 1.0) * confidence
+        raw.clamp(0.0, 1.0) * confidence * trust
     }
 
     pub fn snapshot(&self) -> PredictorSnapshot {
@@ -506,10 +627,14 @@ impl PredictiveModel {
 
     pub fn log_stats(&self, logger: &Logger) {
         logger.debug(&format!(
-            "PredictiveModel rc/rls n={} trained={} conf={:.2} mae={:.3} w=[{:.3},{:.3},{:.3},{:.3},{:.3}] b={:.3}",
+            "PredictiveModel rc/rls n={} trained={} conf={:.2} trust={:.2} pairs={} fmae={:.1} pmae={:.1} mae={:.3} w=[{:.3},{:.3},{:.3},{:.3},{:.3}] b={:.3}",
             self.history.len(),
             self.samples_trained,
             self.confidence(),
+            self.forecast_trust(),
+            self.forecast_pairs,
+            self.forecast_error_ema,
+            self.persistence_error_ema,
             self.mae_ema,
             self.params[0],
             self.params[1],
@@ -672,6 +797,91 @@ mod tests {
             feed(&mut model, 1000 + step * 1000, temp, 0.0, 1.0);
         }
         assert_eq!(model.predict_future_temp(5), Some(419));
+    }
+
+    #[test]
+    fn forecast_averages_recent_exogenous_features() {
+        let heating = PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights: [1.0, 0.0, 0.0, 0.0, 0.0],
+            bias: 0.0,
+            samples_trained: 20,
+            mae_ema: 0.0,
+        };
+        let mut model = PredictiveModel::new();
+        assert!(model.restore(&heating));
+        let window = PREDICT_FORECAST_AVG_SAMPLES;
+        for i in 0..window {
+            let load = if i + 1 == window { 0.0 } else { 1.0 };
+            model.history.push_back(PredictiveSample {
+                last_temp: 400.0,
+                load,
+                load_variance: 0.0,
+                is_charging: 0.0,
+                current_now: 0.0,
+                avg_gradient: 0.0,
+                intensity: 0.0,
+                dt: 1.0,
+                temp_delta: 0.0,
+            });
+        }
+        let forecast = model.predict_future_temp(45).unwrap();
+        // Average load = (window-1)/window, not the last sample's 0.
+        let expected = 400.0 + 45.0 * ((window - 1) as f32 / window as f32);
+        assert!(forecast >= expected as i32 - 1 && forecast <= expected as i32 + 1);
+    }
+
+    #[test]
+    fn forecast_trust_requires_warmup_and_beats_persistence() {
+        let mut model = PredictiveModel::new();
+        model.forecast_pairs = PREDICT_FORECAST_MIN_PAIRS - 1;
+        model.forecast_error_ema = 0.5;
+        model.persistence_error_ema = 5.0;
+        assert_eq!(model.forecast_trust(), 0.0);
+
+        model.forecast_pairs = PREDICT_FORECAST_MIN_PAIRS;
+        assert!(model.forecast_trust() > 0.9);
+
+        model.forecast_error_ema = 4.5;
+        model.persistence_error_ema = 5.0;
+        let partial = model.forecast_trust();
+        assert!(partial > 0.0 && partial < 1.0);
+
+        model.forecast_error_ema = 5.0;
+        assert_eq!(model.forecast_trust(), 0.0);
+
+        model.forecast_error_ema = 0.0;
+        model.persistence_error_ema = 1.0;
+        assert_eq!(model.forecast_trust(), 1.0);
+    }
+
+    #[test]
+    fn observe_tracks_forecast_vs_persistence_and_gates_bias() {
+        let heating = PredictorSnapshot {
+            schema_version: PREDICT_SCHEMA_VERSION,
+            weights: [1.0, 0.0, 0.0, 0.0, 0.0],
+            bias: 0.0,
+            samples_trained: 20,
+            mae_ema: 0.0,
+        };
+        let mut model = PredictiveModel::new();
+        assert!(model.restore(&heating));
+        let mut temp = 420.0;
+        feed(&mut model, 1000, temp, 1.0, 0.0);
+        assert_eq!(model.forecast_trust(), 0.0);
+        for step in 1..=60u64 {
+            temp += 1.0;
+            feed(&mut model, 1000 + step * 1000, temp, 1.0, 0.0);
+        }
+        assert!(model.forecast_pairs >= PREDICT_FORECAST_MIN_PAIRS);
+        assert!(model.forecast_trust() > 0.9);
+        assert!(model.confidence() >= PREDICT_MIN_BIAS_CONFIDENCE);
+        let bias = model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
+        assert!(bias.is_finite() && bias > 0.0 && bias <= 1.0);
+
+        // Low confidence alone keeps the bias at zero.
+        let fresh = PredictiveModel::new();
+        assert_eq!(fresh.predictive_bias(PREDICT_BIAS_HORIZON_SECS), 0.0);
     }
 
     #[test]

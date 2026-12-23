@@ -410,6 +410,7 @@ impl ThermalMonitor {
                 PREDICT_BIAS_HORIZON_SECS
             );
             let predictor_confidence = self.predictive_model.confidence();
+            let predictor_trust = self.predictive_model.forecast_trust();
             let predictor_samples = self.predictive_model.samples_trained();
             // Keep the in-memory profile snapshot current so every save path
             // (periodic, clean exit, fatal exit) persists the latest model.
@@ -462,6 +463,7 @@ impl ThermalMonitor {
                     predict_bias,
                     predict_bias_weight,
                     predictor_confidence,
+                    predictor_trust,
                     predictor_samples,
                     predictor_forecast_deg10,
                     bandit_arm: bandit_arm as u8,

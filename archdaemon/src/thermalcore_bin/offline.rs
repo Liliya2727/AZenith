@@ -57,6 +57,7 @@ struct ReplayRecord {
     predict_bias: Option<f32>,
     predict_bias_weight: Option<f32>,
     predictor_confidence: Option<f32>,
+    predictor_trust: Option<f32>,
     predictor_samples: Option<u32>,
     predictor_forecast_deg10: Option<i32>,
     bandit_arm: Option<u8>,
@@ -91,6 +92,9 @@ struct ReplayReport {
     forecast_pairs: usize,
     forecast_error_sum: f32,
     persistence_error_sum: f32,
+    bias_rows: usize,
+    forecast_trust_rows: usize,
+    forecast_trust_sum: f32,
 
     bandit_rows: usize,
     bandit_active_rows: usize,
@@ -204,6 +208,17 @@ impl ReplayReport {
             if let Some(arm) = record.bandit_arm {
                 let arm = (arm as usize).min(BANDIT_ARM_COUNT - 1);
                 self.bandit_arm_counts[arm] += 1;
+            }
+            if let Some(bias) = record.predict_bias {
+                if bias.is_finite() && bias > 0.0 {
+                    self.bias_rows += 1;
+                }
+            }
+            if let Some(trust) = record.predictor_trust {
+                if trust.is_finite() {
+                    self.forecast_trust_rows += 1;
+                    self.forecast_trust_sum += trust.clamp(0.0, 1.0);
+                }
             }
 
             if let Some(prev_t) = previous_t {
@@ -356,6 +371,15 @@ impl ReplayReport {
             persistence_mae,
             forecast_mae - persistence_mae
         );
+        let trust_avg = if self.forecast_trust_rows > 0 {
+            self.forecast_trust_sum / self.forecast_trust_rows as f32
+        } else {
+            0.0
+        };
+        println!(
+            "  predictor gate: bias_rows={} trust_rows={} trust_avg={:.3}",
+            self.bias_rows, self.forecast_trust_rows, trust_avg
+        );
         let means: Vec<String> = (0..BANDIT_ARM_COUNT)
             .map(|arm| {
                 if self.bandit_window_counts[arm] > 0 {
@@ -476,6 +500,19 @@ mod tests {
         assert_eq!(report.skipped, 1);
         assert_eq!(report.bandit_rows, 1);
         assert_eq!(report.bandit_active_rows, 1);
+    }
+
+    #[test]
+    fn predictor_gate_counts_bias_and_trust_rows() {
+        let content = concat!(
+            "{\"t_mono_ms\":0,\"control_temp_deg10\":400,\"predict_bias\":0.0,\"predictor_trust\":0.0}\n",
+            "{\"t_mono_ms\":1000,\"control_temp_deg10\":401,\"predict_bias\":0.2,\"predictor_trust\":0.5}\n",
+            "{\"t_mono_ms\":2000,\"control_temp_deg10\":402,\"predict_bias\":0.3,\"predictor_trust\":1.0}\n"
+        );
+        let report = ReplayReport::from_jsonl(content);
+        assert_eq!(report.bias_rows, 2);
+        assert_eq!(report.forecast_trust_rows, 3);
+        assert!((report.forecast_trust_sum - 1.5).abs() < 1e-5);
     }
 
     #[test]

@@ -46,6 +46,7 @@ pub struct DecisionRecord {
     pub predict_bias: f32,
     pub predict_bias_weight: f32,
     pub predictor_confidence: f32,
+    pub predictor_trust: f32,
     pub predictor_samples: u32,
     pub predictor_forecast_deg10: Option<i32>,
     pub bandit_arm: u8,
@@ -152,6 +153,7 @@ mod tests {
             predict_bias: 0.1,
             predict_bias_weight: 0.5,
             predictor_confidence: 0.42,
+            predictor_trust: 0.65,
             predictor_samples: 12,
             predictor_forecast_deg10: Some(412),
             bandit_arm: 1,
@@ -199,6 +201,7 @@ mod tests {
         assert_eq!(value["adaptive_target_offset_deg10"], -10);
         assert_eq!(value["adaptive_level"], 2);
         assert_eq!(value["predictor_samples"], 12);
+        assert_eq!(value["predictor_trust"], 0.65);
         assert_eq!(value["predictor_forecast_deg10"], 412);
         assert_eq!(value["bandit_arm"], 1);
         assert_eq!(value["bandit_context"], 27);
