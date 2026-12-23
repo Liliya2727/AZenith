@@ -1361,14 +1361,10 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
     }
     val gateActive = gateLabel == "Active"
 
-    val armLabel = when (snapshot.banditArm) {
-        0 -> "Conservative"
-        2 -> "Assertive"
-        else -> "Neutral"
-    }
     val banditBadge = when {
+        snapshot.runningPid == null -> "Stopped"
         snapshot.banditShielded -> "Shielded"
-        snapshot.banditActive -> armLabel
+        snapshot.banditActive -> "Active"
         else -> "Warmup"
     }
 
@@ -1381,6 +1377,16 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
         targetValue = snapshot.predictorTrust.coerceIn(0f, 1f),
         animationSpec = motion.defaultSpatialSpec(),
         label = "predictorTrust"
+    )
+    val animReward by animateFloatAsState(
+        targetValue = snapshot.banditMeanReward.coerceIn(0f, 1f),
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "banditReward"
+    )
+    val animEff by animateFloatAsState(
+        targetValue = snapshot.effectivenessScore.coerceIn(0f, 1f),
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "banditEffectiveness"
     )
 
     Surface(
@@ -1481,30 +1487,84 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                     }
                     ThermalBadge(
                         label = banditBadge,
-                        containerColor = if (snapshot.banditShielded) colorScheme.errorContainer else colorScheme.secondaryContainer,
-                        contentColor = if (snapshot.banditShielded) colorScheme.onErrorContainer else colorScheme.onSecondaryContainer
+                        containerColor = when {
+                            snapshot.banditShielded -> colorScheme.errorContainer
+                            snapshot.banditActive -> colorScheme.secondaryContainer
+                            else -> colorScheme.surfaceContainerHighest
+                        },
+                        contentColor = when {
+                            snapshot.banditShielded -> colorScheme.onErrorContainer
+                            snapshot.banditActive -> colorScheme.onSecondaryContainer
+                            else -> colorScheme.onSurfaceVariant
+                        }
                     )
+                }
+
+                // 3-arm segmented indicator matching the Profile Envelope strip rhythm
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val arms = listOf(0 to "Conservative", 1 to "Neutral", 2 to "Assertive")
+                    arms.forEach { (armId, label) ->
+                        val isSelected = snapshot.banditArm == armId
+                        Surface(
+                            color = when {
+                                isSelected && snapshot.banditShielded -> colorScheme.errorContainer
+                                isSelected -> colorScheme.secondaryContainer
+                                else -> colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = when {
+                                isSelected && snapshot.banditShielded -> colorScheme.onErrorContainer
+                                isSelected -> colorScheme.onSecondaryContainer
+                                else -> colorScheme.onSurfaceVariant
+                            },
+                            shape = azShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ThermalGateMeter(
+                    label = "Mean Reward",
+                    value = animReward,
+                    valueText = String.format(Locale.ROOT, "%.2f", snapshot.banditMeanReward),
+                    barColor = colorScheme.secondary
+                )
+                ThermalGateMeter(
+                    label = "Effectiveness",
+                    value = animEff,
+                    valueText = String.format(Locale.ROOT, "%.2f", snapshot.effectivenessScore),
+                    barColor = colorScheme.primary
+                )
+
+                val metaText = buildString {
+                    append(String.format(Locale.ROOT, "Pulls %d · Gain %.2f×", snapshot.banditPulls, snapshot.adaptiveGainScale))
+                    if (snapshot.runningPid != null) {
+                        append(" · PID ${snapshot.runningPid}")
+                    }
                 }
                 Text(
-                    text = String.format(
-                        Locale.ROOT,
-                        "%s · Pulls %d · Reward %.2f · Gain %.2f× · Eff %.2f",
-                        armLabel,
-                        snapshot.banditPulls,
-                        snapshot.banditMeanReward,
-                        snapshot.adaptiveGainScale,
-                        snapshot.effectivenessScore
-                    ),
+                    text = metaText,
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                if (snapshot.runningPid != null) {
-                    Text(
-                        text = "Process ID: ${snapshot.runningPid}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }
@@ -1810,7 +1870,7 @@ private fun ThermalSectionTitle(text: String) {
         modifier = Modifier.padding(
             start = 12.dp,
             end = 12.dp,
-            top = 16.dp,
+            top = 4.dp,
             bottom = 8.dp
         )
     )
