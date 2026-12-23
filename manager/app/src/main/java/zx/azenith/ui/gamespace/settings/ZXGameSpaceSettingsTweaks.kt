@@ -836,11 +836,43 @@ private fun TweaksMainSubPane(
                 }
             }
             cards.add {
+                val thermalChecked = tweakViewModel.thermalState ?: false
+                val liveSummary by produceState<String?>(initialValue = null, key1 = thermalChecked) {
+                    if (!thermalChecked) {
+                        value = null
+                        return@produceState
+                    }
+                    value = withContext(Dispatchers.IO) {
+                        val line = Shell.cmd(
+                            "tail -n 1 '/data/adb/.config/AZenith/debug/thermal-decisions.jsonl' 2>/dev/null"
+                        ).exec().out.firstOrNull()?.trim()
+                        if (line.isNullOrEmpty() || !line.startsWith("{")) return@withContext null
+                        runCatching {
+                            val obj = org.json.JSONObject(line)
+                            val ctrl = obj.optInt("control_temp_deg10", Int.MIN_VALUE)
+                            val tgt = obj.optInt("target_temp_deg10", Int.MIN_VALUE)
+                            if (ctrl == Int.MIN_VALUE || tgt == Int.MIN_VALUE) return@runCatching null
+                            val mode = obj.optString("mode", "—")
+                            val profile = obj.optString("azenith_profile", "").ifBlank { "balanced" }
+                                .replaceFirstChar { it.uppercase() }
+                            val actuator = obj.optString("actuator_mode", "—").uppercase(java.util.Locale.ROOT)
+                            String.format(
+                                java.util.Locale.ROOT,
+                                "%.1f°C / %.1f°C · %s · %s · %s",
+                                ctrl / 10f,
+                                tgt / 10f,
+                                mode,
+                                profile,
+                                actuator
+                            )
+                        }.getOrNull()
+                    }
+                }
                 SettingsSwitchCard(
                     icon = Icons.Rounded.ThermostatAuto,
                     title = stringResource(R.string.thermalcore_service),
-                    summary = stringResource(R.string.thermalcore_service_desc),
-                    checked = tweakViewModel.thermalState ?: false,
+                    summary = liveSummary ?: stringResource(R.string.thermalcore_service_merged_desc),
+                    checked = thermalChecked,
                     onCheckedChange = { tweakViewModel.updateThermalCore(it) }
                 )
             }
