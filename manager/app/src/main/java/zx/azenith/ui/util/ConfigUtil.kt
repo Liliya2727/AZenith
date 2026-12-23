@@ -75,7 +75,7 @@ data class AZenithConfig(
     @SerialName("app_priority") val appPriority: Boolean = true,
     val dnd: Boolean = false,
     val fstrim: Boolean = false,
-    val thermalcore: Boolean = false,
+    val thermalcore: Boolean = true,
 
     // Preferences
     val schedtunes: Boolean = false,
