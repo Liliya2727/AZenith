@@ -130,6 +130,36 @@ pub(crate) const CFG_DIR: &str = "/data/adb/.config/AZenith";
 pub(crate) const STATUS_FILE: &str = "/data/adb/.config/AZenith/API/system_status";
 /// Instance lock, shared with archdaemon's liveness probe/watcher.
 pub(crate) const LOCK_FILE: &str = "/data/adb/.config/AZenith/binder_companion.lock";
+const ARCHDAEMON_LOCK_FILE: &str = "/data/adb/.config/AZenith/.lock";
+const ARCHDAEMON_WAIT_MAX_MS: u64 = 30_000;
+const ARCHDAEMON_POLL_MS: u64 = 250;
+
+fn archdaemon_lock_held() -> bool {
+    std::path::Path::new(ARCHDAEMON_LOCK_FILE).exists()
+        && lock::held_by_other(ARCHDAEMON_LOCK_FILE)
+}
+
+fn spawn_archdaemon_watcher() {
+    thread::spawn(|| {
+        let wait_started = std::time::Instant::now();
+        while !archdaemon_lock_held() {
+            if wait_started.elapsed().as_millis() as u64 >= ARCHDAEMON_WAIT_MAX_MS {
+                warn!(
+                    "archdaemon lock not observed within {} ms, shutting down",
+                    ARCHDAEMON_WAIT_MAX_MS
+                );
+                std::process::exit(0);
+            }
+            thread::sleep(std::time::Duration::from_millis(ARCHDAEMON_POLL_MS));
+        }
+        info!("archdaemon detected; monitoring liveness");
+        while archdaemon_lock_held() {
+            thread::sleep(std::time::Duration::from_millis(ARCHDAEMON_POLL_MS));
+        }
+        info!("archdaemon stopped, shutting down");
+        std::process::exit(0);
+    });
+}
 
 fn main() {
     if unsafe { libc::getuid() } != 0 {
@@ -218,6 +248,7 @@ fn main() {
     log_init();
     log::install_panic_hook();
     info!("daemon starting (pid {}, log level {})", std::process::id(), level_name());
+    spawn_archdaemon_watcher();
     rbinder::init();
     fps::start();
     state::capture_previous();
