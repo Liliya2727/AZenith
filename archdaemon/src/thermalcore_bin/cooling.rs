@@ -1,3 +1,17 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use std::fs;
 use std::io;
 use std::path::{ Path, PathBuf };
@@ -165,5 +179,49 @@ impl CoolingDevice {
         }
 
         Ok(())
+    }
+
+    /// Immediately release this cooling device to `cur_state = 0` without EWMA
+    /// smoothing so binary (`max_state = 1`) actors like `cpuXX` never stay stuck.
+    pub fn release_immediate(&mut self) -> io::Result<()> {
+        self.current_blended_intensity = 0.0;
+        let cur_state_path = self.path.join("cur_state");
+        if let Ok(state_str) = fs::read_to_string(&cur_state_path) {
+            if state_str.trim() == "0" {
+                return Ok(());
+            }
+        }
+        fs::write(&cur_state_path, "0")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_immediate_clears_binary_cooling_device_without_ewma() {
+        let dir = std::env::temp_dir().join(format!(
+            "azenith-cooling-release-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cur_path = dir.join("cur_state");
+        fs::write(&cur_path, "1").unwrap();
+
+        let mut device = CoolingDevice {
+            path: dir.clone(),
+            device_type: "cpu00".to_string(),
+            max_state: 1,
+            current_blended_intensity: 1.0,
+            is_soft: false,
+        };
+
+        device.release_immediate().unwrap();
+        assert_eq!(device.current_blended_intensity, 0.0);
+        assert_eq!(fs::read_to_string(&cur_path).unwrap().trim(), "0");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

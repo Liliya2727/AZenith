@@ -109,6 +109,9 @@ impl ThermalMonitor {
             if d.is_soft {
                 soft_devices.push(d);
             } else {
+                let mut d = d;
+                // Clear any stale cur_state left by a previous daemon crash/restart.
+                let _ = d.release_immediate();
                 broad_devices.push(d);
             }
         }
@@ -271,8 +274,10 @@ impl ThermalMonitor {
 
         self.current_intensity = intensity;
 
-        let need_broad_guard = self.learning_data.current_mode == OperationalMode::Critical
+        let engage_broad_guard = self.learning_data.current_mode == OperationalMode::Critical
             || soc_temp_deg10 >= SOC_TEMP_HARD_GUARD_DEG10;
+        let release_broad_guard = self.learning_data.current_mode != OperationalMode::Critical
+            && soc_temp_deg10 <= SOC_TEMP_HARD_GUARD_DEG10.saturating_sub(50);
 
         match self.actuator_mode {
             ActuatorMode::Dvfsrc => {
@@ -287,23 +292,7 @@ impl ThermalMonitor {
                         self.logger.warn(&format!("Cooling device apply failed: {}", e));
                     }
                 }
-                // Hard safety guard: when vendor thermal HAL is stopped and
-                // silicon approaches critical heat (>=85C or Critical mode),
-                // engage broad CPU cooling devices so frequency is actually capped.
-                if need_broad_guard {
-                    let guard_intensity = intensity.max(0.75);
-                    for device in &mut self.broad_devices {
-                        if let Err(e) = device.apply_intensity(guard_intensity, &self.logger) {
-                            self.logger.warn(&format!("Broad guard cooling failed: {}", e));
-                        }
-                    }
-                    self.broad_guard_active = true;
-                } else if self.broad_guard_active {
-                    for device in &mut self.broad_devices {
-                        let _ = device.apply_intensity(0.0, &self.logger);
-                    }
-                    self.broad_guard_active = false;
-                }
+                self.update_broad_guard(engage_broad_guard, release_broad_guard, intensity);
             }
             ActuatorMode::Soft => {
                 // Prefer soft-safe knobs that don't race the vendor thermal
@@ -320,23 +309,37 @@ impl ThermalMonitor {
                     }
                 }
                 if !self.soft_devices.is_empty() {
-                    if need_broad_guard {
-                        let guard_intensity = intensity.max(0.75);
-                        for device in &mut self.broad_devices {
-                            if let Err(e) = device.apply_intensity(guard_intensity, &self.logger) {
-                                self.logger.warn(&format!("Broad guard cooling failed: {}", e));
-                            }
-                        }
-                        self.broad_guard_active = true;
-                    } else if self.broad_guard_active {
-                        for device in &mut self.broad_devices {
-                            let _ = device.apply_intensity(0.0, &self.logger);
-                        }
-                        self.broad_guard_active = false;
-                    }
+                    self.update_broad_guard(engage_broad_guard, release_broad_guard, intensity);
                 }
             }
         }
+    }
+
+    /// Hard safety guard: when vendor thermal HAL is stopped and silicon
+    /// approaches critical heat (>=85C or Critical mode), engage broad CPU
+    /// cooling devices. Release immediately (bypassing EWMA) once cool (<=80C)
+    /// so binary `cpuXX` nodes never stay stuck at `cur_state = 1`.
+    fn update_broad_guard(&mut self, engage: bool, release: bool, intensity: f32) {
+        if engage {
+            let guard_intensity = intensity.max(0.75);
+            for device in &mut self.broad_devices {
+                if let Err(e) = device.apply_intensity(guard_intensity, &self.logger) {
+                    self.logger.warn(&format!("Broad guard cooling failed: {}", e));
+                }
+            }
+            self.broad_guard_active = true;
+        } else if self.broad_guard_active && release {
+            self.release_broad_devices();
+        }
+    }
+
+    fn release_broad_devices(&mut self) {
+        for device in &mut self.broad_devices {
+            if let Err(e) = device.release_immediate() {
+                self.logger.warn(&format!("Broad cooling release failed ({}): {}", device.device_type, e));
+            }
+        }
+        self.broad_guard_active = false;
     }
 
     fn save_bandit(&self) {
@@ -623,6 +626,7 @@ impl ThermalMonitor {
 
         loop {
             if term_flag.load(Ordering::Relaxed) {
+                self.release_broad_devices();
                 self.save_bandit();
                 return Ok(());
             }
