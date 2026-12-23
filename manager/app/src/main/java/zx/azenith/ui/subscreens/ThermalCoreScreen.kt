@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -402,12 +403,9 @@ fun ThermalCoreScreen(navController: NavController) {
                     contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    thermalHeroPaneItems(
-                        enabled = enabled,
-                        toggling = toggling,
-                        snapshot = snapshot,
-                        onToggle = onToggleThermalCore
-                    )
+                    item {
+                        ThermalHeroPulseCard(snapshot = snapshot)
+                    }
                 }
                 LazyColumn(
                     state = rightListState,
@@ -418,6 +416,12 @@ fun ThermalCoreScreen(navController: NavController) {
                     contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    thermalMasterToggleItem(
+                        enabled = enabled,
+                        toggling = toggling,
+                        snapshot = snapshot,
+                        onToggle = onToggleThermalCore
+                    )
                     thermalDetailsPaneItems(
                         snapshot = snapshot,
                         diagnosticsExpanded = diagnosticsExpanded,
@@ -443,12 +447,15 @@ fun ThermalCoreScreen(navController: NavController) {
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                thermalHeroPaneItems(
+                thermalMasterToggleItem(
                     enabled = enabled,
                     toggling = toggling,
                     snapshot = snapshot,
                     onToggle = onToggleThermalCore
                 )
+                item {
+                    ThermalHeroPulseCard(snapshot = snapshot)
+                }
                 thermalDetailsPaneItems(
                     snapshot = snapshot,
                     diagnosticsExpanded = diagnosticsExpanded,
@@ -518,13 +525,13 @@ fun ThermalCoreScreen(navController: NavController) {
     }
 }
 
-private fun LazyListScope.thermalHeroPaneItems(
+private fun LazyListScope.thermalMasterToggleItem(
     enabled: Boolean?,
     toggling: Boolean,
     snapshot: ThermalLiveSnapshot,
     onToggle: (Boolean) -> Unit
 ) {
-    // 1. Master Service Switch
+    // Master Service Switch
     item {
         if (enabled != null) {
             val statusSummary = when {
@@ -552,11 +559,6 @@ private fun LazyListScope.thermalHeroPaneItems(
         } else {
             SkeletonSettingsList(rowCount = 1)
         }
-    }
-
-    // 2. Expressive Live Thermal Pulse Hero + 60s Trend Chart
-    item {
-        ThermalHeroPulseCard(snapshot = snapshot)
     }
 }
 
@@ -786,7 +788,10 @@ private fun ThermalTrendChart(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     ChartLegendDot(color = accentColor, label = stringResource(R.string.thermalcore_metric_control))
                     ChartLegendDot(color = targetLineColor, label = stringResource(R.string.thermalcore_metric_target))
                     if (forecastC != null) {
@@ -799,7 +804,9 @@ private fun ThermalTrendChart(
                 Text(
                     text = stringResource(R.string.thermalcore_chart_window),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -1021,9 +1028,9 @@ private fun ThermalProfileEnvelopeCard(activeProfile: String) {
     val colorScheme = MaterialTheme.colorScheme
     val normalized = activeProfile.lowercase(Locale.ROOT)
     val items = listOf(
-        Triple("eco", "Eco", "-2.0°C · 1.10×"),
-        Triple("balanced", "Balanced", "0.0°C · 1.00×"),
-        Triple("performance", "Performance", "+1.5°C · 0.90×")
+        Triple("eco", "Eco", "-2.0°C" to "1.10×"),
+        Triple("balanced", "Balanced", "0.0°C" to "1.00×"),
+        Triple("performance", "Perf", "+1.5°C" to "0.90×")
     )
 
     Surface(
@@ -1032,14 +1039,15 @@ private fun ThermalProfileEnvelopeCard(activeProfile: String) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items.forEach { (key, title, delta) ->
+                items.forEach { (key, title, metrics) ->
+                    val (delta, gain) = metrics
                     val isSelected = normalized == key || (key == "balanced" && normalized == "common")
                     Surface(
                         color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
@@ -1048,19 +1056,25 @@ private fun ThermalProfileEnvelopeCard(activeProfile: String) {
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = delta,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1
+                                text = "$delta · $gain",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1178,7 +1192,7 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
 
     val gateLabel = when {
         snapshot.runningPid == null -> "Stopped"
-        snapshot.predictorConfidence < 0.60f -> "Low Conf (<0.60)"
+        snapshot.predictorConfidence < 0.60f -> "Low Conf"
         snapshot.predictorTrust <= 0f -> "Trust Gate"
         else -> "Active"
     }
@@ -1189,9 +1203,9 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
         2 -> "Assertive"
         else -> "Neutral"
     }
-    val banditStatus = when {
+    val banditBadge = when {
         snapshot.banditShielded -> "Shielded"
-        snapshot.banditActive -> "Active"
+        snapshot.banditActive -> armLabel
         else -> "Warmup"
     }
 
@@ -1219,10 +1233,11 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1235,7 +1250,9 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                         Text(
                             text = stringResource(R.string.thermalcore_predictor_title),
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     ThermalBadge(
@@ -1277,10 +1294,11 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1293,11 +1311,13 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                         Text(
                             text = stringResource(R.string.thermalcore_bandit_title),
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     ThermalBadge(
-                        label = "$armLabel · $banditStatus",
+                        label = banditBadge,
                         containerColor = if (snapshot.banditShielded) colorScheme.errorContainer else colorScheme.secondaryContainer,
                         contentColor = if (snapshot.banditShielded) colorScheme.onErrorContainer else colorScheme.onSecondaryContainer
                     )
@@ -1305,7 +1325,8 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                 Text(
                     text = String.format(
                         Locale.ROOT,
-                        "Pulls %d · Mean Reward %.2f · Gain %.2f× · Effectiveness %.2f",
+                        "%s · Pulls %d · Reward %.2f · Gain %.2f× · Eff %.2f",
+                        armLabel,
                         snapshot.banditPulls,
                         snapshot.banditMeanReward,
                         snapshot.adaptiveGainScale,
@@ -1559,7 +1580,7 @@ private fun ThermalBadge(
         shape = RoundedCornerShape(999.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1575,7 +1596,8 @@ private fun ThermalBadge(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -1591,7 +1613,11 @@ private fun ThermalSectionTitle(text: String) {
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+        modifier = Modifier.padding(
+            start = 12.dp,
+            end = 12.dp,
+            top = 4.dp
+        )
     )
 }
 
