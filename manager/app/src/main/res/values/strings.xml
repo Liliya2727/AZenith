@@ -693,7 +693,7 @@
     <string name="thermalcore_section_profile">Profile Thermal Envelope</string>
     <string name="thermalcore_profile_footer">Soft ceiling 46.5°C · Critical safety shield locked at 48.0°C</string>
     <string name="thermalcore_section_ai">Engine &amp; Diagnostics</string>
-    <string name="thermalcore_section_ai_summary">Predictor v2, residual bandit, offline replay &amp; maintenance</string>
+    <string name="thermalcore_section_ai_summary">Predictor, bandit, replay &amp; maintenance</string>
     <string name="thermalcore_section_tools">Diagnostics &amp; Maintenance</string>
     <string name="thermalcore_metric_control">Control</string>
     <string name="thermalcore_metric_target">Target</string>
@@ -701,10 +701,10 @@
     <string name="thermalcore_metric_battery">Battery</string>
     <string name="thermalcore_metric_throttle">Throttle Intensity</string>
     <string name="thermalcore_chart_waiting">Waiting for live thermal samples…</string>
-    <string name="thermalcore_chart_window">Last 60s</string>
-    <string name="thermalcore_chart_forecast">45s Forecast</string>
-    <string name="thermalcore_predictor_title">Predictor v2 (45s Direct-Horizon)</string>
-    <string name="thermalcore_bandit_title">Residual Contextual Bandit</string>
+    <string name="thermalcore_chart_window">60s</string>
+    <string name="thermalcore_chart_forecast">45s</string>
+    <string name="thermalcore_predictor_title">Predictor</string>
+    <string name="thermalcore_bandit_title">Bandit</string>
     <string name="thermalcore_run_replay">Run Offline Replay</string>
     <string name="thermalcore_running_replay">Evaluating thermal-decisions.jsonl…</string>
     <string name="thermalcore_run_replay_desc">Evaluate 45s forecast accuracy vs persistence and bandit rewards</string>
