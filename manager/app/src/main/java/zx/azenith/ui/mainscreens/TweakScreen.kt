@@ -867,31 +867,36 @@ fun TweakScreen(
                                             onClick = { navController.navigate("thermalcore") },
                                             headlineContent = { Text(stringResource(R.string.thermalcore_service)) },
                                             supportingContent = {
-                                                Text(
-                                                    text = stringResource(R.string.thermalcore_service_merged_desc),
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            trailingContent = {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
+                                                val pillColor = if (thermalActive) {
+                                                    colorScheme.primary
+                                                } else {
+                                                    colorScheme.onSurfaceVariant
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = stringResource(R.string.thermalcore_service_merged_desc),
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                     Surface(
-                                                        color = if (thermalActive) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest,
-                                                        shape = CircleShape
+                                                        color = pillColor.copy(alpha = 0.1f),
+                                                        shape = azShape(14.dp),
+                                                        modifier = Modifier.padding(top = 4.dp)
                                                     ) {
                                                         Text(
                                                             text = if (thermalActive) "Active" else "Off",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.Medium,
-                                                            color = if (thermalActive) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                            color = pillColor,
+                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.ExtraBold
+                                                            )
                                                         )
                                                     }
-                                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                                                 }
+                                            },
+                                            trailingContent = {
+                                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
                                             },
                                             focusKey = "tweaks.thermalcore",
                                             focusIndex = 10
