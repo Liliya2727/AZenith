@@ -112,8 +112,13 @@ pub fn check_running_state() -> bool {
         Err(_) => return false,
     };
 
+    let mut fl = unsafe { std::mem::zeroed::<libc::flock>() };
+    fl.l_type = libc::F_WRLCK as i16;
+    fl.l_whence = libc::SEEK_SET as i16;
+    fl.l_start = 0;
+    fl.l_len = 0;
     let result = unsafe {
-        libc::flock(fd.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0
+        libc::fcntl(fd.as_raw_fd(), libc::F_SETLK, &mut fl as *mut libc::flock) == 0
     };
 
     if result {
