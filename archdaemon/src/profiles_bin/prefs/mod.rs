@@ -602,8 +602,11 @@ fn kill_cmdline_matching(tokens: &[&str]) {
     }
 }
 
-fn apply_disable_thermal() {
-    log_info("Disabling Thermal Engine");
+/// Safely hand off thermal control from vendor/OEM thermal daemons to
+/// AZenith ThermalCore without blinding `/sys/class/thermal/thermal_zone*/temp`
+/// or disabling kernel hardware trip points.
+pub fn disable_vendor_thermal_safe() {
+    log_info("Disabling vendor thermal engine (ThermalCore-safe)");
 
     kill_cmdline_matching(&["thermald", "thermal-engine", "mtk_thermal", "mi_thermald"]);
 
@@ -639,14 +642,8 @@ fn apply_disable_thermal() {
         }
     }
 
-    if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*/mode") {
-        for path in paths.flatten() {
-            if let Some(p_str) = path.to_str() {
-                write_val("disabled", p_str, false);
-            }
-        }
-    }
-
+    // Hand thermal zone governor policy to userspace while keeping zones
+    // enabled and `temp` readable (0444) so ThermalCore can sample SoC temps.
     if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*/policy") {
         for path in paths.flatten() {
             if let Some(p_str) = path.to_str() {
@@ -654,9 +651,7 @@ fn apply_disable_thermal() {
             }
         }
     }
-
-    chmod_glob("/sys/devices/virtual/thermal/thermal_zone*/temp", 0o000);
-    chmod_glob("/sys/devices/virtual/thermal/thermal_zone*/trip_point_*", 0o000);
+    chmod_glob("/sys/class/thermal/thermal_zone*/temp", 0o444);
 
     // Qualcomm / Snapdragon msm_thermal & KGSL thermal throttling
     write_val("0", "/sys/module/msm_thermal/core_control/enabled", true);
@@ -808,8 +803,8 @@ pub fn prefsettings() -> bool {
         apply_surfaceflinger();
     }
 
-    if c.disable_thermal {
-        apply_disable_thermal();
+    if c.thermalcore || c.disable_thermal {
+        disable_vendor_thermal_safe();
     }
 
     if c.disable_trace {
