@@ -291,7 +291,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                             Row(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 SharedProfileTile(
                                     modifier = Modifier
@@ -474,7 +474,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             SharedProfileTile(
                                 modifier = Modifier
