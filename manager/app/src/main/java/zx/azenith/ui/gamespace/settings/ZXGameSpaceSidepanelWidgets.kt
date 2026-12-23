@@ -21,19 +21,21 @@ package zx.azenith.ui.gamespace.settings
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,10 +60,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Reorder
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -95,6 +101,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -148,9 +157,10 @@ internal fun SidepanelWidgetsSubPane(
     var pendingEditorUri by remember { mutableStateOf<Uri?>(null) }
     var showResetDialog by remember { mutableStateOf(false) }
 
-    // Drag-to-reorder & press-down animation state
+    // Drag-to-reorder & gamepad reorder state
     var pressingWidgetId by remember { mutableStateOf<String?>(null) }
     var draggingWidgetId by remember { mutableStateOf<String?>(null) }
+    var reorderingWidgetId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
@@ -191,7 +201,7 @@ internal fun SidepanelWidgetsSubPane(
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            if (draggingWidgetId != null) return@OnSharedPreferenceChangeListener
+            if (draggingWidgetId != null || reorderingWidgetId != null) return@OnSharedPreferenceChangeListener
             when (key) {
                 ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
                 ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
@@ -247,7 +257,40 @@ internal fun SidepanelWidgetsSubPane(
         }
     }
 
+    fun moveWidget(widgetId: String, delta: Int, persist: Boolean = true): Boolean {
+        val list = latestActive
+        val curIdx = list.indexOf(widgetId)
+        val newIdx = curIdx + delta
+        if (curIdx == -1 || newIdx !in list.indices || delta == 0) return false
+        val displacedId = list[newIdx]
+        val step = (rowHeights[displacedId] ?: 140f) + itemGapPx
+        val mutable = list.toMutableList()
+        mutable.add(newIdx, mutable.removeAt(curIdx))
+        updateLayout(mutable, latestLibrary, persist = persist)
+        animateShift(displacedId, if (delta > 0) step else -step)
+        animateShift(widgetId, if (delta > 0) -step else step)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        AudioUtil.playOk(context)
+        return true
+    }
+
+    fun startGamepadReorder(widgetId: String) {
+        if (!latestActive.contains(widgetId)) return
+        openMenuWidgetId = null
+        reorderingWidgetId = widgetId
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        AudioUtil.playOk(context)
+    }
+
+    fun finishGamepadReorder() {
+        if (reorderingWidgetId == null) return
+        ZXSidePanelConfigStore.saveWidgetLayout(prefs, latestActive, latestLibrary)
+        reorderingWidgetId = null
+        AudioUtil.playOk(context)
+    }
+
     fun hideWidget(widgetId: String) {
+        if (reorderingWidgetId == widgetId) reorderingWidgetId = null
         val removedIdx = latestActive.indexOf(widgetId)
         if (removedIdx == -1) return
         AudioUtil.playOk(context)
@@ -272,13 +315,21 @@ internal fun SidepanelWidgetsSubPane(
     RegisterGamepadActions(
         enabled = !showResetDialog && pendingEditorUri == null && openMenuWidgetId == null,
         columnScrollState = scrollState,
-        onBack = { onBackClick(); true }
+        onBack = {
+            if (reorderingWidgetId != null) {
+                finishGamepadReorder()
+                true
+            } else {
+                onBackClick()
+                true
+            }
+        }
     )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState, enabled = draggingWidgetId == null)
+            .verticalScroll(scrollState, enabled = draggingWidgetId == null && reorderingWidgetId == null)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -388,9 +439,13 @@ internal fun SidepanelWidgetsSubPane(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Hold the 3-bar handle to drag & reorder, or tap to hide",
+                            text = if (reorderingWidgetId != null) {
+                                "Reordering — D-Pad Up/Down to move, A/B to done"
+                            } else {
+                                "Hold handle to drag, press X or tap handle to reorder/hide"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
+                            color = if (reorderingWidgetId != null) scheme.primary else scheme.onSurfaceVariant
                         )
                     }
 
@@ -442,44 +497,56 @@ internal fun SidepanelWidgetsSubPane(
                     activeWidgets.forEachIndexed { index, widgetId ->
                         val meta = catalog[widgetId] ?: return@forEachIndexed
                         key(widgetId) {
-                            val isDragging = draggingWidgetId == widgetId
+                            val isDragging = draggingWidgetId == widgetId || reorderingWidgetId == widgetId
+                            val isGamepadReordering = reorderingWidgetId == widgetId
                             val isPressing = pressingWidgetId == widgetId && !isDragging
+                            val rowState = when {
+                                isDragging -> 2
+                                isPressing -> 1
+                                else -> 0
+                            }
+                            val motion = MaterialTheme.motionScheme
+                            val transition = updateTransition(
+                                targetState = rowState,
+                                label = "bentoWidgetRowState"
+                            )
 
-                            val itemScale by animateFloatAsState(
-                                targetValue = when {
-                                    isPressing -> 0.965f
-                                    isDragging -> 1.02f
-                                    else -> 1f
-                                },
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
+                            val itemScale by transition.animateFloat(
+                                transitionSpec = { motion.fastSpatialSpec() },
                                 label = "BentoWidgetDragScale"
-                            )
-                            val itemElevation by animateDpAsState(
-                                targetValue = if (isDragging) 10.dp else 0.dp,
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            ) { state ->
+                                when (state) {
+                                    1 -> 0.965f
+                                    2 -> 1.02f
+                                    else -> 1f
+                                }
+                            }
+                            val itemElevation by transition.animateDp(
+                                transitionSpec = { motion.fastSpatialSpec() },
                                 label = "BentoWidgetDragElevation"
-                            )
-                            val rowBg by animateColorAsState(
-                                targetValue = when {
-                                    isDragging -> scheme.surfaceContainerHighest
-                                    isPressing -> scheme.surfaceContainerHigh
-                                    else -> scheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                                },
-                                animationSpec = tween(180),
+                            ) { state ->
+                                if (state == 2) 10.dp else 0.dp
+                            }
+                            val rowBg by transition.animateColor(
+                                transitionSpec = { motion.defaultEffectsSpec() },
                                 label = "BentoWidgetDragBg"
-                            )
-                            val borderColor by animateColorAsState(
-                                targetValue = when {
-                                    isDragging -> scheme.primary.copy(alpha = 0.7f)
-                                    isPressing -> scheme.outlineVariant.copy(alpha = 0.6f)
-                                    else -> Color.Transparent
-                                },
-                                animationSpec = tween(180),
+                            ) { state ->
+                                when (state) {
+                                    2 -> scheme.surfaceContainerHighest
+                                    1 -> scheme.surfaceContainerHigh
+                                    else -> scheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                                }
+                            }
+                            val borderColor by transition.animateColor(
+                                transitionSpec = { motion.defaultEffectsSpec() },
                                 label = "BentoWidgetDragBorder"
-                            )
+                            ) { state ->
+                                when (state) {
+                                    2 -> scheme.primary.copy(alpha = 0.75f)
+                                    1 -> scheme.outlineVariant.copy(alpha = 0.6f)
+                                    else -> Color.Transparent
+                                }
+                            }
 
                             val settleY = settleOffsets[widgetId]?.value ?: 0f
                             val enter = enterAnims[widgetId]?.value ?: 1f
@@ -500,7 +567,7 @@ internal fun SidepanelWidgetsSubPane(
                                         val s = itemScale * (0.94f + 0.06f * enter)
                                         scaleX = s
                                         scaleY = s
-                                        translationY = (if (isDragging) dragOffsetY else settleY) + (1f - enter) * 16f
+                                        translationY = (if (draggingWidgetId == widgetId) dragOffsetY else settleY) + (1f - enter) * 16f
                                     }
                             ) {
                                 Row(
@@ -569,12 +636,49 @@ internal fun SidepanelWidgetsSubPane(
                                                 scheme.surfaceContainerHighest.copy(alpha = 0.7f)
                                             },
                                             modifier = Modifier
-                                                .size(38.dp)
+                                                .size(44.dp)
+                                                .onPreviewKeyEvent { keyEvent ->
+                                                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                    val code = keyEvent.nativeKeyEvent.keyCode
+                                                    if (isGamepadReordering) {
+                                                        when (code) {
+                                                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                                                moveWidget(widgetId, -1, persist = false)
+                                                                true
+                                                            }
+                                                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                                moveWidget(widgetId, 1, persist = false)
+                                                                true
+                                                            }
+                                                            KeyEvent.KEYCODE_BUTTON_A,
+                                                            KeyEvent.KEYCODE_DPAD_CENTER,
+                                                            KeyEvent.KEYCODE_ENTER,
+                                                            KeyEvent.KEYCODE_BUTTON_B,
+                                                            KeyEvent.KEYCODE_BACK -> {
+                                                                finishGamepadReorder()
+                                                                true
+                                                            }
+                                                            else -> false
+                                                        }
+                                                    } else if (code == KeyEvent.KEYCODE_BUTTON_X) {
+                                                        startGamepadReorder(widgetId)
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
                                                 .gamepadFocusOutline(
                                                     shape = handleShape,
                                                     onActivate = {
-                                                        AudioUtil.playOk(context)
-                                                        openMenuWidgetId = widgetId
+                                                        if (isGamepadReordering) {
+                                                            finishGamepadReorder()
+                                                        } else {
+                                                            AudioUtil.playOk(context)
+                                                            openMenuWidgetId = widgetId
+                                                        }
+                                                    },
+                                                    onHoldActivate = {
+                                                        startGamepadReorder(widgetId)
                                                     }
                                                 )
                                                 .clip(handleShape)
@@ -588,6 +692,7 @@ internal fun SidepanelWidgetsSubPane(
                                                             delay(220L)
                                                             if (pressingWidgetId == widgetId && !cancelledByScroll) {
                                                                 dragStarted = true
+                                                                reorderingWidgetId = null
                                                                 draggingWidgetId = widgetId
                                                                 dragOffsetY = 0f
                                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -599,8 +704,12 @@ internal fun SidepanelWidgetsSubPane(
                                                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                                                 if (!change.pressed) {
                                                                     if (!dragStarted && !cancelledByScroll) {
-                                                                        AudioUtil.playOk(context)
-                                                                        openMenuWidgetId = widgetId
+                                                                        if (reorderingWidgetId == widgetId) {
+                                                                            finishGamepadReorder()
+                                                                        } else {
+                                                                            AudioUtil.playOk(context)
+                                                                            openMenuWidgetId = widgetId
+                                                                        }
                                                                     }
                                                                     break
                                                                 }
@@ -668,8 +777,8 @@ internal fun SidepanelWidgetsSubPane(
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Reorder,
-                                                    contentDescription = "Hold to reorder, tap to hide",
+                                                    imageVector = if (isGamepadReordering) Icons.Rounded.Check else Icons.Rounded.Reorder,
+                                                    contentDescription = if (isGamepadReordering) "Done reordering" else "Hold to reorder, press X or tap for options",
                                                     tint = if (isDragging) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp)
                                                 )
@@ -682,6 +791,37 @@ internal fun SidepanelWidgetsSubPane(
                                             shape = RoundedCornerShape(16.dp),
                                             containerColor = scheme.surfaceContainerHigh
                                         ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Reorder") },
+                                                leadingIcon = {
+                                                    Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                },
+                                                onClick = { startGamepadReorder(widgetId) }
+                                            )
+                                            if (index > 0) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Move up") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    },
+                                                    onClick = {
+                                                        openMenuWidgetId = null
+                                                        moveWidget(widgetId, -1)
+                                                    }
+                                                )
+                                            }
+                                            if (index < activeWidgets.lastIndex) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Move down") },
+                                                    leadingIcon = {
+                                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    },
+                                                    onClick = {
+                                                        openMenuWidgetId = null
+                                                        moveWidget(widgetId, 1)
+                                                    }
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text("Hide widget") },
                                                 leadingIcon = {
