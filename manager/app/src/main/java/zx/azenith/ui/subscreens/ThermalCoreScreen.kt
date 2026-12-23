@@ -27,7 +27,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1270,7 +1272,7 @@ private fun ThermalDiagnosticsSection(
         label = "diagnosticsChevron"
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column {
         ExpressiveList(
             content = listOf {
                 ExpressiveListItem(
@@ -1291,12 +1293,19 @@ private fun ThermalDiagnosticsSection(
 
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
-                fadeIn(animationSpec = motion.defaultEffectsSpec()),
-            exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
-                fadeOut(animationSpec = motion.defaultEffectsSpec())
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                clip = true
+            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                clip = true
+            ) + fadeOut(animationSpec = tween(durationMillis = 160))
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 ThermalPredictorBanditCard(snapshot = snapshot)
 
                 ExpressiveList(
