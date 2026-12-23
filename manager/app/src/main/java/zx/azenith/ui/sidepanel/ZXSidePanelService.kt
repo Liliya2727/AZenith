@@ -422,6 +422,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     @Volatile
     private var lastTouchPlayStopMs: Long = 0L
+
+    @Volatile
+    private var lastTouchPlayStartMs: Long = 0L
     private var pendingTouchRecId: String? = null
     private var pendingTouchRecFilePath: String? = null
     private var pendingTouchRecNumber: Int = 1
@@ -4142,6 +4145,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (panelState.touchRecPhase != TouchRecPhase.IDLE) return
         val currentlyPlaying = panelState.playingTouchRecordId
         if (currentlyPlaying != null) {
+            if (SystemClock.elapsedRealtime() - lastTouchPlayStartMs < 450L) {
+                // Ignore accidental bounce/double-tap right after playback started.
+                return
+            }
             stopTouchPlayback()
             if (currentlyPlaying == item.id) return
         } else if (SystemClock.elapsedRealtime() - lastTouchPlayStopMs < 500L) {
@@ -4162,6 +4169,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val playStopFile = File(touchRecordDir(), "play_${System.currentTimeMillis()}.stop")
         runCatching { playStopFile.delete() }
         touchPlayStoppedByUser = false
+        lastTouchPlayStartMs = SystemClock.elapsedRealtime()
         activeTouchPlayStopFlagPath = playStopFile.absolutePath
         panelState.playingTouchRecordId = item.id
         panelState.playingTouchRecordStartMs = SystemClock.elapsedRealtime() + (if (wasExpanded) 220L else 50L)
@@ -4355,7 +4363,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             stoppedOnDown = false
                             if (panelState.playingTouchRecordId == recId) {
                                 stoppedOnDown = true
-                                stopTouchPlayback()
+                                val nowMs = SystemClock.elapsedRealtime()
+                                if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
+                                    nowMs - lastTouchPlayStartMs >= 450L
+                                ) {
+                                    stopTouchPlayback()
+                                }
                             } else if (SystemClock.elapsedRealtime() - lastTouchPlayStopMs < 500L) {
                                 stoppedOnDown = true
                             }
