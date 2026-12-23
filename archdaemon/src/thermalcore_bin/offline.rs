@@ -14,8 +14,10 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 use serde::Deserialize;
 
+use super::bandit::ContextualBandit;
 use super::constants::*;
 
 // ============================================================================
@@ -96,6 +98,7 @@ struct ReplayReport {
     bandit_arm_counts: [usize; BANDIT_ARM_COUNT],
     bandit_window_counts: [usize; BANDIT_ARM_COUNT],
     bandit_window_reward_sum: [f32; BANDIT_ARM_COUNT],
+    bandit_samples: Vec<(usize, usize, f32)>,
 }
 
 fn update_min_max(slot: &mut Option<i32>, value: i32) {
@@ -306,8 +309,12 @@ impl ReplayReport {
                 j += 1;
             }
             if count > 0 {
+                let mean = reward_sum / count as f32;
                 self.bandit_window_counts[arm] += 1;
-                self.bandit_window_reward_sum[arm] += reward_sum / count as f32;
+                self.bandit_window_reward_sum[arm] += mean;
+                if let Some(context) = records[i].bandit_context {
+                    self.bandit_samples.push((context as usize, arm, mean));
+                }
             }
             i = j.max(i + 1);
         }
@@ -396,6 +403,61 @@ pub fn run(path: &str) -> i32 {
     }
 }
 
+const TRAIN_MIN_WINDOWS: usize = (BANDIT_MIN_OUTCOMES as usize) * 2;
+
+/// Entry point for `--thermal-train-bandit <decisions.jsonl> <out.dat>`.
+/// Writes only the explicit output path, never the live policy implicitly.
+pub fn train_bandit(input: &str, output: &str) -> i32 {
+    let content = match fs::read_to_string(input) {
+        Ok(content) => content,
+        Err(e) => {
+            eprintln!("Failed to read training file {}: {}", input, e);
+            return 1;
+        }
+    };
+    let report = ReplayReport::from_jsonl(&content);
+    if report.bandit_samples.len() < TRAIN_MIN_WINDOWS {
+        eprintln!(
+            "Not enough valid bandit windows: {} (need {})",
+            report.bandit_samples.len(),
+            TRAIN_MIN_WINDOWS
+        );
+        return 1;
+    }
+
+    let mut bandit = ContextualBandit::new();
+    let applied = bandit.replace_from_samples(&report.bandit_samples);
+    if applied < TRAIN_MIN_WINDOWS {
+        eprintln!(
+            "Not enough applicable bandit windows: {} (need {})",
+            applied,
+            TRAIN_MIN_WINDOWS
+        );
+        return 1;
+    }
+    if let Err(e) = bandit.save_to_path(Path::new(output)) {
+        eprintln!("Failed to write bandit policy {}: {}", output, e);
+        return 1;
+    }
+
+    let mut arm_windows = [0usize; BANDIT_ARM_COUNT];
+    for &(_, arm, _) in &report.bandit_samples {
+        if arm < BANDIT_ARM_COUNT {
+            arm_windows[arm] += 1;
+        }
+    }
+    println!(
+        "Bandit training: input={} output={} rows={} windows={} applied={} arm_windows={:?}",
+        input,
+        output,
+        report.usable,
+        report.bandit_samples.len(),
+        applied,
+        arm_windows
+    );
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,7 +509,7 @@ mod tests {
             let arm = if i < 10 { 0 } else { 2 };
             content.push_str(
                 &format!(
-                    "{{\"t_mono_ms\":{},\"control_temp_deg10\":400,\"target_temp_deg10\":400,\"blended_intensity\":0.2,\"bandit_arm\":{}}}\n",
+                    "{{\"t_mono_ms\":{},\"control_temp_deg10\":400,\"target_temp_deg10\":400,\"blended_intensity\":0.2,\"bandit_arm\":{},\"bandit_context\":5}}\n",
                     i * 1000,
                     arm
                 )
@@ -458,6 +520,77 @@ mod tests {
         assert_eq!(report.bandit_window_counts[2], 1);
         assert_eq!(report.bandit_window_counts[1], 0);
         assert!(report.bandit_window_reward_sum[0] > 0.0);
+        assert_eq!(report.bandit_samples.len(), 2);
+        assert_eq!(report.bandit_samples[0].0, 5);
+        assert_eq!(report.bandit_samples[0].1, 0);
+    }
+
+    fn temp_dir(label: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(
+            format!("azenith-offline-{}-{}-{}", label, std::process::id(), nanos)
+        )
+    }
+
+    fn append_windows(content: &mut String, windows: usize) {
+        let mut row = 0u64;
+        for window in 0..windows {
+            let arm = (window % BANDIT_ARM_COUNT) as u8;
+            for _ in 0..BANDIT_REWARD_WINDOW_TICKS {
+                content.push_str(
+                    &format!(
+                        "{{\"t_mono_ms\":{},\"control_temp_deg10\":400,\"target_temp_deg10\":400,\"blended_intensity\":0.2,\"bandit_arm\":{},\"bandit_context\":5}}\n",
+                        row * 1000,
+                        arm
+                    )
+                );
+                row += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn train_bandit_writes_loadable_prior() {
+        let dir = temp_dir("train");
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("decisions.jsonl");
+        let output = dir.join("bandit.dat");
+        let mut content = String::new();
+        append_windows(&mut content, TRAIN_MIN_WINDOWS);
+        std::fs::write(&input, content).unwrap();
+
+        let rc = train_bandit(
+            input.to_str().unwrap(),
+            output.to_str().unwrap()
+        );
+        assert_eq!(rc, 0);
+        assert!(output.exists());
+        let (loaded, ok) = ContextualBandit::load(&dir);
+        assert!(ok);
+        assert_eq!(loaded.total_updates(), TRAIN_MIN_WINDOWS as u64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn train_bandit_rejects_insufficient_windows() {
+        let dir = temp_dir("insufficient");
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("decisions.jsonl");
+        let output = dir.join("bandit.dat");
+        let mut content = String::new();
+        append_windows(&mut content, 1);
+        std::fs::write(&input, content).unwrap();
+
+        let rc = train_bandit(
+            input.to_str().unwrap(),
+            output.to_str().unwrap()
+        );
+        assert_eq!(rc, 1);
+        assert!(!output.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

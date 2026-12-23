@@ -26,6 +26,16 @@ pub(crate) fn run(args: Vec<String>) -> i32 {
             }
             return crate::thermalcore_bin::offline::run(&args[2]);
         }
+        if args.len() > 1 && args[1] == "--train-bandit" {
+            if args.len() < 4 {
+                eprintln!(
+                    "Usage: {} --train-bandit <thermal-decisions.jsonl> <output-bandit.dat>",
+                    args[0]
+                );
+                return 1;
+            }
+            return crate::thermalcore_bin::offline::train_bandit(&args[2], &args[3]);
+        }
     }
 
     let term_flag = Arc::new(AtomicBool::new(false));

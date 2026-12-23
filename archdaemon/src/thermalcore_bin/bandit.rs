@@ -347,6 +347,42 @@ impl ContextualBandit {
         Some(mean)
     }
 
+    /// Replace the current statistics with an offline prior. Each tuple is
+    /// `(context, arm, window_mean_reward)`; invalid entries are ignored.
+    /// Returns the number of valid windows applied.
+    pub fn replace_from_samples(&mut self, samples: &[(usize, usize, f32)]) -> usize {
+        let mut sums = vec![(0u64, 0f64); CONTEXT_BUCKETS * BANDIT_ARM_COUNT];
+        let mut applied = 0usize;
+        for &(context, arm, reward) in samples {
+            if context >= CONTEXT_BUCKETS
+                || arm >= BANDIT_ARM_COUNT
+                || !reward.is_finite()
+            {
+                continue;
+            }
+            let reward = reward.clamp(0.0, 1.0);
+            let slot = &mut sums[context * BANDIT_ARM_COUNT + arm];
+            slot.0 = slot.0.saturating_add(1);
+            slot.1 += reward as f64;
+            applied = applied.saturating_add(1);
+        }
+        self.stats = vec![ArmStats::default(); CONTEXT_BUCKETS * BANDIT_ARM_COUNT];
+        self.total_updates = 0;
+        for (index, (count, sum)) in sums.into_iter().enumerate() {
+            if count == 0 {
+                continue;
+            }
+            let pulls = count.min(u32::MAX as u64) as u32;
+            self.stats[index] = ArmStats {
+                pulls,
+                mean_reward: ((sum / count as f64) as f32).clamp(0.0, 1.0),
+            };
+            self.total_updates = self.total_updates.saturating_add(pulls as u64);
+        }
+        self.pending = None;
+        applied
+    }
+
     fn snapshot(&self) -> BanditSnapshot {
         BanditSnapshot {
             schema_version: BANDIT_SCHEMA_VERSION,
@@ -382,14 +418,22 @@ impl ContextualBandit {
     }
 
     pub fn save(&self, base_path: &Path) -> io::Result<()> {
-        fs::create_dir_all(base_path)?;
+        self.save_to_path(&base_path.join(BANDIT_DATA_FILENAME))
+    }
+
+    /// Atomically write the policy to an explicit file path.
+    pub fn save_to_path(&self, path: &Path) -> io::Result<()> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
         let bytes = to_allocvec(&self.snapshot()).map_err(|e| {
             io::Error::new(io::ErrorKind::Other, e.to_string())
         })?;
-        let path = base_path.join(BANDIT_DATA_FILENAME);
         let tmp = path.with_extension("dat.tmp");
         fs::write(&tmp, &bytes)?;
-        fs::rename(&tmp, &path)?;
+        fs::rename(&tmp, path)?;
         Ok(())
     }
 }
@@ -471,6 +515,43 @@ mod tests {
         let mut bad_mean = snapshot;
         bad_mean.stats[0].mean_reward = f32::NAN;
         assert!(!ContextualBandit::new().restore(&bad_mean));
+    }
+
+    #[test]
+    fn replace_from_samples_aggregates_and_rejects_invalid() {
+        let mut bandit = ContextualBandit::new();
+        let applied = bandit.replace_from_samples(&[
+            (2, 1, 0.5),
+            (2, 1, 0.7),
+            (1, 0, 0.2),
+            (999, 0, 0.5),
+            (0, 9, 0.5),
+            (0, 0, f32::NAN),
+        ]);
+        assert_eq!(applied, 3);
+        assert_eq!(bandit.total_updates(), 3);
+        let (pulls, mean) = bandit.arm_pulls_and_mean(2, 1);
+        assert_eq!(pulls, 2);
+        assert!((mean - 0.6).abs() < 1e-5);
+    }
+
+    #[test]
+    fn save_to_explicit_path_roundtrips() {
+        let dir = std::env::temp_dir().join(
+            format!("azenith-bandit-path-{}-{}", std::process::id(), std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0))
+        );
+        let mut bandit = ContextualBandit::new();
+        complete_window(&mut bandit, 390, 0.3);
+        let path = dir.join(BANDIT_DATA_FILENAME);
+        bandit.save_to_path(&path).unwrap();
+        assert!(path.exists());
+        let (loaded, ok) = ContextualBandit::load(&dir);
+        assert!(ok);
+        assert_eq!(loaded.total_updates(), bandit.total_updates());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
