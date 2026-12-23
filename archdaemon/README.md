@@ -302,7 +302,7 @@ hardlinks), `-i <pat>` (ignore), `-I <pat>` (include), `-b <file>`
 | `--set-governor` / `--set-performance-governor <GOV>`, `--set-io-scheduler <SCHED>`, `--set-mali-governor <GOV>` | Apply CPU governor / I/O scheduler / Mali governor immediately |
 | `--set-thermalcore <0\|1>`, `--check-mali-path` | Start/stop thermalcore daemon, or print whether the Mali devfreq path exists |
 | `--fstrim`, `--enable-dnd`, `--disable-dnd`, `--set-refresh-rates <HZ>`, `--set-render <TYPE>`, `--prefs` | Trim filesystems, toggle DND, apply refresh rate / renderer / preference tweaks now |
-| `--thermal-simulate <FILE>`, `--thermal-replay <FILE>`, `--thermal-collect` | Run thermal simulator on a trace, replay a decision JSONL offline, or run the observe-only dataset collector |
+| `--thermal-simulate <FILE>`, `--thermal-replay <FILE>`, `--thermal-train-bandit <FILE> <OUT>`, `--thermal-collect` | Run thermal simulator on a trace, replay a decision JSONL offline, build a bandit prior from replay windows, or run the observe-only dataset collector |
 
 ### Root + running daemon required
 
@@ -454,6 +454,12 @@ cleanup/uninstall scripts remove them when present.
   also evaluates the logged 45 s forecast against the nearest actual future
   control temperature and compares it with the persistence baseline. It
   never writes `bandit.dat` and never changes the live policy.
+* **Offline bandit prior** (`--thermal-train-bandit FILE OUT`): rebuilds
+  contiguous bandit reward windows from the decision log, aggregates them per
+  `(context, arm)`, and atomically writes a versioned `bandit.dat` to the
+  explicit `OUT` path. It requires at least twice `BANDIT_MIN_OUTCOMES` valid
+  windows and refuses to write when the prior is too small. It never touches
+  the live `bandit.dat` unless that exact path is passed by the user.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
