@@ -23,6 +23,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
@@ -475,28 +476,31 @@ fun ThermalCoreScreen(navController: NavController) {
         onDismiss = { replaySummary = null }
     )
 
-    // Reset confirmation dialog
-    val activeReset = pendingReset
+    // Reset confirmation dialog (retain last non-null target so exit animation never goes blank)
+    var displayedReset by remember { mutableStateOf<ThermalResetTarget?>(null) }
+    if (pendingReset != null) {
+        displayedReset = pendingReset
+    }
     RootAppDialog {
         AZenithDialog(
-            visible = activeReset != null,
+            visible = pendingReset != null,
             onDismiss = { pendingReset = null }
         ) {
-            val title = when (activeReset) {
+            val target = displayedReset ?: return@AZenithDialog
+            val title = when (target) {
                 ThermalResetTarget.Learning -> stringResource(R.string.thermalcore_reset_learning)
                 ThermalResetTarget.Bandit -> stringResource(R.string.thermalcore_reset_bandit)
-                null -> ""
             }
-            val message = when (activeReset) {
+            val message = when (target) {
                 ThermalResetTarget.Learning -> stringResource(R.string.thermalcore_reset_learning_confirm)
                 ThermalResetTarget.Bandit -> stringResource(R.string.thermalcore_reset_bandit_confirm)
-                null -> ""
             }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = message,
@@ -511,7 +515,7 @@ fun ThermalCoreScreen(navController: NavController) {
                         Text(text = stringResource(android.R.string.cancel))
                     }
                     Button(
-                        onClick = { activeReset?.let(confirmReset) },
+                        onClick = { pendingReset?.let(confirmReset) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError
@@ -1397,20 +1401,30 @@ private fun ThermalReplayDialog(
     summary: ParsedReplaySummary?,
     onDismiss: () -> Unit
 ) {
-    var showRaw by remember(summary) { mutableStateOf(false) }
+    // Freeze last non-null summary so content stays visible during AZenithDialog's exit animation.
+    var displayedSummary by remember { mutableStateOf(summary) }
+    if (summary != null) {
+        displayedSummary = summary
+    }
+    var showRaw by remember(displayedSummary) { mutableStateOf(false) }
 
     RootAppDialog {
         AZenithDialog(
             visible = summary != null,
             onDismiss = onDismiss
         ) {
-            val s = summary ?: return@AZenithDialog
+            val s = displayedSummary ?: return@AZenithDialog
             val colorScheme = MaterialTheme.colorScheme
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val motion = MaterialTheme.motionScheme
+            Column(
+                modifier = Modifier.animateContentSize(animationSpec = motion.defaultSpatialSpec()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.thermalcore_replay_title),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
                 )
 
                 if (s.forecastMae != null && s.persistenceMae != null) {
@@ -1443,7 +1457,8 @@ private fun ThermalReplayDialog(
                                     delta
                                 ),
                                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface
                             )
                         }
                     }
@@ -1459,7 +1474,8 @@ private fun ThermalReplayDialog(
                         ) {
                             Text(
                                 text = "Sessions ${s.sessions ?: "—"} · Duration ${s.duration ?: "—"}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = colorScheme.onSurface
                             )
                             Text(
                                 text = "Over Sustained ${s.overSustained ?: "—"} · Critical ${s.overCritical ?: "—"} · Osc ${s.oscillations ?: "—"}",
@@ -1477,8 +1493,14 @@ private fun ThermalReplayDialog(
                     }
                 }
 
-                // Collapsible raw stdout for deep debugging
-                if (s.forecastMae == null || showRaw) {
+                // Animated raw stdout drawer
+                AnimatedVisibility(
+                    visible = s.forecastMae == null || showRaw,
+                    enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
+                        fadeIn(animationSpec = motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
+                        fadeOut(animationSpec = motion.defaultEffectsSpec())
+                ) {
                     Surface(
                         color = colorScheme.surfaceContainerLowest,
                         shape = azShape(14.dp),
@@ -1493,6 +1515,7 @@ private fun ThermalReplayDialog(
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp
                             ),
+                            color = colorScheme.onSurface,
                             modifier = Modifier
                                 .verticalScroll(rememberScrollState())
                                 .padding(12.dp)
@@ -1507,7 +1530,13 @@ private fun ThermalReplayDialog(
                 ) {
                     if (s.forecastMae != null) {
                         TextButton(onClick = { showRaw = !showRaw }) {
-                            Text(text = stringResource(R.string.thermalcore_replay_raw_toggle))
+                            Text(
+                                text = if (showRaw) {
+                                    "Hide raw output"
+                                } else {
+                                    stringResource(R.string.thermalcore_replay_raw_toggle)
+                                }
+                            )
                         }
                     } else {
                         Spacer(Modifier.width(1.dp))
