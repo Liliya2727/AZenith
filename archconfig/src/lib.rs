@@ -156,7 +156,7 @@ impl Default for AZenithConfig {
             app_priority: true,
             dnd: false,
             fstrim: false,
-            thermalcore: false,
+            thermalcore: true,
 
             // Preferences
             schedtunes: false,
