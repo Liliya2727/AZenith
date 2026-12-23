@@ -701,12 +701,12 @@ enum class BannerTone { Neutral, Good, Bad }
  * Granted is deliberately off-scheme: a fixed green reads as "authorised"
  * regardless of which seed colour the user picked, which a tonal role cannot.
  */
-private val RootGrantedLight = Color(0xFF1B5E20)
-private val RootGrantedLightContainer = Color(0xFFB7F0B0)
-private val RootGrantedOnContainerLight = Color(0xFF002204)
-private val RootGrantedDark = Color(0xFF7FDB8B)
-private val RootGrantedDarkContainer = Color(0xFF14521B)
-private val RootGrantedOnContainerDark = Color(0xFFB7F0B0)
+private val RootGrantedLight = Color(0xFF2F6440)
+private val RootGrantedLightContainer = Color(0xFFD1ECD6)
+private val RootGrantedOnContainerLight = Color(0xFF163822)
+private val RootGrantedDark = Color(0xFF9AD0A6)
+private val RootGrantedDarkContainer = Color(0xFF284632)
+private val RootGrantedOnContainerDark = Color(0xFFB9E6C2)
 
 data class GrantedPalette(val container: Color, val onContainer: Color, val label: Color)
 
