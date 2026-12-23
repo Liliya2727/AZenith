@@ -14,8 +14,10 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 // --- Minimal JNI definitions (matching jni.h ABI) ---
@@ -230,6 +232,24 @@ fn get_ndk() -> Option<&'static NdkFns> {
         .as_ref()
 }
 
+enum MuxMsg {
+    VideoFormat(*mut AMediaFormat),
+    AudioFormat(*mut AMediaFormat),
+    VideoSample {
+        data: Vec<u8>,
+        flags: u32,
+        pts_us: i64,
+    },
+    AudioSample {
+        data: Vec<u8>,
+        flags: u32,
+    },
+    TryStart,
+    Finish,
+}
+
+unsafe impl Send for MuxMsg {}
+
 struct MuxerState {
     muxer: *mut AMediaMuxer,
     fd: c_int,
@@ -239,7 +259,6 @@ struct MuxerState {
     started: bool,
     open_at: Instant,
     base_pts_us: Option<i64>,
-    audio_samples_queued: u64,
     audio_samples_written: u64,
     audio_sample_rate: u64,
     last_video_pts: i64,
@@ -274,10 +293,27 @@ static ACTIVE_VIDEO_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut
 static ACTIVE_AUDIO_CODEC: AtomicPtr<AMediaCodec> = AtomicPtr::new(ptr::null_mut());
 static PENDING_AUDIO_FORMAT: AtomicPtr<AMediaFormat> = AtomicPtr::new(ptr::null_mut());
 static ACTIVE_WINDOW: AtomicPtr<ANativeWindow> = AtomicPtr::new(ptr::null_mut());
-static MUXER_LOCK: OnceLock<Mutex<Option<MuxerState>>> = OnceLock::new();
 
-fn muxer_mutex() -> &'static Mutex<Option<MuxerState>> {
-    MUXER_LOCK.get_or_init(|| Mutex::new(None))
+// Lock-free timeline state shared between video drain loop and audio thread.
+static BASE_PTS_US: AtomicI64 = AtomicI64::new(i64::MIN);
+static AUDIO_SAMPLES_QUEUED: AtomicU64 = AtomicU64::new(0);
+static AUDIO_TRACK_READY: AtomicBool = AtomicBool::new(false);
+static AUDIO_ANCHORED: AtomicBool = AtomicBool::new(false);
+static AUDIO_SAMPLE_RATE: AtomicU64 = AtomicU64::new(48_000);
+
+static MUXER_TX: OnceLock<Mutex<Option<mpsc::Sender<MuxMsg>>>> = OnceLock::new();
+
+fn muxer_tx_slot() -> &'static Mutex<Option<mpsc::Sender<MuxMsg>>> {
+    MUXER_TX.get_or_init(|| Mutex::new(None))
+}
+
+#[inline]
+fn send_mux_msg(msg: MuxMsg) {
+    if let Ok(guard) = muxer_tx_slot().lock() {
+        if let Some(tx) = guard.as_ref() {
+            let _ = tx.send(msg);
+        }
+    }
 }
 
 extern "C" fn handle_stop_signal(_sig: c_int) {
@@ -530,46 +566,49 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
         return;
     }
 
-    // Check muxer state: before base_pts_us is anchored by the first video frame,
-    // push one warm-up chunk so AAC emits INFO_OUTPUT_FORMAT_CHANGED, then wait
-    // until base_pts_us is set. Once anchored, pad silence for any wall-clock gap
-    // (>40ms) and drop stale pre-video audio so AAC stays contiguous & locked to video.
+    // Lock-free audio timeline check: before base_pts_us is anchored by the first
+    // video frame, push one warm-up chunk so AAC emits INFO_OUTPUT_FORMAT_CHANGED,
+    // then wait until base_pts_us is set. On the first chunk after anchoring, start
+    // cleanly without dumping seconds of startup silence. Use a 100ms drift threshold
+    // to prevent drop/pad sawtooth churn.
     let mut pad_samples: u64 = 0;
     let mut pad_start_pts_us: u64 = 0;
     let mut should_push = true;
     let mut queued_pts_us: u64 = pts_us.max(0) as u64;
-    let mut sample_rate: u64 = 48_000;
+    let sample_rate = AUDIO_SAMPLE_RATE.load(Ordering::Relaxed).max(8_000);
     let chunk_samples = (len as u64) / 4; // 2 channels * 2 bytes (PCM 16-bit)
 
-    if let Ok(mut guard) = muxer_mutex().lock() {
-        if let Some(ms) = guard.as_mut() {
-            sample_rate = ms.audio_sample_rate.max(8_000);
-            if let Some(base) = ms.base_pts_us {
-                let expected_wall_us =
-                    base + ((ms.audio_samples_queued * 1_000_000) / sample_rate) as i64;
-                let drift_us = pts_us - expected_wall_us;
-                if drift_us < -40_000 {
-                    // Stale audio captured before the current timeline position: skip.
-                    should_push = false;
-                } else {
-                    if drift_us > 40_000 {
-                        // Fill startup delay or silent gaps with real silent PCM frames
-                        // (capped at 2s per call to avoid bursts).
-                        let gap_us = (drift_us as u64).min(2_000_000);
-                        pad_start_pts_us =
-                            (ms.audio_samples_queued * 1_000_000) / sample_rate;
-                        pad_samples = (gap_us * sample_rate) / 1_000_000;
-                        ms.audio_samples_queued += pad_samples;
-                    }
-                    queued_pts_us =
-                        (ms.audio_samples_queued * 1_000_000) / sample_rate;
-                    ms.audio_samples_queued += chunk_samples;
-                }
-            } else if ms.audio_track >= 0 {
-                // Audio format already obtained; wait for first video frame before queuing audio.
+    let base = BASE_PTS_US.load(Ordering::Acquire);
+    if base != i64::MIN {
+        if !AUDIO_ANCHORED.swap(true, Ordering::AcqRel) {
+            // Anchor cleanly to the first post-video audio chunk (avoid multi-second startup pad).
+            AUDIO_SAMPLES_QUEUED.store(chunk_samples, Ordering::Relaxed);
+            queued_pts_us = 0;
+        } else {
+            let queued = AUDIO_SAMPLES_QUEUED.load(Ordering::Relaxed);
+            let expected_wall_us =
+                base + ((queued * 1_000_000) / sample_rate) as i64;
+            let drift_us = pts_us - expected_wall_us;
+            if drift_us < -100_000 {
                 should_push = false;
+            } else {
+                if drift_us > 100_000 {
+                    let gap_us = (drift_us as u64).min(500_000);
+                    pad_start_pts_us = (queued * 1_000_000) / sample_rate;
+                    pad_samples = (gap_us * sample_rate) / 1_000_000;
+                    let new_queued = queued + pad_samples;
+                    AUDIO_SAMPLES_QUEUED.store(new_queued, Ordering::Relaxed);
+                    queued_pts_us = (new_queued * 1_000_000) / sample_rate;
+                    AUDIO_SAMPLES_QUEUED.store(new_queued + chunk_samples, Ordering::Relaxed);
+                } else {
+                    queued_pts_us = (queued * 1_000_000) / sample_rate;
+                    AUDIO_SAMPLES_QUEUED.store(queued + chunk_samples, Ordering::Relaxed);
+                }
             }
         }
+    } else if AUDIO_TRACK_READY.load(Ordering::Acquire) {
+        // Audio format already obtained; wait for first video frame before queuing audio.
+        should_push = false;
     }
 
     if !should_push {
@@ -617,21 +656,18 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
         } else if idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED {
             let out_fmt = (ndk.codec_get_output_format)(codec);
             if !out_fmt.is_null() {
-                let mut consumed = false;
-                if let Ok(mut guard) = muxer_mutex().lock() {
-                    if let Some(ms) = guard.as_mut() {
-                        if ms.audio_track < 0 && !ms.started && !ms.muxer.is_null() {
-                            ms.audio_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
-                            ms.try_start(ndk);
-                        }
-                        consumed = true;
+                AUDIO_TRACK_READY.store(true, Ordering::Release);
+                let sent = if let Ok(guard) = muxer_tx_slot().lock() {
+                    if let Some(tx) = guard.as_ref() {
+                        tx.send(MuxMsg::AudioFormat(out_fmt)).is_ok()
+                    } else {
+                        false
                     }
-                }
-                if consumed {
-                    (ndk.format_delete)(out_fmt);
                 } else {
-                    // Muxer is not created yet (audio thread started before nativeDrainLoop).
-                    // Stash the format so nativeDrainLoop attaches the audio track immediately.
+                    false
+                };
+                if !sent {
+                    // Muxer writer thread is not created yet; stash format.
                     let prev = PENDING_AUDIO_FORMAT.swap(out_fmt, Ordering::SeqCst);
                     if !prev.is_null() {
                         (ndk.format_delete)(prev);
@@ -647,29 +683,12 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
                 info.size = 0;
             }
 
-            if info.size > 0 && !buf_ptr.is_null() {
-                if let Ok(mut guard) = muxer_mutex().lock() {
-                    if let Some(ms) = guard.as_mut() {
-                        if ms.started && ms.audio_track >= 0 && !ms.muxer.is_null() {
-                            // Wait until the first video frame anchors base_pts_us so
-                            // both tracks start cleanly at 0 us in the MP4 container.
-                            if ms.base_pts_us.is_some() {
-                                // Write strictly contiguous AAC-LC timestamps starting at 0 us
-                                // (1024 samples per frame); silence padding in nativePushAudioPcm
-                                // keeps the sample timeline locked to video wall-clock time.
-                                let rel = ((ms.audio_samples_written * 1_000_000) / ms.audio_sample_rate) as i64;
-                                ms.audio_samples_written += 1024;
-                                info.presentation_time_us = rel;
-                                let _ = (ndk.muxer_write_sample)(
-                                    ms.muxer,
-                                    ms.audio_track as usize,
-                                    buf_ptr,
-                                    &info,
-                                );
-                            }
-                        }
-                    }
-                }
+            if info.size > 0 && !buf_ptr.is_null() && BASE_PTS_US.load(Ordering::Acquire) != i64::MIN {
+                let data = std::slice::from_raw_parts(buf_ptr, info.size as usize).to_vec();
+                send_mux_msg(MuxMsg::AudioSample {
+                    data,
+                    flags: info.flags,
+                });
             }
             let _ = (ndk.codec_release_output_buffer)(codec, buf_idx, false);
         } else {
@@ -733,22 +752,126 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         initial_audio_track = (ndk.muxer_add_track)(muxer, pending_fmt);
         (ndk.format_delete)(pending_fmt);
     }
-    if let Ok(mut guard) = muxer_mutex().lock() {
-        *guard = Some(MuxerState {
-            muxer,
-            fd,
-            video_track: -1,
-            audio_track: initial_audio_track,
-            expect_audio: has_audio,
-            started: false,
-            open_at: Instant::now(),
-            base_pts_us: None,
-            audio_samples_queued: 0,
-            audio_samples_written: 0,
-            audio_sample_rate: 48_000,
-            last_video_pts: -1,
-        });
+
+    BASE_PTS_US.store(i64::MIN, Ordering::Release);
+    AUDIO_SAMPLES_QUEUED.store(0, Ordering::Relaxed);
+    AUDIO_ANCHORED.store(false, Ordering::Release);
+    AUDIO_TRACK_READY.store(initial_audio_track >= 0, Ordering::Release);
+    AUDIO_SAMPLE_RATE.store(48_000, Ordering::Relaxed);
+
+    let (tx, rx) = mpsc::channel::<MuxMsg>();
+    if let Ok(mut guard) = muxer_tx_slot().lock() {
+        *guard = Some(tx);
     }
+
+    let initial_ms = MuxerState {
+        muxer,
+        fd,
+        video_track: -1,
+        audio_track: initial_audio_track,
+        expect_audio: has_audio,
+        started: false,
+        open_at: Instant::now(),
+        base_pts_us: None,
+        audio_samples_written: 0,
+        audio_sample_rate: 48_000,
+        last_video_pts: -1,
+    };
+
+    // Dedicated writer thread: isolates FUSE / AMediaMuxer_writeSample latency
+    // completely from both the video encoder drain loop and the audio capture thread.
+    let writer_handle = thread::Builder::new()
+        .name("az-mux-writer".into())
+        .spawn(move || {
+            let mut ms = initial_ms;
+            let mut info = AMediaCodecBufferInfo {
+                offset: 0,
+                size: 0,
+                presentation_time_us: 0,
+                flags: 0,
+            };
+            while let Ok(msg) = rx.recv() {
+                match msg {
+                    MuxMsg::VideoFormat(out_fmt) => {
+                        if !out_fmt.is_null() {
+                            if ms.video_track < 0 && !ms.started {
+                                ms.video_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
+                                ms.try_start(ndk);
+                            }
+                            (ndk.format_delete)(out_fmt);
+                        }
+                    }
+                    MuxMsg::AudioFormat(out_fmt) => {
+                        if !out_fmt.is_null() {
+                            if ms.audio_track < 0 && !ms.started && !ms.muxer.is_null() {
+                                ms.audio_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
+                                ms.try_start(ndk);
+                            }
+                            (ndk.format_delete)(out_fmt);
+                        }
+                    }
+                    MuxMsg::TryStart => {
+                        ms.try_start(ndk);
+                    }
+                    MuxMsg::VideoSample { data, flags, pts_us } => {
+                        ms.try_start(ndk);
+                        if ms.started && ms.video_track >= 0 {
+                            let base = *ms.base_pts_us.get_or_insert(pts_us);
+                            BASE_PTS_US.compare_exchange(
+                                i64::MIN,
+                                base,
+                                Ordering::Release,
+                                Ordering::Relaxed,
+                            ).ok();
+                            let mut rel = (pts_us - base).max(0);
+                            // MP4 muxer uses a 90 kHz timescale (~11.1 us/tick); enforce at least
+                            // +1000 us (1 ms = 90 ticks) on collisions to avoid duplicate DTS.
+                            if rel <= ms.last_video_pts {
+                                rel = ms.last_video_pts + 1_000;
+                            }
+                            ms.last_video_pts = rel;
+                            info.offset = 0;
+                            info.size = data.len() as i32;
+                            info.presentation_time_us = rel;
+                            info.flags = flags;
+                            let _ = (ndk.muxer_write_sample)(
+                                ms.muxer,
+                                ms.video_track as usize,
+                                data.as_ptr(),
+                                &info,
+                            );
+                        }
+                    }
+                    MuxMsg::AudioSample { data, flags } => {
+                        if ms.started && ms.audio_track >= 0 && !ms.muxer.is_null() && ms.base_pts_us.is_some() {
+                            let rel = ((ms.audio_samples_written * 1_000_000) / ms.audio_sample_rate) as i64;
+                            ms.audio_samples_written += 1024;
+                            info.offset = 0;
+                            info.size = data.len() as i32;
+                            info.presentation_time_us = rel;
+                            info.flags = flags;
+                            let _ = (ndk.muxer_write_sample)(
+                                ms.muxer,
+                                ms.audio_track as usize,
+                                data.as_ptr(),
+                                &info,
+                            );
+                        }
+                    }
+                    MuxMsg::Finish => break,
+                }
+            }
+            let was_started = ms.started;
+            if ms.started && !ms.muxer.is_null() {
+                let _ = (ndk.muxer_stop)(ms.muxer);
+            }
+            if !ms.muxer.is_null() {
+                let _ = (ndk.muxer_delete)(ms.muxer);
+            }
+            close(ms.fd);
+            was_started
+        })
+        .expect("spawn az-mux-writer");
 
     let mut eos_signaled = false;
     let mut info = AMediaCodecBufferInfo {
@@ -766,27 +889,17 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
 
         let idx = (ndk.codec_dequeue_output_buffer)(codec, &mut info, 50_000);
         if idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER {
-            if let Ok(mut guard) = muxer_mutex().lock() {
-                if let Some(ms) = guard.as_mut() {
-                    ms.try_start(ndk);
-                    if eos_signaled && !ms.started {
-                        break;
-                    }
-                }
+            if BASE_PTS_US.load(Ordering::Acquire) == i64::MIN {
+                send_mux_msg(MuxMsg::TryStart);
+            }
+            if eos_signaled && BASE_PTS_US.load(Ordering::Acquire) == i64::MIN {
+                break;
             }
             continue;
         } else if idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED {
             let out_fmt = (ndk.codec_get_output_format)(codec);
             if !out_fmt.is_null() {
-                if let Ok(mut guard) = muxer_mutex().lock() {
-                    if let Some(ms) = guard.as_mut() {
-                        if ms.video_track < 0 && !ms.started {
-                            ms.video_track = (ndk.muxer_add_track)(ms.muxer, out_fmt);
-                            ms.try_start(ndk);
-                        }
-                    }
-                }
-                (ndk.format_delete)(out_fmt);
+                send_mux_msg(MuxMsg::VideoFormat(out_fmt));
             }
         } else if idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED {
             continue;
@@ -800,28 +913,12 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
             }
 
             if info.size > 0 && !buf_ptr.is_null() {
-                if let Ok(mut guard) = muxer_mutex().lock() {
-                    if let Some(ms) = guard.as_mut() {
-                        ms.try_start(ndk);
-                        if ms.started && ms.video_track >= 0 {
-                            let base = *ms.base_pts_us.get_or_insert(info.presentation_time_us);
-                            let mut rel = (info.presentation_time_us - base).max(0);
-                            // MP4 muxer uses a 90 kHz timescale (~11.1 us/tick); enforce at least
-                            // +1000 us (1 ms = 90 ticks) on collisions to avoid duplicate DTS.
-                            if rel <= ms.last_video_pts {
-                                rel = ms.last_video_pts + 1_000;
-                            }
-                            ms.last_video_pts = rel;
-                            info.presentation_time_us = rel;
-                            let _ = (ndk.muxer_write_sample)(
-                                ms.muxer,
-                                ms.video_track as usize,
-                                buf_ptr,
-                                &info,
-                            );
-                        }
-                    }
-                }
+                let data = std::slice::from_raw_parts(buf_ptr, info.size as usize).to_vec();
+                send_mux_msg(MuxMsg::VideoSample {
+                    data,
+                    flags: info.flags,
+                    pts_us: info.presentation_time_us,
+                });
             }
 
             let _ = (ndk.codec_release_output_buffer)(codec, buf_idx, false);
@@ -841,19 +938,11 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         drain_audio_output_nonblocking(ndk, audio_codec);
     }
 
-    let mut was_started = false;
-    if let Ok(mut guard) = muxer_mutex().lock() {
-        if let Some(ms) = guard.take() {
-            was_started = ms.started;
-            if ms.started && !ms.muxer.is_null() {
-                let _ = (ndk.muxer_stop)(ms.muxer);
-            }
-            if !ms.muxer.is_null() {
-                let _ = (ndk.muxer_delete)(ms.muxer);
-            }
-            close(ms.fd);
-        }
+    send_mux_msg(MuxMsg::Finish);
+    if let Ok(mut guard) = muxer_tx_slot().lock() {
+        *guard = None;
     }
+    let was_started = writer_handle.join().unwrap_or(false);
 
     cleanup_codecs(ndk);
     if was_started { 0 } else { -6 }
