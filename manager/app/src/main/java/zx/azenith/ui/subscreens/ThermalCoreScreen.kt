@@ -184,9 +184,9 @@ private fun parseReplaySummary(raw: String): ParsedReplaySummary {
  */
 private fun readThermalLiveSnapshot(): ThermalLiveSnapshot {
     val lines = Shell.cmd(
-        "pid=''; for p in /proc/[0-9]*; do " +
-            "cmd=$(tr '\\0' ' ' < \"\$p/cmdline\" 2>/dev/null); " +
-            "case \" \$cmd \" in *\" --thermal-run \"*) pid=\"\${p##*/}\"; break ;; esac; " +
+        "pid=''; for p in \$(pidof az-thermalcore sys.azenith-service 2>/dev/null); do " +
+            "cmd=\$(tr '\\0' ' ' < \"/proc/\$p/cmdline\" 2>/dev/null); " +
+            "case \" \$cmd \" in *\" --thermal-run \"*) pid=\"\$p\"; break ;; esac; " +
             "done; echo \"PID:\$pid\"; " +
             "tail -n $CHART_HISTORY_SAMPLES '$DECISION_LOG_PATH' 2>/dev/null"
     ).exec().out
