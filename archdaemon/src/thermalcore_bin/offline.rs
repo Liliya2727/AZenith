@@ -68,6 +68,7 @@ struct ReplayRecord {
     bandit_arm_mean_reward: Option<f32>,
     blended_intensity: Option<f32>,
     actuator_mode: Option<String>,
+    azenith_profile: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -88,6 +89,7 @@ struct ReplayReport {
     over_critical_s: f32,
     oscillation_changes: usize,
     mode_counts: BTreeMap<String, usize>,
+    profile_counts: BTreeMap<String, usize>,
     adaptive_level_counts: BTreeMap<u8, usize>,
 
     forecast_pairs: usize,
@@ -221,6 +223,9 @@ impl ReplayReport {
                 }
                 if let Some(mode) = &record.mode {
                     *self.mode_counts.entry(mode.clone()).or_insert(0) += 1;
+                }
+                if let Some(profile) = &record.azenith_profile {
+                    *self.profile_counts.entry(profile.clone()).or_insert(0) += 1;
                 }
                 if let Some(level) = record.adaptive_level {
                     *self.adaptive_level_counts.entry(level).or_insert(0) += 1;
@@ -388,6 +393,9 @@ impl ReplayReport {
             range(self.target_min, self.target_max)
         );
         println!("  modes: {:?}", self.mode_counts);
+        if !self.profile_counts.is_empty() {
+            println!("  profiles: {:?}", self.profile_counts);
+        }
         println!("  adaptive levels: {:?}", self.adaptive_level_counts);
         println!(
             "  safety: over_sustained={:.1}s over_critical={:.1}s oscillation_changes={}",
@@ -530,7 +538,7 @@ mod tests {
     fn parses_old_and_new_schema_and_skips_bad_lines() {
         let content = concat!(
             "{\"t_mono_ms\":1000,\"control_temp_deg10\":400,\"target_temp_deg10\":400}\n",
-            "{\"t_mono_ms\":2000,\"control_temp_deg10\":405,\"bandit_arm\":1,\"bandit_active\":true}\n",
+            "{\"t_mono_ms\":2000,\"control_temp_deg10\":405,\"bandit_arm\":1,\"bandit_active\":true,\"azenith_profile\":\"performance\"}\n",
             "not-json\n",
             "\n"
         );
@@ -540,6 +548,7 @@ mod tests {
         assert_eq!(report.skipped, 1);
         assert_eq!(report.bandit_rows, 1);
         assert_eq!(report.bandit_active_rows, 1);
+        assert_eq!(report.profile_counts.get("performance"), Some(&1));
     }
 
     #[test]

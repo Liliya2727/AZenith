@@ -37,7 +37,7 @@ use crate::thermalcore_bin::utils::{
     get_wall_time,
 };
 use crate::thermalcore_bin::cpu::CpuMonitor;
-use crate::thermalcore_bin::context::{ ExternalContext, ScreenState };
+use crate::thermalcore_bin::context::{ AZenithProfile, ExternalContext, ScreenState };
 use crate::thermalcore_bin::effectiveness::EffectivenessTracker;
 use crate::thermalcore_bin::constants::*;
 
@@ -348,11 +348,17 @@ impl ThermalMonitor {
                 temp
             };
 
-            let base_target_temp = self.learning_data.determine_target(
+            let mode_base_target = self.learning_data.determine_target(
                 control_temp,
                 cpu_features.load_variance,
                 is_screen_on,
                 &self.logger
+            );
+            let azenith_profile = self.external_context.azenith_profile;
+            let (base_target_temp, profile_gain_mult) = apply_profile_envelope(
+                self.learning_data.current_mode,
+                mode_base_target,
+                azenith_profile
             );
 
             // Bounded adaptive layer: nudge target/gain/bias weight based on
@@ -390,7 +396,8 @@ impl ThermalMonitor {
             };
             let target_temp = (base_target_temp + adaptive_target_offset_deg10)
                 .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
-            let gain_scale = (adaptive.gain_scale + BANDIT_ARM_GAIN_DELTA[bandit_arm])
+            let gain_scale = ((adaptive.gain_scale + BANDIT_ARM_GAIN_DELTA[bandit_arm])
+                * profile_gain_mult)
                 .clamp(ADAPTIVE_GAIN_MIN, ADAPTIVE_GAIN_MAX);
             self.policy_manager.apply_gain_scale(gain_scale);
             let (bandit_arm_pulls, bandit_arm_mean_reward) = self.policy_manager.bandit
@@ -490,6 +497,7 @@ impl ThermalMonitor {
                         ActuatorMode::Dvfsrc => "dvfsrc".to_string(),
                         ActuatorMode::Soft => "soft".to_string(),
                     },
+                    azenith_profile: azenith_profile.as_str().to_string(),
                 };
                 decision_logger.log(&record);
             }
@@ -616,6 +624,23 @@ impl ThermalMonitor {
     }
 }
 
+/// Apply AZenith profile thermal envelope (target offset + PID gain scale).
+/// Idle and Critical modes bypass profile shifts so safety ceilings stay fixed.
+fn apply_profile_envelope(
+    mode: OperationalMode,
+    mode_base_target: i32,
+    profile: AZenithProfile,
+) -> (i32, f32) {
+    match mode {
+        OperationalMode::Idle | OperationalMode::Critical => (mode_base_target, 1.0),
+        OperationalMode::Sustained | OperationalMode::Boost => (
+            (mode_base_target + profile.target_offset_deg10())
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL),
+            profile.gain_multiplier(),
+        ),
+    }
+}
+
 /// Slew-clamp + EWMA filter for raw CPU/SoC thermal zone readings (deci-C) so
 /// transient silicon spikes or single-tick sensor glitches do not destabilize
 /// control_temp, PID output, or predictor training.
@@ -657,5 +682,34 @@ mod tests {
         // Single-tick downward glitch (e.g. -> 26.0C) is similarly damped.
         let t2 = smooth_soc_temp(260, &mut last, &mut filter);
         assert!(t2 >= 360 && t2 <= 430, "unexpected t2={}", t2);
+    }
+
+    #[test]
+    fn profile_envelope_shifts_sustained_and_boost_but_keeps_safety_modes_fixed() {
+        assert_eq!(
+            apply_profile_envelope(OperationalMode::Sustained, TARGET_TEMP_SUSTAINED, AZenithProfile::Performance),
+            (420, PROFILE_PERF_GAIN_MULTIPLIER)
+        );
+        assert_eq!(
+            apply_profile_envelope(OperationalMode::Boost, TARGET_TEMP_BOOST, AZenithProfile::Performance),
+            (460, PROFILE_PERF_GAIN_MULTIPLIER)
+        );
+        assert_eq!(
+            apply_profile_envelope(OperationalMode::Sustained, TARGET_TEMP_SUSTAINED, AZenithProfile::Eco),
+            (380, PROFILE_ECO_GAIN_MULTIPLIER)
+        );
+        assert_eq!(
+            apply_profile_envelope(OperationalMode::Sustained, TARGET_TEMP_SUSTAINED, AZenithProfile::Balanced),
+            (TARGET_TEMP_SUSTAINED, 1.0)
+        );
+        // Idle and Critical never shift regardless of profile.
+        assert_eq!(
+            apply_profile_envelope(OperationalMode::Critical, TARGET_TEMP_IDLE, AZenithProfile::Performance),
+            (TARGET_TEMP_IDLE, 1.0)
+        );
+        assert_eq!(
+            apply_profile_envelope(OperationalMode::Idle, TARGET_TEMP_IDLE, AZenithProfile::Performance),
+            (TARGET_TEMP_IDLE, 1.0)
+        );
     }
 }

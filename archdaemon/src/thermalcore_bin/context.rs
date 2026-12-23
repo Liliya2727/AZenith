@@ -14,6 +14,12 @@
 
 use std::fs;
 use super::android_ffi::Logger;
+use super::constants::{
+    PROFILE_ECO_GAIN_MULTIPLIER,
+    PROFILE_ECO_TARGET_OFFSET_DEG10,
+    PROFILE_PERF_GAIN_MULTIPLIER,
+    PROFILE_PERF_TARGET_OFFSET_DEG10,
+};
 
 // ============================================================================
 // EXTERNAL CONTEXT AWARENESS
@@ -24,6 +30,7 @@ const BATTERY_STATUS_PATH: &str = "/sys/class/power_supply/battery/status";
 const CHARGER_TYPE_PATH: &str = "/sys/class/power_supply/charger/type";
 const CHARGER_ONLINE_PATH: &str = "/sys/class/power_supply/charger/online";
 const SYSTEM_STATUS_PATH: &str = "/data/adb/.config/AZenith/API/system_status";
+const CURRENT_PROFILE_PATH: &str = "/data/adb/.config/AZenith/API/current_profile";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct SystemStatusContext {
@@ -81,10 +88,54 @@ pub enum ChargerState {
     Wireless,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenState {
     Off,
     On,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AZenithProfile {
+    Common,
+    Performance,
+    Balanced,
+    Eco,
+}
+
+impl AZenithProfile {
+    pub fn from_str_raw(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "1" | "performance" => AZenithProfile::Performance,
+            "2" | "balanced" => AZenithProfile::Balanced,
+            "3" | "eco" => AZenithProfile::Eco,
+            _ => AZenithProfile::Common,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AZenithProfile::Common => "common",
+            AZenithProfile::Performance => "performance",
+            AZenithProfile::Balanced => "balanced",
+            AZenithProfile::Eco => "eco",
+        }
+    }
+
+    pub fn target_offset_deg10(self) -> i32 {
+        match self {
+            AZenithProfile::Performance => PROFILE_PERF_TARGET_OFFSET_DEG10,
+            AZenithProfile::Eco => PROFILE_ECO_TARGET_OFFSET_DEG10,
+            AZenithProfile::Balanced | AZenithProfile::Common => 0,
+        }
+    }
+
+    pub fn gain_multiplier(self) -> f32 {
+        match self {
+            AZenithProfile::Performance => PROFILE_PERF_GAIN_MULTIPLIER,
+            AZenithProfile::Eco => PROFILE_ECO_GAIN_MULTIPLIER,
+            AZenithProfile::Balanced | AZenithProfile::Common => 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -98,6 +149,7 @@ pub struct ExternalContext {
     pub charger_state: ChargerState,
     pub screen_state: ScreenState,
     pub power_features: PowerFeatures,
+    pub azenith_profile: AZenithProfile,
 }
 
 impl ExternalContext {
@@ -106,6 +158,7 @@ impl ExternalContext {
             charger_state: ChargerState::None,
             screen_state: ScreenState::Off,
             power_features: PowerFeatures::default(),
+            azenith_profile: AZenithProfile::Common,
         }
     }
 
@@ -114,6 +167,13 @@ impl ExternalContext {
         self.charger_state = Self::detect_charger();
         self.screen_state = Self::detect_screen_with_status(sys_status.screen_awake);
         self.power_features = self.get_power_features_with_status(logger, sys_status.is_charging);
+        self.azenith_profile = Self::detect_profile();
+    }
+
+    pub fn detect_profile() -> AZenithProfile {
+        fs::read_to_string(CURRENT_PROFILE_PATH)
+            .map(|s| AZenithProfile::from_str_raw(&s))
+            .unwrap_or(AZenithProfile::Common)
     }
 
     #[allow(dead_code)]
@@ -300,5 +360,20 @@ mod tests {
     fn detect_screen_prefers_system_status_flag() {
         assert_eq!(ExternalContext::detect_screen_with_status(Some(false)), ScreenState::Off);
         assert_eq!(ExternalContext::detect_screen_with_status(Some(true)), ScreenState::On);
+    }
+
+    #[test]
+    fn azenith_profile_parses_codes_and_maps_envelopes() {
+        assert_eq!(AZenithProfile::from_str_raw("1\n"), AZenithProfile::Performance);
+        assert_eq!(AZenithProfile::from_str_raw("2"), AZenithProfile::Balanced);
+        assert_eq!(AZenithProfile::from_str_raw("3"), AZenithProfile::Eco);
+        assert_eq!(AZenithProfile::from_str_raw("0"), AZenithProfile::Common);
+        assert_eq!(AZenithProfile::from_str_raw("unknown"), AZenithProfile::Common);
+
+        assert_eq!(AZenithProfile::Performance.target_offset_deg10(), PROFILE_PERF_TARGET_OFFSET_DEG10);
+        assert_eq!(AZenithProfile::Eco.target_offset_deg10(), PROFILE_ECO_TARGET_OFFSET_DEG10);
+        assert_eq!(AZenithProfile::Balanced.target_offset_deg10(), 0);
+        assert_eq!(AZenithProfile::Performance.as_str(), "performance");
+        assert_eq!(AZenithProfile::Eco.as_str(), "eco");
     }
 }

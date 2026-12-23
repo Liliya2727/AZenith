@@ -34,6 +34,12 @@ pub const TARGET_TEMP_SUSTAINED: i32 = 400;
 pub const TARGET_TEMP_BOOST: i32 = 440;
 pub const TARGET_TEMP_CRITICAL: i32 = 480;
 
+// AZenith profile-aware thermal envelope (applied outside Idle/Critical).
+pub const PROFILE_PERF_TARGET_OFFSET_DEG10: i32 = 20; // +2.0C gaming headroom
+pub const PROFILE_ECO_TARGET_OFFSET_DEG10: i32 = -20; // -2.0C cooler/eco
+pub const PROFILE_PERF_GAIN_MULTIPLIER: f32 = 0.90;
+pub const PROFILE_ECO_GAIN_MULTIPLIER: f32 = 1.10;
+
 pub const PID_KP: f32 = 0.008;
 pub const PID_KI: f32 = 0.0005;
 pub const PID_KD: f32 = 0.02;
