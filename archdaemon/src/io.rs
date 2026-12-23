@@ -129,6 +129,43 @@ pub fn check_running_state() -> bool {
     result
 }
 
+/// Reacquire the daemon lock after `daemon(3)` forks.
+///
+/// POSIX record locks are not inherited across `fork()`, so the child must take
+/// its own lock on the inherited fd. The pre-fork parent may still hold the lock
+/// for a brief moment while exiting, so retry until it is released.
+pub fn reacquire_running_state_lock() -> bool {
+    let Some(fd) = DAEMON_LOCK.get() else {
+        return false;
+    };
+
+    let mut fl = unsafe { std::mem::zeroed::<libc::flock>() };
+    fl.l_type = libc::F_WRLCK as i16;
+    fl.l_whence = libc::SEEK_SET as i16;
+    fl.l_start = 0;
+    fl.l_len = 0;
+
+    for attempt in 0..40 {
+        let rc = unsafe {
+            libc::fcntl(fd.as_raw_fd(), libc::F_SETLK, &mut fl as *mut libc::flock)
+        };
+        if rc == 0 {
+            return true;
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::EACCES) | Some(libc::EAGAIN) => {
+                if attempt < 39 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+            }
+            _ => return false,
+        }
+    }
+
+    false
+}
+
 fn open_rwcreate(path: &str) -> std::io::Result<std::os::fd::OwnedFd> {
     use std::os::fd::FromRawFd;
     let c = std::ffi::CString::new(path).unwrap();

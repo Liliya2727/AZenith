@@ -63,6 +63,15 @@ pub fn main_daemon() -> c_int {
         }
     }
 
+    // daemon(3) forks and POSIX record locks are not inherited by the child.
+    // Take ownership of LOCK_FILE again before starting any threads or helpers.
+    if !crate::io::reacquire_running_state_lock() {
+        log_fatal!("daemon", "failed to reacquire daemon lock after daemonize");
+        set("sys.azenith.service", "");
+        set("sys.azenith.state", "stopped");
+        return 1;
+    }
+
     // Signal handlers
     unsafe {
         libc::signal(libc::SIGINT, sighandler as *const () as usize);
