@@ -18,14 +18,32 @@
 
 package zx.azenith.ui.subscreens
 
+import android.content.res.Configuration
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.filled.ThermostatAuto
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -34,13 +52,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +93,17 @@ private const val THERMAL_DEBUG_DIR = "/data/adb/.config/AZenith/debug"
 private const val DECISION_LOG_PATH = "$THERMAL_DEBUG_DIR/thermal-decisions.jsonl"
 private const val LEARNING_DAT_PATH = "$THERMAL_DEBUG_DIR/learning.dat"
 private const val BANDIT_DAT_PATH = "$THERMAL_DEBUG_DIR/bandit.dat"
+private const val EXPORT_LOG_PATH = "/sdcard/Download/AZenith-thermal-decisions.jsonl"
+private const val CHART_HISTORY_SAMPLES = 60
+
+private enum class ThermalSeverity { Stopped, Cool, Warm, Critical }
+private enum class ThermalResetTarget { Learning, Bandit }
+
+private data class ThermalChartPoint(
+    val controlC: Float,
+    val targetC: Float,
+    val forecastC: Float?
+)
 
 private data class ThermalLiveSnapshot(
     val runningPid: String? = null,
@@ -76,6 +119,7 @@ private data class ThermalLiveSnapshot(
     val blendedIntensity: Float = 0f,
     val pidOutput: Float = 0f,
     val predictBias: Float = 0f,
+    val predictBiasWeight: Float = 0.5f,
     val predictorSamples: Int = 0,
     val predictorConfidence: Float = 0f,
     val predictorTrust: Float = 0f,
@@ -86,84 +130,162 @@ private data class ThermalLiveSnapshot(
     val banditPulls: Int = 0,
     val banditMeanReward: Float = 0f,
     val effectivenessScore: Float = 0f,
-    val adaptiveGainScale: Float = 1f
-)
-
-private fun readThermalLiveSnapshot(): ThermalLiveSnapshot {
-    val pidOut = Shell.cmd(
-        "for p in /proc/[0-9]*; do " +
-            "cmd=$(tr '\\0' ' ' < \"\$p/cmdline\" 2>/dev/null); " +
-            "case \" \$cmd \" in *\" --thermal-run \"*) echo \"\${p##*/}\"; break ;; esac; " +
-            "done"
-    ).exec().out.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-
-    val lastLine = Shell.cmd("tail -n 1 '$DECISION_LOG_PATH' 2>/dev/null")
-        .exec().out.firstOrNull()?.trim()
-
-    if (lastLine.isNullOrEmpty() || !lastLine.startsWith("{")) {
-        return ThermalLiveSnapshot(runningPid = pidOut)
-    }
-
-    return runCatching {
-        val obj = JSONObject(lastLine)
-        ThermalLiveSnapshot(
-            runningPid = pidOut,
-            controlTempC = obj.optInt("control_temp_deg10", Int.MIN_VALUE)
-                .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
-            targetTempC = obj.optInt("target_temp_deg10", Int.MIN_VALUE)
-                .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
-            baseTargetTempC = obj.optInt("base_target_temp_deg10", Int.MIN_VALUE)
-                .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
-            adaptiveOffsetC = obj.optInt("adaptive_target_offset_deg10", 0) / 10f,
-            socTempC = obj.optInt("soc_temp_deg10", Int.MIN_VALUE)
-                .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
-            battTempC = obj.optInt("filtered_temp_deg10", Int.MIN_VALUE)
-                .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
-            mode = obj.optString("mode", "—").ifBlank { "—" },
-            profile = obj.optString("azenith_profile", "—").ifBlank { "—" },
-            actuator = obj.optString("actuator_mode", "—").ifBlank { "—" },
-            blendedIntensity = obj.optDouble("blended_intensity", 0.0).toFloat().coerceIn(0f, 1f),
-            pidOutput = obj.optDouble("pid_output", 0.0).toFloat().coerceIn(0f, 1f),
-            predictBias = obj.optDouble("predict_bias", 0.0).toFloat().coerceIn(0f, 1f),
-            predictorSamples = obj.optInt("predictor_samples", 0),
-            predictorConfidence = obj.optDouble("predictor_confidence", 0.0).toFloat().coerceIn(0f, 1f),
-            predictorTrust = obj.optDouble("predictor_trust", 0.0).toFloat().coerceIn(0f, 1f),
-            predictorForecastC = if (obj.has("predictor_forecast_deg10") && !obj.isNull("predictor_forecast_deg10")) {
-                obj.optInt("predictor_forecast_deg10") / 10f
-            } else null,
-            banditArm = obj.optInt("bandit_arm", 1),
-            banditActive = obj.optBoolean("bandit_active", false),
-            banditShielded = obj.optBoolean("bandit_shielded", false),
-            banditPulls = obj.optInt("bandit_arm_pulls", 0),
-            banditMeanReward = obj.optDouble("bandit_arm_mean_reward", 0.0).toFloat(),
-            effectivenessScore = obj.optDouble("effectiveness_score", 0.0).toFloat(),
-            adaptiveGainScale = obj.optDouble("adaptive_gain_scale", 1.0).toFloat()
-        )
-    }.getOrElse { ThermalLiveSnapshot(runningPid = pidOut) }
+    val adaptiveGainScale: Float = 1f,
+    val history: List<ThermalChartPoint> = emptyList()
+) {
+    val severity: ThermalSeverity
+        get() = when {
+            runningPid == null -> ThermalSeverity.Stopped
+            mode == "Critical" || (controlTempC != null && controlTempC >= 48.0f) -> ThermalSeverity.Critical
+            mode == "Boost" || blendedIntensity > 0.10f ||
+                (controlTempC != null && targetTempC != null && controlTempC >= targetTempC) -> ThermalSeverity.Warm
+            else -> ThermalSeverity.Cool
+        }
 }
 
-private enum class ThermalResetTarget { Learning, Bandit }
+private data class ParsedReplaySummary(
+    val raw: String,
+    val sessions: String? = null,
+    val duration: String? = null,
+    val controlRange: String? = null,
+    val forecastMae: Float? = null,
+    val persistenceMae: Float? = null,
+    val forecastDelta: Float? = null,
+    val overSustained: String? = null,
+    val overCritical: String? = null,
+    val oscillations: String? = null,
+    val banditRewards: String? = null
+)
+
+private fun parseReplaySummary(raw: String): ParsedReplaySummary {
+    fun grab(regex: String): String? =
+        Regex(regex).find(raw)?.groupValues?.getOrNull(1)
+
+    return ParsedReplaySummary(
+        raw = raw,
+        sessions = grab("""sessions=(\d+)"""),
+        duration = grab("""duration:\s*([0-9.]+s)"""),
+        controlRange = grab("""control=([0-9.]+(?:\.\.[0-9.]+)?)"""),
+        forecastMae = grab("""predictor_mae=([0-9.]+)""")?.toFloatOrNull(),
+        persistenceMae = grab("""persistence_mae=([0-9.]+)""")?.toFloatOrNull(),
+        forecastDelta = grab("""delta=([+-]?[0-9.]+)""")?.toFloatOrNull(),
+        overSustained = grab("""over_sustained=([0-9.]+s)"""),
+        overCritical = grab("""over_critical=([0-9.]+s)"""),
+        oscillations = grab("""oscillation_changes=(\d+)"""),
+        banditRewards = grab("""mean_reward=\[([^\]]+)\]""")
+    )
+}
+
+/**
+ * Single-fork shell read returning both the running `--thermal-run` PID and
+ * the last 60 lines of `thermal-decisions.jsonl`.
+ */
+private fun readThermalLiveSnapshot(): ThermalLiveSnapshot {
+    val lines = Shell.cmd(
+        "pid=''; for p in /proc/[0-9]*; do " +
+            "cmd=$(tr '\\0' ' ' < \"\$p/cmdline\" 2>/dev/null); " +
+            "case \" \$cmd \" in *\" --thermal-run \"*) pid=\"\${p##*/}\"; break ;; esac; " +
+            "done; echo \"PID:\$pid\"; " +
+            "tail -n $CHART_HISTORY_SAMPLES '$DECISION_LOG_PATH' 2>/dev/null"
+    ).exec().out
+
+    if (lines.isEmpty()) return ThermalLiveSnapshot()
+
+    val pidLine = lines.firstOrNull { it.startsWith("PID:") }
+    val runningPid = pidLine?.removePrefix("PID:")?.trim()?.takeIf { it.isNotEmpty() }
+
+    val jsonLines = lines.asSequence()
+        .drop(if (pidLine != null) 1 else 0)
+        .map { it.trim() }
+        .filter { it.startsWith("{") && it.endsWith("}") }
+        .toList()
+
+    if (jsonLines.isEmpty()) {
+        return ThermalLiveSnapshot(runningPid = runningPid)
+    }
+
+    val history = ArrayList<ThermalChartPoint>(jsonLines.size)
+    var lastObj: JSONObject? = null
+    for (raw in jsonLines) {
+        runCatching {
+            val obj = JSONObject(raw)
+            val ctrl = obj.optInt("control_temp_deg10", Int.MIN_VALUE)
+            val tgt = obj.optInt("target_temp_deg10", Int.MIN_VALUE)
+            if (ctrl != Int.MIN_VALUE && tgt != Int.MIN_VALUE) {
+                val fc = if (obj.has("predictor_forecast_deg10") && !obj.isNull("predictor_forecast_deg10")) {
+                    obj.optInt("predictor_forecast_deg10") / 10f
+                } else null
+                history.add(ThermalChartPoint(ctrl / 10f, tgt / 10f, fc))
+            }
+            lastObj = obj
+        }
+    }
+
+    val obj = lastObj ?: return ThermalLiveSnapshot(runningPid = runningPid)
+    return ThermalLiveSnapshot(
+        runningPid = runningPid,
+        controlTempC = obj.optInt("control_temp_deg10", Int.MIN_VALUE)
+            .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
+        targetTempC = obj.optInt("target_temp_deg10", Int.MIN_VALUE)
+            .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
+        baseTargetTempC = obj.optInt("base_target_temp_deg10", Int.MIN_VALUE)
+            .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
+        adaptiveOffsetC = obj.optInt("adaptive_target_offset_deg10", 0) / 10f,
+        socTempC = obj.optInt("soc_temp_deg10", Int.MIN_VALUE)
+            .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
+        battTempC = obj.optInt("filtered_temp_deg10", Int.MIN_VALUE)
+            .takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
+        mode = obj.optString("mode", "—").ifBlank { "—" },
+        profile = obj.optString("azenith_profile", "—").ifBlank { "—" },
+        actuator = obj.optString("actuator_mode", "—").ifBlank { "—" },
+        blendedIntensity = obj.optDouble("blended_intensity", 0.0).toFloat().coerceIn(0f, 1f),
+        pidOutput = obj.optDouble("pid_output", 0.0).toFloat().coerceIn(0f, 1f),
+        predictBias = obj.optDouble("predict_bias", 0.0).toFloat().coerceIn(0f, 1f),
+        predictBiasWeight = obj.optDouble("predict_bias_weight", 0.5).toFloat().coerceIn(0f, 1f),
+        predictorSamples = obj.optInt("predictor_samples", 0),
+        predictorConfidence = obj.optDouble("predictor_confidence", 0.0).toFloat().coerceIn(0f, 1f),
+        predictorTrust = obj.optDouble("predictor_trust", 0.0).toFloat().coerceIn(0f, 1f),
+        predictorForecastC = if (obj.has("predictor_forecast_deg10") && !obj.isNull("predictor_forecast_deg10")) {
+            obj.optInt("predictor_forecast_deg10") / 10f
+        } else null,
+        banditArm = obj.optInt("bandit_arm", 1),
+        banditActive = obj.optBoolean("bandit_active", false),
+        banditShielded = obj.optBoolean("bandit_shielded", false),
+        banditPulls = obj.optInt("bandit_arm_pulls", 0),
+        banditMeanReward = obj.optDouble("bandit_arm_mean_reward", 0.0).toFloat(),
+        effectivenessScore = obj.optDouble("effectiveness_score", 0.0).toFloat(),
+        adaptiveGainScale = obj.optDouble("adaptive_gain_scale", 1.0).toFloat(),
+        history = history
+    )
+}
 
 @Composable
 fun ThermalCoreScreen(navController: NavController) {
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val listState = rememberLazyListState()
+    val rightListState = rememberLazyListState()
+
     RegisterGamepadActions(
         enabled = true,
         onBack = {
             navController.safePopBackStack()
             true
         },
-        scrollState = listState
+        scrollState = if (isLandscape) rightListState else listState
     )
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     var enabled by remember { mutableStateOf<Boolean?>(null) }
     var toggling by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(ThermalLiveSnapshot()) }
-    var replayOutput by remember { mutableStateOf<String?>(null) }
+    var diagnosticsExpanded by remember { mutableStateOf(false) }
+    var replaySummary by remember { mutableStateOf<ParsedReplaySummary?>(null) }
     var runningReplay by remember { mutableStateOf(false) }
     var pendingReset by remember { mutableStateOf<ThermalResetTarget?>(null) }
 
@@ -172,10 +294,13 @@ fun ThermalCoreScreen(navController: NavController) {
         enabled = initial
     }
 
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            snapshot = withContext(Dispatchers.IO) { readThermalLiveSnapshot() }
-            delay(2000L)
+    // Poll only while screen is RESUMED to avoid wasting CPU/heat in background.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                snapshot = withContext(Dispatchers.IO) { readThermalLiveSnapshot() }
+                delay(2000L)
+            }
         }
     }
 
@@ -184,6 +309,9 @@ fun ThermalCoreScreen(navController: NavController) {
         toggling = true
         scope.launch(Dispatchers.IO) {
             ConfigUtils.setBool("thermalcore", checked)
+            if (!checked) {
+                ConfigUtils.setBool("disable_thermal", false)
+            }
             Shell.cmd("$THERMAL_BIN --set-thermalcore ${if (checked) "1" else "0"}").exec()
             val updated = readThermalLiveSnapshot()
             withContext(Dispatchers.Main) {
@@ -199,10 +327,27 @@ fun ThermalCoreScreen(navController: NavController) {
             scope.launch(Dispatchers.IO) {
                 val res = Shell.cmd("$THERMAL_BIN --thermal-replay '$DECISION_LOG_PATH' 2>&1").exec()
                 val text = (res.out + res.err).joinToString("\n").ifBlank { "No decision log data available." }
+                val parsed = parseReplaySummary(text)
                 withContext(Dispatchers.Main) {
-                    replayOutput = text
+                    replaySummary = parsed
                     runningReplay = false
                 }
+            }
+        }
+    }
+
+    val exportDecisionLog: () -> Unit = {
+        scope.launch(Dispatchers.IO) {
+            val res = Shell.cmd(
+                "mkdir -p /sdcard/Download && cp '$DECISION_LOG_PATH' '$EXPORT_LOG_PATH' && chmod 0644 '$EXPORT_LOG_PATH'"
+            ).exec()
+            withContext(Dispatchers.Main) {
+                val msg = if (res.isSuccess) {
+                    context.getString(R.string.thermalcore_export_log_success)
+                } else {
+                    context.getString(R.string.thermalcore_export_log_fail)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -241,168 +386,87 @@ fun ThermalCoreScreen(navController: NavController) {
         val topPad = innerPadding.calculateTopPadding()
         val bottomPad = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazePageSource(),
-            contentPadding = PaddingValues(
-                top = topPad + 8.dp,
-                bottom = bottomPad,
-                start = 16.dp,
-                end = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. Master Service Toggle (merged ThermalCore + safe vendor thermal handoff)
-            item {
-                if (enabled != null) {
-                    val statusSummary = if (snapshot.runningPid != null) {
-                        stringResource(
-                            R.string.thermalcore_status_running,
-                            snapshot.runningPid!!,
-                            snapshot.actuator.uppercase(Locale.ROOT),
-                            snapshot.profile.replaceFirstChar { it.uppercase() }
-                        )
-                    } else {
-                        stringResource(R.string.thermalcore_service_merged_desc)
-                    }
-                    ExpressiveList(
-                        content = listOf {
-                            ExpressiveSwitchItem(
-                                icon = Icons.Filled.ThermostatAuto,
-                                title = stringResource(R.string.thermalcore_service),
-                                summary = statusSummary,
-                                checked = enabled!!,
-                                enabled = !toggling,
-                                onCheckedChange = onToggleThermalCore
-                            )
-                        }
-                    )
-                } else {
-                    SkeletonSettingsList(rowCount = 1)
-                }
-            }
-
-            // 2. Live Telemetry Card
-            item {
-                ThermalSectionTitle(stringResource(R.string.thermalcore_section_telemetry))
-            }
-            item {
-                ThermalTelemetryCard(snapshot = snapshot)
-            }
-
-            // 3. Predictor v2 & Residual Bandit Diagnostics
-            item {
-                ThermalSectionTitle(stringResource(R.string.thermalcore_section_ai))
-            }
-            item {
-                ThermalAiCard(snapshot = snapshot)
-            }
-
-            // 4. Diagnostics & Maintenance
-            item {
-                ThermalSectionTitle(stringResource(R.string.thermalcore_section_tools))
-            }
-            item {
-                ExpressiveList(
-                    content = listOf(
-                        {
-                            ExpressiveListItem(
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Analytics) },
-                                headlineContent = { Text(stringResource(R.string.thermalcore_run_replay)) },
-                                supportingContent = {
-                                    Text(
-                                        if (runningReplay) {
-                                            stringResource(R.string.thermalcore_running_replay)
-                                        } else {
-                                            stringResource(R.string.thermalcore_run_replay_desc)
-                                        }
-                                    )
-                                },
-                                onClick = runOfflineReplay
-                            )
-                        },
-                        {
-                            ExpressiveListItem(
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.RestartAlt) },
-                                headlineContent = { Text(stringResource(R.string.thermalcore_reset_learning)) },
-                                supportingContent = { Text(stringResource(R.string.thermalcore_reset_learning_desc)) },
-                                onClick = { pendingReset = ThermalResetTarget.Learning }
-                            )
-                        },
-                        {
-                            ExpressiveListItem(
-                                leadingContent = { LeadingIcon(icon = Icons.Rounded.DeleteSweep) },
-                                headlineContent = { Text(stringResource(R.string.thermalcore_reset_bandit)) },
-                                supportingContent = { Text(stringResource(R.string.thermalcore_reset_bandit_desc)) },
-                                onClick = { pendingReset = ThermalResetTarget.Bandit }
-                            )
-                        }
-                    )
-                )
-            }
-
-            // 5. Info note on vendor thermal handoff
-            item {
-                ExpressiveList(
-                    content = listOf {
-                        ExpressiveInfoCard(
-                            supportingContent = {
-                                Text(text = stringResource(R.string.thermalcore_vendor_handoff_info))
-                            },
-                            leadingContent = { LeadingIcon(icon = Icons.Rounded.Shield) },
-                            containerColor = colorScheme.surfaceContainerLow,
-                            onClick = {}
-                        )
-                    }
-                )
-            }
-        }
-    }
-
-    // Offline replay dialog
-    RootAppDialog {
-        AZenithDialog(
-            visible = replayOutput != null,
-            onDismiss = { replayOutput = null }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.thermalcore_replay_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    shape = azShape(14.dp),
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .weight(0.46f)
+                        .fillMaxHeight()
+                        .hazePageSource(),
+                    contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = replayOutput.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        ),
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp)
+                    thermalHeroPaneItems(
+                        enabled = enabled,
+                        toggling = toggling,
+                        snapshot = snapshot,
+                        onToggle = onToggleThermalCore
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                LazyColumn(
+                    state = rightListState,
+                    modifier = Modifier
+                        .weight(0.54f)
+                        .fillMaxHeight()
+                        .hazePageSource(),
+                    contentPadding = PaddingValues(top = topPad + 8.dp, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Button(onClick = { replayOutput = null }) {
-                        Text(text = stringResource(android.R.string.ok))
-                    }
+                    thermalDetailsPaneItems(
+                        snapshot = snapshot,
+                        diagnosticsExpanded = diagnosticsExpanded,
+                        onToggleDiagnostics = { diagnosticsExpanded = !diagnosticsExpanded },
+                        runningReplay = runningReplay,
+                        onRunReplay = runOfflineReplay,
+                        onExportLog = exportDecisionLog,
+                        onRequestReset = { pendingReset = it }
+                    )
                 }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazePageSource(),
+                contentPadding = PaddingValues(
+                    top = topPad + 8.dp,
+                    bottom = bottomPad,
+                    start = 16.dp,
+                    end = 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                thermalHeroPaneItems(
+                    enabled = enabled,
+                    toggling = toggling,
+                    snapshot = snapshot,
+                    onToggle = onToggleThermalCore
+                )
+                thermalDetailsPaneItems(
+                    snapshot = snapshot,
+                    diagnosticsExpanded = diagnosticsExpanded,
+                    onToggleDiagnostics = { diagnosticsExpanded = !diagnosticsExpanded },
+                    runningReplay = runningReplay,
+                    onRunReplay = runOfflineReplay,
+                    onExportLog = exportDecisionLog,
+                    onRequestReset = { pendingReset = it }
+                )
             }
         }
     }
+
+    // Structured offline replay dialog
+    ThermalReplayDialog(
+        summary = replaySummary,
+        onDismiss = { replaySummary = null }
+    )
 
     // Reset confirmation dialog
     val activeReset = pendingReset
@@ -454,34 +518,161 @@ fun ThermalCoreScreen(navController: NavController) {
     }
 }
 
+private fun LazyListScope.thermalHeroPaneItems(
+    enabled: Boolean?,
+    toggling: Boolean,
+    snapshot: ThermalLiveSnapshot,
+    onToggle: (Boolean) -> Unit
+) {
+    // 1. Master Service Switch
+    item {
+        if (enabled != null) {
+            val statusSummary = when {
+                toggling -> stringResource(R.string.thermalcore_status_toggling)
+                snapshot.runningPid != null -> stringResource(
+                    R.string.thermalcore_status_running,
+                    snapshot.runningPid,
+                    snapshot.actuator.uppercase(Locale.ROOT),
+                    snapshot.profile.replaceFirstChar { it.uppercase() }
+                )
+                else -> stringResource(R.string.thermalcore_status_stopped)
+            }
+            ExpressiveList(
+                content = listOf {
+                    ExpressiveSwitchItem(
+                        icon = Icons.Filled.ThermostatAuto,
+                        title = stringResource(R.string.thermalcore_service),
+                        summary = statusSummary,
+                        checked = enabled,
+                        enabled = !toggling,
+                        onCheckedChange = onToggle
+                    )
+                }
+            )
+        } else {
+            SkeletonSettingsList(rowCount = 1)
+        }
+    }
+
+    // 2. Expressive Live Thermal Pulse Hero + 60s Trend Chart
+    item {
+        ThermalHeroPulseCard(snapshot = snapshot)
+    }
+}
+
+private fun LazyListScope.thermalDetailsPaneItems(
+    snapshot: ThermalLiveSnapshot,
+    diagnosticsExpanded: Boolean,
+    onToggleDiagnostics: () -> Unit,
+    runningReplay: Boolean,
+    onRunReplay: () -> Unit,
+    onExportLog: () -> Unit,
+    onRequestReset: (ThermalResetTarget) -> Unit
+) {
+    // 3. Profile-Aware Thermal Envelope Strip (user-friendly)
+    item {
+        ThermalSectionTitle(stringResource(R.string.thermalcore_section_profile))
+    }
+    item {
+        ThermalProfileEnvelopeCard(activeProfile = snapshot.profile)
+    }
+
+    // 4. Collapsible Engine & Diagnostics Drawer (calm default, deep detail on expand)
+    item {
+        ThermalDiagnosticsSection(
+            snapshot = snapshot,
+            expanded = diagnosticsExpanded,
+            onToggleExpanded = onToggleDiagnostics,
+            runningReplay = runningReplay,
+            onRunReplay = onRunReplay,
+            onExportLog = onExportLog,
+            onRequestReset = onRequestReset
+        )
+    }
+
+    // 5. Vendor Handoff Info Card
+    item {
+        ExpressiveList(
+            content = listOf {
+                ExpressiveInfoCard(
+                    supportingContent = {
+                        Text(text = stringResource(R.string.thermalcore_vendor_handoff_info))
+                    },
+                    leadingContent = { LeadingIcon(icon = Icons.Rounded.Shield) },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    onClick = {}
+                )
+            }
+        )
+    }
+}
+
 @Composable
-private fun ThermalTelemetryCard(snapshot: ThermalLiveSnapshot) {
+private fun ThermalHeroPulseCard(snapshot: ThermalLiveSnapshot) {
     val colorScheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+
+    // Synchronized color transition across severity states (Cool / Warm / Critical / Stopped).
+    val severityTransition = updateTransition(
+        targetState = snapshot.severity,
+        label = "thermalSeverity"
+    )
+    val accentColor by severityTransition.animateColor(
+        transitionSpec = { motion.defaultEffectsSpec() },
+        label = "severityAccent"
+    ) { severity ->
+        when (severity) {
+            ThermalSeverity.Critical -> colorScheme.error
+            ThermalSeverity.Warm -> colorScheme.tertiary
+            ThermalSeverity.Cool -> colorScheme.primary
+            ThermalSeverity.Stopped -> colorScheme.outline
+        }
+    }
+    val modeBadgeBg by severityTransition.animateColor(
+        transitionSpec = { motion.defaultEffectsSpec() },
+        label = "modeBadgeBg"
+    ) { severity ->
+        when (severity) {
+            ThermalSeverity.Critical -> colorScheme.errorContainer
+            ThermalSeverity.Warm -> colorScheme.tertiaryContainer
+            ThermalSeverity.Cool -> colorScheme.primaryContainer
+            ThermalSeverity.Stopped -> colorScheme.surfaceContainerHighest
+        }
+    }
+    val modeBadgeFg by severityTransition.animateColor(
+        transitionSpec = { motion.defaultEffectsSpec() },
+        label = "modeBadgeFg"
+    ) { severity ->
+        when (severity) {
+            ThermalSeverity.Critical -> colorScheme.onErrorContainer
+            ThermalSeverity.Warm -> colorScheme.onTertiaryContainer
+            ThermalSeverity.Cool -> colorScheme.onPrimaryContainer
+            ThermalSeverity.Stopped -> colorScheme.onSurfaceVariant
+        }
+    }
+
+    val cardContainer = lerp(colorScheme.surfaceContainerLow, accentColor, 0.06f)
+
     Surface(
-        color = colorScheme.surfaceContainerLow,
-        shape = azShape(20.dp),
+        color = cardContainer,
+        shape = azShape(26.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Top status pills row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 ThermalBadge(
-                    label = snapshot.mode,
-                    containerColor = if (snapshot.mode == "Critical") {
-                        colorScheme.errorContainer
-                    } else {
-                        colorScheme.primaryContainer
-                    },
-                    contentColor = if (snapshot.mode == "Critical") {
-                        colorScheme.onErrorContainer
-                    } else {
-                        colorScheme.onPrimaryContainer
-                    }
+                    label = if (snapshot.runningPid != null) snapshot.mode else "Stopped",
+                    containerColor = modeBadgeBg,
+                    contentColor = modeBadgeFg,
+                    leadingDotColor = accentColor
                 )
                 ThermalBadge(
                     label = snapshot.profile.replaceFirstChar { it.uppercase() },
@@ -490,61 +681,490 @@ private fun ThermalTelemetryCard(snapshot: ThermalLiveSnapshot) {
                 )
                 ThermalBadge(
                     label = snapshot.actuator.uppercase(Locale.ROOT),
-                    containerColor = colorScheme.tertiaryContainer,
-                    contentColor = colorScheme.onTertiaryContainer
+                    containerColor = colorScheme.surfaceContainerHigh,
+                    contentColor = colorScheme.onSurfaceVariant
                 )
             }
 
+            // Expressive hero temperature + secondary SoC/Battery pair
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
             ) {
-                ThermalMetricColumn(
-                    label = stringResource(R.string.thermalcore_metric_control),
-                    value = formatTemp(snapshot.controlTempC)
-                )
-                ThermalMetricColumn(
-                    label = stringResource(R.string.thermalcore_metric_target),
-                    value = formatTemp(snapshot.targetTempC)
-                )
-                ThermalMetricColumn(
-                    label = stringResource(R.string.thermalcore_metric_soc),
-                    value = formatTemp(snapshot.socTempC)
-                )
-                ThermalMetricColumn(
-                    label = stringResource(R.string.thermalcore_metric_battery),
-                    value = formatTemp(snapshot.battTempC)
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = stringResource(R.string.thermalcore_metric_throttle),
+                        text = stringResource(R.string.thermalcore_metric_control),
                         style = MaterialTheme.typography.labelMedium,
                         color = colorScheme.onSurfaceVariant
                     )
+                    AnimatedContent(
+                        targetState = formatTemp(snapshot.controlTempC),
+                        transitionSpec = {
+                            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                        },
+                        label = "controlTemp"
+                    ) { tempText ->
+                        Text(
+                            text = tempText,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurface
+                        )
+                    }
+                    val targetSub = if (snapshot.targetTempC != null) {
+                        val offsetStr = if (snapshot.adaptiveOffsetC != 0f) {
+                            String.format(Locale.ROOT, " (%+.1f°C)", snapshot.adaptiveOffsetC)
+                        } else ""
+                        "${stringResource(R.string.thermalcore_metric_target)} ${formatTemp(snapshot.targetTempC)}$offsetStr"
+                    } else {
+                        "${stringResource(R.string.thermalcore_metric_target)} —"
+                    }
                     Text(
-                        text = String.format(
-                            Locale.ROOT,
-                            "%d%% (PID %.2f · Bias %.2f)",
-                            (snapshot.blendedIntensity * 100f).toInt(),
-                            snapshot.pidOutput,
-                            snapshot.predictBias
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
+                        text = targetSub,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = accentColor,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { snapshot.blendedIntensity },
+
+                // Compact recessed SoC + Battery pair
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThermalSubMetricTile(
+                        label = stringResource(R.string.thermalcore_metric_soc),
+                        value = formatTemp(snapshot.socTempC)
+                    )
+                    ThermalSubMetricTile(
+                        label = stringResource(R.string.thermalcore_metric_battery),
+                        value = formatTemp(snapshot.battTempC)
+                    )
+                }
+            }
+
+            // 60-second live trend chart
+            ThermalTrendChart(
+                history = snapshot.history,
+                accentColor = accentColor,
+                forecastC = snapshot.predictorForecastC
+            )
+
+            // Split animated throttle bar (PID base + proactive bias)
+            ThermalSplitThrottleBar(
+                blendedIntensity = snapshot.blendedIntensity,
+                pidOutput = snapshot.pidOutput,
+                predictBias = snapshot.predictBias,
+                predictBiasWeight = snapshot.predictBiasWeight,
+                accentColor = accentColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThermalTrendChart(
+    history: List<ThermalChartPoint>,
+    accentColor: Color,
+    forecastC: Float?
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val targetLineColor = colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val forecastColor = colorScheme.secondary
+
+    Surface(
+        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+        shape = azShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChartLegendDot(color = accentColor, label = stringResource(R.string.thermalcore_metric_control))
+                    ChartLegendDot(color = targetLineColor, label = stringResource(R.string.thermalcore_metric_target))
+                    if (forecastC != null) {
+                        ChartLegendDot(
+                            color = forecastColor,
+                            label = "${stringResource(R.string.thermalcore_chart_forecast)} ${formatTemp(forecastC)}"
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.thermalcore_chart_window),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (history.size < 2) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .height(92.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.thermalcore_chart_waiting),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                val allValues = buildList {
+                    history.forEach { pt ->
+                        add(pt.controlC)
+                        add(pt.targetC)
+                    }
+                    if (forecastC != null) add(forecastC)
+                }
+                val rawMin = allValues.minOrNull() ?: 30f
+                val rawMax = allValues.maxOrNull() ?: 48f
+                val minY = (rawMin - 2f).coerceAtMost(rawMax - 4f)
+                val maxY = (rawMax + 2f).coerceAtLeast(minY + 4f)
+                val spanY = (maxY - minY).coerceAtLeast(1f)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val padV = 6.dp.toPx()
+                        val usableH = (h - padV * 2).coerceAtLeast(1f)
+                        val count = history.size
+                        val stepX = w / (count - 1).coerceAtLeast(1)
+
+                        fun yFor(tempC: Float): Float {
+                            val norm = ((tempC - minY) / spanY).coerceIn(0f, 1f)
+                            return padV + (1f - norm) * usableH
+                        }
+
+                        // Dashed target path
+                        val targetPath = Path()
+                        history.forEachIndexed { idx, pt ->
+                            val x = idx * stepX
+                            val y = yFor(pt.targetC)
+                            if (idx == 0) targetPath.moveTo(x, y) else targetPath.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = targetPath,
+                            color = targetLineColor,
+                            style = Stroke(
+                                width = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                                cap = StrokeCap.Round
+                            )
+                        )
+
+                        // Solid control path + vertical gradient fill
+                        val ctrlPath = Path()
+                        val fillPath = Path()
+                        history.forEachIndexed { idx, pt ->
+                            val x = idx * stepX
+                            val y = yFor(pt.controlC)
+                            if (idx == 0) {
+                                ctrlPath.moveTo(x, y)
+                                fillPath.moveTo(x, h)
+                                fillPath.lineTo(x, y)
+                            } else {
+                                ctrlPath.lineTo(x, y)
+                                fillPath.lineTo(x, y)
+                            }
+                        }
+                        fillPath.lineTo((count - 1) * stepX, h)
+                        fillPath.close()
+
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(accentColor.copy(alpha = 0.22f), Color.Transparent),
+                                startY = 0f,
+                                endY = h
+                            )
+                        )
+                        drawPath(
+                            path = ctrlPath,
+                            color = accentColor,
+                            style = Stroke(
+                                width = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+
+                        // Latest sample dot + 45s forecast indicator
+                        val lastX = (count - 1) * stepX
+                        val lastY = yFor(history.last().controlC)
+                        drawCircle(color = accentColor, radius = 3.5.dp.toPx(), center = Offset(lastX, lastY))
+
+                        if (forecastC != null) {
+                            val fcY = yFor(forecastC)
+                            drawLine(
+                                color = forecastColor,
+                                start = Offset(lastX, lastY),
+                                end = Offset(lastX, fcY),
+                                strokeWidth = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                            )
+                            drawCircle(color = forecastColor, radius = 4.dp.toPx(), center = Offset(lastX, fcY))
+                        }
+                    }
+
+                    // Minimal min/max Y labels
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .align(Alignment.CenterStart),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = String.format(Locale.ROOT, "%.0f°", maxY),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
+                        Text(
+                            text = String.format(Locale.ROOT, "%.0f°", minY),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalSplitThrottleBar(
+    blendedIntensity: Float,
+    pidOutput: Float,
+    predictBias: Float,
+    predictBiasWeight: Float,
+    accentColor: Color
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val animatedTotal by animateFloatAsState(
+        targetValue = blendedIntensity.coerceIn(0f, 1f),
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "throttleTotal"
+    )
+    val animatedPid by animateFloatAsState(
+        targetValue = pidOutput.coerceIn(0f, blendedIntensity.coerceIn(0f, 1f)),
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "throttlePid"
+    )
+    val biasContribution = (predictBias * predictBiasWeight).coerceIn(0f, 1f)
+    val trackColor = colorScheme.surfaceContainerHighest
+    val biasColor = colorScheme.secondary
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.thermalcore_metric_throttle),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = String.format(
+                    Locale.ROOT,
+                    "%d%% · PID %.2f + Bias %.2f",
+                    (blendedIntensity * 100f).toInt(),
+                    pidOutput,
+                    biasContribution
+                ),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurface
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+        ) {
+            drawRect(color = trackColor)
+            val totalW = size.width * animatedTotal
+            if (totalW > 0f) {
+                drawRect(color = biasColor, size = size.copy(width = totalW))
+            }
+            val pidW = size.width * animatedPid
+            if (pidW > 0f) {
+                drawRect(color = accentColor, size = size.copy(width = pidW))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalProfileEnvelopeCard(activeProfile: String) {
+    val colorScheme = MaterialTheme.colorScheme
+    val normalized = activeProfile.lowercase(Locale.ROOT)
+    val items = listOf(
+        Triple("eco", "Eco", "-2.0°C · 1.10×"),
+        Triple("balanced", "Balanced", "0.0°C · 1.00×"),
+        Triple("performance", "Performance", "+1.5°C · 0.90×")
+    )
+
+    Surface(
+        color = colorScheme.surfaceContainerLow,
+        shape = azShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items.forEach { (key, title, delta) ->
+                    val isSelected = normalized == key || (key == "balanced" && normalized == "common")
+                    Surface(
+                        color = if (isSelected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                        contentColor = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                        shape = azShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = delta,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = stringResource(R.string.thermalcore_profile_footer),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThermalDiagnosticsSection(
+    snapshot: ThermalLiveSnapshot,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    runningReplay: Boolean,
+    onRunReplay: () -> Unit,
+    onExportLog: () -> Unit,
+    onRequestReset: (ThermalResetTarget) -> Unit
+) {
+    val motion = MaterialTheme.motionScheme
+    val colorScheme = MaterialTheme.colorScheme
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "diagnosticsChevron"
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ExpressiveList(
+            content = listOf {
+                ExpressiveListItem(
+                    leadingContent = { LeadingIcon(icon = Icons.Rounded.Tune) },
+                    headlineContent = { Text(stringResource(R.string.thermalcore_section_ai)) },
+                    supportingContent = { Text(stringResource(R.string.thermalcore_section_ai_summary)) },
+                    trailingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                        )
+                    },
+                    onClick = onToggleExpanded
+                )
+            }
+        )
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeIn(animationSpec = motion.defaultEffectsSpec()),
+            exit = shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeOut(animationSpec = motion.defaultEffectsSpec())
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ThermalPredictorBanditCard(snapshot = snapshot)
+
+                ExpressiveList(
+                    content = listOf(
+                        {
+                            ExpressiveListItem(
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Analytics) },
+                                headlineContent = { Text(stringResource(R.string.thermalcore_run_replay)) },
+                                supportingContent = {
+                                    Text(
+                                        if (runningReplay) {
+                                            stringResource(R.string.thermalcore_running_replay)
+                                        } else {
+                                            stringResource(R.string.thermalcore_run_replay_desc)
+                                        }
+                                    )
+                                },
+                                onClick = onRunReplay
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.FileDownload) },
+                                headlineContent = { Text(stringResource(R.string.thermalcore_export_log)) },
+                                supportingContent = { Text(stringResource(R.string.thermalcore_export_log_desc)) },
+                                onClick = onExportLog
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.RestartAlt) },
+                                headlineContent = { Text(stringResource(R.string.thermalcore_reset_learning)) },
+                                supportingContent = { Text(stringResource(R.string.thermalcore_reset_learning_desc)) },
+                                onClick = { onRequestReset(ThermalResetTarget.Learning) }
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                leadingContent = { LeadingIcon(icon = Icons.Rounded.DeleteSweep) },
+                                headlineContent = { Text(stringResource(R.string.thermalcore_reset_bandit)) },
+                                supportingContent = { Text(stringResource(R.string.thermalcore_reset_bandit_desc)) },
+                                onClick = { onRequestReset(ThermalResetTarget.Bandit) }
+                            )
+                        }
+                    )
                 )
             }
         }
@@ -552,104 +1172,412 @@ private fun ThermalTelemetryCard(snapshot: ThermalLiveSnapshot) {
 }
 
 @Composable
-private fun ThermalAiCard(snapshot: ThermalLiveSnapshot) {
+private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
     val colorScheme = MaterialTheme.colorScheme
-    val armLabel = when (snapshot.banditArm) {
-        0 -> "Conservative"
-        2 -> "Assertive"
-        else -> "Neutral"
-    }
+    val motion = MaterialTheme.motionScheme
+
     val gateLabel = when {
         snapshot.runningPid == null -> "Stopped"
         snapshot.predictorConfidence < 0.60f -> "Low Conf (<0.60)"
         snapshot.predictorTrust <= 0f -> "Trust Gate"
         else -> "Active"
     }
-    val banditLabel = when {
-        snapshot.banditShielded -> "$armLabel · Shielded"
-        snapshot.banditActive -> "$armLabel · Active"
-        else -> "$armLabel · Warmup"
+    val gateActive = gateLabel == "Active"
+
+    val armLabel = when (snapshot.banditArm) {
+        0 -> "Conservative"
+        2 -> "Assertive"
+        else -> "Neutral"
+    }
+    val banditStatus = when {
+        snapshot.banditShielded -> "Shielded"
+        snapshot.banditActive -> "Active"
+        else -> "Warmup"
     }
 
-    ExpressiveList(
-        content = listOf(
-            {
-                ExpressiveListItem(
-                    leadingContent = { LeadingIcon(icon = Icons.Rounded.TrendingUp) },
-                    headlineContent = { Text(stringResource(R.string.thermalcore_predictor_title)) },
-                    supportingContent = {
-                        Text(
-                            String.format(
-                                Locale.ROOT,
-                                "%s · Samples %d · Conf %.2f · Trust %.2f · 45s %s",
-                                gateLabel,
-                                snapshot.predictorSamples,
-                                snapshot.predictorConfidence,
-                                snapshot.predictorTrust,
-                                formatTemp(snapshot.predictorForecastC)
-                            )
+    val animConf by animateFloatAsState(
+        targetValue = snapshot.predictorConfidence.coerceIn(0f, 1f),
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "predictorConf"
+    )
+    val animTrust by animateFloatAsState(
+        targetValue = snapshot.predictorTrust.coerceIn(0f, 1f),
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "predictorTrust"
+    )
+
+    Surface(
+        color = colorScheme.surfaceContainerLow,
+        shape = azShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Predictor v2 block
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                            contentDescription = null,
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
-                    },
-                    onClick = {}
+                        Text(
+                            text = stringResource(R.string.thermalcore_predictor_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    ThermalBadge(
+                        label = gateLabel,
+                        containerColor = if (gateActive) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest,
+                        contentColor = if (gateActive) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
+                    )
+                }
+
+                ThermalGateMeter(
+                    label = "Confidence",
+                    value = animConf,
+                    valueText = String.format(Locale.ROOT, "%.2f", snapshot.predictorConfidence),
+                    barColor = if (snapshot.predictorConfidence >= 0.60f) colorScheme.primary else colorScheme.tertiary,
+                    thresholdMark = 0.60f
                 )
-            },
-            {
-                ExpressiveListItem(
-                    leadingContent = { LeadingIcon(icon = Icons.Rounded.Psychology) },
-                    headlineContent = { Text(stringResource(R.string.thermalcore_bandit_title)) },
-                    supportingContent = {
-                        Text(
-                            String.format(
-                                Locale.ROOT,
-                                "%s · Pulls %d · Reward %.2f · Gain %.2f× · Eff %.2f",
-                                banditLabel,
-                                snapshot.banditPulls,
-                                snapshot.banditMeanReward,
-                                snapshot.adaptiveGainScale,
-                                snapshot.effectivenessScore
-                            )
-                        )
-                    },
-                    onClick = {}
+                ThermalGateMeter(
+                    label = "Trust vs Persistence",
+                    value = animTrust,
+                    valueText = String.format(Locale.ROOT, "%d%%", (snapshot.predictorTrust * 100f).toInt()),
+                    barColor = colorScheme.secondary
+                )
+                Text(
+                    text = String.format(
+                        Locale.ROOT,
+                        "Samples %d · 45s Forecast %s · Bias %.2f",
+                        snapshot.predictorSamples,
+                        formatTemp(snapshot.predictorForecastC),
+                        snapshot.predictBias
+                    ),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colorScheme.onSurfaceVariant
                 )
             }
+
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+            // Residual Bandit block
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Psychology,
+                            contentDescription = null,
+                            tint = colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.thermalcore_bandit_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    ThermalBadge(
+                        label = "$armLabel · $banditStatus",
+                        containerColor = if (snapshot.banditShielded) colorScheme.errorContainer else colorScheme.secondaryContainer,
+                        contentColor = if (snapshot.banditShielded) colorScheme.onErrorContainer else colorScheme.onSecondaryContainer
+                    )
+                }
+                Text(
+                    text = String.format(
+                        Locale.ROOT,
+                        "Pulls %d · Mean Reward %.2f · Gain %.2f× · Effectiveness %.2f",
+                        snapshot.banditPulls,
+                        snapshot.banditMeanReward,
+                        snapshot.adaptiveGainScale,
+                        snapshot.effectivenessScore
+                    ),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalGateMeter(
+    label: String,
+    value: Float,
+    valueText: String,
+    barColor: Color,
+    thresholdMark: Float? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val trackColor = colorScheme.surfaceContainerHighest
+    val markColor = colorScheme.onSurface.copy(alpha = 0.55f)
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+        ) {
+            drawRect(color = trackColor)
+            val w = size.width * value.coerceIn(0f, 1f)
+            if (w > 0f) {
+                drawRect(color = barColor, size = size.copy(width = w))
+            }
+            if (thresholdMark != null) {
+                val x = size.width * thresholdMark.coerceIn(0f, 1f)
+                drawLine(
+                    color = markColor,
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 2.dp.toPx()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalReplayDialog(
+    summary: ParsedReplaySummary?,
+    onDismiss: () -> Unit
+) {
+    var showRaw by remember(summary) { mutableStateOf(false) }
+
+    RootAppDialog {
+        AZenithDialog(
+            visible = summary != null,
+            onDismiss = onDismiss
+        ) {
+            val s = summary ?: return@AZenithDialog
+            val colorScheme = MaterialTheme.colorScheme
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.thermalcore_replay_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                if (s.forecastMae != null && s.persistenceMae != null) {
+                    val delta = s.forecastDelta ?: (s.forecastMae - s.persistenceMae)
+                    val beatsPersistence = delta <= 0f
+                    Surface(
+                        color = if (beatsPersistence) {
+                            colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        } else {
+                            colorScheme.surfaceContainerHigh
+                        },
+                        shape = azShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "45s Forecast vs Persistence",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = String.format(
+                                    Locale.ROOT,
+                                    "Predictor %.2f vs Persistence %.2f (%+.2f)",
+                                    s.forecastMae,
+                                    s.persistenceMae,
+                                    delta
+                                ),
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = colorScheme.surfaceContainerHigh,
+                        shape = azShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Sessions ${s.sessions ?: "—"} · Duration ${s.duration ?: "—"}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                            )
+                            Text(
+                                text = "Over Sustained ${s.overSustained ?: "—"} · Critical ${s.overCritical ?: "—"} · Osc ${s.oscillations ?: "—"}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            if (s.banditRewards != null) {
+                                Text(
+                                    text = "Bandit rewards: [${s.banditRewards}]",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Collapsible raw stdout for deep debugging
+                if (s.forecastMae == null || showRaw) {
+                    Surface(
+                        color = colorScheme.surfaceContainerLowest,
+                        shape = azShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                    ) {
+                        Text(
+                            text = s.raw,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            ),
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (s.forecastMae != null) {
+                        TextButton(onClick = { showRaw = !showRaw }) {
+                            Text(text = stringResource(R.string.thermalcore_replay_raw_toggle))
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    Button(onClick = onDismiss) {
+                        Text(text = stringResource(android.R.string.ok))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalSubMetricTile(label: String, value: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = azShape(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChartLegendDot(color: Color, label: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color)
         )
-    )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable
 private fun ThermalBadge(
     label: String,
     containerColor: Color,
-    contentColor: Color
+    contentColor: Color,
+    leadingDotColor: Color? = null
 ) {
     Surface(
         color = containerColor,
         contentColor = contentColor,
         shape = RoundedCornerShape(999.dp)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun ThermalMetricColumn(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.Start) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(leadingDotColor)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }
 
