@@ -747,12 +747,12 @@ fun TweakScreen(
                             },
                             {
                                 JumpRow(activeId = jumpPulse, entryId = "tweaks.thermalcore") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Filled.ThermostatAuto,
-                                        title = stringResource(R.string.thermalcore_service),
-                                        summary = stringResource(R.string.thermalcore_service_desc),
-                                        checked = viewModel.thermalState!!,
-                                        onCheckedChange = { viewModel.updateThermalCore(it) },
+                                    ExpressiveListItem(
+                                        leadingContent = { LeadingIcon(icon = Icons.Filled.ThermostatAuto) },
+                                        onClick = { navController.navigate("thermalcore") },
+                                        headlineContent = { Text(stringResource(R.string.thermalcore_service)) },
+                                        supportingContent = { Text(stringResource(R.string.thermalcore_service_merged_desc)) },
+                                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                                         focusKey = "tweaks.thermalcore",
                                         focusIndex = 10
                                     )

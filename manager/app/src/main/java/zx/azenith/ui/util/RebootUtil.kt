@@ -53,8 +53,7 @@ object RebootManager {
         "pref_justintime" to TrackedSetting("justintime", "JIT Compilation") { it.justintime },
         "pref_disabletrace" to TrackedSetting("disable_trace", "Disable Trace") { it.disableTrace },
         "pref_logd" to TrackedSetting("kill_logd", "Disable Logging") { it.killLogd },
-        "pref_malisched" to TrackedSetting("mali_sched", "Mali GPU Scheduler") { it.maliSched },
-        "pref_DThermal" to TrackedSetting("disable_thermal", "Disable Thermals") { it.disableThermal }
+        "pref_malisched" to TrackedSetting("mali_sched", "Mali GPU Scheduler") { it.maliSched }
     )
 
     private const val FLAG_PATH = "/data/adb/modules/AZenith/reboot"

@@ -98,7 +98,6 @@ private val PREFS_ROW_ITEMS: Map<String, Int> = mapOf(
     "prefs.sched_tunes" to 2,
     "prefs.section" to 1,
     "prefs.sfl" to 2,
-    "prefs.thermals" to 2,
     "prefs.trace" to 2,
     "prefs.walt_tunes" to 2,)
 
@@ -134,7 +133,6 @@ fun PreferenceTweakScreen(navController: NavController) {
     var waltTunes by remember { mutableStateOf<Boolean?>(null) }
     var DTraces by remember { mutableStateOf<Boolean?>(null) }
     var dlogcat by remember { mutableStateOf<Boolean?>(null) }
-    var distherm by remember { mutableStateOf<Boolean?>(null) }
 
     val revertVersion by RebootManager.revertVersion.collectAsState()
 
@@ -153,11 +151,10 @@ fun PreferenceTweakScreen(navController: NavController) {
         waltTunes = cfg.walttunes
         DTraces = cfg.disableTrace
         dlogcat = cfg.killLogd
-        distherm = cfg.disableThermal
 
         // Capture baselines after all values are loaded
         if (socType != null && schedTunes != null && sflstate != null && jitstate != null && 
-            malischedstate != null && waltTunes != null && DTraces != null && dlogcat != null && distherm != null) {
+            malischedstate != null && waltTunes != null && DTraces != null && dlogcat != null) {
             RebootManager.captureBaselineOnce("pref_schedtunes", schedTunes!!)
             RebootManager.captureBaselineOnce("pref_SFL", sflstate!!)
             RebootManager.captureBaselineOnce("pref_justintime", jitstate!!)
@@ -165,7 +162,6 @@ fun PreferenceTweakScreen(navController: NavController) {
             RebootManager.captureBaselineOnce("pref_walttunes", waltTunes!!)
             RebootManager.captureBaselineOnce("pref_disabletrace", DTraces!!)
             RebootManager.captureBaselineOnce("pref_logd", dlogcat!!)
-            RebootManager.captureBaselineOnce("pref_DThermal", distherm!!)
         }
     }
 
@@ -211,7 +207,7 @@ fun PreferenceTweakScreen(navController: NavController) {
             item { JumpRow(activeId = jumpPulse, entryId = "prefs.section", highlightShape = azShape(14.dp)) { PrefSectionTitle(stringResource(R.string.section_prefstweaks)) } }
                         item {
                             if (socType != null && schedTunes != null && sflstate != null && jitstate != null && 
-                                malischedstate != null && waltTunes != null && DTraces != null && dlogcat != null && distherm != null) {
+                                malischedstate != null && waltTunes != null && DTraces != null && dlogcat != null) {
 
                                 val isMediaTek   = socType == "mediatek"
                                 val isSnapdragon = socType == "qualcomm"
@@ -344,21 +340,6 @@ fun PreferenceTweakScreen(navController: NavController) {
                                                                                 }
                                                                             )
                                     }
-                                }
-                            }
-                            add {
-                                JumpRow(activeId = jumpPulse, entryId = "prefs.thermals") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Rounded.Thermostat,
-                                        title = stringResource(R.string.disable_thermals),
-                                        summary = stringResource(R.string.disable_thermals_desc),
-                                        checked = distherm!!,
-                                        onCheckedChange = { isChecked ->
-                                            distherm = isChecked
-                                            ConfigUtils.setBool("disable_thermal", isChecked)
-                                            RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
-                                        }
-                                    )
                                 }
                             }
                         }

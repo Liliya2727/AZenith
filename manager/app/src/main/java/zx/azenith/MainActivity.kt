@@ -943,6 +943,11 @@ fun MainScreen(fromTileType: String? = null) {
                             BypassChargeCheckScreen(navController)
                         }
                     }
+                    composable("thermalcore") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            ThermalCoreScreen(navController)
+                        }
+                    }
                     composable("preferenced") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             PreferenceTweakScreen(navController)
