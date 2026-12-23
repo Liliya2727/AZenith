@@ -315,16 +315,13 @@ fun SidepanelScreen(navController: NavController) {
         ) { innerPadding ->
             val bottomInset = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             if (isLandscape) {
+                val topInset = innerPadding.calculateTopPadding() + 8.dp
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .hazePageSource()
                         .gamepadScreenEntry(scopeKey = "subscreen:sidepanel")
-                        .padding(
-                            top = innerPadding.calculateTopPadding() + 8.dp,
-                            start = 16.dp,
-                            end = 16.dp
-                        ),
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Column(
@@ -332,7 +329,7 @@ fun SidepanelScreen(navController: NavController) {
                             .weight(0.95f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(bottom = bottomInset),
+                            .padding(top = topInset, bottom = bottomInset),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         SidepanelMasterSwitchCard(
@@ -355,7 +352,7 @@ fun SidepanelScreen(navController: NavController) {
                             .weight(1.05f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(bottom = bottomInset)
+                            .padding(top = topInset, bottom = bottomInset)
                     ) {
                         SidepanelFeaturesSection(
                             featureTiles = featureTiles,
