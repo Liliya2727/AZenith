@@ -396,8 +396,9 @@ cleanup/uninstall scripts remove them when present.
   `adaptive_gain_scale`, `adaptive_level`, `effectiveness_score`, `mode`,
   `screen_on`, `cpu_load`, `load_variance`, `is_charging`,
   `current_now_abs`, `temp_gradient_deg10`, `pid_output`, `predict_bias`,
-  `predict_bias_weight`, `predictor_confidence`, `predictor_samples`,
-  `predictor_forecast_deg10` (null until the model is ready), `bandit_arm`,
+  `predict_bias_weight`, `predictor_confidence`, `predictor_trust`,
+  `predictor_samples`, `predictor_forecast_deg10` (null until the model is
+  ready), `bandit_arm`,
   `bandit_context`, `bandit_active`, `bandit_shielded`, `bandit_arm_pulls`,
   `bandit_arm_mean_reward`, `blended_intensity`, `actuator_mode`.
   Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
@@ -408,7 +409,14 @@ cleanup/uninstall scripts remove them when present.
   `(T_ref - T)/100` cooling term, charging, `|current|/10`, applied
   mitigation intensity, bias). RLS uses forgetting (`PREDICT_RLS_FORGETTING`),
   covariance/parameter clamps and a confidence gate/scaling based on sample
-  count and recent MAE. Its snapshot (`schema_version`, `weights`, `bias`,
+  count and recent MAE. Predictive bias additionally requires confidence at
+  least `PREDICT_MIN_BIAS_CONFIDENCE` and an in-memory forecast trust gate:
+  completed 45 s forecasts are compared against persistence, and bias is
+  scaled to zero during warmup or whenever forecast MAE is not better than
+  persistence. The 45 s forecast integrates the RC rate using the average
+  recent load/charging/current features over `PREDICT_FORECAST_AVG_SAMPLES`
+  samples, while mitigation intensity stays tied to the latest sample. Its
+  snapshot (`schema_version`, `weights`, `bias`,
   `samples_trained`, `mae_ema`) is stored in `learning.dat` and restored on
   boot; legacy profiles without a predictor migrate in place, while
   invalid/unsupported snapshots fall back to a fresh model.
