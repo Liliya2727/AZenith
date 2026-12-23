@@ -642,12 +642,12 @@ pub fn disable_vendor_thermal_safe() {
         }
     }
 
-    // Hand thermal zone governor policy to userspace while keeping zones
+    // Hand thermal zone governor policy to `user_space` while keeping zones
     // enabled and `temp` readable (0444) so ThermalCore can sample SoC temps.
     if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*/policy") {
         for path in paths.flatten() {
             if let Some(p_str) = path.to_str() {
-                write_val("userspace", p_str, false);
+                write_val("user_space", p_str, false);
             }
         }
     }
@@ -716,6 +716,61 @@ pub fn disable_vendor_thermal_safe() {
     write_val("stop 1", "/proc/mtk_batoc_throttling/battery_oc_protect_stop", true);
 
     log_verbose("Thermal is disabled");
+}
+
+/// Best-effort rollback of `disable_vendor_thermal_safe()` when ThermalCore is
+/// turned off: restores kernel thermal zone policies, re-enables standard
+/// throttling toggles, resets Android ThermalService override, and restarts
+/// init-managed vendor thermal services.
+pub fn restore_vendor_thermal() {
+    log_info("Restoring vendor thermal control");
+
+    if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*/policy") {
+        for path in paths.flatten() {
+            let preferred = path
+                .parent()
+                .and_then(|dir| std::fs::read_to_string(dir.join("available_policies")).ok())
+                .and_then(|avail| {
+                    let tokens: Vec<&str> = avail.split_whitespace().collect();
+                    if tokens.contains(&"step_wise") {
+                        Some("step_wise")
+                    } else if tokens.contains(&"power_allocator") {
+                        Some("power_allocator")
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or("step_wise");
+            if let Some(p_str) = path.to_str() {
+                write_val(preferred, p_str, false);
+            }
+        }
+    }
+    chmod_glob("/sys/class/thermal/thermal_zone*/temp", 0o444);
+
+    write_val("1", "/sys/module/msm_thermal/core_control/enabled", true);
+    write_val("Y", "/sys/module/msm_thermal/parameters/enabled", true);
+    write_val("1", "/sys/class/kgsl/kgsl-3d0/throttling", true);
+
+    let gpu_limit = "/proc/gpufreq/gpufreq_power_limited";
+    if std::path::Path::new(gpu_limit).exists() {
+        write_val("ignore_thermal_protect 0", gpu_limit, true);
+    }
+
+    write_val("1", "/sys/kernel/fpsgo/fbt/thrm_enable", true);
+    write_val("1", "/sys/kernel/eara_thermal/enable", true);
+    write_val("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop", true);
+
+    let _ = Command::new("cmd")
+        .args(["thermalservice", "reset"])
+        .status();
+
+    crate::sysprop::set("ctl.start", "vendor.thermal-hal-2-0.mtk");
+    for svc in find_thermal_init_services() {
+        crate::sysprop::set("ctl.start", &svc);
+    }
+
+    log_verbose("Vendor thermal restore requested");
 }
 
 fn bracket_key(line: &str) -> Option<String> {
@@ -803,7 +858,7 @@ pub fn prefsettings() -> bool {
         apply_surfaceflinger();
     }
 
-    if c.thermalcore || c.disable_thermal {
+    if c.thermalcore {
         disable_vendor_thermal_safe();
     }
 

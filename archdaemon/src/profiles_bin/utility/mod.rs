@@ -113,30 +113,29 @@ pub fn setthermalcore(state: &str) {
         }
     } else {
         let pids = crate::thermalcore_bin::loop_pids();
-        if pids.is_empty() {
-            log_info("thermal", "stopped");
-            return;
-        }
-        // SIGTERM first so the loop can save its learning data; SIGKILL
-        // only what is still alive after the grace period.
-        for pid in &pids {
-            unsafe {
-                libc::kill(*pid, libc::SIGTERM);
+        if !pids.is_empty() {
+            // SIGTERM first so the loop can save its learning data; SIGKILL
+            // only what is still alive after the grace period.
+            for pid in &pids {
+                unsafe {
+                    libc::kill(*pid, libc::SIGTERM);
+                }
+            }
+            let mut alive: Vec<i32> = pids.clone();
+            for _ in 0..50 {
+                thread::sleep(Duration::from_millis(100));
+                alive.retain(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists());
+                if alive.is_empty() {
+                    break;
+                }
+            }
+            for pid in &alive {
+                unsafe {
+                    libc::kill(*pid, libc::SIGKILL);
+                }
             }
         }
-        let mut alive: Vec<i32> = pids.clone();
-        for _ in 0..50 {
-            thread::sleep(Duration::from_millis(100));
-            alive.retain(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists());
-            if alive.is_empty() {
-                break;
-            }
-        }
-        for pid in &alive {
-            unsafe {
-                libc::kill(*pid, libc::SIGKILL);
-            }
-        }
+        crate::profiles_bin::prefs::restore_vendor_thermal();
         log_info("thermal", "stopped");
     }
 }

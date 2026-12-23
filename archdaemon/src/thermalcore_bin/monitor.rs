@@ -375,7 +375,7 @@ impl ThermalMonitor {
                 _ => adaptive.target_offset_deg10,
             };
             let adaptive_target = (base_target_temp + adaptive_target_offset)
-                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_SOFT_MAX);
 
             // Residual contextual bandit: it only nudges the bounded
             // adaptive/PID knobs. Warmup is neutral and critical temperatures
@@ -395,7 +395,7 @@ impl ThermalMonitor {
                 _ => adaptive_target_offset + BANDIT_ARM_TARGET_DELTA[bandit_arm],
             };
             let target_temp = (base_target_temp + adaptive_target_offset_deg10)
-                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL);
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_SOFT_MAX);
             let gain_scale = ((adaptive.gain_scale + BANDIT_ARM_GAIN_DELTA[bandit_arm])
                 * profile_gain_mult)
                 .clamp(ADAPTIVE_GAIN_MIN, ADAPTIVE_GAIN_MAX);
@@ -635,7 +635,7 @@ fn apply_profile_envelope(
         OperationalMode::Idle | OperationalMode::Critical => (mode_base_target, 1.0),
         OperationalMode::Sustained | OperationalMode::Boost => (
             (mode_base_target + profile.target_offset_deg10())
-                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL),
+                .clamp(TARGET_TEMP_IDLE, TARGET_TEMP_SOFT_MAX),
             profile.gain_multiplier(),
         ),
     }
@@ -688,12 +688,22 @@ mod tests {
     fn profile_envelope_shifts_sustained_and_boost_but_keeps_safety_modes_fixed() {
         assert_eq!(
             apply_profile_envelope(OperationalMode::Sustained, TARGET_TEMP_SUSTAINED, AZenithProfile::Performance),
-            (420, PROFILE_PERF_GAIN_MULTIPLIER)
+            (415, PROFILE_PERF_GAIN_MULTIPLIER)
         );
         assert_eq!(
             apply_profile_envelope(OperationalMode::Boost, TARGET_TEMP_BOOST, AZenithProfile::Performance),
-            (460, PROFILE_PERF_GAIN_MULTIPLIER)
+            (455, PROFILE_PERF_GAIN_MULTIPLIER)
         );
+        // Combined Performance + adaptive (+10) + bandit (+5) clamps at TARGET_TEMP_SOFT_MAX (465),
+        // keeping at least 1.5C safety headroom below Critical (480).
+        let (boost_base, _) = apply_profile_envelope(
+            OperationalMode::Boost,
+            TARGET_TEMP_BOOST,
+            AZenithProfile::Performance
+        );
+        let max_combined = (boost_base + 10 + 5).clamp(TARGET_TEMP_IDLE, TARGET_TEMP_SOFT_MAX);
+        assert_eq!(max_combined, TARGET_TEMP_SOFT_MAX);
+        assert!(TARGET_TEMP_CRITICAL - max_combined >= 15);
         assert_eq!(
             apply_profile_envelope(OperationalMode::Sustained, TARGET_TEMP_SUSTAINED, AZenithProfile::Eco),
             (380, PROFILE_ECO_GAIN_MULTIPLIER)

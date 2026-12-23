@@ -32,10 +32,11 @@ pub const VAR_HIGH_THRESHOLD: f32 = 0.15;
 pub const TARGET_TEMP_IDLE: i32 = 360;
 pub const TARGET_TEMP_SUSTAINED: i32 = 400;
 pub const TARGET_TEMP_BOOST: i32 = 440;
+pub const TARGET_TEMP_SOFT_MAX: i32 = 465; // 46.5C ceiling keeping >= 1.5C margin below Critical
 pub const TARGET_TEMP_CRITICAL: i32 = 480;
 
 // AZenith profile-aware thermal envelope (applied outside Idle/Critical).
-pub const PROFILE_PERF_TARGET_OFFSET_DEG10: i32 = 20; // +2.0C gaming headroom
+pub const PROFILE_PERF_TARGET_OFFSET_DEG10: i32 = 15; // +1.5C gaming headroom
 pub const PROFILE_ECO_TARGET_OFFSET_DEG10: i32 = -20; // -2.0C cooler/eco
 pub const PROFILE_PERF_GAIN_MULTIPLIER: f32 = 0.90;
 pub const PROFILE_ECO_GAIN_MULTIPLIER: f32 = 1.10;
