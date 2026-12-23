@@ -61,6 +61,9 @@ struct SimulationMetrics {
     prediction_error_sum: f32,
     persistence_error_sum: f32,
     prediction_samples: usize,
+    forecast45_error_sum: f32,
+    persistence45_error_sum: f32,
+    forecast45_samples: usize,
     adaptive_level_changes: usize,
     adaptive_target_changes: usize,
     bias_weight_sum: f32,
@@ -159,6 +162,7 @@ impl ThermalSimulator {
         let mut last_smoothed_temp: Option<i32> = None;
         let mut last_adaptive_level: Option<u8> = None;
         let mut last_target: Option<i32> = None;
+        let mut pending_45s: VecDeque<(u64, f32, f32)> = VecDeque::new();
 
         for trace in &self.traces {
             if !trace.cpu_load.is_finite() {
@@ -277,6 +281,25 @@ impl ThermalSimulator {
                 persistence_prediction,
                 smoothed_temp
             );
+            while let Some(&(target_ms, pred_45, base_45)) = pending_45s.front() {
+                if now_ms < target_ms {
+                    break;
+                }
+                pending_45s.pop_front();
+                if now_ms <= target_ms.saturating_add(PREDICT_FORECAST_ERROR_TOLERANCE_MS) {
+                    let actual_f = smoothed_temp as f32;
+                    metrics.forecast45_error_sum += (pred_45 - actual_f).abs();
+                    metrics.persistence45_error_sum += (base_45 - actual_f).abs();
+                    metrics.forecast45_samples += 1;
+                }
+            }
+            if let Some(pred_45) = predictive_model.predict_future_temp(PREDICT_BIAS_HORIZON_SECS) {
+                pending_45s.push_back((
+                    now_ms.saturating_add(PREDICT_BIAS_HORIZON_SECS * 1000),
+                    pred_45 as f32,
+                    smoothed_temp as f32,
+                ));
+            }
             let predict_bias = predictive_model.predictive_bias(PREDICT_BIAS_HORIZON_SECS);
             let raw_blend = pid_output + bias_weight * predict_bias;
             let blended_intensity = if raw_blend.is_finite() {
@@ -366,6 +389,16 @@ impl ThermalSimulator {
         } else {
             0.0
         };
+        let forecast45_mae = if metrics.forecast45_samples > 0 {
+            metrics.forecast45_error_sum / metrics.forecast45_samples as f32
+        } else {
+            0.0
+        };
+        let persistence45_mae = if metrics.forecast45_samples > 0 {
+            metrics.persistence45_error_sum / metrics.forecast45_samples as f32
+        } else {
+            0.0
+        };
         let mean_bias_weight = if metrics.samples > 0 {
             metrics.bias_weight_sum / metrics.samples as f32
         } else {
@@ -378,7 +411,7 @@ impl ThermalSimulator {
         };
         self.logger.info(
             &format!(
-                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={} adaptive_level_changes={} adaptive_target_changes={} mean_bias_weight={:.3} bandit_updates={} bandit_mean_reward={:.3} bandit_arms=[{}, {}, {}] bandit_active_ticks={} bandit_shielded_ticks={}",
+                "Simulation summary: samples={} max_temp={} over_sustained={:.1}s over_critical={:.1}s mean_intensity={:.3} max_intensity={:.3} intensity_changes={} effectiveness_samples={} pred_mae={:.3} persistence_mae={:.3} pred_samples={} forecast45_mae={:.3} persistence45_mae={:.3} forecast45_samples={} adaptive_level_changes={} adaptive_target_changes={} mean_bias_weight={:.3} bandit_updates={} bandit_mean_reward={:.3} bandit_arms=[{}, {}, {}] bandit_active_ticks={} bandit_shielded_ticks={}",
                 metrics.samples,
                 metrics.max_filtered_temp_deg10,
                 metrics.over_sustained_s,
@@ -390,6 +423,9 @@ impl ThermalSimulator {
                 pred_mae,
                 persistence_mae,
                 metrics.prediction_samples,
+                forecast45_mae,
+                persistence45_mae,
+                metrics.forecast45_samples,
                 metrics.adaptive_level_changes,
                 metrics.adaptive_target_changes,
                 mean_bias_weight,

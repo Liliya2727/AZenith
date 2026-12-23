@@ -76,6 +76,7 @@ struct ReplayReport {
     parsed: usize,
     usable: usize,
     skipped: usize,
+    sessions: usize,
 
     duration_s: f32,
     control_min: Option<i32>,
@@ -170,84 +171,113 @@ impl ReplayReport {
         report
     }
 
-    fn evaluate(&mut self, records: &[ReplayRecord]) {
-        let mut first_t: Option<u64> = None;
-        let mut last_t: Option<u64> = None;
-        let mut previous_t: Option<u64> = None;
-        let mut previous_intensity: Option<f32> = None;
-
-        for record in records {
-            let (Some(t), Some(control)) = (record.t_mono_ms, record.control_temp_deg10) else {
+    fn split_monotonic_sessions<'a>(records: &'a [ReplayRecord]) -> Vec<&'a [ReplayRecord]> {
+        let mut sessions = Vec::new();
+        let mut start = 0usize;
+        let mut prev_t: Option<u64> = None;
+        for (idx, record) in records.iter().enumerate() {
+            let Some(t) = record.t_mono_ms else {
                 continue;
             };
-            if first_t.is_none() {
-                first_t = Some(t);
-            }
-            last_t = Some(t);
-            update_min_max(&mut self.control_min, control);
-            update_max(&mut self.control_max, control);
-            if let Some(target) = record.target_temp_deg10 {
-                update_min_max(&mut self.target_min, target);
-                update_max(&mut self.target_max, target);
-            }
-            if let Some(mode) = &record.mode {
-                *self.mode_counts.entry(mode.clone()).or_insert(0) += 1;
-            }
-            if let Some(level) = record.adaptive_level {
-                *self.adaptive_level_counts.entry(level).or_insert(0) += 1;
-            }
-            if record.bandit_arm.is_some() {
-                self.bandit_rows += 1;
-            }
-            if record.bandit_active == Some(true) {
-                self.bandit_active_rows += 1;
-            }
-            if record.bandit_shielded == Some(true) {
-                self.bandit_shielded_rows += 1;
-            }
-            if let Some(arm) = record.bandit_arm {
-                let arm = (arm as usize).min(BANDIT_ARM_COUNT - 1);
-                self.bandit_arm_counts[arm] += 1;
-            }
-            if let Some(bias) = record.predict_bias {
-                if bias.is_finite() && bias > 0.0 {
-                    self.bias_rows += 1;
+            if let Some(prev) = prev_t {
+                if t < prev {
+                    if idx > start {
+                        sessions.push(&records[start..idx]);
+                    }
+                    start = idx;
                 }
             }
-            if let Some(trust) = record.predictor_trust {
-                if trust.is_finite() {
-                    self.forecast_trust_rows += 1;
-                    self.forecast_trust_sum += trust.clamp(0.0, 1.0);
-                }
-            }
-
-            if let Some(prev_t) = previous_t {
-                let dt = ((t.saturating_sub(prev_t)) as f32 / 1000.0).clamp(0.0, 5.0);
-                if control >= TARGET_TEMP_SUSTAINED {
-                    self.over_sustained_s += dt;
-                }
-                if control >= TARGET_TEMP_CRITICAL {
-                    self.over_critical_s += dt;
-                }
-            }
-            if let (Some(current), Some(prev)) = (record.blended_intensity, previous_intensity) {
-                if current.is_finite()
-                    && prev.is_finite()
-                    && (current - prev).abs() > BANDIT_OSC_THRESHOLD
-                {
-                    self.oscillation_changes += 1;
-                }
-            }
-            previous_intensity = record.blended_intensity;
-            previous_t = Some(t);
+            prev_t = Some(t);
         }
-
-        if let (Some(first), Some(last)) = (first_t, last_t) {
-            self.duration_s = last.saturating_sub(first) as f32 / 1000.0;
+        if start < records.len() {
+            sessions.push(&records[start..]);
         }
+        sessions
+    }
 
-        self.evaluate_forecast(records);
-        self.evaluate_bandit_windows(records);
+    fn evaluate(&mut self, records: &[ReplayRecord]) {
+        let sessions = Self::split_monotonic_sessions(records);
+        self.sessions = sessions.len();
+
+        for session in &sessions {
+            let mut first_t: Option<u64> = None;
+            let mut last_t: Option<u64> = None;
+            let mut previous_t: Option<u64> = None;
+            let mut previous_intensity: Option<f32> = None;
+
+            for record in *session {
+                let (Some(t), Some(control)) = (record.t_mono_ms, record.control_temp_deg10) else {
+                    continue;
+                };
+                if first_t.is_none() {
+                    first_t = Some(t);
+                }
+                last_t = Some(t);
+                update_min_max(&mut self.control_min, control);
+                update_max(&mut self.control_max, control);
+                if let Some(target) = record.target_temp_deg10 {
+                    update_min_max(&mut self.target_min, target);
+                    update_max(&mut self.target_max, target);
+                }
+                if let Some(mode) = &record.mode {
+                    *self.mode_counts.entry(mode.clone()).or_insert(0) += 1;
+                }
+                if let Some(level) = record.adaptive_level {
+                    *self.adaptive_level_counts.entry(level).or_insert(0) += 1;
+                }
+                if record.bandit_arm.is_some() {
+                    self.bandit_rows += 1;
+                }
+                if record.bandit_active == Some(true) {
+                    self.bandit_active_rows += 1;
+                }
+                if record.bandit_shielded == Some(true) {
+                    self.bandit_shielded_rows += 1;
+                }
+                if let Some(arm) = record.bandit_arm {
+                    let arm = (arm as usize).min(BANDIT_ARM_COUNT - 1);
+                    self.bandit_arm_counts[arm] += 1;
+                }
+                if let Some(bias) = record.predict_bias {
+                    if bias.is_finite() && bias > 0.0 {
+                        self.bias_rows += 1;
+                    }
+                }
+                if let Some(trust) = record.predictor_trust {
+                    if trust.is_finite() {
+                        self.forecast_trust_rows += 1;
+                        self.forecast_trust_sum += trust.clamp(0.0, 1.0);
+                    }
+                }
+
+                if let Some(prev_t) = previous_t {
+                    let dt = ((t.saturating_sub(prev_t)) as f32 / 1000.0).clamp(0.0, 5.0);
+                    if control >= TARGET_TEMP_SUSTAINED {
+                        self.over_sustained_s += dt;
+                    }
+                    if control >= TARGET_TEMP_CRITICAL {
+                        self.over_critical_s += dt;
+                    }
+                }
+                if let (Some(current), Some(prev)) = (record.blended_intensity, previous_intensity) {
+                    if current.is_finite()
+                        && prev.is_finite()
+                        && (current - prev).abs() > BANDIT_OSC_THRESHOLD
+                    {
+                        self.oscillation_changes += 1;
+                    }
+                }
+                previous_intensity = record.blended_intensity;
+                previous_t = Some(t);
+            }
+
+            if let (Some(first), Some(last)) = (first_t, last_t) {
+                self.duration_s += last.saturating_sub(first) as f32 / 1000.0;
+            }
+
+            self.evaluate_forecast(session);
+            self.evaluate_bandit_windows(session);
+        }
     }
 
     fn evaluate_forecast(&mut self, records: &[ReplayRecord]) {
@@ -268,7 +298,7 @@ impl ReplayReport {
                     continue;
                 };
                 if future_t < t {
-                    continue;
+                    break;
                 }
                 if future_t > target_time.saturating_add(tolerance_ms) {
                     break;
@@ -293,6 +323,7 @@ impl ReplayReport {
 
     fn evaluate_bandit_windows(&mut self, records: &[ReplayRecord]) {
         let window = BANDIT_REWARD_WINDOW_TICKS as usize;
+        let max_gap_ms = (PREDICT_DT_MAX_SECS as u64) * 1000;
         let mut i = 0;
         while i < records.len() {
             let Some(arm_raw) = records[i].bandit_arm else {
@@ -307,10 +338,18 @@ impl ReplayReport {
             } else {
                 0.0
             };
+            let mut prev_t = records[i].t_mono_ms;
             let mut j = i;
             while j < records.len() && count < window {
-                if j > i && records[j].bandit_arm != Some(arm_raw) {
-                    break;
+                if j > i {
+                    if records[j].bandit_arm != Some(arm_raw) {
+                        break;
+                    }
+                    if let (Some(pt), Some(ct)) = (prev_t, records[j].t_mono_ms) {
+                        if ct < pt || ct.saturating_sub(pt) > max_gap_ms {
+                            break;
+                        }
+                    }
                 }
                 let Some(control) = records[j].control_temp_deg10 else {
                     j += 1;
@@ -320,6 +359,7 @@ impl ReplayReport {
                 let intensity = records[j].blended_intensity.unwrap_or(0.0);
                 reward_sum += reward_for_tick(control, target, intensity, previous);
                 previous = intensity;
+                prev_t = records[j].t_mono_ms;
                 count += 1;
                 j += 1;
             }
@@ -338,8 +378,8 @@ impl ReplayReport {
     fn print(&self, path: &str) {
         println!("Thermal replay: {}", path);
         println!(
-            "  rows: lines={} parsed={} usable={} skipped={}",
-            self.total_lines, self.parsed, self.usable, self.skipped
+            "  rows: lines={} parsed={} usable={} skipped={} sessions={}",
+            self.total_lines, self.parsed, self.usable, self.skipped, self.sessions
         );
         println!(
             "  duration: {:.1}s control={} target={}",
@@ -638,5 +678,23 @@ mod tests {
         assert!((0.0..=1.0).contains(&critical));
         assert!(critical < normal);
         assert_eq!(reward_for_tick(400, 400, f32::NAN, f32::NAN), reward_for_tick(400, 400, 0.0, 0.0));
+    }
+
+    #[test]
+    fn monotonic_reset_splits_sessions_and_prevents_cross_reboot_pairs() {
+        let content = concat!(
+            // Session 1: 100s..110s with forecast targeting 145s
+            "{\"t_mono_ms\":100000,\"control_temp_deg10\":400,\"predictor_forecast_deg10\":420,\"bandit_arm\":1,\"bandit_context\":3}\n",
+            "{\"t_mono_ms\":110000,\"control_temp_deg10\":405,\"bandit_arm\":1,\"bandit_context\":3}\n",
+            // Reboot -> Session 2: 5s..145s (145s must NOT pair with Session 1's 100s!)
+            "{\"t_mono_ms\":5000,\"control_temp_deg10\":380,\"bandit_arm\":1,\"bandit_context\":3}\n",
+            "{\"t_mono_ms\":145000,\"control_temp_deg10\":450,\"bandit_arm\":1,\"bandit_context\":3}\n"
+        );
+        let report = ReplayReport::from_jsonl(content);
+        assert_eq!(report.sessions, 2);
+        assert!((report.duration_s - 150.0).abs() < 1e-5);
+        assert_eq!(report.forecast_pairs, 0);
+        // Bandit arm=1 is split across the reboot AND across the 140s gap in session 2.
+        assert_eq!(report.bandit_window_counts[1], 3);
     }
 }

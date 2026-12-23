@@ -409,6 +409,10 @@ pub fn print_help() {
     println!("            --prefs            Apply preference tweaks now");
     println!("            --thermal-simulate <FILE>");
     println!("                               Run thermal simulator on a trace file");
+    println!("            --thermal-replay <FILE>");
+    println!("                               Replay a thermal-decisions.jsonl log offline");
+    println!("            --thermal-train-bandit <FILE> <OUTPUT>");
+    println!("                               Build a bandit prior from replay windows");
     println!("            --thermal-collect  Run thermal dataset collector (observe-only)");
     println!("     -pl,   --prelaunch <PKG>  Apply per-app config before launching a game");
     println!("            --generate-game-list");

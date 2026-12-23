@@ -66,20 +66,23 @@ pub const PREDICT_BIAS_HORIZON_SECS: u64 = 45;
 pub const PREDICT_STATS_LOG_INTERVAL: usize = 50;
 pub const PREDICT_DT_MIN_SECS: f32 = 0.2;
 pub const PREDICT_DT_MAX_SECS: f32 = 30.0;
-pub const PREDICT_SCHEMA_VERSION: u16 = 1;
+pub const PREDICT_SCHEMA_VERSION: u16 = 2;
 
-// Physics-inspired RC/RLS predictor:
-// rate = w_load*load + w_cool*(T_ref-T)/100 + w_charge*charging
-//        + w_current*|I|/10 + w_action*intensity + bias
+// Direct-horizon (45 s) physics-inspired RC Huber-SGD predictor:
+// delta_45s = w_load*load + w_cool*(T_ref-T)/100 + w_charge*charging
+//             + w_current*|I|/10 + w_action*intensity
+// Trained directly on matured 45 s pairs (strided to avoid autocorrelation
+// windup) with no free drift bias term.
 pub const PREDICT_FEATURE_COUNT: usize = 5;
 pub const PREDICT_AMBIENT_REF_DEG10: f32 = 300.0; // 30.0C reference ambient
-pub const PREDICT_RLS_FORGETTING: f32 = 0.995;
-pub const PREDICT_RLS_INIT_COVARIANCE: f32 = 1.0;
-pub const PREDICT_RLS_COV_MIN: f32 = 1e-5;
-pub const PREDICT_RLS_COV_MAX: f32 = 10.0;
-pub const PREDICT_RATE_LIMIT: f32 = 20.0; // deg10/s, also bounds training labels
-pub const PREDICT_CONFIDENCE_SAMPLES: f32 = 20.0;
-pub const PREDICT_MAE_REFERENCE: f32 = 0.5; // deg10/s
+pub const PREDICT_DELTA_LIMIT: f32 = 80.0; // +/-8.0C max training target delta
+pub const PREDICT_FORECAST_DELTA_LIMIT: f32 = 60.0; // +/-6.0C max forecast offset
+pub const PREDICT_TRAIN_STRIDE_SECS: u64 = 15;
+pub const PREDICT_HUBER_DELTA: f32 = 10.0; // 1.0C Huber transition
+pub const PREDICT_HUBER_LR: f32 = 0.6;
+pub const PREDICT_WEIGHT_DECAY: f32 = 0.996;
+pub const PREDICT_CONFIDENCE_SAMPLES: f32 = 10.0;
+pub const PREDICT_MAE_REFERENCE: f32 = 30.0; // 3.0C over 45s horizon
 pub const PREDICT_MIN_BIAS_CONFIDENCE: f32 = 0.60;
 pub const PREDICT_FORECAST_AVG_SAMPLES: usize = 8;
 pub const PREDICT_FORECAST_MAX_STEPS: u64 = 120;
@@ -89,9 +92,8 @@ pub const PREDICT_FORECAST_ERROR_TOLERANCE_MS: u64 = 5000;
 pub const PREDICT_FORECAST_ERROR_ALPHA: f32 = 0.2;
 pub const PREDICT_FORECAST_TRUST_GOOD_RATIO: f32 = 0.85;
 pub const PREDICT_FORECAST_TRUST_BAD_RATIO: f32 = 1.0;
-pub const PREDICT_WEIGHT_MIN: [f32; PREDICT_FEATURE_COUNT] = [0.0, 0.0, 0.0, -2.0, -5.0];
-pub const PREDICT_WEIGHT_MAX: [f32; PREDICT_FEATURE_COUNT] = [5.0, 2.0, 2.0, 2.0, 0.0];
-pub const PREDICT_BIAS_LIMIT: f32 = 2.0;
+pub const PREDICT_WEIGHT_MIN: [f32; PREDICT_FEATURE_COUNT] = [0.0, 0.0, 0.0, -2.0, -40.0];
+pub const PREDICT_WEIGHT_MAX: [f32; PREDICT_FEATURE_COUNT] = [40.0, 40.0, 30.0, 10.0, 0.0];
 
 // Adaptive policy (bounded feedback around the deterministic PID baseline).
 pub const MODE_DWELL_TICKS: u32 = 3;
@@ -129,6 +131,7 @@ pub const BANDIT_ARM_GAIN_DELTA: [f32; BANDIT_ARM_COUNT] = [-0.03, 0.0, 0.03];
 pub const BANDIT_ARM_BIAS_DELTA: [f32; BANDIT_ARM_COUNT] = [-0.03, 0.0, 0.03];
 
 pub const SOC_TEMP_BLEND: f32 = 0.5; // blend of leading SoC-zone temp into control temp
+pub const SOC_TEMP_MAX_STEP_DEG10: i32 = 100; // 10.0C max single-tick slew on SoC zone spikes
 
 // Controller decision log (JSONL, bounded rotation: active + one backup).
 pub const DECISION_LOG_FILENAME: &str = "thermal-decisions.jsonl";

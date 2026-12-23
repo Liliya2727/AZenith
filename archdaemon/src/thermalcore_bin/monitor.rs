@@ -62,6 +62,8 @@ pub struct ThermalMonitor {
     soft_devices: Vec<CoolingDevice>,
     broad_devices: Vec<CoolingDevice>,
     temp_filter: TemperatureFilter,
+    soc_temp_filter: TemperatureFilter,
+    last_soc_temp: Option<i32>,
     cpu_monitor: CpuMonitor,
     last_temp: i32,
     last_loop_time_ms: u64,
@@ -192,6 +194,8 @@ impl ThermalMonitor {
             broad_devices,
             learning_data,
             temp_filter: TemperatureFilter::new(5),
+            soc_temp_filter: TemperatureFilter::new(5),
+            last_soc_temp: None,
             cpu_monitor: CpuMonitor::new(),
             last_temp: 0,
             last_loop_time_ms: now_ms,
@@ -318,17 +322,26 @@ impl ThermalMonitor {
 
             // Fuse CPU/SoC zone temp so we react to raw silicon heat, which
             // lags battery temp by a wide margin on MTK (e.g. ~11C on MT6893).
-            // The control temp blends the smooth battery reading with the
-            // leading SoC max, keeping us responsive without chasing spikes.
+            // Slew-clamp + EWMA the raw SoC reading first so transient silicon
+            // spikes or single-tick sensor glitches cannot whip control_temp,
+            // PID output, or predictor training.
             //
             // NOTE units: battery/temp (power_supply) is deci-degrees (310 =
             // 31.0C) matching our control targets (360 = 36.0C), while
             // thermal_zone*/temp is millidegrees (31000 = 31.0C). Normalize
-            // the zone reading to deci-degrees before blending.
-            let soc_temp_deg10 = self.thermal_fusion
-                .get_max_cpu_temp()
-                .map(|t| t / 100)
-                .unwrap_or(temp);
+            // the zone reading to deci-degrees before smoothing and blending.
+            let soc_temp_deg10 = match self.thermal_fusion.get_max_cpu_temp().map(|t| t / 100) {
+                Some(raw_soc) => smooth_soc_temp(
+                    raw_soc,
+                    &mut self.last_soc_temp,
+                    &mut self.soc_temp_filter,
+                ),
+                None => {
+                    self.last_soc_temp = None;
+                    self.soc_temp_filter.values.clear();
+                    temp
+                }
+            };
             let control_temp = if soc_temp_deg10 > temp {
                 (temp as f32 + SOC_TEMP_BLEND * (soc_temp_deg10 - temp) as f32) as i32
             } else {
@@ -600,5 +613,49 @@ impl ThermalMonitor {
                 }
             }
         }
+    }
+}
+
+/// Slew-clamp + EWMA filter for raw CPU/SoC thermal zone readings (deci-C) so
+/// transient silicon spikes or single-tick sensor glitches do not destabilize
+/// control_temp, PID output, or predictor training.
+fn smooth_soc_temp(
+    raw_soc_deg10: i32,
+    last_soc: &mut Option<i32>,
+    filter: &mut TemperatureFilter,
+) -> i32 {
+    let clamped = match *last_soc {
+        Some(prev) => raw_soc_deg10.clamp(
+            prev.saturating_sub(SOC_TEMP_MAX_STEP_DEG10),
+            prev.saturating_add(SOC_TEMP_MAX_STEP_DEG10),
+        ),
+        None => raw_soc_deg10,
+    };
+    filter.add(clamped);
+    let smoothed = filter.get_ewma(SMOOTHING_ALPHA);
+    *last_soc = Some(smoothed);
+    smoothed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smooth_soc_temp_dampens_single_tick_glitches() {
+        let mut filter = TemperatureFilter::new(5);
+        let mut last = None;
+
+        let t0 = smooth_soc_temp(400, &mut last, &mut filter);
+        assert_eq!(t0, 400);
+
+        // Single-tick +36C spike (e.g. 40.0C -> 76.0C) is slew-clamped (+10C)
+        // and EWMA-smoothed rather than jumping straight to 76.0C.
+        let t1 = smooth_soc_temp(760, &mut last, &mut filter);
+        assert!(t1 > 400 && t1 <= 440, "unexpected t1={}", t1);
+
+        // Single-tick downward glitch (e.g. -> 26.0C) is similarly damped.
+        let t2 = smooth_soc_temp(260, &mut last, &mut filter);
+        assert!(t2 >= 360 && t2 <= 430, "unexpected t2={}", t2);
     }
 }
