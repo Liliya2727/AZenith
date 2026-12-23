@@ -708,7 +708,7 @@
     <string name="thermalcore_reset_bandit_desc">Clear bandit.dat (UCB1 arm statistics) and restart</string>
     <string name="thermalcore_reset_bandit_confirm">This will remove bandit.dat and return the residual bandit to neutral warmup. Continue?</string>
     <string name="thermalcore_reset_action">Reset</string>
-    <string name="thermalcore_vendor_handoff_info">Enabling ThermalCore safely stops conflicting OEM thermal daemons while keeping thermal_zone sensors readable for accurate SoC temperature tracking.</string>
+    <string name="thermalcore_vendor_handoff_info">Enabling ThermalCore safely stops conflicting OEM thermal daemons while keeping thermal_zone sensors readable. Disabling it restores kernel policies and restarts vendor thermal services (a reboot is recommended if OEM thermal properties were suspended).</string>
     <string name="toast_app_launch_fail">Unable to launch app</string>
     <string name="toast_applied_refresh_rate">Applied selected refresh rate</string>
     <string name="toast_applied_renderer">Applied: %1$s</string>
