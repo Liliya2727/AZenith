@@ -18,8 +18,11 @@
 
 package zx.azenith.ui.subscreens
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
@@ -72,11 +75,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
 import com.topjohnwu.superuser.Shell
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -95,7 +102,6 @@ private const val THERMAL_DEBUG_DIR = "/data/adb/.config/AZenith/debug"
 private const val DECISION_LOG_PATH = "$THERMAL_DEBUG_DIR/thermal-decisions.jsonl"
 private const val LEARNING_DAT_PATH = "$THERMAL_DEBUG_DIR/learning.dat"
 private const val BANDIT_DAT_PATH = "$THERMAL_DEBUG_DIR/bandit.dat"
-private const val EXPORT_LOG_PATH = "/sdcard/Download/AZenith-thermal-decisions.jsonl"
 private const val CHART_HISTORY_SAMPLES = 60
 
 private enum class ThermalSeverity { Stopped, Cool, Warm, Critical }
@@ -290,6 +296,37 @@ fun ThermalCoreScreen(navController: NavController) {
     var replaySummary by remember { mutableStateOf<ParsedReplaySummary?>(null) }
     var runningReplay by remember { mutableStateOf(false) }
     var pendingReset by remember { mutableStateOf<ThermalResetTarget?>(null) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var requestHideExportSheet by remember { mutableStateOf(false) }
+    var showHandoffDialog by remember { mutableStateOf(false) }
+
+    val saveLogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val cacheCopy = File(context.cacheDir, "thermal-decisions-export.jsonl")
+                val cp = Shell.cmd(
+                    "cp '$DECISION_LOG_PATH' '${cacheCopy.absolutePath}' && chmod 0644 '${cacheCopy.absolutePath}'"
+                ).exec()
+                if (!cp.isSuccess || !cacheCopy.exists()) return@runCatching false
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    cacheCopy.inputStream().use { input -> input.copyTo(out) }
+                } ?: return@runCatching false
+                cacheCopy.delete()
+                true
+            }.getOrDefault(false)
+            withContext(Dispatchers.Main) {
+                val msg = if (ok) {
+                    context.getString(R.string.thermalcore_export_log_success)
+                } else {
+                    context.getString(R.string.thermalcore_export_log_fail)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val initial = withContext(Dispatchers.IO) { ConfigUtils.load().thermalcore }
@@ -338,18 +375,47 @@ fun ThermalCoreScreen(navController: NavController) {
         }
     }
 
-    val exportDecisionLog: () -> Unit = {
+    val shareDecisionLog: () -> Unit = {
         scope.launch(Dispatchers.IO) {
-            val res = Shell.cmd(
-                "mkdir -p /sdcard/Download && cp '$DECISION_LOG_PATH' '$EXPORT_LOG_PATH' && chmod 0644 '$EXPORT_LOG_PATH'"
-            ).exec()
+            val sharedFile = runCatching {
+                val outFile = File(context.cacheDir, "AZenith-thermal-decisions.jsonl")
+                val cp = Shell.cmd(
+                    "cp '$DECISION_LOG_PATH' '${outFile.absolutePath}' && chmod 0644 '${outFile.absolutePath}'"
+                ).exec()
+                if (cp.isSuccess && outFile.exists()) outFile else null
+            }.getOrNull()
             withContext(Dispatchers.Main) {
-                val msg = if (res.isSuccess) {
-                    context.getString(R.string.thermalcore_export_log_success)
+                if (sharedFile != null) {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.provider",
+                            sharedFile
+                        )
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = Intent.createChooser(
+                            sendIntent,
+                            context.getString(R.string.thermalcore_export_share)
+                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                        context.startActivity(chooser)
+                    }.onFailure {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.thermalcore_export_log_fail),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 } else {
-                    context.getString(R.string.thermalcore_export_log_fail)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.thermalcore_export_log_fail),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -429,8 +495,9 @@ fun ThermalCoreScreen(navController: NavController) {
                         onToggleDiagnostics = { diagnosticsExpanded = !diagnosticsExpanded },
                         runningReplay = runningReplay,
                         onRunReplay = runOfflineReplay,
-                        onExportLog = exportDecisionLog,
-                        onRequestReset = { pendingReset = it }
+                        onExportLog = { showExportSheet = true },
+                        onRequestReset = { pendingReset = it },
+                        onShowHandoffDetails = { showHandoffDialog = true }
                     )
                 }
             }
@@ -463,8 +530,9 @@ fun ThermalCoreScreen(navController: NavController) {
                     onToggleDiagnostics = { diagnosticsExpanded = !diagnosticsExpanded },
                     runningReplay = runningReplay,
                     onRunReplay = runOfflineReplay,
-                    onExportLog = exportDecisionLog,
-                    onRequestReset = { pendingReset = it }
+                    onExportLog = { showExportSheet = true },
+                    onRequestReset = { pendingReset = it },
+                    onShowHandoffDetails = { showHandoffDialog = true }
                 )
             }
         }
@@ -475,6 +543,71 @@ fun ThermalCoreScreen(navController: NavController) {
         summary = replaySummary,
         onDismiss = { replaySummary = null }
     )
+
+    // Export decision log AZenithSheet (Save / Share matching Save Log UX)
+    RootAppDialog {
+        AZenithSheet(
+            show = showExportSheet,
+            onDismiss = {
+                showExportSheet = false
+                requestHideExportSheet = false
+            },
+            title = stringResource(R.string.thermalcore_export_log),
+            style = SheetRowStyle.Action,
+            items = listOf(
+                SheetItem(
+                    label = stringResource(R.string.thermalcore_export_save),
+                    summary = stringResource(R.string.thermalcore_export_save_desc),
+                    icon = Icons.Rounded.FolderSpecial
+                ),
+                SheetItem(
+                    label = stringResource(R.string.thermalcore_export_share),
+                    summary = stringResource(R.string.thermalcore_export_share_desc),
+                    icon = Icons.Rounded.Share
+                )
+            ),
+            onItemClick = { index ->
+                if (index == 0) {
+                    val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
+                    saveLogLauncher.launch("AZenith_thermal_decisions_$ts.jsonl")
+                } else {
+                    shareDecisionLog()
+                }
+            },
+            externalHideRequest = requestHideExportSheet,
+            onExternalHideConsumed = { requestHideExportSheet = false }
+        )
+    }
+
+    // Vendor handoff "Learn more" dialog
+    RootAppDialog {
+        AZenithDialog(
+            visible = showHandoffDialog,
+            onDismiss = { showHandoffDialog = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.thermalcore_vendor_handoff_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.thermalcore_vendor_handoff_info),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(onClick = { showHandoffDialog = false }) {
+                        Text(text = stringResource(android.R.string.ok))
+                    }
+                }
+            }
+        }
+    }
 
     // Reset confirmation dialog (retain last non-null target so exit animation never goes blank)
     var displayedReset by remember { mutableStateOf<ThermalResetTarget?>(null) }
@@ -540,12 +673,7 @@ private fun LazyListScope.thermalMasterToggleItem(
         if (enabled != null) {
             val statusSummary = when {
                 toggling -> stringResource(R.string.thermalcore_status_toggling)
-                snapshot.runningPid != null -> stringResource(
-                    R.string.thermalcore_status_running,
-                    snapshot.runningPid,
-                    snapshot.actuator.uppercase(Locale.ROOT),
-                    snapshot.profile.replaceFirstChar { it.uppercase() }
-                )
+                snapshot.runningPid != null -> stringResource(R.string.thermalcore_status_running)
                 else -> stringResource(R.string.thermalcore_status_stopped)
             }
             ExpressiveList(
@@ -573,14 +701,15 @@ private fun LazyListScope.thermalDetailsPaneItems(
     runningReplay: Boolean,
     onRunReplay: () -> Unit,
     onExportLog: () -> Unit,
-    onRequestReset: (ThermalResetTarget) -> Unit
+    onRequestReset: (ThermalResetTarget) -> Unit,
+    onShowHandoffDetails: () -> Unit
 ) {
-    // 3. Profile-Aware Thermal Envelope Strip (user-friendly)
+    // 3. Profile-Aware Thermal Envelope Strip (section title matches TweaksSectionTitle)
     item {
-        ThermalSectionTitle(stringResource(R.string.thermalcore_section_profile))
-    }
-    item {
-        ThermalProfileEnvelopeCard(activeProfile = snapshot.profile)
+        Column {
+            ThermalSectionTitle(stringResource(R.string.thermalcore_section_profile))
+            ThermalProfileEnvelopeCard(activeProfile = snapshot.profile)
+        }
     }
 
     // 4. Collapsible Engine & Diagnostics Drawer (calm default, deep detail on expand)
@@ -596,17 +725,25 @@ private fun LazyListScope.thermalDetailsPaneItems(
         )
     }
 
-    // 5. Vendor Handoff Info Card
+    // 5. Concise Vendor Handoff Info Card with "Learn more" dialog
     item {
         ExpressiveList(
             content = listOf {
                 ExpressiveInfoCard(
                     supportingContent = {
-                        Text(text = stringResource(R.string.thermalcore_vendor_handoff_info))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(text = stringResource(R.string.thermalcore_vendor_handoff_short))
+                            Text(
+                                text = stringResource(R.string.thermalcore_learn_more),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     },
                     leadingContent = { LeadingIcon(icon = Icons.Rounded.Shield) },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    onClick = {}
+                    onClick = onShowHandoffDetails
                 )
             }
         )
@@ -753,6 +890,7 @@ private fun ThermalHeroPulseCard(snapshot: ThermalLiveSnapshot) {
             ThermalTrendChart(
                 history = snapshot.history,
                 accentColor = accentColor,
+                currentControlC = snapshot.controlTempC,
                 forecastC = snapshot.predictorForecastC
             )
 
@@ -772,6 +910,7 @@ private fun ThermalHeroPulseCard(snapshot: ThermalLiveSnapshot) {
 private fun ThermalTrendChart(
     history: List<ThermalChartPoint>,
     accentColor: Color,
+    currentControlC: Float?,
     forecastC: Float?
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -798,10 +937,10 @@ private fun ThermalTrendChart(
                 ) {
                     ChartLegendDot(color = accentColor, label = stringResource(R.string.thermalcore_metric_control))
                     ChartLegendDot(color = targetLineColor, label = stringResource(R.string.thermalcore_metric_target))
-                    if (forecastC != null) {
+                    if (currentControlC != null) {
                         ChartLegendDot(
                             color = forecastColor,
-                            label = "${stringResource(R.string.thermalcore_chart_forecast)} ${formatTemp(forecastC)}"
+                            label = "${stringResource(R.string.thermalcore_chart_now)} ${formatTemp(currentControlC)}"
                         )
                     }
                 }
@@ -841,12 +980,48 @@ private fun ThermalTrendChart(
                 val maxY = (rawMax + 2f).coerceAtLeast(minY + 4f)
                 val spanY = (maxY - minY).coerceAtLeast(1f)
 
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(104.dp)
+                        .height(104.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
+                    // Dedicated left Y-axis gutter so labels never collide with chart lines
+                    Column(
+                        modifier = Modifier
+                            .width(26.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 2.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = String.format(Locale.ROOT, "%.0f°", maxY),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = String.format(Locale.ROOT, "%.0f°", minY),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
                         val w = size.width
                         val h = size.height
                         val padV = 6.dp.toPx()
@@ -928,31 +1103,6 @@ private fun ThermalTrendChart(
                             )
                             drawCircle(color = forecastColor, radius = 4.dp.toPx(), center = Offset(lastX, fcY))
                         }
-                    }
-
-                    // Minimal min/max Y labels
-                    Column(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .align(Alignment.CenterStart),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = String.format(Locale.ROOT, "%.0f°", maxY),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                        )
-                        Text(
-                            text = String.format(Locale.ROOT, "%.0f°", minY),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                        )
                     }
                 }
             }
@@ -1071,14 +1221,23 @@ private fun ThermalProfileEnvelopeCard(activeProfile: String) {
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$delta · $gain",
+                                text = delta,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontFeatureSettings = "tnum"
                                 ),
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
+                            )
+                            Text(
+                                text = "Gain $gain",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1339,6 +1498,13 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colorScheme.onSurfaceVariant
                 )
+                if (snapshot.runningPid != null) {
+                    Text(
+                        text = "Process ID: ${snapshot.runningPid}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -1640,12 +1806,12 @@ private fun ThermalSectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(
             start = 12.dp,
             end = 12.dp,
-            top = 4.dp
+            top = 16.dp,
+            bottom = 8.dp
         )
     )
 }
