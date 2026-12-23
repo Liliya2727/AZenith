@@ -1901,7 +1901,6 @@ private fun PreferencedTweaksSubPane(
     var disableTrace by remember { mutableStateOf(false) }
     var disableLogd by remember { mutableStateOf(false) }
     var maliSched by remember { mutableStateOf(false) }
-    var disableThermal by remember { mutableStateOf(false) }
 
     val revertVersion by RebootManager.revertVersion.collectAsState()
 
@@ -1917,7 +1916,6 @@ private fun PreferencedTweaksSubPane(
             disableTrace = cfg.disableTrace
             disableLogd = cfg.killLogd
             maliSched = cfg.maliSched
-            disableThermal = cfg.disableThermal
 
             RebootManager.captureBaselineOnce("pref_schedtunes", schedTunes)
             RebootManager.captureBaselineOnce("pref_walttunes", waltTunes)
@@ -1926,7 +1924,6 @@ private fun PreferencedTweaksSubPane(
             RebootManager.captureBaselineOnce("pref_disabletrace", disableTrace)
             RebootManager.captureBaselineOnce("pref_logd", disableLogd)
             RebootManager.captureBaselineOnce("pref_malisched", maliSched)
-            RebootManager.captureBaselineOnce("pref_DThermal", disableThermal)
         }
     }
 
@@ -2048,21 +2045,6 @@ private fun PreferencedTweaksSubPane(
                 maliSched = isChecked
                 ConfigUtils.setBool("mali_sched", isChecked)
                 RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
-            },
-            shape = shape
-        )
-    }
-
-    cards.add { shape ->
-        SettingsSwitchCard(
-            icon = Icons.Rounded.Thermostat,
-            title = stringResource(R.string.disable_thermals),
-            summary = stringResource(R.string.disable_thermals_desc),
-            checked = disableThermal,
-            onCheckedChange = { isChecked ->
-                disableThermal = isChecked
-                ConfigUtils.setBool("disable_thermal", isChecked)
-                RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
             },
             shape = shape
         )
