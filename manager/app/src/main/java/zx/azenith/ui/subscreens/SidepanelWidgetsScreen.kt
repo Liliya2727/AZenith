@@ -20,25 +20,31 @@ package zx.azenith.ui.subscreens
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -53,6 +59,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,15 +67,20 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Reorder
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -106,10 +118,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -130,13 +146,16 @@ import zx.azenith.ui.component.LeadingIcon
 import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.RootAppDialog
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.component.gamepadScreenEntry
 import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.sidepanel.ZXSidePanelIcons
+import zx.azenith.ui.theme.azShape
 import zx.azenith.ui.util.KEY_SIDEPANEL_BANNER_IMAGE
 import zx.azenith.ui.util.clearSidepanelBannerImage
 import zx.azenith.ui.util.getBannerGradientAlpha
@@ -144,14 +163,19 @@ import zx.azenith.ui.util.getSidepanelBannerImage
 import zx.azenith.ui.util.saveSidepanelBannerImage
 import kotlin.math.abs
 
+private enum class WidgetDragRowState { Idle, Pressing, Dragging }
+
 @Composable
 fun SidepanelWidgetsScreen(navController: NavController) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
+    val rightListState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
@@ -166,9 +190,10 @@ fun SidepanelWidgetsScreen(navController: NavController) {
     var pendingEditorUri by remember { mutableStateOf<Uri?>(null) }
     var showResetDialog by remember { mutableStateOf(false) }
 
-    // Drag-to-reorder & press-down animation state
+    // Drag-to-reorder & gamepad reorder state
     var pressingWidgetId by remember { mutableStateOf<String?>(null) }
     var draggingWidgetId by remember { mutableStateOf<String?>(null) }
+    var reorderingWidgetId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
@@ -209,7 +234,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            if (draggingWidgetId != null) return@OnSharedPreferenceChangeListener
+            if (draggingWidgetId != null || reorderingWidgetId != null) return@OnSharedPreferenceChangeListener
             when (key) {
                 ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
                 ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
@@ -269,7 +294,37 @@ fun SidepanelWidgetsScreen(navController: NavController) {
         }
     }
 
+    fun moveWidget(widgetId: String, delta: Int, persist: Boolean = true): Boolean {
+        val list = latestActive
+        val curIdx = list.indexOf(widgetId)
+        val newIdx = curIdx + delta
+        if (curIdx == -1 || newIdx !in list.indices || delta == 0) return false
+        val displacedId = list[newIdx]
+        val step = (rowHeights[displacedId] ?: 160f) + itemGapPx
+        val mutable = list.toMutableList()
+        mutable.add(newIdx, mutable.removeAt(curIdx))
+        updateLayout(mutable, latestLibrary, persist = persist)
+        animateShift(displacedId, if (delta > 0) step else -step)
+        animateShift(widgetId, if (delta > 0) -step else step)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        return true
+    }
+
+    fun startGamepadReorder(widgetId: String) {
+        if (!latestActive.contains(widgetId)) return
+        openMenuWidgetId = null
+        reorderingWidgetId = widgetId
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    fun finishGamepadReorder() {
+        if (reorderingWidgetId == null) return
+        ZXSidePanelConfigStore.saveWidgetLayout(prefs, latestActive, latestLibrary)
+        reorderingWidgetId = null
+    }
+
     fun hideWidget(widgetId: String) {
+        if (reorderingWidgetId == widgetId) reorderingWidgetId = null
         val removedIdx = latestActive.indexOf(widgetId)
         if (removedIdx == -1) return
         val step = (rowHeights[widgetId] ?: 160f) + itemGapPx
@@ -291,8 +346,16 @@ fun SidepanelWidgetsScreen(navController: NavController) {
 
     RegisterGamepadActions(
         enabled = !showResetDialog && pendingEditorUri == null && openMenuWidgetId == null,
-        onBack = { navController.safePopBackStack(); true },
-        scrollState = listState
+        onBack = {
+            if (reorderingWidgetId != null) {
+                finishGamepadReorder()
+                true
+            } else {
+                navController.safePopBackStack()
+                true
+            }
+        },
+        scrollState = if (isLandscape) rightListState else listState
     )
 
     Scaffold(
@@ -308,26 +371,15 @@ fun SidepanelWidgetsScreen(navController: NavController) {
         contentColor = ScaffoldContentColor(),
         containerColor = ScaffoldContainerColor(scheme.surface)
     ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            userScrollEnabled = draggingWidgetId == null,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazePageSource()
-                .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_widgets"),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                start = 16.dp,
-                end = 16.dp,
-                bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        val topPad = innerPadding.calculateTopPadding() + 8.dp
+        val bottomPad = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+        val bannerItem: LazyListScope.() -> Unit = {
             item(key = "banner_section") {
                 ExpressiveList(
                     title = "Network & Clock Banner",
-                    content = listOf(
-                        {
+                    content = buildList {
+                        add {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -344,8 +396,8 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                     color = scheme.onSurfaceVariant
                                 )
                             }
-                        },
-                        {
+                        }
+                        add {
                             ExpressiveListItem(
                                 onClick = {
                                     mediaPicker.launch(
@@ -366,63 +418,74 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                     )
                                 }
                             )
-                        },
-                        {
-                            ExpressiveListItem(
-                                onClick = {
-                                    context.clearSidepanelBannerImage()
-                                    customBannerUri = null
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Sidepanel banner reset to default")
-                                    }
-                                },
-                                enabled = customBannerUri != null,
-                                leadingContent = {
-                                    LeadingIcon(
-                                        icon = Icons.Rounded.RestartAlt,
-                                        contentDescription = "Reset Banner",
-                                        contentColor = if (customBannerUri != null) scheme.error else scheme.onSurfaceVariant
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(
-                                        text = "Reset Banner to Default",
-                                        color = if (customBannerUri != null) scheme.error else scheme.onSurfaceVariant
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        if (customBannerUri != null) "Revert to the built-in default banner"
-                                        else "Already using the default banner"
-                                    )
-                                }
-                            )
                         }
-                    )
+                        if (customBannerUri != null) {
+                            add {
+                                ExpressiveListItem(
+                                    onClick = {
+                                        context.clearSidepanelBannerImage()
+                                        customBannerUri = null
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Sidepanel banner reset to default")
+                                        }
+                                    },
+                                    leadingContent = {
+                                        LeadingIcon(
+                                            icon = Icons.Rounded.RestartAlt,
+                                            contentDescription = "Reset Banner"
+                                        )
+                                    },
+                                    headlineContent = { Text("Reset Banner to Default") },
+                                    supportingContent = { Text("Revert to the built-in default banner") }
+                                )
+                            }
+                        }
+                    }
                 )
             }
+        }
 
+        val widgetsItems: LazyListScope.() -> Unit = {
             item(key = "active_widgets_section") {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Column(modifier = Modifier.padding(start = 16.dp, bottom = 4.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Active Widgets",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.primary
+                            )
+                            AnimatedContent(
+                                targetState = activeWidgets.size,
+                                transitionSpec = {
+                                    fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                                },
+                                label = "activeWidgetCount"
+                            ) { count ->
+                                Text(
+                                    text = "($count)",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.primary
+                                )
+                            }
+                        }
                         Text(
-                            text = "Active Widgets (${activeWidgets.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.primary
-                        )
-                        Text(
-                            text = "Hold the 3-bar handle to drag & reorder, or tap to hide",
+                            text = if (reorderingWidgetId != null) {
+                                "Reordering — D-Pad Up/Down to move, A/B to done"
+                            } else {
+                                "Hold handle to drag, press X or tap handle to reorder/hide"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
+                            color = if (reorderingWidgetId != null) scheme.primary else scheme.onSurfaceVariant
                         )
                     }
 
                     if (activeWidgets.isEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = azShape(22.dp),
                             color = scheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -453,65 +516,79 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                             activeWidgets.forEachIndexed { index, widgetId ->
                                 val meta = catalog[widgetId] ?: return@forEachIndexed
                                 key(widgetId) {
-                                    val isDragging = draggingWidgetId == widgetId
+                                    val isDragging = draggingWidgetId == widgetId || reorderingWidgetId == widgetId
+                                    val isGamepadReordering = reorderingWidgetId == widgetId
                                     val isPressing = pressingWidgetId == widgetId && !isDragging
+                                    val rowState = when {
+                                        isDragging -> WidgetDragRowState.Dragging
+                                        isPressing -> WidgetDragRowState.Pressing
+                                        else -> WidgetDragRowState.Idle
+                                    }
 
-                                    val itemScale by animateFloatAsState(
-                                        targetValue = when {
-                                            isPressing -> 0.965f
-                                            isDragging -> 1.02f
-                                            else -> 1f
-                                        },
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        ),
-                                        label = "M3WidgetDragScale"
+                                    // Single synchronized transition across scale, elevation, colors, and corners.
+                                    val transition = updateTransition(
+                                        targetState = rowState,
+                                        label = "widgetRowState"
                                     )
-                                    val itemElevation by animateDpAsState(
-                                        targetValue = if (isDragging) 10.dp else 0.dp,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        label = "M3WidgetDragElevation"
-                                    )
-                                    val containerColor by animateColorAsState(
-                                        targetValue = when {
-                                            isDragging -> scheme.surfaceContainerHighest
-                                            isPressing -> scheme.surfaceContainer
-                                            else -> scheme.surfaceContainerLow
-                                        },
-                                        animationSpec = tween(180),
-                                        label = "M3WidgetDragBg"
-                                    )
-                                    val borderColor by animateColorAsState(
-                                        targetValue = when {
-                                            isDragging -> scheme.primary.copy(alpha = 0.65f)
-                                            isPressing -> scheme.outlineVariant.copy(alpha = 0.55f)
-                                            else -> Color.Transparent
-                                        },
-                                        animationSpec = tween(180),
-                                        label = "M3WidgetDragBorder"
-                                    )
+                                    val itemScale by transition.animateFloat(
+                                        transitionSpec = { motion.fastSpatialSpec() },
+                                        label = "scale"
+                                    ) { state ->
+                                        when (state) {
+                                            WidgetDragRowState.Pressing -> 0.97f
+                                            WidgetDragRowState.Dragging -> 1.02f
+                                            WidgetDragRowState.Idle -> 1f
+                                        }
+                                    }
+                                    val itemElevation by transition.animateDp(
+                                        transitionSpec = { motion.fastSpatialSpec() },
+                                        label = "elevation"
+                                    ) { state ->
+                                        if (state == WidgetDragRowState.Dragging) 8.dp else 0.dp
+                                    }
+                                    val containerColor by transition.animateColor(
+                                        transitionSpec = { motion.defaultEffectsSpec() },
+                                        label = "containerColor"
+                                    ) { state ->
+                                        when (state) {
+                                            WidgetDragRowState.Dragging -> scheme.surfaceContainerHighest
+                                            WidgetDragRowState.Pressing -> scheme.surfaceContainer
+                                            WidgetDragRowState.Idle -> scheme.surfaceContainerLow
+                                        }
+                                    }
+                                    val borderColor by transition.animateColor(
+                                        transitionSpec = { motion.defaultEffectsSpec() },
+                                        label = "borderColor"
+                                    ) { state ->
+                                        when (state) {
+                                            WidgetDragRowState.Dragging -> scheme.primary.copy(alpha = 0.72f)
+                                            WidgetDragRowState.Pressing -> scheme.outlineVariant.copy(alpha = 0.55f)
+                                            WidgetDragRowState.Idle -> Color.Transparent
+                                        }
+                                    }
 
                                     val isFirst = index == 0
                                     val isLast = index == activeWidgets.lastIndex
-                                    val topCorner by animateDpAsState(
-                                        targetValue = when {
-                                            isDragging -> 18.dp
+                                    val topCorner by transition.animateDp(
+                                        transitionSpec = { motion.fastSpatialSpec() },
+                                        label = "topCorner"
+                                    ) { state ->
+                                        when {
+                                            state == WidgetDragRowState.Dragging -> 18.dp
                                             isFirst -> 22.dp
                                             else -> 6.dp
-                                        },
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        label = "M3WidgetTopCorner"
-                                    )
-                                    val bottomCorner by animateDpAsState(
-                                        targetValue = when {
-                                            isDragging -> 18.dp
+                                        }
+                                    }
+                                    val bottomCorner by transition.animateDp(
+                                        transitionSpec = { motion.fastSpatialSpec() },
+                                        label = "bottomCorner"
+                                    ) { state ->
+                                        when {
+                                            state == WidgetDragRowState.Dragging -> 18.dp
                                             isLast -> 22.dp
                                             else -> 6.dp
-                                        },
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        label = "M3WidgetBottomCorner"
-                                    )
+                                        }
+                                    }
                                     val cardShape = RoundedCornerShape(
                                         topStart = topCorner,
                                         topEnd = topCorner,
@@ -537,59 +614,34 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                 val s = itemScale * (0.94f + 0.06f * enter)
                                                 scaleX = s
                                                 scaleY = s
-                                                translationY = (if (isDragging) dragOffsetY else settleY) + (1f - enter) * 16f
+                                                translationY = (if (draggingWidgetId == widgetId) dragOffsetY else settleY) + (1f - enter) * 16f
                                             }
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                                                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = if (isDragging) scheme.primary else scheme.primaryContainer,
-                                                modifier = Modifier.size(40.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                        contentDescription = meta.title,
-                                                        tint = if (isDragging) scheme.onPrimary else scheme.onPrimaryContainer,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                            }
+                                            LeadingIcon(
+                                                icon = ZXSidePanelIcons.get(meta.icon),
+                                                contentDescription = meta.title,
+                                                containerColor = if (isDragging) scheme.primary else scheme.primaryContainer,
+                                                contentColor = if (isDragging) scheme.onPrimary else scheme.onPrimaryContainer
+                                            )
 
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = meta.title,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = scheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false)
-                                                    )
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = scheme.surfaceContainerHighest
-                                                    ) {
-                                                        Text(
-                                                            text = "#${index + 1}",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                            color = scheme.onSurfaceVariant,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                                        )
-                                                    }
-                                                }
                                                 Text(
-                                                    text = meta.subtitle,
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    text = meta.title,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "#${index + 1} · ${meta.subtitle}",
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                                     color = scheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -597,16 +649,60 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                             }
 
                                             Box(contentAlignment = Alignment.Center) {
+                                                val handleShape = RoundedCornerShape(14.dp)
                                                 Surface(
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = handleShape,
                                                     color = if (isDragging || isPressing) {
                                                         scheme.primaryContainer.copy(alpha = 0.85f)
                                                     } else {
                                                         Color.Transparent
                                                     },
                                                     modifier = Modifier
-                                                        .size(42.dp)
-                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .size(48.dp)
+                                                        .onPreviewKeyEvent { keyEvent ->
+                                                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                            val code = keyEvent.nativeKeyEvent.keyCode
+                                                            if (isGamepadReordering) {
+                                                                when (code) {
+                                                                    KeyEvent.KEYCODE_DPAD_UP -> {
+                                                                        moveWidget(widgetId, -1, persist = false)
+                                                                        true
+                                                                    }
+                                                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                                        moveWidget(widgetId, 1, persist = false)
+                                                                        true
+                                                                    }
+                                                                    KeyEvent.KEYCODE_BUTTON_A,
+                                                                    KeyEvent.KEYCODE_DPAD_CENTER,
+                                                                    KeyEvent.KEYCODE_ENTER,
+                                                                    KeyEvent.KEYCODE_BUTTON_B,
+                                                                    KeyEvent.KEYCODE_BACK -> {
+                                                                        finishGamepadReorder()
+                                                                        true
+                                                                    }
+                                                                    else -> false
+                                                                }
+                                                            } else if (code == KeyEvent.KEYCODE_BUTTON_X) {
+                                                                startGamepadReorder(widgetId)
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
+                                                        }
+                                                        .gamepadFocusOutline(
+                                                            shape = handleShape,
+                                                            onActivate = {
+                                                                if (isGamepadReordering) {
+                                                                    finishGamepadReorder()
+                                                                } else {
+                                                                    openMenuWidgetId = widgetId
+                                                                }
+                                                            },
+                                                            onHoldActivate = {
+                                                                startGamepadReorder(widgetId)
+                                                            }
+                                                        )
+                                                        .clip(handleShape)
                                                         .pointerInput(widgetId) {
                                                             awaitEachGesture {
                                                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -617,6 +713,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                                     delay(220L)
                                                                     if (pressingWidgetId == widgetId && !cancelledByScroll) {
                                                                         dragStarted = true
+                                                                        reorderingWidgetId = null
                                                                         draggingWidgetId = widgetId
                                                                         dragOffsetY = 0f
                                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -628,7 +725,11 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                                                         if (!change.pressed) {
                                                                             if (!dragStarted && !cancelledByScroll) {
-                                                                                openMenuWidgetId = widgetId
+                                                                                if (reorderingWidgetId == widgetId) {
+                                                                                    finishGamepadReorder()
+                                                                                } else {
+                                                                                    openMenuWidgetId = widgetId
+                                                                                }
                                                                             }
                                                                             break
                                                                         }
@@ -696,8 +797,8 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                 ) {
                                                     Box(contentAlignment = Alignment.Center) {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Reorder,
-                                                            contentDescription = "Hold to reorder, tap to hide",
+                                                            imageVector = if (isGamepadReordering) Icons.Rounded.Check else Icons.Rounded.Reorder,
+                                                            contentDescription = if (isGamepadReordering) "Done reordering" else "Hold to reorder, tap for options",
                                                             tint = if (isDragging) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                                             modifier = Modifier.size(22.dp)
                                                         )
@@ -710,6 +811,37 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                     shape = RoundedCornerShape(16.dp),
                                                     containerColor = scheme.surfaceContainerHigh
                                                 ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Reorder") },
+                                                        leadingIcon = {
+                                                            Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        },
+                                                        onClick = { startGamepadReorder(widgetId) }
+                                                    )
+                                                    if (index > 0) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move up") },
+                                                            leadingIcon = {
+                                                                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                            },
+                                                            onClick = {
+                                                                openMenuWidgetId = null
+                                                                moveWidget(widgetId, -1)
+                                                            }
+                                                        )
+                                                    }
+                                                    if (index < activeWidgets.lastIndex) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move down") },
+                                                            leadingIcon = {
+                                                                Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                            },
+                                                            onClick = {
+                                                                openMenuWidgetId = null
+                                                                moveWidget(widgetId, 1)
+                                                            }
+                                                        )
+                                                    }
                                                     DropdownMenuItem(
                                                         text = { Text("Hide widget") },
                                                         leadingIcon = {
@@ -743,16 +875,12 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                 AnimatedVisibility(
                     visible = libraryWidgets.isNotEmpty(),
                     enter = fadeIn(tween(180)) + expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        clip = true
                     ),
                     exit = fadeOut(tween(150)) + shrinkVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        clip = true
                     )
                 ) {
                     ExpressiveList(
@@ -774,20 +902,12 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                         ExpressiveListItem(
                                             onClick = { addWidget(widgetId) },
                                             leadingContent = {
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = scheme.surfaceContainerHighest,
-                                                    modifier = Modifier.size(40.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                            contentDescription = meta.title,
-                                                            tint = scheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                }
+                                                LeadingIcon(
+                                                    icon = ZXSidePanelIcons.get(meta.icon),
+                                                    contentDescription = meta.title,
+                                                    containerColor = scheme.surfaceContainerHighest,
+                                                    contentColor = scheme.onSurfaceVariant
+                                                )
                                             },
                                             headlineContent = { Text(meta.title) },
                                             supportingContent = {
@@ -800,7 +920,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                             trailingContent = {
                                                 IconButton(
                                                     onClick = { addWidget(widgetId) },
-                                                    modifier = Modifier.size(34.dp),
+                                                    modifier = Modifier.size(40.dp),
                                                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                                                         containerColor = scheme.primaryContainer,
                                                         contentColor = scheme.onPrimaryContainer
@@ -830,16 +950,10 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                             leadingContent = {
                                 LeadingIcon(
                                     icon = Icons.Rounded.RestartAlt,
-                                    contentDescription = "Reset Widget Order",
-                                    contentColor = scheme.error
+                                    contentDescription = "Reset Widget Order"
                                 )
                             },
-                            headlineContent = {
-                                Text(
-                                    text = "Reset Widget Order",
-                                    color = scheme.error
-                                )
-                            },
+                            headlineContent = { Text("Reset Widget Order") },
                             supportingContent = {
                                 Text("Restore all widgets to their default order and visibility")
                             }
@@ -848,46 +962,100 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                 )
             }
         }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(0.44f)
+                        .fillMaxHeight()
+                        .hazePageSource()
+                        .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_widgets"),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    content = bannerItem
+                )
+                LazyColumn(
+                    state = rightListState,
+                    userScrollEnabled = draggingWidgetId == null && reorderingWidgetId == null,
+                    modifier = Modifier
+                        .weight(0.56f)
+                        .fillMaxHeight()
+                        .hazePageSource(),
+                    contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    content = widgetsItems
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                userScrollEnabled = draggingWidgetId == null && reorderingWidgetId == null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazePageSource()
+                    .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_widgets"),
+                contentPadding = PaddingValues(
+                    top = topPad,
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = bottomPad
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                bannerItem()
+                widgetsItems()
+            }
+        }
     }
 
-    AZenithDialog(
-        visible = showResetDialog,
-        onDismiss = { showResetDialog = false },
-        spec = DialogSpec.Confirm
-    ) {
-        Text(
-            text = "Reset Widget Order?",
-            style = MaterialTheme.typography.titleLarge,
-            color = scheme.onSurface
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "All sidepanel widgets will be restored to their default order and visibility. Your custom banner will be kept.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(18.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+    RootAppDialog {
+        AZenithDialog(
+            visible = showResetDialog,
+            onDismiss = { showResetDialog = false },
+            spec = DialogSpec.Confirm
         ) {
-            TextButton(onClick = { showResetDialog = false }) {
-                Text("Cancel")
-            }
-            Button(
-                onClick = {
-                    layoutPair = ZXSidePanelConfigStore.resetWidgetLayout(prefs)
-                    showResetDialog = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Widget order restored to default")
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.error,
-                    contentColor = scheme.onError
-                )
+            Text(
+                text = "Reset Widget Order?",
+                style = MaterialTheme.typography.titleLarge,
+                color = scheme.onSurface
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "All sidepanel widgets will be restored to their default order and visibility. Your custom banner will be kept.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
             ) {
-                Text("Reset")
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        reorderingWidgetId = null
+                        layoutPair = ZXSidePanelConfigStore.resetWidgetLayout(prefs)
+                        showResetDialog = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Widget order restored to default")
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = scheme.error,
+                        contentColor = scheme.onError
+                    )
+                ) {
+                    Text("Reset")
+                }
             }
         }
     }
@@ -904,7 +1072,7 @@ internal fun NetworkClockBannerPreviewCard(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(3f)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(azShape(18.dp))
             .background(scheme.surfaceContainerLow)
     ) {
         val uiScale = (maxWidth.value / 280f).coerceIn(1f, 1.75f)
