@@ -30,8 +30,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -623,22 +625,19 @@ private fun TweaksMainSubPane(
                 var positions by remember { mutableStateOf(mapOf<String, Pair<Float, Float>>()) }
                 val currentPillPos = positions[currentTarget] ?: (0f to 0f)
 
-                val animatedPillX by animateFloatAsState(
-                    targetValue = currentPillPos.first,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                val motionScheme = MaterialTheme.motionScheme
+                val pillTransition = updateTransition(
+                    targetState = currentPillPos,
+                    label = "GameSpaceProfilePill"
+                )
+                val animatedPillX by pillTransition.animateFloat(
+                    transitionSpec = { motionScheme.defaultSpatialSpec() },
                     label = "ProfilePillX"
-                )
-                val animatedPillWidth by animateFloatAsState(
-                    targetValue = currentPillPos.second,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                ) { it.first }
+                val animatedPillWidth by pillTransition.animateFloat(
+                    transitionSpec = { motionScheme.defaultSpatialSpec() },
                     label = "ProfilePillWidth"
-                )
+                ) { it.second }
 
                 val containerShape = RoundedCornerShape(22.dp)
                 val pillItemShape = RoundedCornerShape(18.dp)
@@ -790,7 +789,7 @@ private fun TweaksMainSubPane(
             val cards = mutableListOf<@Composable () -> Unit>()
             cards.add {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Speed,
+                    icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.perf_lite_mode),
                     summary = stringResource(R.string.perf_lite_mode_desc),
                     checked = tweakViewModel.liteState ?: false,
@@ -871,7 +870,9 @@ private fun TweaksMainSubPane(
                 SettingsSwitchCard(
                     icon = Icons.Rounded.ThermostatAuto,
                     title = stringResource(R.string.thermalcore_service),
-                    summary = liveSummary ?: stringResource(R.string.thermalcore_service_merged_desc),
+                    summary = liveSummary?.let { "Active · $it" }
+                        ?: if (thermalChecked) "Active · ${stringResource(R.string.thermalcore_service_merged_desc)}"
+                        else "Off · ${stringResource(R.string.thermalcore_service_merged_desc)}",
                     checked = thermalChecked,
                     onCheckedChange = { tweakViewModel.updateThermalCore(it) }
                 )

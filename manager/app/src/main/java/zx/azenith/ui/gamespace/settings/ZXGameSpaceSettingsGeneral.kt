@@ -22,6 +22,11 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import zx.azenith.ui.mainscreens.isLauncherIconEnabled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,14 +47,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddHome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeveloperBoardOff
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Warning
@@ -268,7 +273,7 @@ internal fun SettingsGeneralPane(
             },
             {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Memory,
+                    icon = Icons.Rounded.PauseCircle,
                     title = stringResource(R.string.disable_auto_mode),
                     summary = stringResource(R.string.gamespace_settings_auto_mode_desc),
                     checked = uiState.autoMode,
@@ -286,7 +291,7 @@ internal fun SettingsGeneralPane(
             },
             {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Security,
+                    icon = Icons.Rounded.DeveloperBoardOff,
                     title = stringResource(R.string.disable_tweak),
                     summary = stringResource(R.string.disable_tweak_desc),
                     checked = uiState.disableTweak,
@@ -309,7 +314,7 @@ internal fun SettingsGeneralPane(
                 SettingsSwitchCard(
                     icon = Icons.Rounded.HourglassEmpty,
                     title = stringResource(R.string.profile_timeout),
-                    summary = stringResource(R.string.profile_timeout_desc),
+                    summary = "Clear active app 30s after leaving foreground",
                     checked = uiState.profileTimeout,
                     onCheckedChange = { settingsViewModel.setProfileTimeout(it) }
                 )
@@ -355,6 +360,37 @@ internal fun SettingsGeneralPane(
                 )
             }
         )
+
+        val motionScheme = MaterialTheme.motionScheme
+        AnimatedVisibility(
+            visible = uiState.disableTweak,
+            enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+            exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.errorContainer.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Profile tweaks, governor, and I/O scheduler overrides are currently paused.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurface
+                    )
+                }
+            }
+        }
 
         AdaptiveSettingsGrid(
             items = cards,

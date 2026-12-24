@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package zx.azenith.ui.gamespace.settings
 
 import android.content.Context
@@ -24,15 +26,21 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateInt
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +63,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
@@ -65,6 +74,7 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -81,8 +91,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -970,6 +984,24 @@ internal fun CustomizeSidePanelSection(
                 }
             }
 
+            // Live edge-bar illustration preview (synced with Left/Right, Compact/Balanced/Long, and enabled state)
+            GameSpaceSidepanelEdgePreview(
+                enabled = enabled,
+                isRightSide = sidePanelSide == "right",
+                barLength = sliderLength,
+                sideLabel = stringResource(
+                    if (sidePanelSide == "right") R.string.sidepanel_side_right
+                    else R.string.sidepanel_side_left
+                ),
+                lengthLabel = stringResource(
+                    when (sliderLength) {
+                        30 -> R.string.sidepanel_length_compact
+                        80 -> R.string.sidepanel_length_long
+                        else -> R.string.sidepanel_length_balanced
+                    }
+                )
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1005,22 +1037,52 @@ internal fun CustomizeSidePanelSection(
                             "left" to stringResource(R.string.sidepanel_side_left),
                             "right" to stringResource(R.string.sidepanel_side_right)
                         )
+                        val barPreviewHeightTransition = updateTransition(
+                            targetState = sliderLength,
+                            label = "SidePanelEdgeLengthPreview"
+                        )
+                        val previewHandleHeight by barPreviewHeightTransition.animateDp(
+                            transitionSpec = { MaterialTheme.motionScheme.defaultSpatialSpec() },
+                            label = "SidePanelEdgeHandleHeight"
+                        ) { len ->
+                            (11f + (len / 100f) * 16f).dp
+                        }
                         sideOptions.forEach { (sideKey, title) ->
                             val selected = sidePanelSide == sideKey
-                            val cornerPercent by animateIntAsState(
-                                targetValue = if (selected) 28 else 18,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                label = "SidePanelEdgeCorner"
+                            val cardTransition = updateTransition(
+                                targetState = selected,
+                                label = "SidePanelEdgeCard_$sideKey"
                             )
+                            val cornerPercent by cardTransition.animateInt(
+                                transitionSpec = { MaterialTheme.motionScheme.defaultSpatialSpec() },
+                                label = "SidePanelEdgeCorner"
+                            ) { isSel ->
+                                if (isSel) 26 else 18
+                            }
+                            val cardBg by cardTransition.animateColor(
+                                transitionSpec = { MaterialTheme.motionScheme.defaultEffectsSpec() },
+                                label = "SidePanelEdgeBg"
+                            ) { isSel ->
+                                if (isSel) scheme.primaryContainer else scheme.surfaceContainerHighest
+                            }
+                            val cardFg by cardTransition.animateColor(
+                                transitionSpec = { MaterialTheme.motionScheme.defaultEffectsSpec() },
+                                label = "SidePanelEdgeFg"
+                            ) { isSel ->
+                                if (isSel) scheme.onPrimaryContainer else scheme.onSurface
+                            }
+                            val handleColor by cardTransition.animateColor(
+                                transitionSpec = { MaterialTheme.motionScheme.defaultEffectsSpec() },
+                                label = "SidePanelEdgeHandleColor"
+                            ) { isSel ->
+                                if (isSel) scheme.primary else scheme.onSurfaceVariant
+                            }
                             val cardShape = RoundedCornerShape(percent = cornerPercent)
                             val selectSide: () -> Unit = { if (enabled) onSideChanged(sideKey) }
                             Surface(
                                 shape = cardShape,
-                                color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                                color = cardBg,
+                                contentColor = cardFg,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -1062,20 +1124,18 @@ internal fun CustomizeSidePanelSection(
                                                         else Alignment.CenterEnd
                                                     )
                                                     .width(5.dp)
-                                                    .height((11f + (sliderLength / 100f) * 16f).dp)
+                                                    .height(previewHandleHeight)
                                                     .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) scheme.primary else scheme.onSurfaceVariant
-                                                    )
+                                                    .background(handleColor)
                                             )
                                             Icon(
                                                 imageVector = if (sideKey == "left") {
                                                     Icons.Rounded.ChevronRight
                                                 } else {
-                                                    Icons.AutoMirrored.Rounded.ArrowBack
+                                                    Icons.Rounded.ChevronLeft
                                                 },
                                                 contentDescription = null,
-                                                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                                tint = handleColor,
                                                 modifier = Modifier
                                                     .align(
                                                         if (sideKey == "left") Alignment.CenterStart
@@ -1144,14 +1204,28 @@ internal fun CustomizeSidePanelSection(
                             )
                             lengthPresets.forEach { (label, targetVal) ->
                                 val selected = sliderLength == targetVal
-                                val pillRadius by animateIntAsState(
-                                    targetValue = if (selected) 50 else 26,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    ),
-                                    label = "LengthPresetRadius"
+                                val presetTransition = updateTransition(
+                                    targetState = selected,
+                                    label = "LengthPreset_$targetVal"
                                 )
+                                val pillRadius by presetTransition.animateInt(
+                                    transitionSpec = { MaterialTheme.motionScheme.defaultSpatialSpec() },
+                                    label = "LengthPresetRadius"
+                                ) { isSel ->
+                                    if (isSel) 50 else 26
+                                }
+                                val pillBg by presetTransition.animateColor(
+                                    transitionSpec = { MaterialTheme.motionScheme.defaultEffectsSpec() },
+                                    label = "LengthPresetBg"
+                                ) { isSel ->
+                                    if (isSel) scheme.primary else scheme.surfaceContainerLow
+                                }
+                                val pillFg by presetTransition.animateColor(
+                                    transitionSpec = { MaterialTheme.motionScheme.defaultEffectsSpec() },
+                                    label = "LengthPresetFg"
+                                ) { isSel ->
+                                    if (isSel) scheme.onPrimary else scheme.onSurface
+                                }
                                 val pillShape = RoundedCornerShape(percent = pillRadius)
                                 val selectLengthPreset: () -> Unit = {
                                     if (enabled) {
@@ -1161,8 +1235,8 @@ internal fun CustomizeSidePanelSection(
                                 }
                                 Surface(
                                     shape = pillShape,
-                                    color = if (selected) scheme.primary else scheme.surfaceContainerLow,
-                                    contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+                                    color = pillBg,
+                                    contentColor = pillFg,
                                     modifier = Modifier
                                         .weight(1f)
                                         .then(
@@ -1271,5 +1345,154 @@ internal fun CustomizeSidePanelSection(
                 }
             }
         }
+    }
+}
+
+private data class GameSpaceEdgePreviewState(
+    val enabled: Boolean,
+    val isRightSide: Boolean,
+    val barLength: Int
+)
+
+@Composable
+private fun GameSpaceSidepanelEdgePreview(
+    enabled: Boolean,
+    isRightSide: Boolean,
+    barLength: Int,
+    sideLabel: String,
+    lengthLabel: String
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
+    val transition = updateTransition(
+        targetState = GameSpaceEdgePreviewState(
+            enabled = enabled,
+            isRightSide = isRightSide,
+            barLength = barLength
+        ),
+        label = "GameSpaceSidepanelEdgePreview"
+    )
+
+    val horizontalBias by transition.animateFloat(
+        transitionSpec = { motionScheme.defaultSpatialSpec() },
+        label = "gsEdgeBarHorizontalBias"
+    ) { state ->
+        if (state.isRightSide) 1f else -1f
+    }
+
+    val barHeight by transition.animateDp(
+        transitionSpec = { motionScheme.defaultSpatialSpec() },
+        label = "gsEdgeBarHeight"
+    ) { state ->
+        when (state.barLength) {
+            30 -> 24.dp
+            80 -> 58.dp
+            else -> 40.dp
+        }
+    }
+
+    val barWidth by transition.animateDp(
+        transitionSpec = { motionScheme.defaultSpatialSpec() },
+        label = "gsEdgeBarWidth"
+    ) { state ->
+        if (state.enabled) 5.dp else 3.dp
+    }
+
+    val barColor by transition.animateColor(
+        transitionSpec = { motionScheme.defaultEffectsSpec() },
+        label = "gsEdgeBarColor"
+    ) { state ->
+        if (state.enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.35f)
+    }
+
+    val frameAlpha by transition.animateFloat(
+        transitionSpec = { motionScheme.defaultEffectsSpec() },
+        label = "gsEdgePreviewAlpha"
+    ) { state ->
+        if (state.enabled) 1f else 0.55f
+    }
+
+    val statusText = if (enabled) "$sideLabel • $lengthLabel" else "Disabled"
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(86.dp)
+            .graphicsLayer { alpha = frameAlpha }
+            .clip(RoundedCornerShape(18.dp))
+            .background(scheme.surfaceContainerHighest)
+            .border(
+                width = 1.dp,
+                color = scheme.outlineVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Sidepanel edge preview: $statusText"
+            }
+    ) {
+        // Subtle in-game HUD silhouette for spatial context
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .width(56.dp)
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(scheme.onSurfaceVariant.copy(alpha = 0.16f))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 14.dp, bottom = 2.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(scheme.onSurfaceVariant.copy(alpha = 0.10f))
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 14.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(scheme.onSurfaceVariant.copy(alpha = 0.10f))
+            )
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(scheme.onSurfaceVariant.copy(alpha = 0.10f))
+            )
+        }
+
+        // Center live state pill
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .clip(CircleShape)
+                .background(scheme.surfaceContainerLow.copy(alpha = 0.9f))
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Animated edge trigger handle
+        Box(
+            modifier = Modifier
+                .align(BiasAlignment(horizontalBias = horizontalBias, verticalBias = 0f))
+                .width(barWidth)
+                .height(barHeight)
+                .clip(CircleShape)
+                .background(barColor)
+        )
     }
 }
