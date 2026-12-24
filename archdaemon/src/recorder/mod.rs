@@ -105,14 +105,6 @@ impl StopReason {
             StopReason::DaemonStop => "daemon_stop",
         }
     }
-    fn display(self) -> &'static str {
-        match self {
-            StopReason::Manual => "manual",
-            StopReason::GameClosed => "game closed",
-            StopReason::PkgChanged => "pkg changed",
-            StopReason::DaemonStop => "daemon stopped",
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -313,7 +305,6 @@ impl Recorder {
             Some(p) => p,
             None => {
                 crate::log_warn!("recorder", "start refused reason=no active game");
-                crate::util::notify("FPS Recorder", "No active game", false, 0, None);
                 return;
             }
         };
@@ -322,7 +313,6 @@ impl Recorder {
             Ok(name) => {
                 write_record_state(&format!("recording {}", name));
                 crate::log_info!("recorder", "start pkg={} file={}", pkg, name);
-                crate::util::notify("FPS Recorder", "Record started", false, 0, None);
             }
             Err(e) => {
                 crate::log_error!("recorder", "start failed pkg={} err={}", pkg, e);
@@ -467,7 +457,6 @@ impl Recorder {
         }
 
         let duration = sess.began_at.elapsed().as_secs();
-        let duration_str = format!("{:02}:{:02}", duration / 60, duration % 60);
 
         // Flush the CSV writer before reading the file.
         if let Err(e) = sess.writer.flush() {
@@ -481,7 +470,6 @@ impl Recorder {
             let _ = std::fs::remove_file(&sess.csv_path);
             write_record_state("idle");
             crate::log_info!("recorder", "discarded short session pkg={} duration={}s", sess.pkg, duration);
-            crate::util::notify("FPS Recorder", &format!("Record discarded (too short, {}s)", duration), false, 0, None);
             retention::apply_retention();
             return;
         }
@@ -489,7 +477,6 @@ impl Recorder {
         let summary = writer::build_summary_json(&sess, reason, false);
         if writer::write_json_atomic(&sess.json_path, &summary).is_ok() {
             crate::log_info!("recorder", "finalized pkg={} reason={} duration={}s file={:?}", sess.pkg, reason.as_str(), duration, sess.json_path);
-            crate::util::notify("FPS Recorder", &format!("Record saved ({}, {})", reason.display(), duration_str), false, 0, None);
         } else {
             crate::log_error!("recorder", "json write failed path={:?}", sess.json_path);
         }
