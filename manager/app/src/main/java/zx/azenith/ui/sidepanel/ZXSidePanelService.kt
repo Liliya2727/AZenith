@@ -635,6 +635,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onBrightnessCommittedRequest = { pct ->
             applySystemBrightness(pct, isCommit = true)
         }
+        panelState.onAutoBrightnessChangedRequest = { enabled ->
+            applyAutoBrightnessSetting(enabled)
+        }
         panelState.onVolumeChangedRequest = { pct, isMuted ->
             applySystemVolume(pct, isMuted, isCommit = false)
         }
@@ -2977,11 +2980,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                 Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
             )
-            val isManualLocked = mode == Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-            val idx = panelState.antiInterference.indexOfFirst { it.id == "autobright" }
-            if (idx != -1 && panelState.antiInterference[idx].active != isManualLocked) {
-                panelState.antiInterference[idx] = panelState.antiInterference[idx].copy(active = isManualLocked)
-            }
+            panelState.autoBrightness = mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
         }
         runCatching {
             val am = audioManager ?: return@runCatching
@@ -3192,55 +3191,38 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    private fun applyAntiInterferenceSetting(id: String, active: Boolean) {
-        when (id) {
-            "dnd", "calls" -> {
-                val dndActive = panelState.antiInterference.firstOrNull { it.id == "dnd" }?.active == true
-                val callsActive = panelState.antiInterference.firstOrNull { it.id == "calls" }?.active == true
-                serviceScope.launch(Dispatchers.IO) {
-                    if (!checkRootGranted()) return@launch
-                    val mode = when {
-                        callsActive -> "alarms"
-                        dndActive -> "priority"
-                        else -> "off"
-                    }
-                    Shell.cmd("cmd notification set_dnd $mode").submit()
-                    dndOverrideApplied = mode != "off"
+    private fun applyAutoBrightnessSetting(enabled: Boolean) {
+        val targetMode = if (enabled) {
+            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        } else {
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        }
+        val wroteDirect = runCatching {
+            if (Settings.System.canWrite(this@ZXSidePanelService)) {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, targetMode) &&
+                    Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1) == targetMode
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
+        if (!wroteDirect) {
+            serviceScope.launch(Dispatchers.IO) {
+                if (checkRootGranted()) {
+                    Shell.cmd("settings put --user current system screen_brightness_mode $targetMode").submit()
                 }
             }
-            "autobright" -> {
-                val targetMode = if (active) {
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                } else {
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-                }
-                if (active && savedBrightnessMode == null) {
-                    savedBrightnessMode = runCatching {
-                        Settings.System.getInt(
-                            contentResolver,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-                        )
-                    }.getOrDefault(Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
-                } else if (!active) {
-                    savedBrightnessMode = null
-                }
+        }
+    }
 
-                val wroteDirect = runCatching {
-                    if (Settings.System.canWrite(this@ZXSidePanelService)) {
-                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, targetMode) &&
-                            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1) == targetMode
-                    } else {
-                        false
-                    }
-                }.getOrDefault(false)
-
-                if (!wroteDirect) {
-                    serviceScope.launch(Dispatchers.IO) {
-                        if (checkRootGranted()) {
-                            Shell.cmd("settings put --user current system screen_brightness_mode $targetMode").submit()
-                        }
-                    }
+    private fun applyAntiInterferenceSetting(id: String, active: Boolean) {
+        when (id) {
+            "dnd" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    if (!checkRootGranted()) return@launch
+                    val mode = if (active) "priority" else "off"
+                    Shell.cmd("cmd notification set_dnd $mode").submit()
+                    dndOverrideApplied = mode != "off"
                 }
             }
         }

@@ -73,7 +73,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.BrightnessMedium
@@ -769,6 +771,7 @@ private fun BrightnessVolumeSliderWidget(
     }
     val brightnessPercent = (brightnessFraction * 100).roundToInt().coerceIn(5, 100)
     val brightnessIcon = when {
+        state.autoBrightness -> Icons.Rounded.BrightnessAuto
         brightnessFraction < 0.33f -> Icons.Rounded.BrightnessLow
         brightnessFraction < 0.66f -> Icons.Rounded.BrightnessMedium
         else -> Icons.Rounded.BrightnessHigh
@@ -785,7 +788,7 @@ private fun BrightnessVolumeSliderWidget(
     }
     val volumePercent = if (state.muted) 0 else (volumeFraction * 100).roundToInt().coerceIn(0, 100)
     val volumeIcon = when {
-        state.muted || volumeFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeMute
+        state.muted || volumeFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeOff
         volumeFraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
         else -> Icons.AutoMirrored.Rounded.VolumeUp
     }
@@ -795,46 +798,95 @@ private fun BrightnessVolumeSliderWidget(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ConnectedFilledSlider(
-                icon = brightnessIcon,
-                label = "Brightness",
-                valueText = "$brightnessPercent%",
-                value = brightnessFraction,
-                minFraction = 0.05f,
-                accent = scheme.tertiary,
-                onAccent = scheme.onTertiary,
-                onValueChange = { newFraction ->
-                    isDraggingBrightness = true
-                    brightnessFraction = newFraction.coerceIn(0.05f, 1f)
-                    state.updateHorizontalBrightness((brightnessFraction * 100).roundToInt().coerceIn(5, 100))
-                },
-                onValueChangeFinished = {
-                    isDraggingBrightness = false
-                    state.commitHorizontalBrightness((brightnessFraction * 100).roundToInt().coerceIn(5, 100))
-                }
-            )
-            ConnectedFilledSlider(
-                icon = volumeIcon,
-                label = "Volume",
-                valueText = if (state.muted) "Muted" else "$volumePercent%",
-                value = volumeFraction,
-                minFraction = 0f,
-                accent = scheme.primary,
-                onAccent = scheme.onPrimary,
-                onIconClick = { state.toggleMuteAudio() },
-                onValueChange = { newFraction ->
-                    isDraggingVolume = true
-                    volumeFraction = newFraction.coerceIn(0f, 1f)
-                    if (state.muted && volumeFraction > 0.01f) {
-                        state.muted = false
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ConnectedFilledSlider(
+                    icon = brightnessIcon,
+                    label = if (state.autoBrightness) "Auto Brightness" else "Brightness",
+                    valueText = "$brightnessPercent%",
+                    value = brightnessFraction,
+                    minFraction = 0.05f,
+                    accent = scheme.tertiary,
+                    onAccent = scheme.onTertiary,
+                    onIconClick = { state.toggleAutoBrightness() },
+                    onValueChange = { newFraction ->
+                        isDraggingBrightness = true
+                        brightnessFraction = newFraction.coerceIn(0.05f, 1f)
+                        state.updateHorizontalBrightness((brightnessFraction * 100).roundToInt().coerceIn(5, 100))
+                    },
+                    onValueChangeFinished = {
+                        isDraggingBrightness = false
+                        state.commitHorizontalBrightness((brightnessFraction * 100).roundToInt().coerceIn(5, 100))
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (state.autoBrightness) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { state.toggleAutoBrightness() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.BrightnessAuto,
+                            contentDescription = "Auto Brightness",
+                            tint = if (state.autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    state.updateHorizontalVolume((volumeFraction * 100).roundToInt().coerceIn(0, 100))
-                },
-                onValueChangeFinished = {
-                    isDraggingVolume = false
-                    state.commitHorizontalVolume((volumeFraction * 100).roundToInt().coerceIn(0, 100))
                 }
-            )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ConnectedFilledSlider(
+                    icon = volumeIcon,
+                    label = "Volume",
+                    valueText = if (state.muted) "Muted" else "$volumePercent%",
+                    value = volumeFraction,
+                    minFraction = 0f,
+                    accent = if (state.muted) scheme.onSurfaceVariant else scheme.primary,
+                    onAccent = if (state.muted) scheme.surface else scheme.onPrimary,
+                    onIconClick = { state.toggleMuteAudio() },
+                    onValueChange = { newFraction ->
+                        isDraggingVolume = true
+                        volumeFraction = newFraction.coerceIn(0f, 1f)
+                        if (state.muted && volumeFraction > 0.01f) {
+                            state.muted = false
+                        }
+                        state.updateHorizontalVolume((volumeFraction * 100).roundToInt().coerceIn(0, 100))
+                    },
+                    onValueChangeFinished = {
+                        isDraggingVolume = false
+                        state.commitHorizontalVolume((volumeFraction * 100).roundToInt().coerceIn(0, 100))
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (state.muted) scheme.errorContainer else scheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { state.toggleMuteAudio() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = if (state.muted) "Unmute" else "Mute",
+                            tint = if (state.muted) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

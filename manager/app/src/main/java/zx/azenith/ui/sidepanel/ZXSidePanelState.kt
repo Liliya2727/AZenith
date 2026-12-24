@@ -212,6 +212,7 @@ class ZXSidePanelStateHolder {
         get() = liveMonitor.enabled
 
     var brightness by mutableIntStateOf(82)
+    var autoBrightness by mutableStateOf(false)
     var volume by mutableIntStateOf(68)
     var muted by mutableStateOf(false)
 
@@ -354,9 +355,7 @@ class ZXSidePanelStateHolder {
     }
 
     val antiInterference = mutableStateListOf(
-        SidePanelAntiInterferenceItem(id = "dnd", name = "Mute notifications", icon = "notifications_off", active = true),
-        SidePanelAntiInterferenceItem(id = "calls", name = "Reject calls", icon = "phone_disabled", active = false),
-        SidePanelAntiInterferenceItem(id = "autobright", name = "Lock brightness", icon = "brightness_lock", active = true)
+        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "notifications_off", active = false)
     )
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
@@ -381,6 +380,7 @@ class ZXSidePanelStateHolder {
     var onToggleAutoModeRequest: ((Boolean) -> Unit)? = null
     var onBrightnessChangedRequest: ((Int) -> Unit)? = null
     var onBrightnessCommittedRequest: ((Int) -> Unit)? = null
+    var onAutoBrightnessChangedRequest: ((Boolean) -> Unit)? = null
     var onVolumeChangedRequest: ((Int, Boolean) -> Unit)? = null
     var onVolumeCommittedRequest: ((Int, Boolean) -> Unit)? = null
     var onQuickToolActionRequest: ((String, Boolean) -> Unit)? = null
@@ -648,7 +648,7 @@ class ZXSidePanelStateHolder {
 
         for (i in antiInterference.indices) {
             val item = antiInterference[i]
-            val defaultActive = item.id != "calls"
+            val defaultActive = false
             val savedActive = prefs.getBoolean("${p}anti_${item.id}", defaultActive)
             antiInterference[i] = item.copy(active = savedActive)
         }
@@ -1001,6 +1001,10 @@ class ZXSidePanelStateHolder {
     fun updateHorizontalBrightness(value: Int) {
         val clamped = value.coerceIn(5, 100)
         brightness = clamped
+        if (autoBrightness) {
+            autoBrightness = false
+            onAutoBrightnessChangedRequest?.invoke(false)
+        }
         onBrightnessChangedRequest?.invoke(clamped)
     }
 
@@ -1008,6 +1012,12 @@ class ZXSidePanelStateHolder {
         val clamped = value.coerceIn(5, 100)
         brightness = clamped
         onBrightnessCommittedRequest?.invoke(clamped)
+    }
+
+    fun toggleAutoBrightness() {
+        val next = !autoBrightness
+        autoBrightness = next
+        onAutoBrightnessChangedRequest?.invoke(next)
     }
 
     fun updateHorizontalVolume(value: Int) {
