@@ -3535,10 +3535,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             val lastFile = previous.removePrefix("recording ").trim()
                             if (lastFile.isNotEmpty()) {
                                 val base = lastFile.removeSuffix(".csv")
+                                val outcome = readRecordOutcomeFor(base)
                                 updateRecordOutcome = true
-                                nextRecordOutcome = readRecordOutcomeFor(base)
+                                nextRecordOutcome = outcome
                                 nextRecordFinishedUntilMs =
                                     android.os.SystemClock.elapsedRealtime() + 3000L
+                                val (toastMsg, toastIcon) = when (outcome) {
+                                    "saved" -> "Record saved" to "videocam"
+                                    "too_short" -> "Record discarded (too short)" to "warning"
+                                    else -> "Record incomplete" to "warning"
+                                }
+                                withContext(Dispatchers.Main) {
+                                    panelState.showToast(toastMsg, toastIcon)
+                                }
                             }
                         } else if (isRecording) {
                             updateRecordOutcome = true
