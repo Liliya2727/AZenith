@@ -1023,12 +1023,20 @@ internal fun QuickSettingsBluetoothDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isBtOn) {
+                        val refreshAction: () -> Unit = {
+                            AudioUtil.playOk(context)
+                            refreshTick++
+                        }
                         IconButton(
-                            onClick = {
-                                AudioUtil.playOk(context)
-                                refreshTick++
-                            },
-                            modifier = Modifier.size(34.dp)
+                            onClick = refreshAction,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    register = true,
+                                    horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    onActivate = refreshAction
+                                )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -1040,7 +1048,13 @@ internal fun QuickSettingsBluetoothDialog(
                     }
                     GameSpaceSwitch(
                         checked = isBtOn,
-                        onCheckedChange = { onToggleBluetooth(it) }
+                        onCheckedChange = { onToggleBluetooth(it) },
+                        modifier = Modifier.gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            horizontalNav = if (isBtOn) HorizontalNav.BLOCK_RIGHT else HorizontalNav.BLOCK_BOTH,
+                            onActivate = { onToggleBluetooth(!isBtOn) }
+                        )
                     )
                 }
             }
@@ -1186,25 +1200,39 @@ internal fun QuickSettingsBluetoothDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = {
-                        AudioUtil.playOk(context)
-                        onDismiss()
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
+                val openBtSystemSettings: () -> Unit = {
+                    AudioUtil.playOk(context)
+                    onDismiss()
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
                     }
+                }
+                TextButton(
+                    onClick = openBtSystemSettings,
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_LEFT,
+                        onActivate = openBtSystemSettings
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_more_settings))
                 }
+                val doneAction: () -> Unit = {
+                    AudioUtil.playCancel(context)
+                    onDismiss()
+                }
                 Button(
-                    onClick = {
-                        AudioUtil.playCancel(context)
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors()
+                    onClick = doneAction,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                        onActivate = doneAction
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_done))
                 }
