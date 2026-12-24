@@ -133,6 +133,7 @@ import kotlinx.coroutines.delay
 import zx.azenith.R
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
+import zx.azenith.ui.component.HorizontalNav
 import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.gamepadFocusOutline
@@ -448,6 +449,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                         headline = netHeadline,
                                         active = isWifiOn,
                                         activeContainerColor = scheme.primaryContainer.copy(alpha = 0.28f),
+                                        horizontalNav = HorizontalNav.BLOCK_LEFT,
                                         onClick = toggleWifi,
                                         onLongClick = openWifiDialog,
                                         modifier = Modifier.fillMaxWidth().then(sharedWifiMod)
@@ -508,6 +510,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                         headline = btHeadline,
                                         active = isBtOn,
                                         activeContainerColor = scheme.secondaryContainer.copy(alpha = 0.32f),
+                                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
                                         onClick = toggleBluetooth,
                                         onLongClick = openBluetoothDialog,
                                         modifier = Modifier.fillMaxWidth().then(sharedBtMod)
@@ -619,6 +622,7 @@ internal fun BentoStatCard(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+    horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -660,6 +664,7 @@ internal fun BentoStatCard(
             .gamepadFocusOutline(
                 shape = cardShape,
                 register = true,
+                horizontalNav = horizontalNav,
                 onActivate = onClick ?: onLongClick
             )
             .clip(cardShape)
@@ -873,8 +878,6 @@ internal fun BentoSliderCard(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .gamepadFocusOutline(CircleShape)
-            .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.nativeKeyEvent.keyCode) {
@@ -899,6 +902,11 @@ internal fun BentoSliderCard(
                     else -> false
                 }
             }
+            .gamepadFocusOutline(
+                shape = CircleShape,
+                register = true,
+                slider = true
+            )
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .pointerInput(minFraction) {
