@@ -859,7 +859,8 @@ internal fun BentoStatCard(
                 shape = cardShape,
                 register = true,
                 horizontalNav = horizontalNav,
-                onActivate = onClick ?: onLongClick
+                onActivate = onClick ?: onLongClick,
+                onHoldActivate = onLongClick
             )
             .clip(cardShape)
             .focusProperties { canFocus = false }
