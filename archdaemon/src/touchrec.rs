@@ -182,6 +182,15 @@ fn install_stop_flag() -> Arc<AtomicBool> {
     stop
 }
 
+fn event_time_us(ev: &libc::input_event) -> i64 {
+    if ev.time.tv_sec == 0 && ev.time.tv_usec == 0 {
+        return 0;
+    }
+    (ev.time.tv_sec as i64)
+        .saturating_mul(1_000_000)
+        .saturating_add(ev.time.tv_usec as i64)
+}
+
 fn is_recorded_event(ev: &libc::input_event) -> bool {
     match ev.type_ {
         EV_SYN => ev.code == SYN_REPORT,
@@ -229,6 +238,7 @@ pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Opt
     let mut started = false;
     let mut start_instant = Instant::now();
     let mut last_event_instant = Instant::now();
+    let mut last_ev_us: Option<i64> = None;
     let mut events: Vec<[i64; 4]> = Vec::with_capacity(4096);
     let mut pending_batch: Vec<libc::input_event> = Vec::with_capacity(32);
 
@@ -275,6 +285,8 @@ pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Opt
                         started = true;
                         start_instant = now;
                         last_event_instant = now;
+                        let ev_us = event_time_us(&ev);
+                        last_ev_us = if ev_us > 0 { Some(ev_us) } else { None };
                         write_status(status_path, "recording");
                         for pe in pending_batch.drain(..) {
                             events.push([0, pe.type_ as i64, pe.code as i64, pe.value as i64]);
@@ -284,7 +296,24 @@ pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Opt
                     }
                 }
             } else {
-                let dt_us = now.duration_since(last_event_instant).as_micros() as i64;
+                let ev_us = event_time_us(&ev);
+                let dt_us = if ev_us > 0 {
+                    match last_ev_us {
+                        Some(prev) => {
+                            let d = (ev_us - prev).max(0);
+                            if ev_us >= prev {
+                                last_ev_us = Some(ev_us);
+                            }
+                            d
+                        }
+                        None => {
+                            last_ev_us = Some(ev_us);
+                            0
+                        }
+                    }
+                } else {
+                    now.duration_since(last_event_instant).as_micros() as i64
+                };
                 last_event_instant = now;
                 events.push([dt_us, ev.type_ as i64, ev.code as i64, ev.value as i64]);
             }
@@ -366,6 +395,33 @@ fn trim_trailing_stop_tap(events: &mut Vec<[i64; 4]>) {
     }
 }
 
+fn push_evdev_event(buf: &mut Vec<libc::input_event>, ty: u16, code: u16, value: i32) {
+    let mut ev: libc::input_event = unsafe { mem::zeroed() };
+    ev.type_ = ty;
+    ev.code = code;
+    ev.value = value;
+    buf.push(ev);
+}
+
+fn flush_evdev_events(fd: RawFd, buf: &mut Vec<libc::input_event>) {
+    if buf.is_empty() {
+        return;
+    }
+    let byte_len = buf.len() * mem::size_of::<libc::input_event>();
+    let mut ptr = buf.as_ptr() as *const u8;
+    let mut remaining = byte_len;
+    while remaining > 0 {
+        let written = unsafe { libc::write(fd, ptr as *const libc::c_void, remaining) };
+        if written <= 0 {
+            break;
+        }
+        let w = written as usize;
+        ptr = unsafe { ptr.add(w) };
+        remaining = remaining.saturating_sub(w);
+    }
+    buf.clear();
+}
+
 fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
     let mut ev: libc::input_event = unsafe { mem::zeroed() };
     ev.type_ = ty;
@@ -378,6 +434,37 @@ fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
             mem::size_of::<libc::input_event>(),
         );
     }
+}
+
+fn remap_playback_slot(
+    rec_slot: usize,
+    slot_map: &mut [Option<usize>; 10],
+    active_slots: &[bool; 10],
+    slot_offset: usize,
+    max_slot: usize,
+    cursor: &mut usize,
+) -> usize {
+    let safe_rec = rec_slot.min(slot_map.len() - 1);
+    if slot_offset == 0 {
+        return safe_rec.min(max_slot);
+    }
+    if let Some(mapped) = slot_map[safe_rec] {
+        return mapped;
+    }
+    let capacity = max_slot.saturating_sub(slot_offset) + 1;
+    let start = (*cursor).clamp(slot_offset, max_slot);
+    for i in 0..capacity {
+        let candidate = slot_offset + ((start - slot_offset + i) % capacity);
+        if !active_slots[candidate] {
+            slot_map[safe_rec] = Some(candidate);
+            *cursor = slot_offset + ((candidate - slot_offset + 1) % capacity);
+            return candidate;
+        }
+    }
+    // All playback slots are simultaneously active; reuse deterministically.
+    let fallback = slot_offset + (safe_rec % capacity);
+    slot_map[safe_rec] = Some(fallback);
+    fallback
 }
 
 fn release_active_slots(
@@ -510,6 +597,27 @@ fn should_stop(stop: &AtomicBool, stop_flag_path: Option<&str>) -> bool {
     false
 }
 
+fn should_stop_throttled(
+    stop: &AtomicBool,
+    stop_flag_path: Option<&str>,
+    next_check: &mut Instant,
+) -> bool {
+    if stop.load(Ordering::Relaxed) {
+        return true;
+    }
+    if let Some(sf) = stop_flag_path {
+        let now = Instant::now();
+        if now >= *next_check {
+            *next_check = now + Duration::from_millis(16);
+            if Path::new(sf).exists() {
+                stop.store(true, Ordering::Relaxed);
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Replay a recorded JSON touch stream.
 /// Primary target: physical touchscreen `/dev/input/eventX` (already bound to display in InputReader).
 /// Fallback: virtual `/dev/uinput` touchscreen.
@@ -572,26 +680,47 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     let mut iteration: u32 = 0;
     let mut next_tracking_id: i32 = 1000;
     let mut active_slots = [false; 10];
+    let mut frame_buf: Vec<libc::input_event> = Vec::with_capacity(64);
+    let mut next_stop_check = Instant::now();
 
     while !should_stop(&stop, stop_flag_path) {
-        let mut current_slot: usize = slot_offset;
+        let mut slot_map: [Option<usize>; 10] = [None; 10];
+        let mut slot_cursor: usize = slot_offset;
+        let mut current_rec_slot: usize = 0;
+        let mut current_slot: usize = if slot_offset > 0 {
+            remap_playback_slot(
+                0,
+                &mut slot_map,
+                &active_slots,
+                slot_offset,
+                max_slot_usize,
+                &mut slot_cursor,
+            )
+        } else {
+            0
+        };
         let mut slot_needs_select = !is_uinput && slot_offset > 0;
         if !slot_needs_select {
-            write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, current_slot as i32);
+            push_evdev_event(&mut frame_buf, EV_ABS, ABS_MT_SLOT, current_slot as i32);
         }
 
+        let playback_start = Instant::now();
+        let mut cumulative_us: f64 = 0.0;
+
         for &[dt_us, ty, code, val] in &rec.events {
-            if should_stop(&stop, stop_flag_path) {
+            if should_stop_throttled(&stop, stop_flag_path, &mut next_stop_check) {
                 break;
             }
             if dt_us > 0 {
-                let scaled_us = ((dt_us as f64) / clamped_speed).round().max(0.0) as u64;
-                if scaled_us > 0 {
-                    sleep_interruptible(Duration::from_micros(scaled_us), &stop, stop_flag_path);
+                // Flush any already-queued events before sleeping so they land on time.
+                flush_evdev_events(fd, &mut frame_buf);
+                cumulative_us += dt_us as f64;
+                let target_us = (cumulative_us / clamped_speed).round().max(0.0) as u64;
+                let deadline = playback_start + Duration::from_micros(target_us);
+                sleep_until_interruptible(deadline, &stop, stop_flag_path, &mut next_stop_check);
+                if stop.load(Ordering::Relaxed) {
+                    break;
                 }
-            }
-            if should_stop(&stop, stop_flag_path) {
-                break;
             }
 
             let ty_u16 = ty as u16;
@@ -607,12 +736,20 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
 
             if ty_u16 == EV_ABS {
                 if slot_needs_select && code_u16 != ABS_MT_SLOT {
-                    write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, current_slot as i32);
+                    push_evdev_event(&mut frame_buf, EV_ABS, ABS_MT_SLOT, current_slot as i32);
                     slot_needs_select = false;
                 }
                 match code_u16 {
                     ABS_MT_SLOT => {
-                        current_slot = ((out_val.max(0) as usize) + slot_offset).min(max_slot_usize);
+                        current_rec_slot = out_val.max(0) as usize;
+                        current_slot = remap_playback_slot(
+                            current_rec_slot,
+                            &mut slot_map,
+                            &active_slots,
+                            slot_offset,
+                            max_slot_usize,
+                            &mut slot_cursor,
+                        );
                         out_val = current_slot as i32;
                         slot_needs_select = false;
                     }
@@ -624,6 +761,9 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
                         } else {
                             out_val = -1;
                             active_slots[current_slot] = false;
+                            if slot_offset > 0 && current_rec_slot < slot_map.len() {
+                                slot_map[current_rec_slot] = None;
+                            }
                         }
                     }
                     ABS_MT_POSITION_X => {
@@ -645,12 +785,17 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
             // Always return kernel ABS_MT_SLOT to 0 before SYN_REPORT so the physical
             // touchscreen driver's slot-0 touches never collide with shifted playback slots.
             if !is_uinput && slot_offset > 0 && ty_u16 == EV_SYN && code_u16 == SYN_REPORT {
-                write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+                push_evdev_event(&mut frame_buf, EV_ABS, ABS_MT_SLOT, 0);
                 slot_needs_select = true;
             }
 
-            write_evdev_event(fd, ty_u16, code_u16, out_val);
+            push_evdev_event(&mut frame_buf, ty_u16, code_u16, out_val);
+
+            if ty_u16 == EV_SYN && code_u16 == SYN_REPORT {
+                flush_evdev_events(fd, &mut frame_buf);
+            }
         }
+        flush_evdev_events(fd, &mut frame_buf);
 
         release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, emit_btn_touch);
         iteration = iteration.saturating_add(1);
@@ -676,16 +821,26 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     0
 }
 
-fn sleep_interruptible(dur: Duration, stop: &AtomicBool, stop_flag_path: Option<&str>) {
-    let deadline = Instant::now() + dur;
-    while !should_stop(stop, stop_flag_path) {
+fn sleep_until_interruptible(
+    deadline: Instant,
+    stop: &AtomicBool,
+    stop_flag_path: Option<&str>,
+    next_stop_check: &mut Instant,
+) {
+    while !should_stop_throttled(stop, stop_flag_path, next_stop_check) {
         let now = Instant::now();
         if now >= deadline {
             break;
         }
         let rem = deadline - now;
-        thread::sleep(rem.min(Duration::from_millis(5)));
+        thread::sleep(rem.min(Duration::from_millis(16)));
     }
+}
+
+fn sleep_interruptible(dur: Duration, stop: &AtomicBool, stop_flag_path: Option<&str>) {
+    let deadline = Instant::now() + dur;
+    let mut next_check = Instant::now();
+    sleep_until_interruptible(deadline, stop, stop_flag_path, &mut next_check);
 }
 
 pub fn handle_touchrec_cli(args: &[String]) -> i32 {
