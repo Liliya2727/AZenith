@@ -188,12 +188,28 @@ pub fn restore_saved_renderer(ctx: &mut DaemonContext) {
 pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
     // lite mode - must be set before run_profiler() because the profile
     // settings binary reads this prop while applying a profile.
-    if IS_TRUE!(ctx.opts_perf_lite_mode()) {
-        set("sys.azenith.litemode", "1");
+    let prev_lite = crate::sysprop::get_or_default("sys.azenith.litemode", "0") == "1";
+    let new_lite = if IS_TRUE!(ctx.opts_perf_lite_mode()) {
+        true
     } else if IS_FALSE!(ctx.opts_perf_lite_mode()) {
-        set("sys.azenith.litemode", "0");
+        false
     } else {
-        set("sys.azenith.litemode", if ctx.config.cpu_limit { "1" } else { "0" });
+        ctx.config.cpu_limit
+    };
+    set("sys.azenith.litemode", if new_lite { "1" } else { "0" });
+
+    // In Manual Mode while already on PerformanceProfile, re-apply so a
+    // per-app lite-mode override takes effect immediately. Going Full -> Lite
+    // runs Balanced synchronously first inside one worker to clear chipset
+    // tweaks that Lite Mode skips.
+    if is_manual_mode(ctx) && ctx.profile.cur_mode == ProfileMode::PerformanceProfile {
+        if !prev_lite && new_lite {
+            log_info!("profile", "lite mode override enabled in manual perf action=refresh_via_balanced");
+            crate::profiles_bin::run_detached(&["refresh_perf_lite"]);
+        } else if prev_lite && !new_lite {
+            log_info!("profile", "lite mode override disabled in manual perf action=reapply_performance");
+            crate::profiles_bin::run_detached(&["1"]);
+        }
     }
 
     // DND on gaming

@@ -471,6 +471,24 @@ fn handle_rpc_set_profile(mode: i32) -> bool {
     if !(0..=3).contains(&mode) {
         return false;
     }
+    if mode == 1 {
+        let mut lite_override: Option<bool> = None;
+        if let Ok(content) = crate::fileops::read_string_result(crate::core::GAME_INFO) {
+            if let Some((pkg, _, _)) = crate::profile::parse_gameinfo(&content) {
+                let mut opts = crate::core::GameConfig::default();
+                if crate::profile::load_game_config_for_pkg(&pkg, &mut opts) {
+                    let v = opts.field_as_str(&opts.perf_lite_mode);
+                    if v.eq_ignore_ascii_case("true") || v == "1" {
+                        lite_override = Some(true);
+                    } else if v.eq_ignore_ascii_case("false") || v == "0" {
+                        lite_override = Some(false);
+                    }
+                }
+            }
+        }
+        let lite = lite_override.unwrap_or_else(|| archconfig::load().cpu_limit);
+        crate::sysprop::set("sys.azenith.litemode", if lite { "1" } else { "0" });
+    }
     let line = format!("{mode}\n");
     let _ = crate::io::write2file(PROFILE_MODE, false, false, &line);
     notify_profile_changed(mode);

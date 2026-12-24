@@ -32,6 +32,10 @@ pub(crate) fn run(args: Vec<String>) -> i32 {
             "0" | "initialize" => initialize(),
             "1" | "performance_profile" => performance_profile(),
             "2" | "balanced_profile" => balanced_profile(),
+            "refresh_perf_lite" => {
+                balanced_profile();
+                performance_profile();
+            }
             "3" | "eco_mode" => eco_mode(),
             "applyfreqbalance" => applyfreqbalance(),
             "applyfreqgame" => applyfreqgame(),
