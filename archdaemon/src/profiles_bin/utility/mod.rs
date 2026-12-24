@@ -317,7 +317,7 @@ pub fn restartservice() {
 /// `"skiavkthreaded"` and `"skiaglthreaded"` are SurfaceFlinger RenderEngine
 /// backends introduced in Android 12 (API 31). Legacy saved values (`opengl`,
 /// `openglthreaded`, `gles`, `vulkan`) are mapped to their valid equivalents.
-fn resolve_renderer_props(
+pub(crate) fn resolve_renderer_props(
     renderer: &str,
     sdk: u32,
 ) -> Option<(&'static str, &'static str, &'static str)> {

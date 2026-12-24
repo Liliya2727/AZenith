@@ -129,9 +129,20 @@ pub fn show_sidepanel(app_label: &str) {
 // ---------------------------------------------------------------------------
 /// Restores the renderer saved before a per-game override was applied.
 pub fn restore_saved_renderer(ctx: &mut DaemonContext) {
-    if ctx.saved_renderer_str().is_empty() {
+    if ctx.saved_renderer_str().is_empty() && ctx.saved_sys_renderer_str().is_empty() {
         return;
     }
+
+    let saved_ref = ctx.saved_renderer_str().to_string();
+    let saved_sys = ctx.saved_sys_renderer_str().to_string();
+
+    let restore_target = if !saved_sys.is_empty() && saved_sys != "default" {
+        saved_sys.as_str()
+    } else if !saved_ref.is_empty() {
+        saved_ref.as_str()
+    } else {
+        "default"
+    };
 
     let mut current_now = [0u8; 92];
     let _ = get_into("debug.hwui.renderer", &mut current_now);
@@ -140,19 +151,28 @@ pub fn restore_saved_renderer(ctx: &mut DaemonContext) {
     };
     let current_now = if current_now.is_empty() { "default".to_string() } else { current_now };
 
-    if current_now != ctx.saved_renderer_str() {
-        log_info!("render", "renderer restored value={}", ctx.saved_renderer_str());
-        if ctx.saved_renderer_str() == "default" {
-            crate::profiles_bin::utility::setrender("default");
-            ctx.config.renderer = "default".to_string();
-            let _ = archconfig::update(|c| c.renderer = "default".to_string());
-        } else {
-            crate::profiles_bin::utility::setrender(&ctx.saved_renderer_str());
-            let restored = ctx.saved_sys_renderer_str().to_string();
-            ctx.config.renderer = restored.clone();
-            let _ = archconfig::update(|c| c.renderer = restored);
-        }
+    let mut current_re = [0u8; 92];
+    let _ = get_into("debug.renderengine.backend", &mut current_re);
+    let current_re = unsafe {
+        std::ffi::CStr::from_ptr(current_re.as_ptr()).to_string_lossy().into_owned()
+    };
+
+    let sdk = crate::sysprop::get_or_default("ro.build.version.sdk", "31")
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(31);
+    let expected = crate::profiles_bin::utility::resolve_renderer_props(restore_target, sdk);
+
+    let needs_restore = match expected {
+        Some((exp_hwui, exp_re, _)) => current_now != exp_hwui || current_re != exp_re,
+        None => current_now != "default" || !current_re.is_empty(),
+    };
+
+    if needs_restore {
+        log_info!("render", "renderer restored target={}", restore_target);
+        crate::profiles_bin::utility::setrender(restore_target);
     }
+
     ctx.profile.saved_renderer = [0; 92];
     ctx.profile.saved_sys_renderer = [0; 92];
 }
@@ -452,14 +472,11 @@ pub fn apply_prelaunch_game(ctx: &mut DaemonContext, pkg: &str) {
     //    directly without needing `restart_target_app_inner`.
     if !IS_DEFAULT!(ctx.opts_renderer()) {
         let renderer = ctx.opts_renderer().to_string();
-        let changed = crate::config::rendering::apply_smart_renderer(
+        let _ = crate::config::rendering::apply_smart_renderer(
             &renderer,
             &mut ctx.profile.saved_renderer,
             &mut ctx.profile.saved_sys_renderer,
         );
-        if changed {
-            ctx.config.renderer = renderer;
-        }
     }
 
     if !IS_DEFAULT!(ctx.opts_resolution_downscale()) {

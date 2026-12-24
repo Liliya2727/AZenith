@@ -526,9 +526,6 @@ pub fn main_daemon() -> c_int {
                         &mut ctx.profile.saved_renderer,
                         &mut ctx.profile.saved_sys_renderer,
                     );
-                    if renderer_changed {
-                        ctx.config.renderer = renderer;
-                    }
                 }
 
                 let mut reso_changed = false;
