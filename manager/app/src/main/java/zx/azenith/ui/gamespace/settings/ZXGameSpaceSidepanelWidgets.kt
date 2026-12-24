@@ -70,17 +70,15 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -120,7 +118,11 @@ import zx.azenith.R
 import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.MediaBannerEditorDialog
 import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.ZXDropDownAnchor
+import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.ui.component.rememberZXDropDownState
+import androidx.compose.ui.layout.positionInRoot
 import zx.azenith.ui.gamespace.GameSpaceDialog
 import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
 import zx.azenith.ui.sidepanel.ZXSidePanelIcons
@@ -163,6 +165,8 @@ internal fun SidepanelWidgetsSubPane(
     var reorderingWidgetId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var openMenuWidgetId by remember { mutableStateOf<String?>(null) }
+    val widgetMenuDropDown = rememberZXDropDownState()
+    val menuAnchors = remember { mutableStateMapOf<String, ZXDropDownAnchor>() }
     val rowHeights = remember { mutableStateMapOf<String, Float>() }
     val settleOffsets = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     val enterAnims = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
@@ -277,9 +281,25 @@ internal fun SidepanelWidgetsSubPane(
     fun startGamepadReorder(widgetId: String) {
         if (!latestActive.contains(widgetId)) return
         openMenuWidgetId = null
+        widgetMenuDropDown.dismiss()
         reorderingWidgetId = widgetId
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         AudioUtil.playOk(context)
+    }
+
+    LaunchedEffect(openMenuWidgetId) {
+        val id = openMenuWidgetId
+        if (id != null) {
+            widgetMenuDropDown.anchor = menuAnchors[id]
+            widgetMenuDropDown.show()
+        } else if (widgetMenuDropDown.expanded) {
+            widgetMenuDropDown.dismiss()
+        }
+    }
+    LaunchedEffect(widgetMenuDropDown.expanded) {
+        if (!widgetMenuDropDown.expanded && openMenuWidgetId != null) {
+            openMenuWidgetId = null
+        }
     }
 
     fun finishGamepadReorder() {
@@ -774,6 +794,16 @@ internal fun SidepanelWidgetsSubPane(
                                                         }
                                                     }
                                                 }
+                                                .onGloballyPositioned { coords ->
+                                                    val pos = coords.positionInRoot()
+                                                    val sz = coords.size
+                                                    menuAnchors[widgetId] = ZXDropDownAnchor(
+                                                        left = pos.x,
+                                                        top = pos.y,
+                                                        right = pos.x + sz.width,
+                                                        bottom = pos.y + sz.height
+                                                    )
+                                                }
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
@@ -783,63 +813,6 @@ internal fun SidepanelWidgetsSubPane(
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
-                                        }
-
-                                        DropdownMenu(
-                                            expanded = openMenuWidgetId == widgetId,
-                                            onDismissRequest = { openMenuWidgetId = null },
-                                            shape = RoundedCornerShape(16.dp),
-                                            containerColor = scheme.surfaceContainerHigh
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Reorder") },
-                                                leadingIcon = {
-                                                    Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                },
-                                                onClick = { startGamepadReorder(widgetId) }
-                                            )
-                                            if (index > 0) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Move up") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    },
-                                                    onClick = {
-                                                        openMenuWidgetId = null
-                                                        moveWidget(widgetId, -1)
-                                                    }
-                                                )
-                                            }
-                                            if (index < activeWidgets.lastIndex) {
-                                                DropdownMenuItem(
-                                                    text = { Text("Move down") },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    },
-                                                    onClick = {
-                                                        openMenuWidgetId = null
-                                                        moveWidget(widgetId, 1)
-                                                    }
-                                                )
-                                            }
-                                            DropdownMenuItem(
-                                                text = { Text("Hide widget") },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                },
-                                                colors = MenuDefaults.itemColors(
-                                                    textColor = scheme.error,
-                                                    leadingIconColor = scheme.error
-                                                ),
-                                                onClick = {
-                                                    openMenuWidgetId = null
-                                                    hideWidget(widgetId)
-                                                }
-                                            )
                                         }
                                     }
                                 }
@@ -962,6 +935,50 @@ internal fun SidepanelWidgetsSubPane(
             }
         }
     }
+
+    val menuWidgetId = openMenuWidgetId
+    val menuWidgetIdx = if (menuWidgetId != null) activeWidgets.indexOf(menuWidgetId) else -1
+    val menuOptions = buildList {
+        if (menuWidgetId != null && menuWidgetIdx != -1) {
+            add("reorder")
+            if (menuWidgetIdx > 0) add("up")
+            if (menuWidgetIdx < activeWidgets.lastIndex) add("down")
+            add("hide")
+        }
+    }
+    ZXDropDownMenu(
+        state = widgetMenuDropDown,
+        options = menuOptions,
+        selectedOption = null,
+        minWidth = 220.dp,
+        maxWidth = 280.dp,
+        optionLabel = { key ->
+            when (key) {
+                "reorder" -> "Reorder"
+                "up" -> "Move up"
+                "down" -> "Move down"
+                else -> "Hide widget"
+            }
+        },
+        optionIcon = { key ->
+            when (key) {
+                "reorder" -> Icons.Rounded.SwapVert
+                "up" -> Icons.Rounded.ArrowUpward
+                "down" -> Icons.Rounded.ArrowDownward
+                else -> Icons.Rounded.Close
+            }
+        },
+        onOptionSelected = { key ->
+            val targetId = menuWidgetId ?: return@ZXDropDownMenu
+            openMenuWidgetId = null
+            when (key) {
+                "reorder" -> startGamepadReorder(targetId)
+                "up" -> moveWidget(targetId, -1)
+                "down" -> moveWidget(targetId, 1)
+                "hide" -> hideWidget(targetId)
+            }
+        }
+    )
 
     GameSpaceDialog(
         visible = showResetDialog,
