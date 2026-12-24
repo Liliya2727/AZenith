@@ -607,9 +607,11 @@ class TweakViewModel : ViewModel() {
 
     fun executeSetRenderer(reason: String, context: Context) {
         isRendererLoading = true
-        ConfigUtils.set("renderer", reason)
-        Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-render $reason").submit {
+        Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-render $reason").submit { result ->
             viewModelScope.launch {
+                if (result.isSuccess) {
+                    ConfigUtils.set("renderer", reason)
+                }
                 delay(1000)
                 loadAllConfiguration(context)
                 isRendererLoading = false
