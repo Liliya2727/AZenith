@@ -45,6 +45,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -125,7 +126,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
@@ -148,6 +151,7 @@ import kotlinx.coroutines.delay
 import zx.azenith.R
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
+import zx.azenith.ui.component.GamepadShortcuts
 import zx.azenith.ui.component.HorizontalNav
 import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.RegisterGamepadActions
@@ -912,7 +916,15 @@ internal fun BentoStatCard(
     onLongClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val cardShape = RoundedCornerShape(20.dp)
+    var isFocused by remember { mutableStateOf(false) }
+    val isGamepadHolding = isFocused && onLongClick != null && GamepadShortcuts.isConfirmHolding
+    val holdPress by animateFloatAsState(
+        targetValue = if (isGamepadHolding) 1f else 0f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "BentoStatHoldPress"
+    )
     val animatedCardColor by animateColorAsState(
         targetValue = if (active) activeContainerColor else scheme.surfaceContainerHighest,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -930,7 +942,13 @@ internal fun BentoStatCard(
     )
     val interactiveModifier = if (onClick != null || onLongClick != null) {
         modifier
+            .graphicsLayer {
+                val s = 1f - 0.045f * holdPress
+                scaleX = s
+                scaleY = s
+            }
             .springPressBounce(pressedScale = 0.96f)
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .then(
                 if (onLongClick != null) {
                     Modifier.onPreviewKeyEvent { event ->

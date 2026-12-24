@@ -99,6 +99,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import zx.azenith.R
 import zx.azenith.ui.component.DialogSpec
+import zx.azenith.ui.component.HorizontalNav
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.util.AudioUtil
 
@@ -624,16 +625,24 @@ internal fun QuickSettingsWifiDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isWifiOn) {
+                        val refreshAction: () -> Unit = {
+                            AudioUtil.playOk(context)
+                            scope.launch(Dispatchers.IO) {
+                                Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                                delay(900L)
+                                refreshTick++
+                            }
+                        }
                         IconButton(
-                            onClick = {
-                                AudioUtil.playOk(context)
-                                scope.launch(Dispatchers.IO) {
-                                    Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
-                                    delay(900L)
-                                    refreshTick++
-                                }
-                            },
-                            modifier = Modifier.size(34.dp)
+                            onClick = refreshAction,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    register = true,
+                                    horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    onActivate = refreshAction
+                                )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -645,7 +654,13 @@ internal fun QuickSettingsWifiDialog(
                     }
                     GameSpaceSwitch(
                         checked = isWifiOn,
-                        onCheckedChange = { onToggleWifi(it) }
+                        onCheckedChange = { onToggleWifi(it) },
+                        modifier = Modifier.gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            horizontalNav = if (isWifiOn) HorizontalNav.BLOCK_RIGHT else HorizontalNav.BLOCK_BOTH,
+                            onActivate = { onToggleWifi(!isWifiOn) }
+                        )
                     )
                 }
             }
@@ -759,25 +774,39 @@ internal fun QuickSettingsWifiDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = {
-                        AudioUtil.playOk(context)
-                        onDismiss()
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
+                val openWifiSystemSettings: () -> Unit = {
+                    AudioUtil.playOk(context)
+                    onDismiss()
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
                     }
+                }
+                TextButton(
+                    onClick = openWifiSystemSettings,
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_LEFT,
+                        onActivate = openWifiSystemSettings
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_more_settings))
                 }
+                val doneAction: () -> Unit = {
+                    AudioUtil.playCancel(context)
+                    onDismiss()
+                }
                 Button(
-                    onClick = {
-                        AudioUtil.playCancel(context)
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors()
+                    onClick = doneAction,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                        onActivate = doneAction
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_done))
                 }
