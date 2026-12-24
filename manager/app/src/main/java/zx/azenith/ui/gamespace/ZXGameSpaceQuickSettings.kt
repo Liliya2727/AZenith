@@ -31,7 +31,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.view.Display
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.os.Handler
@@ -325,25 +327,63 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             .sorted()
             .ifEmpty { listOf(60, 90, 120) }
     }
-    var currentHz by remember(context, visible) {
-        val peak = runCatching {
-            Settings.System.getFloat(context.contentResolver, "peak_refresh_rate", 0f).roundToInt()
-        }.getOrDefault(0)
-        val dispHz = runCatching {
-            @Suppress("DEPRECATION")
-            activity?.windowManager?.defaultDisplay?.refreshRate?.roundToInt() ?: 0
-        }.getOrDefault(0)
-        val initial = when {
-            peak > 0 -> supportedHz.minByOrNull { kotlin.math.abs(it - peak) } ?: peak
-            dispHz > 0 -> supportedHz.minByOrNull { kotlin.math.abs(it - dispHz) } ?: dispHz
-            else -> supportedHz.first()
-        }
-        mutableIntStateOf(initial)
+    // The panel's *actual* active mode, read from DisplayManager's default display. The old
+    // code preferred Settings.System "peak_refresh_rate", which is only a policy cap (it stays
+    // at 120 while AZenith locks the panel to 60/90 through SurfaceFlinger), and the activity
+    // window's display, which can carry per-window overrides. Neither is the live mode.
+    val displayManager = remember(context) {
+        context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
     }
+    val readActiveHz: () -> Int = {
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        val raw = display?.mode?.refreshRate ?: display?.refreshRate ?: 0f
+        if (raw > 0f) {
+            val rounded = raw.roundToInt()
+            supportedHz.minByOrNull { kotlin.math.abs(it - rounded) } ?: rounded
+        } else {
+            supportedHz.first()
+        }
+    }
+    var activeHz by remember(context) { mutableIntStateOf(readActiveHz()) }
+    var hzOverride by remember { mutableStateOf<Int?>(null) }
+
+    // Display mode changes arrive as callbacks; the poll below covers SurfaceFlinger mode
+    // switches that do not always raise one (AZenith locks the mode with a direct SF call).
+    DisposableEffect(displayManager, visible) {
+        if (!visible || displayManager == null) return@DisposableEffect onDispose {}
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) activeHz = readActiveHz()
+            }
+        }
+        displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { runCatching { displayManager.unregisterDisplayListener(listener) } }
+    }
+    LaunchedEffect(visible) {
+        while (visible) {
+            activeHz = readActiveHz()
+            delay(1500L)
+        }
+    }
+    LaunchedEffect(activeHz) {
+        if (hzOverride == activeHz) hzOverride = null
+    }
+    LaunchedEffect(hzOverride) {
+        if (hzOverride != null) {
+            // Hold the optimistic value while the mode switch lands, then trust the panel.
+            delay(3000L)
+            activeHz = readActiveHz()
+            hzOverride = null
+        }
+    }
+    val currentHz = hzOverride ?: activeHz
+
     val cycleRefreshRate: () -> Unit = {
         val idx = supportedHz.indexOf(currentHz)
         val nextHz = supportedHz[(idx + 1) % supportedHz.size]
-        currentHz = nextHz
+        hzOverride = nextHz
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         AudioUtil.playOk(context)
         val intent = Intent(context, RefreshRateReceiver::class.java).apply {
