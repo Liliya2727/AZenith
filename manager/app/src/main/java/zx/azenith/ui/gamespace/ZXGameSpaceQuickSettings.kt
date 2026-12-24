@@ -26,14 +26,20 @@ package zx.azenith.ui.gamespace
 import android.app.Activity
 import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
 import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -108,6 +114,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -172,10 +179,11 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
 
     // Volume control state (0f..1f fraction matching ZenithSlider)
     val maxVol = remember(audioManager) { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15 }
-    var volFraction by remember(audioManager) {
+    val readVolFraction: () -> Float = {
         val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
-        mutableFloatStateOf((curVol.toFloat() / maxVol.coerceAtLeast(1)).coerceIn(0f, 1f))
+        (curVol.toFloat() / maxVol.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
+    var volFraction by remember(audioManager) { mutableFloatStateOf(readVolFraction()) }
     var lastNonZeroVol by remember {
         mutableFloatStateOf(if (volFraction > 0.01f) volFraction else 0.5f)
     }
@@ -183,35 +191,50 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
 
     // Display brightness control state (0.01f..1f fraction matching ZenithSlider)
     val activity = context as? Activity
-    var autoBrightness by remember(context, visible) {
+    val readAutoBrightness: () -> Boolean = {
         val mode = runCatching {
             Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
         }.getOrDefault(Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-        mutableStateOf(mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+        mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
     }
+    val readSystemBrightnessFraction: () -> Float = {
+        runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+        }.getOrDefault(0.5f).coerceIn(0.01f, 1f)
+    }
+    var autoBrightness by remember(context, visible) { mutableStateOf(readAutoBrightness()) }
     var brightnessFraction by remember(activity) {
         val windowAttr = activity?.window?.attributes?.screenBrightness ?: -1f
-        val currentBrightness = if (windowAttr >= 0f) {
-            windowAttr
-        } else {
-            runCatching {
-                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
-            }.getOrDefault(0.5f)
-        }
+        val currentBrightness = if (windowAttr >= 0f) windowAttr else readSystemBrightnessFraction()
         mutableFloatStateOf(currentBrightness.coerceIn(0.01f, 1f))
     }
 
-    // DND state (reads NotificationManager filter + optimistic override)
-    var dndOverride by remember { mutableStateOf<Boolean?>(null) }
-    val systemDndOn = remember(notificationManager, visible) {
+    // DND state (reads NotificationManager filter + live broadcast + optimistic override)
+    val readSystemDndOn: () -> Boolean = {
         runCatching {
             val filter = notificationManager?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
             filter != NotificationManager.INTERRUPTION_FILTER_ALL
         }.getOrDefault(false)
     }
+    var dndOverride by remember { mutableStateOf<Boolean?>(null) }
+    var systemDndOn by remember(notificationManager) { mutableStateOf(readSystemDndOn()) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            val v = readVolFraction()
+            volFraction = v
+            if (v > 0.01f) lastNonZeroVol = v
+            autoBrightness = readAutoBrightness()
+            brightnessFraction = readSystemBrightnessFraction()
+            systemDndOn = readSystemDndOn()
+        }
+    }
+    LaunchedEffect(systemDndOn) {
+        if (dndOverride == systemDndOn) dndOverride = null
+    }
     LaunchedEffect(dndOverride) {
         if (dndOverride != null) {
             delay(2000L)
+            systemDndOn = readSystemDndOn()
             dndOverride = null
         }
     }
@@ -219,7 +242,75 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val setDndEnabled: (Boolean) -> Unit = { next ->
         dndOverride = next
         playGameSpaceToggleSfx(context, next)
-        Shell.cmd("cmd notification set_dnd ${if (next) "priority" else "off"}").submit()
+        Shell.cmd("cmd notification set_dnd ${if (next) "priority" else "off"}").submit {
+            systemDndOn = readSystemDndOn()
+            if (dndOverride == systemDndOn) dndOverride = null
+        }
+    }
+
+    // Live observers: volume, brightness/auto-brightness, and DND changes from the system.
+    DisposableEffect(context, visible) {
+        if (!visible) return@DisposableEffect onDispose {}
+
+        val sysReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    "android.media.VOLUME_CHANGED_ACTION" -> {
+                        val stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                        if (stream == -1 || stream == AudioManager.STREAM_MUSIC) {
+                            val v = readVolFraction()
+                            volFraction = v
+                            if (v > 0.01f) lastNonZeroVol = v
+                        }
+                    }
+                    NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                        val dnd = readSystemDndOn()
+                        systemDndOn = dnd
+                        if (dndOverride == dnd) dndOverride = null
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction("android.media.VOLUME_CHANGED_ACTION")
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, sysReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+
+        val mainHandler = Handler(Looper.getMainLooper())
+        val brightnessObserver = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                val auto = readAutoBrightness()
+                val sysFrac = readSystemBrightnessFraction()
+                autoBrightness = auto
+                brightnessFraction = sysFrac
+                if (auto) {
+                    activity?.window?.let { window ->
+                        val attrs = window.attributes
+                        if (attrs.screenBrightness >= 0f) {
+                            attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            window.attributes = attrs
+                        }
+                    }
+                }
+            }
+        }
+        val cr = context.contentResolver
+        cr.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+            false,
+            brightnessObserver
+        )
+        cr.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+            false,
+            brightnessObserver
+        )
+
+        onDispose {
+            runCatching { context.unregisterReceiver(sysReceiver) }
+            runCatching { cr.unregisterContentObserver(brightnessObserver) }
+        }
     }
 
     // Refresh Rate quick cycle state
