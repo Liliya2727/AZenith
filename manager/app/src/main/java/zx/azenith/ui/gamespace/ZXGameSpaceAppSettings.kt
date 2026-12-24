@@ -30,6 +30,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
@@ -1726,13 +1727,16 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 Surface(
                                                     shape = CircleShape,
                                                     color = scheme.secondaryContainer,
-                                                    contentColor = scheme.onSecondaryContainer
+                                                    contentColor = scheme.onSecondaryContainer,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 ) {
                                                     Text(
                                                         text = "v${appDetails.third}",
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontWeight = FontWeight.Bold
                                                         ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                                     )
                                                 }
@@ -2023,7 +2027,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
                                 ),
-                                color = scheme.primary
+                                color = scheme.primary,
+                                modifier = Modifier.padding(start = 6.dp)
                             )
 
                             ExpressiveList(
@@ -2064,18 +2069,23 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 }
                                             }
 
+                                            val animatedPreviewBlur by animateDpAsState(
+                                                targetValue = wallpaperBlur.dp,
+                                                animationSpec = motion.defaultSpatialSpec(),
+                                                label = "wpPreviewBlur"
+                                            )
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                // Visual Preview Box (118.dp height)
+                                                // Visual Preview Box (dominant 16:9-ish proportion)
                                                 Surface(
                                                     shape = RoundedCornerShape(16.dp),
                                                     color = scheme.surfaceContainerLowest,
                                                     modifier = Modifier
-                                                        .weight(0.48f)
-                                                        .height(118.dp)
+                                                        .weight(0.62f)
+                                                        .height(124.dp)
                                                         .clip(RoundedCornerShape(16.dp))
                                                 ) {
                                                     Box(modifier = Modifier.fillMaxSize()) {
@@ -2090,7 +2100,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                     uriString = effectivePreviewUri,
                                                                     modifier = Modifier
                                                                         .fillMaxSize()
-                                                                        .then(if (wallpaperBlur > 0) Modifier.blur(wallpaperBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                                                        .then(if (animatedPreviewBlur > 0.dp) Modifier.blur(animatedPreviewBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
                                                                 )
                                                             } else if (isHome || selectedMode == "follow_home") {
                                                                 Image(
@@ -2099,7 +2109,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                     contentScale = ContentScale.Crop,
                                                                     modifier = Modifier
                                                                         .fillMaxSize()
-                                                                        .then(if (wallpaperBlur > 0) Modifier.blur(wallpaperBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                                                        .then(if (animatedPreviewBlur > 0.dp) Modifier.blur(animatedPreviewBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
                                                                 )
                                                             } else {
                                                                 Box(
@@ -2119,7 +2129,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                         Box(
                                                                             modifier = Modifier
                                                                                 .size(54.dp)
-                                                                                .then(if (wallpaperBlur > 0) Modifier.blur(wallpaperBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier),
+                                                                                .then(if (animatedPreviewBlur > 0.dp) Modifier.blur(animatedPreviewBlur, BlurredEdgeTreatment.Unbounded) else Modifier),
                                                                             contentAlignment = Alignment.Center
                                                                         ) {
                                                                             AppIconImage(
@@ -2156,8 +2166,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 // Symmetrical Action Buttons Column
                                                 Column(
                                                     modifier = Modifier
-                                                        .weight(0.52f)
-                                                        .height(118.dp),
+                                                        .weight(0.38f)
+                                                        .height(124.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     val chooseShape = RoundedCornerShape(16.dp)
@@ -2298,6 +2308,22 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                     ) {
                                                         if (!isHome) {
                                                             val followShape = RoundedCornerShape(10.dp)
+                                                            val followTransition = updateTransition(
+                                                                targetState = isFollowSystem,
+                                                                label = "wpFollowSystemChip"
+                                                            )
+                                                            val followBg by followTransition.animateColor(
+                                                                transitionSpec = { motion.defaultEffectsSpec() },
+                                                                label = "wpFollowBg"
+                                                            ) { follow ->
+                                                                if (follow) scheme.primaryContainer else scheme.surfaceContainerHighest
+                                                            }
+                                                            val followFg by followTransition.animateColor(
+                                                                transitionSpec = { motion.defaultEffectsSpec() },
+                                                                label = "wpFollowFg"
+                                                            ) { follow ->
+                                                                if (follow) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                                                            }
                                                             val toggleFollow = {
                                                                 val next = if (isFollowSystem) 75 else -1
                                                                 wallpaperDim = next
@@ -2305,8 +2331,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                             }
                                                             Surface(
                                                                 shape = followShape,
-                                                                color = if (isFollowSystem) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                                                contentColor = if (isFollowSystem) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                                                color = followBg,
+                                                                contentColor = followFg,
                                                                 modifier = Modifier
                                                                     .gamepadFocusOutline(
                                                                         shape = followShape,
@@ -2324,17 +2350,25 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                 )
                                                             }
                                                         }
-                                                        if (!isFollowSystem) {
-                                                            Text(
-                                                                text = "${if (isHome) wallpaperDim else wallpaperDim}%",
-                                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        AnimatedVisibility(
+                                                            visible = !isFollowSystem,
+                                                            enter = fadeIn(motion.defaultEffectsSpec()),
+                                                            exit = fadeOut(motion.defaultEffectsSpec())
+                                                        ) {
+                                                            BlurCrossfadeText(
+                                                                text = "$wallpaperDim%",
+                                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                                 color = scheme.primary
                                                             )
                                                         }
                                                     }
                                                 }
 
-                                                if (!isFollowSystem) {
+                                                AnimatedVisibility(
+                                                    visible = !isFollowSystem,
+                                                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                                                    exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
+                                                ) {
                                                     ZenithSlider(
                                                         value = wallpaperDim.toFloat(),
                                                         onValueChange = { raw ->
@@ -2384,9 +2418,9 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                             color = scheme.onSurfaceVariant
                                                         )
                                                     }
-                                                    Text(
+                                                    BlurCrossfadeText(
                                                         text = if (wallpaperBlur == 0) "Sharp (0 dp)" else "$wallpaperBlur dp",
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                         color = scheme.primary
                                                     )
                                                 }
@@ -2407,7 +2441,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                         }
                                                     },
                                                     valueRange = 0f..25f,
-                                                    steps = 24,
+                                                    steps = 0,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(28.dp)
