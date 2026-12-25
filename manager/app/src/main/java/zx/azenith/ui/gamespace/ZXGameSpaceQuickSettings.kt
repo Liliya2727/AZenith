@@ -380,9 +380,8 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     }
     val currentHz = hzOverride ?: activeHz
 
-    val cycleRefreshRate: () -> Unit = {
-        val idx = supportedHz.indexOf(currentHz)
-        val nextHz = supportedHz[(idx + 1) % supportedHz.size]
+    var showRefreshRateDialog by remember { mutableStateOf(false) }
+    val applyRefreshRate: (Int) -> Unit = { nextHz ->
         hzOverride = nextHz
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         AudioUtil.playOk(context)
@@ -391,6 +390,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             putExtra("fps", nextHz)
         }
         context.sendBroadcast(intent)
+        showRefreshRateDialog = false
     }
 
     // Hardware status monitoring
@@ -451,6 +451,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val sharedScope = LocalSharedTransitionScope.current
     val wifiDialogSharedKey = "qs_wifi_dialog"
     val btDialogSharedKey = "qs_bluetooth_dialog"
+    val refreshRateDialogSharedKey = "qs_refresh_rate_dialog"
     var showWifiDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
 
@@ -458,6 +459,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         if (!visible) {
             showWifiDialog = false
             showBluetoothDialog = false
+            showRefreshRateDialog = false
         }
     }
 
@@ -749,18 +751,45 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 onClick = { setDndEnabled(!isDndOn) },
                                 modifier = Modifier.weight(1f)
                             )
-                            BentoStatCard(
-                                icon = Icons.Rounded.DisplaySettings,
-                                iconContainerColor = scheme.primaryContainer,
-                                iconTint = scheme.onPrimaryContainer,
-                                category = "Refresh Rate",
-                                headline = "$currentHz Hz",
-                                active = true,
-                                activeContainerColor = scheme.primaryContainer.copy(alpha = 0.22f),
-                                horizontalNav = HorizontalNav.BLOCK_RIGHT,
-                                onClick = cycleRefreshRate,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showRefreshRateDialog,
+                                    enter = fadeIn(animationSpec = tween(180)),
+                                    exit = fadeOut(animationSpec = tween(120))
+                                ) {
+                                    val tileAnimScope = this
+                                    val tileShape = RoundedCornerShape(20.dp)
+                                    val sharedRefreshMod = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = refreshRateDialogSharedKey),
+                                                animatedVisibilityScope = tileAnimScope,
+                                                enter = fadeIn(animationSpec = tween(180)),
+                                                exit = fadeOut(animationSpec = tween(120)),
+                                                zIndexInOverlay = if (showRefreshRateDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else Modifier
+
+                                    val openRefreshRateDialog = {
+                                        AudioUtil.playOk(context)
+                                        showRefreshRateDialog = true
+                                    }
+                                    BentoStatCard(
+                                        icon = Icons.Rounded.DisplaySettings,
+                                        iconContainerColor = scheme.primaryContainer,
+                                        iconTint = scheme.onPrimaryContainer,
+                                        category = "Refresh Rate",
+                                        headline = "$currentHz Hz",
+                                        active = true,
+                                        activeContainerColor = scheme.primaryContainer.copy(alpha = 0.22f),
+                                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                                        onClick = openRefreshRateDialog,
+                                        modifier = Modifier.fillMaxWidth().then(sharedRefreshMod)
+                                    )
+                                }
+                            }
                         }
 
                         // Bento Row 3: Input Mode Hero Bento Card
@@ -933,6 +962,15 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         onToggleBluetooth = setBluetoothEnabled,
         onDismiss = { showBluetoothDialog = false },
         sharedKey = btDialogSharedKey
+    )
+
+    QuickSettingsRefreshRateDialog(
+        visible = showRefreshRateDialog,
+        rates = supportedHz,
+        currentHz = currentHz,
+        onSelect = applyRefreshRate,
+        onDismiss = { showRefreshRateDialog = false },
+        sharedKey = refreshRateDialogSharedKey
     )
     }
 }
