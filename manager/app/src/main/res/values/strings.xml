@@ -423,7 +423,7 @@
     <string name="refresh_rate_format">%1$s Hz</string>
     <string name="refreshrates">Refresh Rate</string>
     <string name="refreshrates_desc">Set preferred screen refresh rate</string>
-    <string name="renderengine">Current Render Engine</string>
+    <string name="renderengine">Renderer</string>
     <string name="renderengine_desc">Set preferred render engine</string>
     <string name="reset">Reset</string>
     <string name="resolution_downscale_desc">Set target rendering resolution for this game</string>
