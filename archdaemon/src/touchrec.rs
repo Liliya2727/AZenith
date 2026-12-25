@@ -43,6 +43,7 @@ const ABS_MT_PRESSURE: u16 = 0x3a;
 const INPUT_PROP_DIRECT: libc::c_ulong = 0x01;
 const ABS_CNT: usize = 64;
 const BUS_VIRTUAL: u16 = 0x06;
+const MAX_RECORD_EVENTS: usize = 500_000;
 
 const IOC_NONE: u32 = 0;
 const IOC_WRITE: u32 = 1;
@@ -50,6 +51,16 @@ const IOC_READ: u32 = 2;
 
 const fn ioc(dir: u32, ty: u32, nr: u32, size: u32) -> u32 {
     (dir << 30) | (size << 16) | (ty << 8) | nr
+}
+
+const EVIOCGID: u32 = ioc(IOC_READ, b'E' as u32, 0x02, mem::size_of::<InputId>() as u32);
+
+const fn eviocgprop(len: u32) -> u32 {
+    ioc(IOC_READ, b'E' as u32, 0x09, len)
+}
+
+const fn eviocgmtslots(len: u32) -> u32 {
+    ioc(IOC_READ, b'E' as u32, 0x0a, len)
 }
 
 const fn eviocgbit(ev: u32, len: u32) -> u32 {
@@ -109,64 +120,91 @@ fn bit_is_set(buf: &[u8], bit: usize) -> bool {
     buf.get(idx).map(|b| (b & mask) != 0).unwrap_or(false)
 }
 
+fn probe_touch_device(path: &str) -> Option<(TouchDeviceInfo, bool)> {
+    let cpath = std::ffi::CString::new(path).ok()?;
+    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK) };
+    if fd < 0 {
+        return None;
+    }
+
+    // Skip virtual input devices (including our own uinput fallback).
+    let mut id: InputId = unsafe { mem::zeroed() };
+    if unsafe { libc::ioctl(fd, EVIOCGID as _, &mut id) } >= 0 && id.bustype == BUS_VIRTUAL {
+        unsafe { libc::close(fd) };
+        return None;
+    }
+
+    let mut ev_bits = [0u8; 8];
+    let mut abs_bits = [0u8; 16];
+    let ok_ev = unsafe { libc::ioctl(fd, eviocgbit(0, ev_bits.len() as u32) as _, ev_bits.as_mut_ptr()) } >= 0;
+    let ok_abs = ok_ev
+        && bit_is_set(&ev_bits, EV_ABS as usize)
+        && unsafe {
+            libc::ioctl(
+                fd,
+                eviocgbit(EV_ABS as u32, abs_bits.len() as u32) as _,
+                abs_bits.as_mut_ptr(),
+            )
+        } >= 0;
+
+    let result = if ok_abs
+        && bit_is_set(&abs_bits, ABS_MT_POSITION_X as usize)
+        && bit_is_set(&abs_bits, ABS_MT_POSITION_Y as usize)
+    {
+        let mut abs_x: libc::input_absinfo = unsafe { mem::zeroed() };
+        let mut abs_y: libc::input_absinfo = unsafe { mem::zeroed() };
+        let gx = unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_POSITION_X as u32) as _, &mut abs_x) } >= 0;
+        let gy = unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_POSITION_Y as u32) as _, &mut abs_y) } >= 0;
+        let mut prop_bits = [0u8; 4];
+        let is_direct = unsafe {
+            libc::ioctl(fd, eviocgprop(prop_bits.len() as u32) as _, prop_bits.as_mut_ptr())
+        } >= 0
+            && bit_is_set(&prop_bits, INPUT_PROP_DIRECT as usize);
+        if gx && gy && abs_x.maximum > 0 && abs_y.maximum > 0 {
+            Some((
+                TouchDeviceInfo {
+                    path: path.to_string(),
+                    max_x: abs_x.maximum,
+                    max_y: abs_y.maximum,
+                },
+                is_direct,
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    unsafe { libc::close(fd) };
+    result
+}
+
 fn find_touchscreen() -> Option<TouchDeviceInfo> {
     let entries = fs::read_dir("/dev/input").ok()?;
-    let mut paths: Vec<String> = entries
+    let mut paths: Vec<(u32, String)> = entries
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            if name.starts_with("event") {
-                Some(format!("/dev/input/{name}"))
-            } else {
-                None
-            }
+            let idx_str = name.strip_prefix("event")?;
+            let idx = idx_str.parse::<u32>().ok()?;
+            Some((idx, format!("/dev/input/{name}")))
         })
         .collect();
-    paths.sort();
+    paths.sort_by_key(|(idx, _)| *idx);
 
-    for path in paths {
-        let cpath = match std::ffi::CString::new(path.as_str()) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK) };
-        if fd < 0 {
-            continue;
-        }
-        let mut ev_bits = [0u8; 8];
-        let mut abs_bits = [0u8; 16];
-        let ok_ev = unsafe { libc::ioctl(fd, eviocgbit(0, ev_bits.len() as u32) as _, ev_bits.as_mut_ptr()) } >= 0;
-        let ok_abs = ok_ev
-            && bit_is_set(&ev_bits, EV_ABS as usize)
-            && unsafe {
-                libc::ioctl(
-                    fd,
-                    eviocgbit(EV_ABS as u32, abs_bits.len() as u32) as _,
-                    abs_bits.as_mut_ptr(),
-                )
-            } >= 0;
-
-        if ok_abs
-            && bit_is_set(&abs_bits, ABS_MT_POSITION_X as usize)
-            && bit_is_set(&abs_bits, ABS_MT_POSITION_Y as usize)
-        {
-            let mut abs_x: libc::input_absinfo = unsafe { mem::zeroed() };
-            let mut abs_y: libc::input_absinfo = unsafe { mem::zeroed() };
-            let gx = unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_POSITION_X as u32) as _, &mut abs_x) } >= 0;
-            let gy = unsafe { libc::ioctl(fd, eviocgabs(ABS_MT_POSITION_Y as u32) as _, &mut abs_y) } >= 0;
-            unsafe { libc::close(fd) };
-            if gx && gy && abs_x.maximum > 0 && abs_y.maximum > 0 {
-                return Some(TouchDeviceInfo {
-                    path,
-                    max_x: abs_x.maximum,
-                    max_y: abs_y.maximum,
-                });
+    let mut fallback: Option<TouchDeviceInfo> = None;
+    for (_, path) in paths {
+        if let Some((info, is_direct)) = probe_touch_device(&path) {
+            if is_direct {
+                return Some(info);
             }
-        } else {
-            unsafe { libc::close(fd) };
+            if fallback.is_none() {
+                fallback = Some(info);
+            }
         }
     }
-    None
+    fallback
 }
 
 fn write_status(status_path: Option<&str>, text: &str) {
@@ -316,6 +354,10 @@ pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Opt
                 };
                 last_event_instant = now;
                 events.push([dt_us, ev.type_ as i64, ev.code as i64, ev.value as i64]);
+                if events.len() >= MAX_RECORD_EVENTS {
+                    stop.store(true, Ordering::Relaxed);
+                    break;
+                }
             }
         }
     }
@@ -347,7 +389,9 @@ pub fn cmd_record(out_path: &str, status_path: Option<&str>, stop_flag_path: Opt
     }
     match serde_json::to_string(&rec) {
         Ok(json) => {
-            if let Err(e) = fs::write(out_path, json) {
+            let tmp_path = format!("{out_path}.tmp");
+            if let Err(e) = fs::write(&tmp_path, json).and_then(|_| fs::rename(&tmp_path, out_path)) {
+                let _ = fs::remove_file(&tmp_path);
                 eprintln!("touchrec: failed writing {out_path}: {e}");
                 write_status(status_path, "error:write_failed");
                 return 1;
@@ -422,17 +466,63 @@ fn flush_evdev_events(fd: RawFd, buf: &mut Vec<libc::input_event>) {
     buf.clear();
 }
 
-fn write_evdev_event(fd: RawFd, ty: u16, code: u16, value: i32) {
-    let mut ev: libc::input_event = unsafe { mem::zeroed() };
-    ev.type_ = ty;
-    ev.code = code;
-    ev.value = value;
-    unsafe {
-        libc::write(
-            fd,
-            &ev as *const libc::input_event as *const libc::c_void,
-            mem::size_of::<libc::input_event>(),
-        );
+/// Query the kernel's live `ABS_MT_TRACKING_ID` for slots `0..=max_slot` via `EVIOCGMTSLOTS`.
+fn read_mt_tracking_ids(fd: RawFd, max_slot: usize) -> Option<[i32; 10]> {
+    let nslots = (max_slot + 1).min(10);
+    #[repr(C)]
+    struct MtSlotsReq {
+        code: u32,
+        values: [i32; 10],
+    }
+    let mut req = MtSlotsReq {
+        code: ABS_MT_TRACKING_ID as u32,
+        values: [-1; 10],
+    };
+    let byte_len = mem::size_of::<u32>() + nslots * mem::size_of::<i32>();
+    let rc = unsafe { libc::ioctl(fd, eviocgmtslots(byte_len as u32) as _, &mut req) };
+    if rc < 0 {
+        return None;
+    }
+    Some(req.values)
+}
+
+/// On shared physical evdev, a concurrent real-finger IRQ can preempt `dev->mt->slot`
+/// between our `ABS_MT_SLOT` and `ABS_MT_TRACKING_ID = -1` events, leaving a playback
+/// slot permanently latched `>= 0` (ghost "O" touch). Verify against kernel truth via
+/// `EVIOCGMTSLOTS` and emit a batched release retry for any playback slot still stuck.
+fn heal_stuck_playback_slots(
+    fd: RawFd,
+    active_slots: &[bool; 10],
+    slot_offset: usize,
+    max_slot: usize,
+    is_uinput: bool,
+    frame_buf: &mut Vec<libc::input_event>,
+) {
+    if is_uinput || slot_offset == 0 {
+        return;
+    }
+    let end = max_slot.min(active_slots.len().saturating_sub(1));
+    for attempt in 0..4 {
+        let Some(ids) = read_mt_tracking_ids(fd, end) else {
+            return;
+        };
+        let mut any_stuck = false;
+        for slot in slot_offset..=end {
+            if !active_slots[slot] && ids[slot] >= 0 {
+                push_evdev_event(frame_buf, EV_ABS, ABS_MT_SLOT, slot as i32);
+                push_evdev_event(frame_buf, EV_ABS, ABS_MT_TRACKING_ID, -1);
+                any_stuck = true;
+            }
+        }
+        if !any_stuck {
+            return;
+        }
+        push_evdev_event(frame_buf, EV_ABS, ABS_MT_SLOT, 0);
+        push_evdev_event(frame_buf, EV_SYN, SYN_REPORT, 0);
+        flush_evdev_events(fd, frame_buf);
+        if attempt < 3 {
+            thread::sleep(Duration::from_millis(2));
+        }
     }
 }
 
@@ -472,40 +562,84 @@ fn release_active_slots(
     active_slots: &mut [bool; 10],
     slot_offset: usize,
     max_slot: usize,
+    is_uinput: bool,
     force_btn_touch_up: bool,
 ) {
-    let mut released_any = false;
     let end = max_slot.min(active_slots.len().saturating_sub(1));
+    let mut buf: Vec<libc::input_event> = Vec::with_capacity(32);
+
+    // First batched pass: release every tracked active playback slot (or all playback slots on exit).
+    let mut released_any = false;
     for slot in slot_offset..=end {
         if active_slots[slot] || force_btn_touch_up {
-            write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, slot as i32);
-            write_evdev_event(fd, EV_ABS, ABS_MT_TRACKING_ID, -1);
+            push_evdev_event(&mut buf, EV_ABS, ABS_MT_SLOT, slot as i32);
+            push_evdev_event(&mut buf, EV_ABS, ABS_MT_TRACKING_ID, -1);
             active_slots[slot] = false;
             released_any = true;
         }
     }
-    if released_any || force_btn_touch_up {
-        if force_btn_touch_up {
-            write_evdev_event(fd, EV_KEY, BTN_TOUCH, 0);
-        }
-        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
-        write_evdev_event(fd, EV_SYN, SYN_REPORT, 0);
+
+    // On physical evdev, never force BTN_TOUCH=0 while a real user finger is down in slots 0..slot_offset.
+    let phys_finger_down = if !is_uinput && slot_offset > 0 {
+        read_mt_tracking_ids(fd, end)
+            .map(|ids| (0..slot_offset).any(|s| ids[s] >= 0))
+            .unwrap_or(false)
     } else {
-        write_evdev_event(fd, EV_ABS, ABS_MT_SLOT, 0);
+        false
+    };
+
+    if released_any || force_btn_touch_up {
+        if force_btn_touch_up && !phys_finger_down {
+            push_evdev_event(&mut buf, EV_KEY, BTN_TOUCH, 0);
+        }
+        push_evdev_event(&mut buf, EV_ABS, ABS_MT_SLOT, 0);
+        push_evdev_event(&mut buf, EV_SYN, SYN_REPORT, 0);
+        flush_evdev_events(fd, &mut buf);
+    } else {
+        push_evdev_event(&mut buf, EV_ABS, ABS_MT_SLOT, 0);
+        flush_evdev_events(fd, &mut buf);
+    }
+
+    // Verify via EVIOCGMTSLOTS on physical evdev and retry if a concurrent Stop-button IRQ
+    // stole `dev->mt->slot` during the release pass.
+    if !is_uinput && slot_offset > 0 {
+        for attempt in 0..10 {
+            let Some(ids) = read_mt_tracking_ids(fd, end) else {
+                break;
+            };
+            let mut still_stuck = false;
+            for slot in slot_offset..=end {
+                if ids[slot] >= 0 {
+                    push_evdev_event(&mut buf, EV_ABS, ABS_MT_SLOT, slot as i32);
+                    push_evdev_event(&mut buf, EV_ABS, ABS_MT_TRACKING_ID, -1);
+                    still_stuck = true;
+                }
+            }
+            if !still_stuck {
+                break;
+            }
+            let any_phys_down = (0..slot_offset).any(|s| ids[s] >= 0);
+            if force_btn_touch_up && !any_phys_down {
+                push_evdev_event(&mut buf, EV_KEY, BTN_TOUCH, 0);
+            }
+            push_evdev_event(&mut buf, EV_ABS, ABS_MT_SLOT, 0);
+            push_evdev_event(&mut buf, EV_SYN, SYN_REPORT, 0);
+            flush_evdev_events(fd, &mut buf);
+            if attempt < 9 {
+                thread::sleep(Duration::from_millis(8));
+            }
+        }
     }
 }
 
 fn open_physical_touchscreen(preferred_path: Option<&str>) -> Option<(RawFd, i32, i32, i32)> {
-    let detected = find_touchscreen();
-    let (path, max_x, max_y) = match (preferred_path, detected) {
-        (Some(p), Some(d)) if d.path == p => (p.to_string(), d.max_x, d.max_y),
-        (Some(p), Some(d)) if Path::new(p).exists() => (p.to_string(), d.max_x, d.max_y),
-        (_, Some(d)) => (d.path, d.max_x, d.max_y),
-        (Some(p), None) if Path::new(p).exists() => (p.to_string(), 0, 0),
-        _ => return None,
-    };
+    // Re-validate preferred_path via ioctl so reboot-shifted /dev/input/eventN indices
+    // never open a non-touchscreen node or pair mismatched max_x/max_y bounds.
+    let info = preferred_path
+        .and_then(|p| probe_touch_device(p).map(|(d, _)| d))
+        .or_else(find_touchscreen)?;
 
-    let cpath = std::ffi::CString::new(path.as_str()).ok()?;
+    let cpath = std::ffi::CString::new(info.path.as_str()).ok()?;
     let mut fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
     if fd < 0 {
         fd = unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY) };
@@ -521,7 +655,7 @@ fn open_physical_touchscreen(preferred_path: Option<&str>) -> Option<(RawFd, i32
     } else {
         9
     };
-    Some((fd, max_x, max_y, max_slot))
+    Some((fd, info.max_x, info.max_y, max_slot))
 }
 
 fn create_uinput_touchscreen(max_x: i32, max_y: i32) -> Option<RawFd> {
@@ -667,7 +801,11 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     if let Some(sf) = stop_flag_path {
         let _ = fs::remove_file(sf);
     }
-    let clamped_speed = speed.clamp(0.25, 4.0) as f64;
+    let clamped_speed = if speed.is_finite() {
+        speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    } as f64;
 
     if is_uinput {
         // Allow Android InputReader to register the virtual input device.
@@ -682,6 +820,16 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
     let mut active_slots = [false; 10];
     let mut frame_buf: Vec<libc::input_event> = Vec::with_capacity(64);
     let mut next_stop_check = Instant::now();
+
+    // Clear any leftover ghost playback slots from an interrupted prior run.
+    heal_stuck_playback_slots(
+        fd,
+        &active_slots,
+        slot_offset,
+        max_slot_usize,
+        is_uinput,
+        &mut frame_buf,
+    );
 
     while !should_stop(&stop, stop_flag_path) {
         let mut slot_map: [Option<usize>; 10] = [None; 10];
@@ -706,6 +854,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
 
         let playback_start = Instant::now();
         let mut cumulative_us: f64 = 0.0;
+        let mut lifted_in_frame = false;
 
         for &[dt_us, ty, code, val] in &rec.events {
             if should_stop_throttled(&stop, stop_flag_path, &mut next_stop_check) {
@@ -761,6 +910,7 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
                         } else {
                             out_val = -1;
                             active_slots[current_slot] = false;
+                            lifted_in_frame = true;
                             if slot_offset > 0 && current_rec_slot < slot_map.len() {
                                 slot_map[current_rec_slot] = None;
                             }
@@ -793,11 +943,29 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
 
             if ty_u16 == EV_SYN && code_u16 == SYN_REPORT {
                 flush_evdev_events(fd, &mut frame_buf);
+                if lifted_in_frame {
+                    heal_stuck_playback_slots(
+                        fd,
+                        &active_slots,
+                        slot_offset,
+                        max_slot_usize,
+                        is_uinput,
+                        &mut frame_buf,
+                    );
+                    lifted_in_frame = false;
+                }
             }
         }
         flush_evdev_events(fd, &mut frame_buf);
 
-        release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, emit_btn_touch);
+        release_active_slots(
+            fd,
+            &mut active_slots,
+            slot_offset,
+            max_slot_usize,
+            is_uinput,
+            emit_btn_touch,
+        );
         iteration = iteration.saturating_add(1);
         if loop_count > 0 && iteration >= loop_count {
             break;
@@ -807,7 +975,14 @@ pub fn cmd_play(json_path: &str, speed: f32, loop_count: u32, stop_flag_path: Op
         }
     }
 
-    release_active_slots(fd, &mut active_slots, slot_offset, max_slot_usize, true);
+    release_active_slots(
+        fd,
+        &mut active_slots,
+        slot_offset,
+        max_slot_usize,
+        is_uinput,
+        true,
+    );
     if let Some(sf) = stop_flag_path {
         let _ = fs::remove_file(sf);
     }
