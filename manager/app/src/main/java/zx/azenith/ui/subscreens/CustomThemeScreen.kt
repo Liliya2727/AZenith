@@ -501,13 +501,22 @@ fun ColorPaletteScreen(navController: NavController) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 
+                val sheetSurface = MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp)
+                val showSheetTopFade by remember(lazyListState) {
+                    derivedStateOf { lazyListState.canScrollBackward }
+                }
+                val sheetTopFadeAlpha by animateFloatAsState(
+                    targetValue = if (showSheetTopFade) 1f else 0f,
+                    animationSpec = tween(180),
+                    label = "SheetTopFadeAlpha"
+                )
                 Surface(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(top = 8.dp),
                     shape = azShapeCorners(topStart = 28.dp, topEnd = 28.dp),
-                    color = MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp)
+                    color = sheetSurface
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         SheetHandle(
@@ -515,70 +524,92 @@ fun ColorPaletteScreen(navController: NavController) {
                             onExpand = { isPreviewExpanded = true },
                             onCollapse = { isPreviewExpanded = false }
                         )
-        
-                        LazyColumn(
+
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .hazePageSource(MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp))
-                                .gamepadScreenEntry(scopeKey = "subscreen:color_palette"),
-                            state = lazyListState,
-                            contentPadding = PaddingValues(
-                                top = 4.dp,
-                                bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            settingsItems(
-                            currentColorMode = currentColorMode,
-                            currentKeyColor = currentKeyColor,
-                            currentColorSpec = currentColorSpec,
-                            swatchSchemeCache = swatchSchemeCache,
-                            isDark = isDark,
-                            isBannerEnabled = isBannerEnabled,
-                            isBlurEnabled = isBlurEnabled,
-                            bannerGradientAlpha = bannerGradientAlpha,
-                            customBannerUri = customBannerUri,
-                            isLandscape = false,
-                            prefs = prefs,
-                            jumpPulse = jumpPulse,
-                            onColorModeChange = onColorModeChange,
-                            onKeyColorChange = onKeyColorChange,
-                            onColorSpecChange = onColorSpecChange,
-                            onBannerEnabledChange = { 
-                                isBannerEnabled = it 
-                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { context.setBannerImageEnabled(it) }
-                            },
-                            onBannerGradientAlphaChange = {
-                                bannerGradientAlpha = it
-                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { context.setBannerGradientAlpha(it) }
-                            },
-                            onBlurEnabledChange = {
-                                isBlurEnabled = it
-                                // Enabling the blur clears the navbar tint, so the stored value
-                                // cannot outlive the state that invalidated it.
-                                if (it) {
-                                    personalization = personalization.copy(vibrantNav = false)
-                                    persistPersonalization(personalization)
-                                }
-                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("expressive_blur_ui", it).commit() }
-                            },
-                            useScrollAnimation = useScrollAnimation,
-                            onUseScrollAnimationChange = {
-                                useScrollAnimation = it
-                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("use_scroll_animation", it).commit() }
-                            },
-                            onBannerUpdated = { customBannerUri = it },
-                            imagePicker = imagePicker,
-                            personalization = personalization,
-                            onPersonalizationChange = { next ->
-                                personalization = next
-                                persistPersonalization(next)
-                            },
-                            context = context,
-                            snackbarHostState = snackbarHostState,
-                            coroutineScope = coroutineScope
-                            )
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .hazePageSource(sheetSurface)
+                                    .gamepadScreenEntry(scopeKey = "subscreen:color_palette"),
+                                state = lazyListState,
+                                contentPadding = PaddingValues(
+                                    top = 4.dp,
+                                    bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                settingsItems(
+                                currentColorMode = currentColorMode,
+                                currentKeyColor = currentKeyColor,
+                                currentColorSpec = currentColorSpec,
+                                swatchSchemeCache = swatchSchemeCache,
+                                isDark = isDark,
+                                isBannerEnabled = isBannerEnabled,
+                                isBlurEnabled = isBlurEnabled,
+                                bannerGradientAlpha = bannerGradientAlpha,
+                                customBannerUri = customBannerUri,
+                                isLandscape = false,
+                                prefs = prefs,
+                                jumpPulse = jumpPulse,
+                                onColorModeChange = onColorModeChange,
+                                onKeyColorChange = onKeyColorChange,
+                                onColorSpecChange = onColorSpecChange,
+                                onBannerEnabledChange = { 
+                                    isBannerEnabled = it 
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { context.setBannerImageEnabled(it) }
+                                },
+                                onBannerGradientAlphaChange = {
+                                    bannerGradientAlpha = it
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { context.setBannerGradientAlpha(it) }
+                                },
+                                onBlurEnabledChange = {
+                                    isBlurEnabled = it
+                                    // Enabling the blur clears the navbar tint, so the stored value
+                                    // cannot outlive the state that invalidated it.
+                                    if (it) {
+                                        personalization = personalization.copy(vibrantNav = false)
+                                        persistPersonalization(personalization)
+                                    }
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("expressive_blur_ui", it).commit() }
+                                },
+                                useScrollAnimation = useScrollAnimation,
+                                onUseScrollAnimationChange = {
+                                    useScrollAnimation = it
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) { prefs.edit().putBoolean("use_scroll_animation", it).commit() }
+                                },
+                                onBannerUpdated = { customBannerUri = it },
+                                imagePicker = imagePicker,
+                                personalization = personalization,
+                                onPersonalizationChange = { next ->
+                                    personalization = next
+                                    persistPersonalization(next)
+                                },
+                                context = context,
+                                snackbarHostState = snackbarHostState,
+                                coroutineScope = coroutineScope
+                                )
+                            }
+
+                            if (sheetTopFadeAlpha > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(18.dp)
+                                        .graphicsLayer { alpha = sheetTopFadeAlpha }
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to sheetSurface,
+                                                0.55f to sheetSurface.copy(alpha = 0.65f),
+                                                1f to Color.Transparent
+                                            )
+                                        )
+                                )
+                            }
                         }
                     }
                 }
@@ -880,7 +911,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                         CardItem {
                             JumpRow(activeId = jumpPulse, entryId = "pers.nav_shape") {
                                 LabeledSlider(
-                                                                icon = Icons.Filled.HorizontalRule,
+                                                                icon = Icons.Filled.RoundedCorner,
                                                                 label = stringResource(R.string.pers_nav_shape),
                                                                 value = personalization.navRadius,
                                                                 valueText = cornerLabel(personalization.navRadius, NAV_CENTER),
@@ -904,7 +935,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                                                 },
                                                                 valueText = "${(personalization.navSpacing * 100).toInt()}%",
                                                                 valueRange = NAV_SPACING_MIN..NAV_SPACING_MAX,
-                                                                icon = Icons.Filled.HorizontalRule,
+                                                                icon = Icons.Filled.SwapHoriz,
                                                                 label = stringResource(R.string.pers_nav_spacing),
                                                                 steps = 0,
                                                                 snapTo = 1f,
@@ -1017,33 +1048,47 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                 }
 
                                 AnimatedVisibility(visible = isBannerEnabled, enter = enter, exit = exit) {
+                                    val leadingShape = RoundedCornerShape(
+                                        topStart = 20.dp,
+                                        bottomStart = 20.dp,
+                                        topEnd = 8.dp,
+                                        bottomEnd = 8.dp
+                                    )
+                                    val trailingShape = RoundedCornerShape(
+                                        topStart = 8.dp,
+                                        bottomStart = 8.dp,
+                                        topEnd = 20.dp,
+                                        bottomEnd = 20.dp
+                                    )
+                                    val bannerBtnColors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
                                     ) {
-                                        OutlinedButton(
+                                        FilledTonalButton(
                                             onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .gamepadFocusOutline(
-                                                    shape = azShape(14.dp),
+                                                    shape = leadingShape,
                                                     focusKey = "pers.banner.pick_media",
                                                     onActivate = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
                                                 ),
-                                            shape = RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 0.dp, bottomEnd = 0.dp),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            shape = leadingShape,
+                                            colors = bannerBtnColors,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                                         ) {
                                             Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Text(stringResource(R.string.str_pick_media), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
 
-                                        OutlinedButton(
+                                        FilledTonalButton(
                                             onClick = {
                                                 context.clearHeaderImage()
                                                 onBannerUpdated(null)
@@ -1054,7 +1099,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .gamepadFocusOutline(
-                                                    shape = azShape(14.dp),
+                                                    shape = trailingShape,
                                                     focusKey = "pers.banner.default",
                                                     onActivate = {
                                                         context.clearHeaderImage()
@@ -1064,14 +1109,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                                         }
                                                     }
                                                 ),
-                                            shape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 50.dp, bottomEnd = 50.dp),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            shape = trailingShape,
+                                            colors = bannerBtnColors,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                                         ) {
                                             Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Text(stringResource(R.string.default_label), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -1084,68 +1127,29 @@ private fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                                         .fillMaxWidth()
                                         .padding(top = 2.dp)
                                 ) {
-                                    Column(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(middleShape(m))
                                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(16.dp)
                                     ) {
-                                        LabeledControl(
-                                            Icons.Filled.Contrast,
-                                            stringResource(R.string.str_adjust_gradient)
-                                        )
-
-                                        Column {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.str_gradient_opacity),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.str_bannergradientalpha_100_toint, (bannerGradientAlpha * 100).toInt()),
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                    IconButton(
-                                                        onClick = { onBannerGradientAlphaChange(0.5f) },
-                                                        modifier = Modifier
-                                                            .size(28.dp)
-                                                            .gamepadFocusOutline(
-                                                                shape = CircleShape,
-                                                                focusKey = "pers.gradient.reset",
-                                                                onActivate = { onBannerGradientAlphaChange(0.5f) }
-                                                            )
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Filled.Restore,
-                                                            contentDescription = stringResource(R.string.reset),
-                                                            modifier = Modifier.size(18.dp),
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            ZenithSlider(
+                                        CardItem {
+                                            LabeledSlider(
+                                                icon = Icons.Filled.Contrast,
+                                                label = stringResource(R.string.str_gradient_opacity),
                                                 value = bannerGradientAlpha,
+                                                valueText = stringResource(
+                                                    R.string.str_bannergradientalpha_100_toint,
+                                                    (bannerGradientAlpha * 100).toInt()
+                                                ),
+                                                valueRange = 0f..1f,
+                                                steps = 0,
+                                                snapTo = 0.5f,
+                                                resetDefault = 0.5f,
                                                 onValueChange = { newValue ->
                                                     val snapped = if (newValue in 0.47f..0.53f) 0.5f else newValue
                                                     onBannerGradientAlphaChange(snapped)
-                                                },
-                                                onValueChangeFinished = {},
-                                                valueRange = 0f..1f,
-                                                modifier = Modifier.fillMaxWidth().height(40.dp)
+                                                }
                                             )
                                         }
                                     }
