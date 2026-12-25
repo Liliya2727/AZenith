@@ -648,6 +648,7 @@ class ZXSidePanelStateHolder {
 
         for (i in antiInterference.indices) {
             val item = antiInterference[i]
+            if (item.id == "dnd") continue
             val defaultActive = false
             val savedActive = prefs.getBoolean("${p}anti_${item.id}", defaultActive)
             antiInterference[i] = item.copy(active = savedActive)
@@ -693,6 +694,7 @@ class ZXSidePanelStateHolder {
         editor.remove("${p}disp_con")
 
         for (item in antiInterference) {
+            if (item.id == "dnd") continue
             editor.putBoolean("${p}anti_${item.id}", item.active)
         }
         for (tool in quickTools) {
@@ -1079,13 +1081,24 @@ class ZXSidePanelStateHolder {
         }
     }
 
+    fun syncSystemDndState(active: Boolean) {
+        val idx = antiInterference.indexOfFirst { it.id == "dnd" }
+        if (idx == -1) return
+        val item = antiInterference[idx]
+        if (item.active != active) {
+            antiInterference[idx] = item.copy(active = active)
+        }
+    }
+
     fun toggleAntiInterference(id: String) {
         val idx = antiInterference.indexOfFirst { it.id == id }
         if (idx == -1) return
         val item = antiInterference[idx]
         val updated = item.copy(active = !item.active)
         antiInterference[idx] = updated
-        saveCurrentAppPreferences()
+        if (id != "dnd") {
+            saveCurrentAppPreferences()
+        }
         onAntiInterferenceChangedRequest?.invoke(id, updated.active)
     }
 

@@ -2588,20 +2588,29 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (volumeReceiver == null) {
             volumeReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
-                        if (android.os.SystemClock.uptimeMillis() - lastSelfVolumeWriteMs < 350L) return
-                        val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
-                        if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
-                            val am = audioManager ?: return
-                            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                            val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                            panelState.volume = ((curVol * 100f) / maxVol).roundToInt().coerceIn(0, 100)
-                            panelState.muted = curVol == 0
+                    when (intent?.action) {
+                        "android.media.VOLUME_CHANGED_ACTION" -> {
+                            if (android.os.SystemClock.uptimeMillis() - lastSelfVolumeWriteMs < 350L) return
+                            val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                            if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
+                                val am = audioManager ?: return
+                                val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                panelState.volume = ((curVol * 100f) / maxVol).roundToInt().coerceIn(0, 100)
+                                panelState.muted = curVol == 0
+                            }
+                        }
+                        NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                            if (android.os.SystemClock.uptimeMillis() - lastSelfDndWriteMs < 1500L) return
+                            panelState.syncSystemDndState(readSystemDndOn())
                         }
                     }
                 }
             }
-            val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            val filter = IntentFilter().apply {
+                addAction("android.media.VOLUME_CHANGED_ACTION")
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            }
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -2936,7 +2945,18 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var cachedMaxScreenBrightness: Int = 0
     @Volatile
     private var lastSelfBrightnessWriteMs: Long = 0L
+    @Volatile
     private var lastSelfVolumeWriteMs: Long = 0L
+    @Volatile
+    private var lastSelfDndWriteMs: Long = 0L
+
+    private fun readSystemDndOn(): Boolean {
+        return runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL
+        }.getOrDefault(false)
+    }
 
     private fun resolveMaxScreenBrightness(observedRaw: Int = 0): Int {
         var maxVal = cachedMaxScreenBrightness
@@ -2999,6 +3019,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             panelState.volume = ((curVol * 100f) / maxVol).roundToInt().coerceIn(0, 100)
             panelState.muted = curVol == 0
         }
+        panelState.syncSystemDndState(readSystemDndOn())
     }
 
     private var brightnessApplyJob: Job? = null
@@ -3108,9 +3129,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     @Volatile
     private var savedBrightnessMode: Int? = null
-
-    @Volatile
-    private var dndOverrideApplied = false
 
     @Volatile
     private var displayFilterApplied = false
@@ -3228,11 +3246,21 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun applyAntiInterferenceSetting(id: String, active: Boolean) {
         when (id) {
             "dnd" -> {
+                lastSelfDndWriteMs = android.os.SystemClock.uptimeMillis()
                 serviceScope.launch(Dispatchers.IO) {
-                    if (!checkRootGranted()) return@launch
+                    if (!checkRootGranted()) {
+                        withContext(Dispatchers.Main) {
+                            panelState.syncSystemDndState(readSystemDndOn())
+                        }
+                        return@launch
+                    }
                     val mode = if (active) "priority" else "off"
-                    Shell.cmd("cmd notification set_dnd $mode").submit()
-                    dndOverrideApplied = mode != "off"
+                    Shell.cmd("cmd notification set_dnd $mode").exec()
+                    delay(150L)
+                    val actual = readSystemDndOn()
+                    withContext(Dispatchers.Main) {
+                        panelState.syncSystemDndState(actual)
+                    }
                 }
             }
         }
@@ -3310,10 +3338,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         displayFilterJob = null
 
         val cmds = mutableListOf<String>()
-        if (dndOverrideApplied) {
-            dndOverrideApplied = false
-            cmds.add("cmd notification set_dnd off")
-        }
         savedBrightnessMode?.let { mode ->
             savedBrightnessMode = null
             cmds.add("settings put system screen_brightness_mode $mode")
