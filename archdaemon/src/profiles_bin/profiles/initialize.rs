@@ -91,16 +91,7 @@ pub fn initialize() {
     init_io_scheduler();
     init_maligpu_governor();
     init_renderer();
-    
-    // Thermal governor
-    if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*") {
-        for path in paths.flatten() {
-            if let Some(p_str) = path.to_str() {
-                write_lock("step_wise", &format!("{}/policy", p_str));
-            }
-        }
-    }
-    
+
     // I/O Tweaks
     if let Ok(paths) = glob::glob("/sys/block/*") {
         for path in paths.flatten() {
@@ -145,10 +136,6 @@ pub fn initialize() {
 
     // Vendor Bloats & Module Tweaks
     write_lock("0", "/sys/module/mmc_core/parameters/use_spi_crc");
-    write_lock("0", "/sys/module/opchain/parameters/chain_on");
-    write_lock("0", "/sys/module/cpufreq_bouncing/parameters/enable");
-    write_lock("0", "/proc/task_info/task_sched_info/task_sched_info_enable");
-    write_lock("0", "/proc/oplus_scheduler/sched_assist/sched_assist_enabled");
 
     // Libraries Max Perf Reporting
     let libs = "libunity.so, libil2cpp.so, libmain.so, libUE4.so, libgodot_android.so, libgdx.so, libgdx-box2d.so, libminecraftpe.so, libLive2DCubismCore.so, libyuzu-android.so, libryujinx.so, libcitra-android.so, libhdr_pro_engine.so, libandroidx.graphics.path.so, libeffect.so";
