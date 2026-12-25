@@ -37,10 +37,41 @@ pub fn get_current_refresh_rate() -> i32 {
     refresh_rate
 }
 
+const RR_MODES_PATH: &str = "/data/adb/.config/AZenith/rr_modes.json";
+
+fn distinct_rr_mode_count() -> Option<usize> {
+    let raw = std::fs::read_to_string(RR_MODES_PATH).ok()?;
+    let val: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    let arr = val.as_array()?;
+    let mut rates: Vec<i64> = arr
+        .iter()
+        .filter_map(|item| item.get("hz").and_then(|v| v.as_i64()))
+        .filter(|&hz| hz > 0)
+        .collect();
+    rates.sort_unstable();
+    rates.dedup();
+    if rates.is_empty() {
+        None
+    } else {
+        Some(rates.len())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // apply_dynamic_refresh_rate
 // ---------------------------------------------------------------------------
 pub fn apply_dynamic_refresh_rate(target_rr: i32) {
+    if let Some(count) = distinct_rr_mode_count() {
+        if count <= 1 {
+            log_info!(
+                "refresh",
+                "skip refresh rate change target={}Hz (single-mode display count={})",
+                target_rr,
+                count
+            );
+            return;
+        }
+    }
     // No hardware-max capping (explicitly dropped per user request): the
     // value requested is applied as-is. The profile utility clamps
     // unsupported rates itself if needed.
