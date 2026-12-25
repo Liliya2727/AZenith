@@ -1640,7 +1640,7 @@ private fun MainSidepanelContent(
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                        beyondViewportPageCount = 1
+                        beyondViewportPageCount = 2
                     ) { page ->
                         when (page) {
                             0 -> {
