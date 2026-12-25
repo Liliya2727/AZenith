@@ -34,7 +34,8 @@ use crate::config::state::{restore_daemon_state, save_daemon_state};
 use crate::profile::{
     apply_balanced_profile, apply_eco_profile, apply_performance_profile_inner,
     apply_per_app_overrides, get_low_power_state, get_screenstate,
-    profile_mode_name, restore_per_app_overrides, run_profiler, show_sidepanel,
+    profile_mode_name, restore_per_app_overrides, restore_saved_renderer, run_profiler,
+    show_sidepanel,
 };
 use crate::proc::{set_priority, setspid};
 use crate::startup::{
@@ -518,6 +519,17 @@ pub fn main_daemon() -> c_int {
             }
 
             if !ctx.render.has_applied_renderer {
+                ctx.render.applied_renderer_by_pid.retain(|p, _| {
+                    std::path::Path::new(&format!("/proc/{p}")).exists()
+                });
+                let live_pid = if ctx.game.session_pid > 0 {
+                    ctx.game.session_pid
+                } else if ctx.current_system_cache.focused_app_str() == &gs {
+                    ctx.current_system_cache.focused_pid
+                } else {
+                    0
+                };
+
                 let mut renderer_changed = false;
                 if !IS_DEFAULT!(ctx.opts_renderer()) {
                     let renderer = ctx.opts_renderer().to_string();
@@ -526,7 +538,31 @@ pub fn main_daemon() -> c_int {
                         &mut ctx.profile.saved_renderer,
                         &mut ctx.profile.saved_sys_renderer,
                     );
+                } else if !ctx.saved_renderer_str().is_empty()
+                    || !ctx.saved_sys_renderer_str().is_empty()
+                {
+                    // Switching directly from a game with a per-app renderer to a game
+                    // configured as "default": restore the global renderer prop.
+                    restore_saved_renderer(&mut ctx);
                 }
+
+                let pid_already_has_renderer = live_pid > 0
+                    && !IS_DEFAULT!(ctx.opts_renderer())
+                    && ctx
+                        .render
+                        .applied_renderer_by_pid
+                        .get(&live_pid)
+                        .is_some_and(|r| r.eq_ignore_ascii_case(ctx.opts_renderer()));
+                if renderer_changed && pid_already_has_renderer {
+                    log_info!(
+                        "render",
+                        "skip restart pkg={} pid={} renderer={} reason=pid_already_applied",
+                        gs,
+                        live_pid,
+                        ctx.opts_renderer()
+                    );
+                }
+                let needs_renderer_restart = renderer_changed && !pid_already_has_renderer;
 
                 let mut reso_changed = false;
                 if !IS_DEFAULT!(ctx.opts_resolution_downscale()) {
@@ -540,7 +576,10 @@ pub fn main_daemon() -> c_int {
                     );
                 }
 
-                if renderer_changed || reso_changed {
+                if needs_renderer_restart || reso_changed {
+                    if live_pid > 0 {
+                        ctx.render.applied_renderer_by_pid.remove(&live_pid);
+                    }
                     ctx.render.is_restarting_renderer = true;
                     restart_target_app_inner(&gs);
                     ctx.render.is_restarting_renderer = false;
@@ -571,6 +610,14 @@ pub fn main_daemon() -> c_int {
                 if pid > 0 {
                     ctx.game.game_pids[0] = pid;
                     ctx.game.game_pid_count = 1;
+                    let active_renderer = if !IS_DEFAULT!(ctx.opts_renderer()) {
+                        ctx.opts_renderer().to_string()
+                    } else if !ctx.config.renderer.is_empty() {
+                        ctx.config.renderer.clone()
+                    } else {
+                        "default".to_string()
+                    };
+                    ctx.render.applied_renderer_by_pid.insert(pid, active_renderer);
                 }
                 if ctx.game.game_pid_count == 0 {
                     let now_ms = std::time::SystemTime::now()

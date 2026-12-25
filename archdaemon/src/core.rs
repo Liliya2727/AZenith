@@ -15,6 +15,7 @@
 //! Core types shared across the daemon.
 
 use archconfig::AZenithConfig;
+use std::collections::HashMap;
 use std::os::raw::c_int;
 
 pub const MAX_GAME_PIDS: usize = 8;
@@ -357,6 +358,9 @@ pub struct RenderState {
     pub last_resolution_log_pkg: Option<String>,
     /// Pre-apply game mode/config snapshot for safe restoration.
     pub resolution_snapshot: Option<GameSnapshot>,
+    /// Tracks which renderer each live game PID was already started with so
+    /// switching back to a still-running game skips redundant force-stop/restarts.
+    pub applied_renderer_by_pid: HashMap<i32, String>,
 }
 
 // ---------------------------------------------------------------------------
