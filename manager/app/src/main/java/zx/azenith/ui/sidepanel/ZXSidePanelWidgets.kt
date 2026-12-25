@@ -318,8 +318,9 @@ private fun ProfileSegmentedWidget(
 private fun RefreshRateWidget(
     state: ZXSidePanelStateHolder
 ) {
+    val rates = state.supportedRefreshRates
+    if (rates.size <= 1) return
     val scheme = MaterialTheme.colorScheme
-    val rates = state.supportedRefreshRates.ifEmpty { listOf(60, 90, 120) }
     val currentHz = state.currentRefreshRate
 
     M3WidgetCard {

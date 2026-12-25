@@ -2868,15 +2868,25 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         }.getOrNull()
 
+        val currentDisplayHz = runCatching {
+            displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.roundToInt()
+                ?.takeIf { it > 0 }
+                ?: displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
+                    ?.takeIf { it > 0 }
+        }.getOrNull()
+
         val rates = runCatching {
             getSupportedRefreshRatesPicker(this)
                 .mapNotNull { it.toIntOrNull() }
                 .distinct()
                 .sorted()
-        }.getOrDefault(listOf(60, 90, 120))
+        }.getOrDefault(emptyList())
 
         panelState.supportedRefreshRates.clear()
-        panelState.supportedRefreshRates.addAll(rates.ifEmpty { listOf(60, 90, 120) })
+        val resolvedRates = rates.ifEmpty {
+            if (currentDisplayHz != null && currentDisplayHz > 0) listOf(currentDisplayHz) else emptyList()
+        }
+        panelState.supportedRefreshRates.addAll(resolvedRates)
 
         fun syncCurrentHz() {
             val hz = runCatching {
