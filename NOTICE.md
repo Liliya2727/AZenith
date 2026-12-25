@@ -114,6 +114,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## PlayStation 3 & PlayStation 4 System Audio Assets (Proprietary — Sony Interactive Entertainment)
+**Component:** Game Space UI sound effects — PlayStation 3 / XMB (`startup.ogg`, `ok.ogg`, `cancel.ogg`, `scroll.ogg`, `scroll2.ogg`, `notice.ogg`, `notice_back.ogg`, `gamelaunch.ogg`) and background music — PlayStation 4 (`bgm.ogg`) in `manager/app/src/main/res/raw/`
+
+All PlayStation 3 and PlayStation 4 system audio assets are copyright © Sony Interactive Entertainment Inc. All rights reserved.
+
+These audio files are **not** covered by AZenith's Apache License 2.0 and remain the exclusive property of Sony Interactive Entertainment Inc. AZenith is an independent, non-commercial project and is not affiliated with, sponsored by, or endorsed by Sony Interactive Entertainment. If you are a rights holder and request removal of these assets, please open an issue or contact the maintainer.
+
 ---
 
 This file must be included with all distributions of AZenith.
