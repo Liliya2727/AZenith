@@ -157,13 +157,9 @@ fun ZXGameSpaceShell(
         onExit()
     }
 
-    // Back skips the intro, then hub handles back navigation and confirmation dialogue.
+    // Absorb Back while the boot intro runs so gesture Back or gamepad Circle cannot skip it.
     BackHandler(enabled = introActive) {
-        introActive = false
-        scope.launch {
-            introReveal.snapCompleted()
-        }
-        onIntroFinished()
+        // Intentionally consumed.
     }
 
     CompositionLocalProvider(LocalIntroRevealState provides introReveal) {

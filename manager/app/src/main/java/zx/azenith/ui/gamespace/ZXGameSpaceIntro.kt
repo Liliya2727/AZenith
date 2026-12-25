@@ -77,6 +77,7 @@ import kotlinx.coroutines.withContext
 import zx.azenith.R
 import zx.azenith.ui.util.FixedMotionDurationScale
 import zx.azenith.ui.util.SoundEffectsState
+import zx.azenith.ui.util.TapHapticState
 
 /** Total pre-morph intro duration (7000ms). */
 const val GAME_SPACE_INTRO_MS = 7000
@@ -394,10 +395,12 @@ fun ZXGameSpaceIntro(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                // Consume all touches while the intro runs so tapping cannot skip or leak through.
+                // Consume all touches while the intro runs and suppress global tap haptic/sound.
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
+                        TapHapticState.suppressTap = true
+                        TapHapticState.suppressSound = true
                         event.changes.forEach { it.consume() }
                     }
                 }

@@ -461,6 +461,7 @@ fun ZXGameSpaceHub(
             .fillMaxSize()
             .background(scheme.surfaceContainerLowest)
             .onPreviewKeyEvent { event ->
+                if (introActive) return@onPreviewKeyEvent true
                 if (event.type == KeyEventType.KeyDown) {
                     when (event.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_BUTTON_L1 -> {

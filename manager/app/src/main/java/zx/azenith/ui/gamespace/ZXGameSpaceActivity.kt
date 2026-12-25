@@ -122,6 +122,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!introCompleted) {
+            return true
+        }
         GameSpaceInputSource.onTouchEvent(event)
         return super.dispatchTouchEvent(event)
     }
@@ -142,8 +145,10 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (GameLaunchInputLock.isLocked && !isSystemKey(event.keyCode)) {
+        if ((!introCompleted || GameLaunchInputLock.isLocked) && !isSystemKey(event.keyCode)) {
             GamepadDirectionRepeat.release()
+            l2Held = false
+            r2Held = false
             return true
         }
         GameSpaceInputSource.onKeyEvent(event)
@@ -196,8 +201,10 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (GameLaunchInputLock.isLocked) {
+        if (!introCompleted || GameLaunchInputLock.isLocked) {
             GamepadDirectionRepeat.release()
+            l2Held = false
+            r2Held = false
             return true
         }
         val source = event.source
