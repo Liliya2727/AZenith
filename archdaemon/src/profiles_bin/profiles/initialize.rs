@@ -119,15 +119,15 @@ pub fn initialize() {
     write_lock("0", "/proc/sys/net/ipv4/tcp_timestamps");
 
     // General Kernel & Scheduler Tweaks
-    write_lock("3", "/proc/sys/kernel/perf_cpu_time_max_percent");
-    write_lock("0", "/proc/sys/kernel/sched_schedstats");
-    write_lock("0", "/proc/sys/kernel/task_cpustats_enable");
-    write_lock("0", "/proc/sys/kernel/sched_autogroup_enabled");
-    write_lock("1", "/proc/sys/kernel/sched_child_runs_first");
-    write_lock("32", "/proc/sys/kernel/sched_nr_migrate");
-    write_lock("50000", "/proc/sys/kernel/sched_migration_cost_ns");
-    write_lock("1000000", "/proc/sys/kernel/sched_min_granularity_ns");
-    write_lock("1500000", "/proc/sys/kernel/sched_wakeup_granularity_ns");
+    write_unlock("3", "/proc/sys/kernel/perf_cpu_time_max_percent");
+    write_unlock("0", "/proc/sys/kernel/sched_schedstats");
+    write_unlock("0", "/proc/sys/kernel/task_cpustats_enable");
+    write_unlock("0", "/proc/sys/kernel/sched_autogroup_enabled");
+    write_unlock("1", "/proc/sys/kernel/sched_child_runs_first");
+    write_unlock("32", "/proc/sys/kernel/sched_nr_migrate");
+    write_unlock("500000", "/proc/sys/kernel/sched_migration_cost_ns");
+    write_unlock("1000000", "/proc/sys/kernel/sched_min_granularity_ns");
+    write_unlock("1500000", "/proc/sys/kernel/sched_wakeup_granularity_ns");
 
     // VM Tweaks
     write_lock("0", "/proc/sys/vm/page-cluster");

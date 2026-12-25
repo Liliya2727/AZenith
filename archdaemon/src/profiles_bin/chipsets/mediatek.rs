@@ -277,9 +277,13 @@ pub fn mediatek_balance() {
 pub fn mediatek_performance() {
     apply_ppm_policy_status("0", true);
 
-    // FPSGO is only turned off when the user disables it via `use_fpsgo`.
+    // FPSGO + GED KPI stay enabled together for frame pacing unless the user
+    // explicitly disables FPSGO via `use_fpsgo`.
     if !cfg().use_fpsgo {
         write_lock("0", "/sys/kernel/fpsgo/common/force_onoff");
+        write_lock("0", "/sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled");
+    } else {
+        write_unlock("1", "/sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled");
     }
     snapshot_fpsgo_limits();
     if let Ok(paths) = glob::glob("/sys/kernel/fpsgo/fbt/limit_*") {
@@ -290,7 +294,6 @@ pub fn mediatek_performance() {
         }
     }
 
-    write_lock("0", "/sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled");
     write_lock("1", "/sys/devices/platform/boot_dramboost/dramboost/dramboost");
     write_lock("1", "/proc/cpufreq/cpufreq_cci_mode");
     write_lock("3", "/proc/cpufreq/cpufreq_power_mode");

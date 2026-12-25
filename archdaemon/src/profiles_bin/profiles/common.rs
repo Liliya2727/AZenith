@@ -92,6 +92,10 @@ pub struct CommonTweaks {
     pub uclamp_fg_min: &'static str,
     /// `/dev/cpuctl/{background,system-background}/cpu.uclamp.max`
     pub uclamp_bg_max: &'static str,
+    /// Whether `stune` and `cpuctl` (`uclamp`) nodes are locked `0444`.
+    /// Must be `false` in Balanced so PowerHAL / SurfaceFlinger can apply
+    /// UI interaction boosts cleanly.
+    pub lock_sched_groups: bool,
     /// Restrict `/dev/cpuset/{background,system-background}/cpus` to the
     /// LITTLE cluster (`policy0/related_cpus`) when `true` (performance & eco),
     /// or restore them to all present CPUs when `false` (balanced).
@@ -119,11 +123,20 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
     // schedtune: top-app only. Boosting every group gives background work the
     // same capacity as the game and costs thermal headroom for no latency gain,
     // so only the foreground group is touched (same shape as Encore).
+    let lock_sg = tweaks.lock_sched_groups;
     let top_app = "/dev/stune/top-app";
     if Path::new(top_app).is_dir() {
-        write_lock(tweaks.stune_boost, &format!("{}/schedtune.boost", top_app));
-        write_lock(tweaks.stune_boost_enabled, &format!("{}/schedtune.sched_boost_enabled", top_app));
-        write_lock(tweaks.stune_prefer_idle, &format!("{}/schedtune.prefer_idle", top_app));
+        write_unlock_core(tweaks.stune_boost, &format!("{}/schedtune.boost", top_app), lock_sg);
+        write_unlock_core(
+            tweaks.stune_boost_enabled,
+            &format!("{}/schedtune.sched_boost_enabled", top_app),
+            lock_sg,
+        );
+        write_unlock_core(
+            tweaks.stune_prefer_idle,
+            &format!("{}/schedtune.prefer_idle", top_app),
+            lock_sg,
+        );
     }
 
     // uclamp (modern GKI replacement for schedtune, adopted from Uperf unify_sched
@@ -131,25 +144,34 @@ pub fn apply_common_tweaks(tweaks: &CommonTweaks) {
     // Performance, while background groups are capped in Eco/Performance.
     let cpuctl_top = "/dev/cpuctl/top-app";
     if Path::new(cpuctl_top).is_dir() {
-        write_lock(tweaks.uclamp_top_min, &format!("{}/cpu.uclamp.min", cpuctl_top));
-        write_lock("max", &format!("{}/cpu.uclamp.max", cpuctl_top));
-        write_lock(
+        write_unlock_core(
+            tweaks.uclamp_top_min,
+            &format!("{}/cpu.uclamp.min", cpuctl_top),
+            lock_sg,
+        );
+        write_unlock_core("max", &format!("{}/cpu.uclamp.max", cpuctl_top), lock_sg);
+        write_unlock_core(
             tweaks.uclamp_top_latency_sensitive,
             &format!("{}/cpu.uclamp.latency_sensitive", cpuctl_top),
+            lock_sg,
         );
     }
     let cpuctl_fg = "/dev/cpuctl/foreground";
     if Path::new(cpuctl_fg).is_dir() {
-        write_lock(tweaks.uclamp_fg_min, &format!("{}/cpu.uclamp.min", cpuctl_fg));
-        write_lock("max", &format!("{}/cpu.uclamp.max", cpuctl_fg));
-        write_lock("0", &format!("{}/cpu.uclamp.latency_sensitive", cpuctl_fg));
+        write_unlock_core(
+            tweaks.uclamp_fg_min,
+            &format!("{}/cpu.uclamp.min", cpuctl_fg),
+            lock_sg,
+        );
+        write_unlock_core("max", &format!("{}/cpu.uclamp.max", cpuctl_fg), lock_sg);
+        write_unlock_core("0", &format!("{}/cpu.uclamp.latency_sensitive", cpuctl_fg), lock_sg);
     }
     for group in &["background", "system-background"] {
         let dir = format!("/dev/cpuctl/{}", group);
         if Path::new(&dir).is_dir() {
-            write_lock("0", &format!("{}/cpu.uclamp.min", dir));
-            write_lock(tweaks.uclamp_bg_max, &format!("{}/cpu.uclamp.max", dir));
-            write_lock("0", &format!("{}/cpu.uclamp.latency_sensitive", dir));
+            write_unlock_core("0", &format!("{}/cpu.uclamp.min", dir), lock_sg);
+            write_unlock_core(tweaks.uclamp_bg_max, &format!("{}/cpu.uclamp.max", dir), lock_sg);
+            write_unlock_core("0", &format!("{}/cpu.uclamp.latency_sensitive", dir), lock_sg);
         }
     }
 
@@ -241,11 +263,11 @@ pub fn apply_touchpanel(gaming: bool) {
 
     let (switch, limit, direction) = if gaming { ("1", "0", "1") } else { ("0", "1", "0") };
 
-    write_lock(switch, &format!("{}/game_switch_enable", path));
-    write_lock(limit, &format!("{}/oplus_tp_limit_enable", path));
-    write_lock(limit, &format!("{}/oppo_tp_limit_enable", path));
-    write_lock(direction, &format!("{}/oplus_tp_direction", path));
-    write_lock(direction, &format!("{}/oppo_tp_direction", path));
+    write_unlock_core(switch, &format!("{}/game_switch_enable", path), gaming);
+    write_unlock_core(limit, &format!("{}/oplus_tp_limit_enable", path), gaming);
+    write_unlock_core(limit, &format!("{}/oppo_tp_limit_enable", path), gaming);
+    write_unlock_core(direction, &format!("{}/oplus_tp_direction", path), gaming);
+    write_unlock_core(direction, &format!("{}/oppo_tp_direction", path), gaming);
 }
 
 /// Step 9: drop the page cache, once nothing else is left to write.

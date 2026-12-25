@@ -1,3 +1,17 @@
+// Copyright (C) 2026-2027 Zexshia
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! Profile **eco** (power saving).
 //!
 //! Follows the taxonomy order defined in [`super::common`]:
@@ -19,6 +33,7 @@ const TWEAKS: CommonTweaks = CommonTweaks {
     uclamp_top_latency_sensitive: "0",
     uclamp_fg_min: "0",
     uclamp_bg_max: "50",
+    lock_sched_groups: true,
     restrict_bg_cpuset: true,
     battery_saver: "1",
     battery_saver_bool: "Y",
