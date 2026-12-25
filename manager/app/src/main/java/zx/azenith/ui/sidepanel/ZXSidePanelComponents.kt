@@ -19,12 +19,15 @@
 package zx.azenith.ui.sidepanel
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -63,6 +66,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toPath
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Matrix
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -669,7 +678,8 @@ fun M3ExpressiveRadialGauge(
                         text = "$percent",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp
+                            letterSpacing = (-0.5).sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = scheme.onSurface
                     )
@@ -854,4 +864,102 @@ fun M3ToastSnackbar(
             }
         }
     }
+}
+
+/** Normalized Material 3 Expressive polygons shared across SidePanel tiles and controls. */
+internal object SidePanelExpressiveShapes {
+    val Circle: RoundedPolygon by lazy { MaterialShapes.Circle.normalized() }
+    val Cookie6: RoundedPolygon by lazy { MaterialShapes.Cookie6Sided.normalized() }
+    val Cookie9: RoundedPolygon by lazy { MaterialShapes.Cookie9Sided.normalized() }
+    val Cookie12: RoundedPolygon by lazy { MaterialShapes.Cookie12Sided.normalized() }
+    val Sunny: RoundedPolygon by lazy { MaterialShapes.Sunny.normalized() }
+    val SoftBurst: RoundedPolygon by lazy { MaterialShapes.SoftBurst.normalized() }
+    val Slanted: RoundedPolygon by lazy { MaterialShapes.Slanted.normalized() }
+}
+
+/** Static Material 3 Expressive polygon container drawn with zero per-frame allocations. */
+@Composable
+internal fun SidePanelPolygonBadge(
+    shape: RoundedPolygon,
+    containerColor: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val morph = remember(shape) { Morph(shape, shape) }
+    val path = remember { Path() }
+    val matrix = remember { Matrix() }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawBehind {
+                path.rewind()
+                val outline = morph.toPath(1f, path)
+                matrix.reset()
+                matrix.scale(this.size.width, this.size.height)
+                outline.transform(matrix)
+                drawPath(outline, containerColor)
+            },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+/**
+ * Interactive Material 3 Expressive polygon badge that morphs smoothly between
+ * [inactiveShape] and [activeShape] with a subtle rotation and color transition.
+ */
+@Composable
+internal fun SidePanelMorphBadge(
+    active: Boolean,
+    inactiveShape: RoundedPolygon,
+    activeShape: RoundedPolygon,
+    containerColor: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val transition = updateTransition(targetState = active, label = "SidePanelMorphBadge")
+    val morphProgress by transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = 0.62f, stiffness = 360f) },
+        label = "MorphProgress"
+    ) { isActive -> if (isActive) 1f else 0f }
+    val spinDeg by transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = 0.65f, stiffness = 280f) },
+        label = "MorphSpin"
+    ) { isActive -> if (isActive) 24f else 0f }
+    val animatedColor by transition.animateColor(
+        transitionSpec = { tween(durationMillis = 220) },
+        label = "MorphColor"
+    ) { _ -> containerColor }
+
+    val morph = remember(inactiveShape, activeShape) { Morph(inactiveShape, activeShape) }
+    val path = remember { Path() }
+    val matrix = remember { Matrix() }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onClick)
+                } else Modifier
+            )
+            .drawBehind {
+                path.rewind()
+                val outline = morph.toPath(morphProgress.coerceIn(0f, 1f), path)
+                matrix.reset()
+                matrix.scale(this.size.width, this.size.height)
+                outline.transform(matrix)
+                rotate(degrees = spinDeg) {
+                    drawPath(outline, animatedColor)
+                }
+            },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
 }
