@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -65,6 +66,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -101,6 +104,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -174,17 +178,43 @@ fun CrosshairSubscreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Active reticle preview",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Updates live in-game",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = ch.enabled,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie9,
+                        containerColor = if (ch.enabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("my_location"),
+                            contentDescription = null,
+                            tint = if (ch.enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Active reticle preview",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Updates live in-game",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 M3ExpressiveSwitch(
@@ -224,53 +254,61 @@ fun CrosshairSubscreen(
                 }
             }
 
-            // Reticle Color Row
-            Row(
+            // Reticle Color Picker (2-row layout so swatches never collide with the label)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "Reticle color",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp)
                 )
 
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     colors.forEach { (hex, swatchColor) ->
                         val isSelected = ch.colorHex.equals(hex, ignoreCase = true)
                         val swatchScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.25f else 1f,
+                            targetValue = if (isSelected) 1.12f else 1f,
                             animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
                             label = "ColorSwatchScale"
                         )
+                        val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF141218) else Color.White
 
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .graphicsLayer {
-                                    scaleX = swatchScale
-                                    scaleY = swatchScale
-                                    alpha = if (isSelected) 1f else 0.65f
-                                }
-                                .clip(CircleShape)
-                                .background(swatchColor)
-                                .clickable { state.setCrosshairColor(hex) },
-                            contentAlignment = Alignment.Center
+                        SidePanelMorphBadge(
+                            active = isSelected,
+                            inactiveShape = SidePanelExpressiveShapes.Circle,
+                            activeShape = SidePanelExpressiveShapes.Cookie9,
+                            containerColor = swatchColor,
+                            size = 28.dp,
+                            onClick = { state.setCrosshairColor(hex) },
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = swatchScale
+                                scaleY = swatchScale
+                                alpha = if (isSelected) 1f else 0.78f
+                            }
                         ) {
-                            if (isSelected) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    drawCircle(
-                                        color = Color.White.copy(alpha = 0.6f),
-                                        radius = size.minDimension / 2f - 1.dp.toPx(),
-                                        style = Stroke(width = 2.dp.toPx())
-                                    )
-                                }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.6f, animationSpec = tween(140)),
+                                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.6f, animationSpec = tween(100)),
+                                label = "ColorSwatchCheck"
+                            ) {
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get("check"),
+                                    contentDescription = null,
+                                    tint = checkTint,
+                                    modifier = Modifier.size(13.dp)
+                                )
                             }
                         }
                     }
@@ -443,11 +481,40 @@ fun DisplaySubscreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (state.visualFilter == "custom") "Visual presets • Custom" else "Visual presets",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = state.isDisplayFilterModified,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie6,
+                        containerColor = if (state.isDisplayFilterModified) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("display_settings"),
+                            contentDescription = null,
+                            tint = if (state.isDisplayFilterModified) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Visual presets",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = if (state.visualFilter == "custom") "Custom RGB balance" else "Color tone profile",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 if (state.isDisplayFilterModified) {
                     Text(
                         text = "Reset",
@@ -472,6 +539,14 @@ fun DisplaySubscreen(
                     ) {
                         rowItems.forEach { (id, label) ->
                             val isActive = state.visualFilter == id
+                            val presetDotColor = when (id) {
+                                "vivid" -> Color(0xFFBA68C8)
+                                "warm" -> Color(0xFFFFB74D)
+                                "cool" -> Color(0xFF4FC3F7)
+                                "amoled" -> Color(0xFF1A1A22)
+                                "custom" -> scheme.primary
+                                else -> scheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            }
                             M3ToggleTile(
                                 active = isActive,
                                 onClick = { state.selectVisualFilter(id) },
@@ -482,11 +557,37 @@ fun DisplaySubscreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                    if (isActive) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = presetDotColor,
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (id == "amoled") {
+                                                    scheme.outlineVariant
+                                                } else {
+                                                    Color.White.copy(alpha = 0.3f)
+                                                }
+                                            ),
+                                            modifier = Modifier.size(10.dp)
+                                        ) {}
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = isActive,
+                                        enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.7f, animationSpec = tween(150)),
+                                        exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.7f, animationSpec = tween(110)),
+                                        label = "DisplayPresetCheck"
+                                    ) {
                                         Icon(
                                             imageVector = ZXSidePanelIcons.get("check"),
                                             contentDescription = null,
