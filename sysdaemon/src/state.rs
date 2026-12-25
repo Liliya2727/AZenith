@@ -183,7 +183,7 @@ pub(crate) fn cleanup_stale() {
     let now = Instant::now();
     let focused_pid = s.focused.as_ref().map(|(_, pid, _)| *pid);
     let session_pid = s.session.as_ref().map(|(_, pid, _)| *pid);
-    let stale: Vec<i32> = s.proc_seen.iter()
+    let candidates: Vec<i32> = s.proc_seen.iter()
         .filter(|(pid, seen)| {
             **pid != focused_pid.unwrap_or(0)
                 && **pid != session_pid.unwrap_or(0)
@@ -191,7 +191,14 @@ pub(crate) fn cleanup_stale() {
         })
         .map(|(pid, _)| *pid)
         .collect();
-    for pid in stale {
+    for pid in candidates {
+        // Never evict a process that is still alive in /proc: a long-running
+        // game whose focus briefly moved to a sibling helper activity would
+        // otherwise be purged while still hosting the match.
+        if std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            s.proc_seen.insert(pid, now);
+            continue;
+        }
         s.procs.remove(&pid);
         s.main_pids.remove(&pid);
         s.proc_seen.remove(&pid);
@@ -790,7 +797,35 @@ pub(crate) fn add_proc(pid: i32, pkg: &str, uid: i32, main: bool) {
 pub(crate) fn remove_proc(pid: i32, why: &str) {
     let log = {
         let mut s = st();
+        let had_session_pkg = match &s.session {
+            Some((spkg, spid, _)) if *spid == pid => Some(spkg.clone()),
+            _ => None,
+        };
         let (pkg, was_main, should_publish) = remove_proc_from(&mut s, pid, Instant::now());
+        // If a short-lived helper activity of a game had temporarily taken over
+        // the session pid and then exited, keep the session pinned to the real
+        // live main process (cmdline == pkg, no ":service" suffix) so gameinfo
+        // never flickers to NULL and triggers an in-place renderer restart.
+        if let Some(spkg) = had_session_pkg
+            && s.session.is_none()
+        {
+            let live_main = s
+                .procs
+                .iter()
+                .find(|(p, (name, _))| name == &spkg && crate::procs::is_main_process(**p, &spkg))
+                .map(|(p, (_, u))| (*p, *u));
+            if let Some((alt_pid, alt_uid)) = live_main {
+                s.main_pids.insert(alt_pid);
+                s.pending_close.remove(&spkg);
+                s.session = Some((spkg.clone(), alt_pid, alt_uid));
+                s.session_away_since = None;
+                s.session_dirty = true;
+                if s.focused.is_none() {
+                    s.focused = Some((spkg, alt_pid, alt_uid));
+                    s.focus_seq = s.focus_seq.wrapping_add(1);
+                }
+            }
+        }
         if !should_publish {
             drop(s);
             flush_session_gameinfo();
@@ -810,13 +845,29 @@ fn remove_proc_from(s: &mut St, pid: i32, now: Instant) -> (Option<String>, bool
     let removed = s.procs.remove(&pid).map(|(p, _)| p);
     s.proc_seen.remove(&pid);
     let was_main = s.main_pids.remove(&pid);
-    // Session end is pid-exact (Encore onProcessDied semantics): when
-    // the session pid dies the session ends even if sibling processes
-    // of the same package stay alive.
-    if matches!(&s.session, Some((_, spid, _)) if *spid == pid) {
-        s.session = None;
-        s.session_away_since = None;
-        s.session_dirty = true;
+    // Session end is pid-exact for auxiliary siblings (Encore semantics),
+    // but if another live main process of the same package exists, fail over
+    // to it instead of falsely ending an active game session.
+    if let Some((spkg, spid, _)) = s.session.clone()
+        && spid == pid
+    {
+        let alt_main = s
+            .procs
+            .iter()
+            .find(|(p, (name, _))| name == &spkg && s.main_pids.contains(p))
+            .map(|(p, (_, u))| (*p, *u));
+        match alt_main {
+            Some((alt_pid, alt_uid)) => {
+                s.session = Some((spkg, alt_pid, alt_uid));
+                s.session_away_since = None;
+                s.session_dirty = true;
+            }
+            None => {
+                s.session = None;
+                s.session_away_since = None;
+                s.session_dirty = true;
+            }
+        }
     }
     if let Some(ref pkg) = removed {
         // The UI process is gone. Auxiliary processes may keep running, but an
@@ -1259,6 +1310,14 @@ mod tests {
         remove_proc_from(&mut s, 2, Instant::now());
         assert!(s.session.is_none());
         assert!(s.procs.contains_key(&1));
+    }
+
+    #[test]
+    fn session_pid_death_fails_over_to_live_main_sibling() {
+        let mut s = st(None, &["com.game"], &[(1, "com.game"), (2, "com.game")]);
+        s.session = Some(("com.game".to_string(), 2, 10002));
+        remove_proc_from(&mut s, 2, Instant::now());
+        assert_eq!(s.session, Some(("com.game".to_string(), 1, 10001)));
     }
 
     #[test]
