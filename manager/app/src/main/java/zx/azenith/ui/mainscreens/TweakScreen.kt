@@ -763,19 +763,21 @@ fun TweakScreen(
                                     } else {
                                         Modifier
                                     }
+                                    val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
                                     ExpressiveTile(
                                         modifier = Modifier.fillMaxSize().then(sharedTileModifier),
                                         icon = Icons.Rounded.WebStories,
                                         label = stringResource(R.string.refreshrates),
                                         value = stringResource(R.string.refresh_rate_format, viewModel.currentRefreshRate.toString()),
-                                        showArrow = true,
-                                        highlight = true,
+                                        showArrow = isMultiRefreshRate,
+                                        highlight = isMultiRefreshRate,
+                                        enabled = isMultiRefreshRate,
                                         isLoading = viewModel.isRefreshRateLoading,
                                         focusKey = "tweaks.refresh_rate",
                                         focusIndex = 8,
                                         horizontalNav = HorizontalNav.BLOCK_LEFT
                                     ) {
-                                        showRefreshRateDialog = true
+                                        if (isMultiRefreshRate) showRefreshRateDialog = true
                                     }
                                 }
                             }

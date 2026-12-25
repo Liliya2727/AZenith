@@ -95,6 +95,7 @@ import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.util.getSupportedRefreshRates
+import zx.azenith.ui.util.isMultiRefreshRateSupported
 import zx.azenith.ui.util.getSupportedDownscaleFactors
 import zx.azenith.ui.util.getSupportedFpsTargets
 import zx.azenith.ui.util.DebugUtils
@@ -432,11 +433,20 @@ fun AppSettingsScreen(
                         modifier = Modifier.padding(horizontal = panePadding),
                         content = buildList {
                             add {
+                                val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                                val singleHz = rawRefreshModes.firstOrNull { !it.equals("default", ignoreCase = true) }
+                                val rrSummary = if (isMultiRefreshRate) {
+                                    stringResource(R.string.refreshrates_desc)
+                                } else {
+                                    if (singleHz != null) "Only $singleHz Hz supported on this display"
+                                    else "Single refresh rate display"
+                                }
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.WebStories,
                                     title = stringResource(R.string.refreshrates),
-                                    summary = stringResource(R.string.refreshrates_desc),
+                                    summary = rrSummary,
                                     items = dynamicRefreshDisplayModes,
+                                    enabled = isMultiRefreshRate,
                                     selectedIndex = rawRefreshModes.indexOfFirst {
                                         it.equals(displayConfig.refresh_rate, ignoreCase = true)
                                     }.coerceAtLeast(0),
