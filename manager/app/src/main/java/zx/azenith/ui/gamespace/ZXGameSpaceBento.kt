@@ -599,6 +599,19 @@ internal fun HubBentoGrid(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val introReveal = LocalIntroRevealState.current
+
+    fun bentoIntroModifier(start: Float, span: Float): Modifier = Modifier.graphicsLayer {
+        val p = introReveal?.chromeProgress?.value ?: 1f
+        if (p < 1f) {
+            val eased = staggeredReveal(p, start = start, span = span)
+            alpha = eased
+            val s = 0.94f + 0.06f * eased
+            scaleX = s
+            scaleY = s
+            translationY = (1f - eased) * 22.dp.toPx()
+        }
+    }
 
     CompositionLocalProvider(LocalBentoActive provides (expandProgress > 0.5f)) {
     BentoMorphLayout(
@@ -624,7 +637,8 @@ internal fun HubBentoGrid(
             onClick = onProfileClick,
             onLongClick = onProfileLongClick,
             onExpandClick = onExpandRequest,
-            modifier = profileDropDownState?.let { Modifier.zxDropDownAnchor(it) } ?: Modifier
+            modifier = (profileDropDownState?.let { Modifier.zxDropDownAnchor(it) } ?: Modifier)
+                .then(bentoIntroModifier(start = 0.19f, span = 0.62f))
         )
 
         val moduleMissing = moduleInstalled == false
@@ -643,7 +657,8 @@ internal fun HubBentoGrid(
             badgeColor = if (moduleMissing) scheme.error else scheme.secondary,
             onBadge = if (moduleMissing) scheme.onError else scheme.onSecondary,
             spin = 60f,
-            onExpandClick = onExpandRequest
+            onExpandClick = onExpandRequest,
+            modifier = bentoIntroModifier(start = 0.28f, span = 0.62f)
         )
 
         val rootDenied = rootGranted == false
@@ -662,7 +677,8 @@ internal fun HubBentoGrid(
             badgeColor = if (rootDenied) scheme.error else scheme.tertiary,
             onBadge = if (rootDenied) scheme.onError else scheme.onTertiary,
             spin = -45f,
-            onExpandClick = onExpandRequest
+            onExpandClick = onExpandRequest,
+            modifier = bentoIntroModifier(start = 0.37f, span = 0.63f)
         )
 
         LibraryTile(

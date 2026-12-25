@@ -855,9 +855,6 @@ fun ZXGameSpaceHub(
         val topSafePad = maxOf(14.dp, cutoutInsets.calculateTopPadding())
 
         val screenDensity = LocalDensity.current
-        val screenHeightPx = with(screenDensity) {
-            LocalConfiguration.current.screenHeightDp.dp.toPx()
-        }
         var hintBarHeightPx by remember { mutableIntStateOf(0) }
         val hintBarBottomInset = if (GameSpaceHintState.isVisible && hintBarHeightPx > 0) {
             with(screenDensity) { hintBarHeightPx.toDp() }
@@ -876,10 +873,11 @@ fun ZXGameSpaceHub(
                     .padding(start = startSafePad, end = endSafePad)
                     .graphicsLayer {
                         val p = introReveal?.chromeProgress?.value ?: 1f
-                        alpha = p
-                        val s = 0.9f + 0.1f * p
-                        scaleX = s
-                        scaleY = s
+                        if (p < 1f) {
+                            val eased = staggeredReveal(p, start = 0.0f, span = 0.62f)
+                            alpha = eased
+                            translationY = -(1f - eased) * 14.dp.toPx()
+                        }
                     }
             ) {
                 ZXGameSpaceTopBar(
@@ -1000,42 +998,31 @@ fun ZXGameSpaceHub(
                                     exit = fadeOut(effectsSpec) + shrinkVertically(spatialSpec)
                                 ) {
                                     Column {
-                                        Box(
-                                            modifier = Modifier.graphicsLayer {
-                                                val p = introReveal?.ribbonProgress?.value ?: 1f
-                                                alpha = p.coerceIn(0f, 1f)
-                                                val s = 0.55f + 0.45f * p
-                                                scaleX = s
-                                                scaleY = s
-                                                translationY = (1f - p) * (screenHeightPx * 0.30f)
-                                            }
-                                        ) {
-                                            ZXGameSpaceTileRibbon(
-                                                entries = ribbonEntries,
-                                                selectedIndex = safeIndex,
-                                                onSelect = {
-                                                    selectedRibbonIndex = it
-                                                    if (ribbonEntries.getOrNull(it) != RibbonEntry.Welcome) {
-                                                        homeExpanded = false
+                                        ZXGameSpaceTileRibbon(
+                                            entries = ribbonEntries,
+                                            selectedIndex = safeIndex,
+                                            onSelect = {
+                                                selectedRibbonIndex = it
+                                                if (ribbonEntries.getOrNull(it) != RibbonEntry.Welcome) {
+                                                    homeExpanded = false
+                                                }
+                                            },
+                                            onActivate = { entry ->
+                                                when (entry) {
+                                                    is RibbonEntry.Game -> requestAppLaunch(entry.app)
+                                                    RibbonEntry.Welcome -> {
+                                                        enabledApps.firstOrNull()?.let { selectedRibbonIndex = 1 }
                                                     }
-                                                },
-                                                onActivate = { entry ->
-                                                    when (entry) {
-                                                        is RibbonEntry.Game -> requestAppLaunch(entry.app)
-                                                        RibbonEntry.Welcome -> {
-                                                            enabledApps.firstOrNull()?.let { selectedRibbonIndex = 1 }
-                                                        }
-                                                        RibbonEntry.Library -> {
-                                                            selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
-                                                        }
-                                                        RibbonEntry.WrapToFirst -> {
-                                                            selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.WrapToFirst)
-                                                        }
+                                                    RibbonEntry.Library -> {
+                                                        selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
                                                     }
-                                                },
-                                                focusRequester = ribbonFocusRequester
-                                            )
-                                        }
+                                                    RibbonEntry.WrapToFirst -> {
+                                                        selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.WrapToFirst)
+                                                    }
+                                                }
+                                            },
+                                            focusRequester = ribbonFocusRequester
+                                        )
 
                                         Spacer(Modifier.height(10.dp))
                                     }

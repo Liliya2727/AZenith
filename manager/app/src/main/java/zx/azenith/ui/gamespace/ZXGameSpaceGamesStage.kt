@@ -368,11 +368,29 @@ internal fun ZXGameSpaceTileRibbon(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top
         ) {
+            val introReveal = LocalIntroRevealState.current
             val showWrapTile = selectedIndex >= libraryIndex && libraryIndex >= 0
             entries.forEachIndexed { index, item ->
                 val dist = (carouselPos.value - index).absoluteValue
                 val selectionFraction = (1f - dist).coerceIn(0f, 1f)
                 val isSelected = index == selectedIndex
+                val staggerSlot = index.coerceAtMost(8)
+                val tileEntranceModifier = Modifier.graphicsLayer {
+                    val p = introReveal?.ribbonProgress?.value ?: 1f
+                    if (p < 1f) {
+                        val start = staggerSlot * 0.055f
+                        val span = 0.56f
+                        val rawT = ((p - start) / span).coerceIn(0f, 1f)
+                        val eased = Ps5EntranceEasing.transform(rawT)
+                        alpha = (rawT * 2.2f).coerceIn(0f, 1f)
+                        val s = 0.48f + 0.52f * eased
+                        scaleX = s
+                        scaleY = s
+                        translationX = (1f - eased) * (72.dp.toPx() + staggerSlot * 18.dp.toPx())
+                        translationY = (1f - eased) * (-8.dp.toPx())
+                        transformOrigin = TransformOrigin(0.2f, 0.5f)
+                    }
+                }
                 if (item is RibbonEntry.WrapToFirst) {
                     AnimatedVisibility(
                         visible = showWrapTile,
@@ -390,7 +408,8 @@ internal fun ZXGameSpaceTileRibbon(
                                 } else {
                                     onSelect(index)
                                 }
-                            }
+                            },
+                            modifier = tileEntranceModifier
                         )
                     }
                 } else {
@@ -405,7 +424,8 @@ internal fun ZXGameSpaceTileRibbon(
                             } else {
                                 onSelect(index)
                             }
-                        }
+                        },
+                        modifier = tileEntranceModifier
                     )
                 }
             }
@@ -414,12 +434,21 @@ internal fun ZXGameSpaceTileRibbon(
         // Adjacent label sits just right of the expanded tile's lower edge and stays anchored at slot 3.
         val visualSlot = carouselPos.value.coerceIn(0f, 2f)
         val labelOffsetPx = ((visualSlot * itemPitchPx) + expandedRightBasePx).roundToInt()
+        val labelIntroReveal = LocalIntroRevealState.current
 
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .offset { IntOffset(x = labelOffsetPx, y = 0) }
-                .padding(bottom = 4.dp),
+                .padding(bottom = 4.dp)
+                .graphicsLayer {
+                    val p = labelIntroReveal?.ribbonProgress?.value ?: 1f
+                    if (p < 1f) {
+                        val eased = staggeredReveal(p, start = 0.28f, span = 0.45f)
+                        alpha = eased
+                        translationX = (1f - eased) * 16.dp.toPx()
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1017,16 +1046,7 @@ internal fun WelcomeHubStage(
                     Spacer(Modifier.height(wordmarkToBentoGap))
                 }
 
-                val introReveal = LocalIntroRevealState.current
-                Box(
-                    modifier = Modifier.graphicsLayer {
-                        val p = introReveal?.chromeProgress?.value ?: 1f
-                        alpha = p
-                        val s = 0.9f + 0.1f * p
-                        scaleX = s
-                        scaleY = s
-                    }
-                ) {
+                Box {
                     HubBentoGrid(
                         expandProgress = expandProgress,
                         compactHeight = dynamicCompactH,
@@ -1211,10 +1231,11 @@ internal fun HomeWordmark(
                         .padding(top = badgeTopPad)
                         .graphicsLayer {
                             val p = introReveal?.chromeProgress?.value ?: 1f
-                            alpha = p
-                            val s = 0.9f + 0.1f * p
-                            scaleX = s
-                            scaleY = s
+                            if (p < 1f) {
+                                val eased = staggeredReveal(p, start = 0.12f, span = 0.56f)
+                                alpha = eased
+                                translationY = (1f - eased) * 10.dp.toPx()
+                            }
                         }
                 ) {
                     Text(
@@ -1241,10 +1262,11 @@ internal fun HomeWordmark(
                     .padding(start = 2.dp, top = 2.dp)
                     .graphicsLayer {
                         val p = introReveal?.chromeProgress?.value ?: 1f
-                        alpha = p
-                        val s = 0.9f + 0.1f * p
-                        scaleX = s
-                        scaleY = s
+                        if (p < 1f) {
+                            val eased = staggeredReveal(p, start = 0.20f, span = 0.56f)
+                            alpha = eased
+                            translationY = (1f - eased) * 10.dp.toPx()
+                        }
                     }
             )
         }
@@ -1257,8 +1279,9 @@ internal fun HomeWordmark(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.graphicsLayer {
                 val p = introReveal?.chromeProgress?.value ?: 1f
-                alpha = headerAlpha * p
-                val s = headerScale * (0.9f + 0.1f * p)
+                val eased = if (p < 1f) staggeredReveal(p, start = 0.24f, span = 0.56f) else 1f
+                alpha = headerAlpha * eased
+                val s = headerScale * (0.88f + 0.12f * eased)
                 scaleX = s
                 scaleY = s
                 translationY = headerTranslationY

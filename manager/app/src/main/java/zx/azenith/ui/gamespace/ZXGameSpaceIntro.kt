@@ -28,7 +28,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -107,9 +106,24 @@ private val WordmarkFluidEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 private const val WORDMARK_MORPH_MS = 520
 private const val BACKDROP_REVEAL_MS = 680
 private const val PARTICLE_SCATTER_MS = 760
-private const val RIBBON_DELAY_MS = 120L
-private const val CHROME_DELAY_MS = 340L
-private const val CHROME_REVEAL_MS = 380
+private const val RIBBON_DELAY_MS = 100L
+private const val RIBBON_REVEAL_MS = 780
+private const val CHROME_DELAY_MS = 260L
+private const val CHROME_REVEAL_MS = 620
+
+/** Expressive PS5-style deceleration curve for staggered hub element entrances. */
+internal val Ps5EntranceEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
+
+/**
+ * Evaluates a staggered sub-window `[start, start + span]` inside a normalized `[0f, 1f]`
+ * linear master timeline, applying [Ps5EntranceEasing] to the clamped local progress.
+ */
+internal fun staggeredReveal(progress: Float, start: Float, span: Float): Float {
+    if (progress <= start) return 0f
+    if (progress >= start + span) return 1f
+    val raw = ((progress - start) / span).coerceIn(0f, 1f)
+    return Ps5EntranceEasing.transform(raw)
+}
 
 /**
  * Shared choreography state between [ZXGameSpaceIntro] and the Hub underneath.
@@ -366,9 +380,9 @@ fun ZXGameSpaceIntro(
                         delay(RIBBON_DELAY_MS)
                         reveal.ribbonProgress.animateTo(
                             targetValue = 1f,
-                            animationSpec = spring(
-                                dampingRatio = 0.78f,
-                                stiffness = 240f
+                            animationSpec = tween(
+                                durationMillis = RIBBON_REVEAL_MS,
+                                easing = LinearEasing
                             )
                         )
                     }
@@ -376,7 +390,10 @@ fun ZXGameSpaceIntro(
                         delay(CHROME_DELAY_MS)
                         reveal.chromeProgress.animateTo(
                             targetValue = 1f,
-                            animationSpec = tween(durationMillis = CHROME_REVEAL_MS, easing = FastOutSlowInEasing)
+                            animationSpec = tween(
+                                durationMillis = CHROME_REVEAL_MS,
+                                easing = LinearEasing
+                            )
                         )
                     }
                 }
