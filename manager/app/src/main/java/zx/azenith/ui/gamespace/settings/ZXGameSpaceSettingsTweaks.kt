@@ -195,6 +195,7 @@ import zx.azenith.ui.util.RebootManager
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.getChipsetVendor
 import zx.azenith.ui.util.getSupportedRefreshRatesPicker
+import zx.azenith.ui.util.isMultiRefreshRateSupported
 import zx.azenith.ui.viewmodel.AutoModeBus
 import zx.azenith.ui.viewmodel.TweakViewModel
 
@@ -913,12 +914,21 @@ private fun TweaksMainSubPane(
                     .clip(RoundedCornerShape(blockLargeCorner)),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                val currentRrVal = tweakViewModel.currentRefreshRate ?: refreshHz
+                val rrSummary = if (isMultiRefreshRate) {
+                    stringResource(R.string.refreshrates_desc)
+                } else {
+                    if (currentRrVal > 0) "Only $currentRrVal Hz supported on this display"
+                    else "Single refresh rate display"
+                }
                 SettingsActionCard(
                     icon = Icons.Rounded.WebStories,
                     title = stringResource(R.string.refreshrates),
-                    summary = stringResource(R.string.refreshrates_desc),
-                    trailingBadge = "${tweakViewModel.currentRefreshRate ?: refreshHz} Hz",
-                    onClick = { refreshRateDropDown.show() },
+                    summary = rrSummary,
+                    trailingBadge = "$currentRrVal Hz",
+                    enabled = isMultiRefreshRate,
+                    onClick = { if (isMultiRefreshRate) refreshRateDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(refreshRateDropDown),
                     shape = blockTopShape
                 )

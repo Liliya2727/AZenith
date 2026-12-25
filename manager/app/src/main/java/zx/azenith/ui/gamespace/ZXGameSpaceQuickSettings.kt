@@ -325,8 +325,8 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             .mapNotNull { it.trim().toIntOrNull() }
             .distinct()
             .sorted()
-            .ifEmpty { listOf(60, 90, 120) }
     }
+    val canChangeRefreshRate = supportedHz.size > 1
     // The panel's *actual* active mode, read from DisplayManager's default display. The old
     // code preferred Settings.System "peak_refresh_rate", which is only a policy cap (it stays
     // at 120 while AZenith locks the panel to 60/90 through SurfaceFlinger), and the activity
@@ -341,7 +341,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             val rounded = raw.roundToInt()
             supportedHz.minByOrNull { kotlin.math.abs(it - rounded) } ?: rounded
         } else {
-            supportedHz.first()
+            supportedHz.firstOrNull() ?: 60
         }
     }
     var activeHz by remember(context) { mutableIntStateOf(readActiveHz()) }
@@ -778,14 +778,14 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                     }
                                     BentoStatCard(
                                         icon = Icons.Rounded.DisplaySettings,
-                                        iconContainerColor = scheme.primaryContainer,
-                                        iconTint = scheme.onPrimaryContainer,
+                                        iconContainerColor = if (canChangeRefreshRate) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                        iconTint = if (canChangeRefreshRate) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                         category = "Refresh Rate",
                                         headline = "$currentHz Hz",
-                                        active = true,
+                                        active = canChangeRefreshRate,
                                         activeContainerColor = scheme.primaryContainer.copy(alpha = 0.22f),
                                         horizontalNav = HorizontalNav.BLOCK_RIGHT,
-                                        onClick = openRefreshRateDialog,
+                                        onClick = if (canChangeRefreshRate) openRefreshRateDialog else null,
                                         modifier = Modifier.fillMaxWidth().then(sharedRefreshMod)
                                     )
                                 }
