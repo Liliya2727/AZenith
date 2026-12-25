@@ -134,7 +134,10 @@ pub(crate) fn confirms_focused(pkg: &str) -> Option<bool> {
     if !init_service() { return None; }
     let bytes = focused_task_bytes()?;
     if bytes.len() < 8 { return None; }
-    let known = state::known_packages();
+    let mut known = state::known_packages();
+    if !known.iter().any(|k| k == pkg) {
+        known.push(pkg.to_string());
+    }
     let top = crate::recent::first_known(&bytes, &known)?;
     Some(top == pkg)
 }
@@ -168,22 +171,42 @@ pub(crate) fn start() {
             if bytes.len() < 8 { continue; }
 
             let known = state::known_packages();
-            let mut found = crate::recent::first_known(&bytes, &known)
-                .and_then(|pkg| state::proc_of_pkg(&pkg).map(|(pid, uid)| (pkg, pid, uid)));
+            let raw_candidates = crate::recent::packages_in(&bytes);
+            let first_known_pkg = crate::recent::first_known(&bytes, &known);
+            let top_unknown = raw_candidates
+                .first()
+                .is_some_and(|top| first_known_pkg.as_deref() != Some(top.as_str()));
+
+            let mut found = if !top_unknown {
+                first_known_pkg
+                    .as_deref()
+                    .and_then(|pkg| state::proc_of_pkg(pkg).map(|(pid, uid)| (pkg.to_string(), pid, uid)))
+            } else {
+                None
+            };
 
             if found.is_none() {
-                // The app may have started after the observer was registered,
-                // so the cached process table does not know it yet. Scan /proc
-                // at most every SCAN_EVERY seconds.
+                // The top package may have started without a Started callback yet,
+                // so the cached process table does not know it. Scan /proc at most
+                // every SCAN_EVERY seconds; if throttled, fall back to first_known.
                 let now = Instant::now();
-                if last_scan.is_some_and(|t| now.duration_since(t) < SCAN_EVERY) {
-                    continue;
+                let can_scan = last_scan.is_none()
+                    || last_scan.is_some_and(|t| now.duration_since(t) >= SCAN_EVERY);
+                if can_scan {
+                    last_scan = Some(now);
+                    let apps = procs::scan_apps();
+                    found = raw_candidates.into_iter().find_map(|pkg| {
+                        apps.iter().find(|a| a.pkg == pkg).map(|a| {
+                            state::add_proc(a.pid, &a.pkg, a.uid, true);
+                            (pkg, a.pid, a.uid)
+                        })
+                    });
                 }
-                last_scan = Some(now);
-                let apps = procs::scan_apps();
-                found = crate::recent::packages_in(&bytes).into_iter().find_map(|pkg| {
-                    apps.iter().find(|a| a.pkg == pkg).map(|a| (pkg, a.pid, a.uid))
-                });
+                if found.is_none() {
+                    found = first_known_pkg
+                        .as_deref()
+                        .and_then(|pkg| state::proc_of_pkg(pkg).map(|(pid, uid)| (pkg.to_string(), pid, uid)));
+                }
             }
 
             let Some((pkg, pid, uid)) = found else { continue };

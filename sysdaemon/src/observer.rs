@@ -62,11 +62,17 @@ pub(crate) fn start() {
                     // fallback for the pids that were started before the
                     // observer was registered, the uid lookup is the last
                     // resort.
-                    let pkg = state::pkg_of_pid(pid)
+                    let known_pid = state::pkg_of_pid(pid);
+                    let pkg = known_pid
+                        .clone()
                         .or_else(|| crate::procs::pkg_of(pid))
                         .or_else(|| pkg_of_uid(uid));
                     match pkg {
                         Some(pkg) => {
+                            if known_pid.is_none() {
+                                let main = crate::procs::is_main_process(pid, &pkg);
+                                state::add_proc(pid, &pkg, uid, main);
+                            }
                             if state::is_game_pkg(&pkg) {
                                 if let Some(false) = crate::focused::confirms_focused(&pkg) {
                                     info!(
