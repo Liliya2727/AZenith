@@ -246,6 +246,7 @@ internal fun NowPlayingDot(
     var displayedTrack by remember { mutableStateOf(track) }
     var lastObservedNonce by remember { mutableStateOf(songChangeNonce) }
     var wasPanelOpen by remember { mutableStateOf(isPanelOpen) }
+    var lastMeasuredWidthDp by remember { mutableStateOf(38.dp) }
 
     LaunchedEffect(visible) {
         if (prevVisible == null) {
@@ -442,15 +443,15 @@ internal fun NowPlayingDot(
         }
         if (isPanelOpen) {
             wasPanelOpen = true
-            val wasExp = isExpanded
-            isExpanded = false
-            if (wasExp) {
-                launch {
-                    delay(100L)
-                    onCollapseImpulse()
-                }
-            }
             if (sharedScope == null) {
+                val wasExp = isExpanded
+                isExpanded = false
+                if (wasExp) {
+                    launch {
+                        delay(100L)
+                        onCollapseImpulse()
+                    }
+                }
                 launch {
                     bounceScale.animateTo(
                         targetValue = 0.68f,
@@ -552,15 +553,16 @@ internal fun NowPlayingDot(
         Box(
             modifier = Modifier
                 .then(
-                    if (slotWidthDp.value < 37.5f) {
-                        Modifier.width(slotWidthDp.value.dp)
-                    } else {
-                        Modifier.widthIn(min = 38.dp).wrapContentWidth()
+                    when {
+                        slotWidthDp.value < 37.5f -> Modifier.width(slotWidthDp.value.dp)
+                        isPanelOpen && sharedScope != null -> Modifier.width(lastMeasuredWidthDp)
+                        else -> Modifier.widthIn(min = 38.dp).wrapContentWidth()
                     }
                 )
                 .height(38.dp)
                 .onGloballyPositioned { coords ->
-                    if (coords.isAttached && coords.size.width > 0 && coords.size.height > 0) {
+                    if (!isPanelOpen && coords.isAttached && coords.size.width > 0 && coords.size.height > 0) {
+                        lastMeasuredWidthDp = with(density) { coords.size.width.toDp() }.coerceAtLeast(38.dp)
                         val bounds = coords.boundsInRoot()
                         if (bounds.width > 0f && bounds.height > 0f) {
                             onPositioned(bounds)
@@ -657,8 +659,8 @@ internal fun NowPlayingDot(
 
         androidx.compose.animation.AnimatedVisibility(
             visible = !isPanelOpen || sharedScope == null,
-            enter = fadeIn(animationSpec = tween(180)),
-            exit = fadeOut(animationSpec = tween(120))
+            enter = fadeIn(animationSpec = tween(160)),
+            exit = fadeOut(animationSpec = tween(110))
         ) {
             val pillAnimScope = this
             val sharedPillMod = if (sharedScope != null) {
@@ -667,12 +669,15 @@ internal fun NowPlayingDot(
                         sharedContentState = rememberSharedContentState(key = NOW_PLAYING_SHARED_KEY),
                         animatedVisibilityScope = pillAnimScope,
                         boundsTransform = { _, _ ->
-                            spring(dampingRatio = 0.78f, stiffness = 360f)
+                            spring(dampingRatio = 0.88f, stiffness = 420f)
                         },
-                        enter = fadeIn(animationSpec = tween(180)),
-                        exit = fadeOut(animationSpec = tween(120)),
-                        resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-                        zIndexInOverlay = if (isPanelOpen) 2f else 0f,
+                        enter = fadeIn(animationSpec = tween(160)),
+                        exit = fadeOut(animationSpec = tween(110)),
+                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
+                            ContentScale.Crop,
+                            Alignment.Center
+                        ),
+                        zIndexInOverlay = 2f,
                         clipInOverlayDuringTransition = OverlayClip(CircleShape)
                     )
                 }
@@ -953,16 +958,26 @@ internal fun NowPlayingPanelOverlay(
                             sharedContentState = rememberSharedContentState(key = NOW_PLAYING_SHARED_KEY),
                             animatedVisibilityScope = panelAnimScope,
                             boundsTransform = { _, _ ->
-                                spring(dampingRatio = 0.78f, stiffness = 360f)
+                                spring(dampingRatio = 0.88f, stiffness = 420f)
                             },
-                            enter = fadeIn(animationSpec = tween(200)),
-                            exit = fadeOut(animationSpec = tween(150)),
-                            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                            enter = fadeIn(animationSpec = tween(180)),
+                            exit = fadeOut(animationSpec = tween(130)),
+                            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
+                                ContentScale.Crop,
+                                Alignment.TopCenter
+                            ),
                             zIndexInOverlay = 2f,
                             clipInOverlayDuringTransition = OverlayClip(cardShape)
                         )
                     }
                 } else Modifier
+
+                val isMorphing = sharedScope?.isTransitionActive == true
+                val cardShadowElevation by animateDpAsState(
+                    targetValue = if (visible && !isMorphing) 8.dp else 0.dp,
+                    animationSpec = tween(durationMillis = if (isMorphing) 90 else 180),
+                    label = "NowPlayingCardShadow"
+                )
 
                 // Fully transparent dismiss layer: Outside click closes the modal without darkening the screen
                 Box(
@@ -988,7 +1003,8 @@ internal fun NowPlayingPanelOverlay(
                         Surface(
                             shape = cardShape,
                             color = scheme.surfaceContainerHigh,
-                            shadowElevation = 10.dp,
+                            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.24f)),
+                            shadowElevation = cardShadowElevation,
                             modifier = Modifier
                                 .then(sharedCardMod)
                                 .width(dialogWidth)
