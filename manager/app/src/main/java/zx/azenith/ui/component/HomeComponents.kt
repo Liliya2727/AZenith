@@ -20,17 +20,25 @@ package zx.azenith.ui.component
 
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.system.Os
+import android.util.LruCache
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -83,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -127,6 +136,92 @@ import zx.azenith.ui.util.getSELinuxStatus
 import zx.azenith.ui.theme.currentPersonalization
 
 
+private data class CachedVideoBannerFrame(
+    val bitmap: ImageBitmap,
+    val isPreTransformed: Boolean,
+    val positionMs: Long
+)
+
+private object VideoBannerFrameCache {
+    private val memory = LruCache<String, CachedVideoBannerFrame>(6)
+
+    fun get(key: String): CachedVideoBannerFrame? = synchronized(memory) { memory.get(key) }
+
+    fun put(key: String, frame: CachedVideoBannerFrame) {
+        synchronized(memory) { memory.put(key, frame) }
+    }
+
+    fun diskFile(context: android.content.Context, key: String): File {
+        val hash = key.hashCode().toUInt().toString(16)
+        return File(context.cacheDir, "video_banner_poster_$hash.jpg")
+    }
+}
+
+@Composable
+private fun TransformedVideoPoster(
+    frame: CachedVideoBannerFrame,
+    transform: MediaBannerTransform,
+    modifier: Modifier = Modifier
+) {
+    if (frame.isPreTransformed || transform.isIdentity) {
+        Image(
+            bitmap = frame.bitmap,
+            contentDescription = null,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+        return
+    }
+
+    val density = LocalDensity.current
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val mw = frame.bitmap.width.toFloat()
+    val mh = frame.bitmap.height.toFloat()
+    val hasDims = boxSize.width > 0 && boxSize.height > 0 && mw > 0f && mh > 0f
+    val rot = ((transform.rotationDeg % 360) + 360) % 360
+    val s = transform.scale.coerceIn(1f, 5f)
+
+    val imageModifier = if (hasDims) {
+        val bw = boxSize.width.toFloat()
+        val bh = boxSize.height.toFloat()
+        val effW = if (rot % 180 == 0) mw else mh
+        val effH = if (rot % 180 == 0) mh else mw
+        val baseScale = maxOf(bw / effW, bh / effH)
+        val imgBaseW = with(density) { (mw * baseScale).toDp() }
+        val imgBaseH = with(density) { (mh * baseScale).toDp() }
+        val maxOffX = maxOf(0f, (effW * baseScale * s - bw) / 2f)
+        val maxOffY = maxOf(0f, (effH * baseScale * s - bh) / 2f)
+        val tx = (transform.offsetXNorm * bw).coerceIn(-maxOffX, maxOffX)
+        val ty = (transform.offsetYNorm * bh).coerceIn(-maxOffY, maxOffY)
+
+        Modifier
+            .requiredSize(imgBaseW, imgBaseH)
+            .graphicsLayer {
+                scaleX = s * if (transform.flipX) -1f else 1f
+                scaleY = s * if (transform.flipY) -1f else 1f
+                rotationZ = rot.toFloat()
+                translationX = tx
+                translationY = ty
+            }
+    } else {
+        Modifier.fillMaxSize()
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { boxSize = it },
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            bitmap = frame.bitmap,
+            contentDescription = null,
+            modifier = imageModifier,
+            contentScale = ContentScale.FillBounds
+        )
+    }
+}
+
 @Composable
 fun MediaBannerRenderer(
     uriString: String?,
@@ -155,20 +250,86 @@ fun MediaBannerRenderer(
     val transform = remember(uriString) { context.getMediaTransform(uriString) }
 
     if (isVideo) {
-        key(uriString) {
+        val cacheKey = remember(uriString, transform) {
+            "$uriString|${transform.scale}|${transform.offsetXNorm}|${transform.offsetYNorm}|" +
+                "${transform.rotationDeg}|${transform.flipX}|${transform.flipY}|" +
+                "${transform.trimStartMs}|${transform.trimEndMs}"
+        }
+        key(cacheKey) {
             var isVideoReady by remember { mutableStateOf(false) }
             var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+            var posterFrame by remember { mutableStateOf(VideoBannerFrameCache.get(cacheKey)) }
+
+            val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
+            val trimEndMs = transform.trimEndMs
+            val resumePosMs = remember {
+                val saved = VideoBannerFrameCache.get(cacheKey)?.positionMs ?: 0L
+                if (trimEndMs > trimStartMs) {
+                    saved.coerceIn(trimStartMs, (trimEndMs - 200L).coerceAtLeast(trimStartMs))
+                } else {
+                    saved.coerceAtLeast(trimStartMs)
+                }
+            }
+
+            // Populate first-frame poster from disk cache or MediaMetadataRetriever once per video
+            LaunchedEffect(cacheKey) {
+                if (posterFrame != null) return@LaunchedEffect
+                val extracted = withContext(Dispatchers.IO) {
+                    val file = VideoBannerFrameCache.diskFile(context, cacheKey)
+                    val diskBmp = if (file.exists()) {
+                        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                    } else null
+                    val rawBmp = diskBmp ?: runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, uri)
+                            val timeUs = trimStartMs * 1000L
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                retriever.getScaledFrameAtTime(
+                                    timeUs,
+                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                    720,
+                                    720
+                                )
+                            } else {
+                                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            }
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
+                    }.getOrNull()?.also { bmp ->
+                        runCatching {
+                            FileOutputStream(file).use { out ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                            }
+                        }
+                    }
+                    rawBmp?.let {
+                        CachedVideoBannerFrame(
+                            bitmap = it.asImageBitmap(),
+                            isPreTransformed = false,
+                            positionMs = trimStartMs
+                        )
+                    }
+                }
+                if (extracted != null) {
+                    if (VideoBannerFrameCache.get(cacheKey) == null) {
+                        VideoBannerFrameCache.put(cacheKey, extracted)
+                    }
+                    if (posterFrame == null) {
+                        posterFrame = extracted
+                    }
+                }
+            }
 
             val videoAlpha by animateFloatAsState(
                 targetValue = if (isVideoReady) 1f else 0f,
-                animationSpec = tween(500),
+                animationSpec = tween(if (posterFrame != null) 150 else 280),
                 label = "videoFade"
             )
 
             // Fallback loop guard when a video was saved with playback trim bounds
             // (e.g. if lossless muxer trim could not handle an uncommon container).
-            val trimStartMs = transform.trimStartMs.coerceAtLeast(0L)
-            val trimEndMs = transform.trimEndMs
             LaunchedEffect(activePlayer, trimStartMs, trimEndMs) {
                 val player = activePlayer ?: return@LaunchedEffect
                 if (trimEndMs > trimStartMs) {
@@ -189,10 +350,17 @@ fun MediaBannerRenderer(
             }
 
             Box(modifier = modifier.clipToBounds()) {
-                if (!isVideoReady) {
+                val currentPoster = posterFrame
+                if (currentPoster != null && videoAlpha < 0.99f) {
+                    TransformedVideoPoster(
+                        frame = currentPoster,
+                        transform = transform,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!isVideoReady) {
                     CircularWavyProgressIndicator(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(40.dp)
                             .align(Alignment.Center),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -218,9 +386,11 @@ fun MediaBannerRenderer(
 
                         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             var mediaPlayer: MediaPlayer? = null
+                            var renderSurface: Surface? = null
 
                             override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
                                 val surface = Surface(surfaceTexture)
+                                renderSurface = surface
                                 mediaPlayer = MediaPlayer().apply {
                                     try {
                                         setDataSource(ctx, uri)
@@ -244,9 +414,13 @@ fun MediaBannerRenderer(
                                         }
 
                                         setOnPreparedListener { mp ->
-                                            if (trimStartMs > 0L) {
+                                            if (resumePosMs > 0L) {
                                                 try {
-                                                    mp.seekTo(trimStartMs.toInt())
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                                        mp.seekTo(resumePosMs, MediaPlayer.SEEK_CLOSEST_SYNC)
+                                                    } else {
+                                                        mp.seekTo(resumePosMs.toInt())
+                                                    }
                                                 } catch (_: Exception) {
                                                 }
                                             }
@@ -266,12 +440,36 @@ fun MediaBannerRenderer(
                             }
 
                             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                val mp = mediaPlayer
+                                if (isVideoReady && textureView.width > 0 && textureView.height > 0) {
+                                    val posMs = runCatching { mp?.currentPosition?.toLong() ?: resumePosMs }
+                                        .getOrDefault(resumePosMs)
+                                    val maxEdge = maxOf(textureView.width, textureView.height).toFloat()
+                                    val scale = (540f / maxEdge).coerceAtMost(1f)
+                                    val capW = (textureView.width * scale).toInt().coerceAtLeast(1)
+                                    val capH = (textureView.height * scale).toInt().coerceAtLeast(1)
+                                    runCatching { textureView.getBitmap(capW, capH) }.getOrNull()?.let { snap ->
+                                        VideoBannerFrameCache.put(
+                                            cacheKey,
+                                            CachedVideoBannerFrame(
+                                                bitmap = snap.asImageBitmap(),
+                                                isPreTransformed = true,
+                                                positionMs = posMs
+                                            )
+                                        )
+                                    }
+                                }
                                 activePlayer = null
                                 try {
-                                    mediaPlayer?.release()
+                                    mp?.release()
                                 } catch (_: Exception) {
                                 }
                                 mediaPlayer = null
+                                try {
+                                    renderSurface?.release()
+                                } catch (_: Exception) {
+                                }
+                                renderSurface = null
                                 return true
                             }
 
