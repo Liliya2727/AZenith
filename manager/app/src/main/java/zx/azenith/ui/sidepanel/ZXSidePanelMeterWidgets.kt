@@ -21,14 +21,17 @@ package zx.azenith.ui.sidepanel
 import zx.azenith.ui.gamespace.BentoSliderCard
 import zx.azenith.ui.livemonitor.LiveMonitorWidget
 
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -247,8 +250,31 @@ internal fun FpsMeterWidget(
                 } else {
                     val recAccent = scheme.error
                     val isDisabled = !state.recordGameActive && !isRecording
-                    val badgeBg = if (isRecording) recAccent.copy(alpha = 0.16f) else scheme.primaryContainer
-                    val badgeFg = if (isRecording) recAccent else scheme.onPrimaryContainer
+                    val recTransition = updateTransition(targetState = isRecording, label = "FpsRecState")
+                    val badgeBg by recTransition.animateColor(
+                        transitionSpec = { tween(220) },
+                        label = "FpsRecBadgeBg"
+                    ) { rec -> if (rec) recAccent.copy(alpha = 0.16f) else scheme.primaryContainer }
+                    val badgeFg by recTransition.animateColor(
+                        transitionSpec = { tween(220) },
+                        label = "FpsRecBadgeFg"
+                    ) { rec -> if (rec) recAccent else scheme.onPrimaryContainer }
+                    val btnBg by recTransition.animateColor(
+                        transitionSpec = { tween(220) },
+                        label = "FpsRecBtnBg"
+                    ) { rec -> if (rec) recAccent else scheme.primaryContainer }
+                    val btnFg by recTransition.animateColor(
+                        transitionSpec = { tween(220) },
+                        label = "FpsRecBtnFg"
+                    ) { rec -> if (rec) scheme.onError else scheme.onPrimaryContainer }
+                    val btnCorner by recTransition.animateDp(
+                        transitionSpec = { spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow) },
+                        label = "FpsRecBtnCorner"
+                    ) { rec -> if (rec) 10.dp else 18.dp }
+                    val dotCorner by recTransition.animateDp(
+                        transitionSpec = { spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium) },
+                        label = "FpsRecDotCorner"
+                    ) { rec -> if (rec) 2.dp else 4.dp }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -267,7 +293,7 @@ internal fun FpsMeterWidget(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = ZXSidePanelIcons.get("videocam"),
+                                        imageVector = ZXSidePanelIcons.get("monitoring"),
                                         contentDescription = null,
                                         tint = badgeFg,
                                         modifier = Modifier.size(16.dp)
@@ -284,7 +310,7 @@ internal fun FpsMeterWidget(
                                 )
                                 Text(
                                     text = if (isRecording) "Recording • $elapsedText" else "Record gameplay data",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = if (isRecording) recAccent else scheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -292,13 +318,14 @@ internal fun FpsMeterWidget(
                             }
                         }
 
+                        val btnShape = RoundedCornerShape(btnCorner)
                         Surface(
-                            shape = CircleShape,
-                            color = if (isRecording) recAccent else scheme.primaryContainer,
-                            contentColor = if (isRecording) scheme.onError else scheme.onPrimaryContainer,
+                            shape = btnShape,
+                            color = btnBg,
+                            contentColor = btnFg,
                             modifier = Modifier
                                 .alpha(if (isDisabled) 0.5f else 1f)
-                                .clip(CircleShape)
+                                .clip(btnShape)
                                 .clickable(onClick = triggerFpsRecord)
                                 .semantics { contentDescription = lastTap }
                         ) {
@@ -310,7 +337,7 @@ internal fun FpsMeterWidget(
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
-                                        .clip(CircleShape)
+                                        .clip(RoundedCornerShape(dotCorner))
                                         .background(if (isRecording) scheme.onError else recAccent)
                                 )
                                 Text(
@@ -542,7 +569,10 @@ internal fun NetworkPingWidget(
 
             Text(
                 text = "${state.pingMs} ms",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = scheme.primary
             )
         }

@@ -16,9 +16,13 @@
 
 package zx.azenith.ui.sidepanel
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -93,16 +97,31 @@ fun ScreenRecordWidget(
     val timerText = formatElapsedRec(elapsedSec)
 
     val recAccent = scheme.error
-    val badgeBg by animateColorAsState(
-        targetValue = if (isRec) recAccent else scheme.surfaceContainerHighest,
-        animationSpec = tween(220),
+    val recTransition = updateTransition(targetState = isRec, label = "ScreenRecState")
+    val badgeBg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
         label = "ScreenRecBadgeBg"
-    )
-    val badgeFg by animateColorAsState(
-        targetValue = if (isRec) scheme.onError else scheme.primary,
-        animationSpec = tween(220),
+    ) { rec -> if (rec) recAccent else scheme.surfaceContainerHighest }
+    val badgeFg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
         label = "ScreenRecBadgeFg"
-    )
+    ) { rec -> if (rec) scheme.onError else scheme.primary }
+    val btnBg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
+        label = "ScreenRecBtnBg"
+    ) { rec -> if (rec) recAccent else scheme.primaryContainer }
+    val btnFg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
+        label = "ScreenRecBtnFg"
+    ) { rec -> if (rec) scheme.onError else scheme.onPrimaryContainer }
+    val btnCorner by recTransition.animateDp(
+        transitionSpec = { spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow) },
+        label = "ScreenRecBtnCorner"
+    ) { rec -> if (rec) 10.dp else 18.dp }
+    val dotCorner by recTransition.animateDp(
+        transitionSpec = { spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium) },
+        label = "ScreenRecDotCorner"
+    ) { rec -> if (rec) 2.dp else 4.dp }
 
     val resLabel = when (state.screenRecResolution) {
         "1080p" -> "1080"
@@ -148,7 +167,7 @@ fun ScreenRecordWidget(
                     )
                     Text(
                         text = if (isRec) "Recording • $timerText" else specText,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = if (isRec) recAccent else scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -156,12 +175,13 @@ fun ScreenRecordWidget(
                 }
             }
 
+            val btnShape = RoundedCornerShape(btnCorner)
             Surface(
-                shape = CircleShape,
-                color = if (isRec) recAccent else scheme.primaryContainer,
-                contentColor = if (isRec) scheme.onError else scheme.onPrimaryContainer,
+                shape = btnShape,
+                color = btnBg,
+                contentColor = btnFg,
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(btnShape)
                     .clickable { state.toggleScreenRecord() }
             ) {
                 Row(
@@ -172,7 +192,7 @@ fun ScreenRecordWidget(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(dotCorner))
                             .background(if (isRec) scheme.onError else recAccent)
                     )
                     Text(

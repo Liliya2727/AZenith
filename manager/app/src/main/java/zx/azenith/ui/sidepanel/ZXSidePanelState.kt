@@ -355,7 +355,7 @@ class ZXSidePanelStateHolder {
     }
 
     val antiInterference = mutableStateListOf(
-        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "notifications_off", active = false)
+        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "do_not_disturb_on", active = false)
     )
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
@@ -412,7 +412,7 @@ class ZXSidePanelStateHolder {
             id = "fpsHeader",
             title = "FPS Record",
             subtitle = "Record gameplay FPS data",
-            icon = "videocam",
+            icon = "monitoring",
             category = "overview"
         ),
         "speedometers" to SidePanelWidgetMeta(
