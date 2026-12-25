@@ -164,10 +164,11 @@ fun EditModeWidgetCard(
                 scaleY = if (isBeingDragged) 0.96f else 1f
             }
     ) {
-        // Inner Widget with touch shield so child controls cannot be clicked in edit mode
+        // Inner Widget with top-end clearance so the '-' remove badge sits on the rim without covering timers or controls
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(top = 6.dp, end = 6.dp)
                 .graphicsLayer { alpha = 0.94f }
         ) {
             SidePanelWidgetContent(
@@ -189,15 +190,15 @@ fun EditModeWidgetCard(
             )
         }
 
-        // Circular '-' Remove Button at Top-Right
+        // Circular '-' Remove Button perched cleanly on the top-right corner rim
         Surface(
             shape = CircleShape,
             color = scheme.errorContainer,
             contentColor = scheme.onErrorContainer,
+            border = BorderStroke(2.dp, scheme.surfaceContainerLow),
             shadowElevation = 4.dp,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(6.dp)
                 .size(26.dp)
                 .clip(CircleShape)
                 .onGloballyPositioned { coords ->
@@ -337,19 +338,17 @@ fun DroppingWidgetAnimationOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = scheme.primaryContainer,
-                    modifier = Modifier.size(38.dp)
+                SidePanelPolygonBadge(
+                    shape = SidePanelExpressiveShapes.Cookie9,
+                    containerColor = scheme.primaryContainer,
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get(meta.icon),
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get(meta.icon),
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

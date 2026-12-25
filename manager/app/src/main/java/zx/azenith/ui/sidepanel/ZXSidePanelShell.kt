@@ -18,9 +18,14 @@
 
 package zx.azenith.ui.sidepanel
 
+import zx.azenith.ui.component.LocalAppBlurEnabled
+import zx.azenith.ui.component.LocalAppHazeState
+import zx.azenith.ui.component.appBarFade
 import zx.azenith.ui.gamespace.ZXFloatingAppManager
 import zx.azenith.ui.livemonitor.FloatingMonitorPill
 import zx.azenith.ui.livemonitor.LiveMonitorSubscreen
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 import android.app.ActivityManager
 import android.app.NotificationChannel
@@ -143,6 +148,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -1347,133 +1353,15 @@ private fun MainSidepanelContent(
         shadowElevation = 24.dp,
         modifier = modifier.then(if (state.editMode) Modifier else Modifier.width(mainPanelWidth))
     ) {
+        val panelBg = scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f)))
+                    .background(panelBg)
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp)
-            ) {
-            if (state.activeSubscreen != null) {
-                val subscreenTitle = when (state.activeSubscreen) {
-                    "quickTools" -> "Tools"
-                    "antiInterference" -> "Do not disturb"
-                    "networkPing" -> "Network"
-                    "thermalBattery" -> "Thermal & battery"
-                    "liveMonitor" -> "Live Monitor"
-                    "screenRecord" -> "Screen Record"
-                    "crosshair" -> "Crosshair settings"
-                    "display" -> "Color Scheme"
-                    "touchRecord" -> "Touch Macro"
-                    "touchMacroEdit" -> state.touchRecords.firstOrNull { it.id == state.editingTouchRecordId }?.name ?: "Edit Macro"
-                    "panelCustomization" -> "Panel Customization"
-                    "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
-                    else -> "Settings"
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (state.activeSubscreen == "touchMacroEdit") {
-                                        state.editingTouchRecordId = null
-                                        state.openSubscreen("touchRecord")
-                                    } else {
-                                        state.closeSubscreen()
-                                    }
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("arrow_back"),
-                                    contentDescription = "Back to Game Space",
-                                    tint = scheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = subscreenTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (state.activeSubscreen == "appsManager") {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (state.appsPickMode) scheme.primary else scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable { state.appsPickMode = !state.appsPickMode }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(if (state.appsPickMode) "check" else "edit"),
-                                    contentDescription = "Edit sidepanel apps",
-                                    tint = if (state.appsPickMode) scheme.onPrimary else scheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                state.requestResetConfirm { state.resetCurrentSubscreen() }
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("restart_alt"),
-                                contentDescription = "Reset to default",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Reset",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Scrollable Widgets Feed / Subscreens
+            // Scrollable Widgets Feed / Subscreens (full-width so top & bottom fades span edge-to-edge)
             AnimatedContent(
                 targetState = state.activeSubscreen,
                 transitionSpec = {
@@ -1487,207 +1375,295 @@ private fun MainSidepanelContent(
                     }
                 },
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .onGloballyPositioned { coords ->
                         onFeedBoundsChanged(coords.boundsInRoot())
                     },
                 label = "MainFeedSubscreenTransition"
             ) { currentSubscreen ->
-                when (currentSubscreen) {
-                    "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            SidePanelWidgetContent(widgetId = currentSubscreen, state = state)
-                        }
+                if (currentSubscreen != null) {
+                    val subscreenTitle = when (currentSubscreen) {
+                        "quickTools" -> "Tools"
+                        "antiInterference" -> "Do not disturb"
+                        "networkPing" -> "Network"
+                        "thermalBattery" -> "Thermal & battery"
+                        "liveMonitor" -> "Live Monitor"
+                        "screenRecord" -> "Screen Record"
+                        "crosshair" -> "Crosshair settings"
+                        "display" -> "Color Scheme"
+                        "touchRecord" -> "Touch Macro"
+                        "touchMacroEdit" -> state.touchRecords.firstOrNull { it.id == state.editingTouchRecordId }?.name ?: "Edit Macro"
+                        "panelCustomization" -> "Panel Customization"
+                        "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
+                        else -> "Settings"
                     }
-                    "liveMonitor" -> {
+                    val scrollState = rememberScrollState()
+                    val subscreenHazeState = rememberHazeState()
+                    val useBlur = state.blurSupported && state.panelBlur > 0
+                    val topOverlap by remember(scrollState) {
+                        derivedStateOf { (scrollState.value / 72f).coerceIn(0f, 1f) }
+                    }
+                    val showBottomFade by remember(scrollState) {
+                        derivedStateOf { scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue }
+                    }
+
+                    Box(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
+                                .then(if (useBlur) Modifier.hazeSource(subscreenHazeState) else Modifier)
+                                .verticalScroll(scrollState)
+                                .padding(start = 10.dp, end = 10.dp, top = 60.dp, bottom = 14.dp)
                         ) {
-                            LiveMonitorSubscreen(state = state)
+                            when (currentSubscreen) {
+                                "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
+                                    SidePanelWidgetContent(widgetId = currentSubscreen, state = state)
+                                }
+                                "liveMonitor" -> LiveMonitorSubscreen(state = state)
+                                "screenRecord" -> ScreenRecordSubscreen(state = state)
+                                "crosshair" -> CrosshairSubscreen(state = state)
+                                "display" -> DisplaySubscreen(state = state)
+                                "touchRecord" -> TouchRecordSubscreen(state = state)
+                                "touchMacroEdit" -> TouchMacroEditSubscreen(state = state)
+                                "appsManager" -> AppsManagerSubscreen(state = state)
+                                "panelCustomization" -> {
+                                    PanelCustomizationCards(
+                                        state = state,
+                                        blurSupported = state.blurSupported,
+                                        onConfigureWidgets = { state.toggleEditMode(true) }
+                                    )
+                                }
+                            }
                         }
-                    }
-                    "screenRecord" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
+
+                        // Full-width Manager-style Top Bar with progressive blur / gradient fade
+                        CompositionLocalProvider(
+                            LocalAppHazeState provides subscreenHazeState,
+                            LocalAppBlurEnabled provides useBlur
                         ) {
-                            ScreenRecordSubscreen(state = state)
-                        }
-                    }
-                    "crosshair" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            CrosshairSubscreen(state = state)
-                        }
-                    }
-                    "display" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            DisplaySubscreen(state = state)
-                        }
-                    }
-                    "touchRecord" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            TouchRecordSubscreen(state = state)
-                        }
-                    }
-                    "touchMacroEdit" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            TouchMacroEditSubscreen(state = state)
-                        }
-                    }
-                    "appsManager" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 10.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            AppsManagerSubscreen(state = state)
-                        }
-                    }
-                    "panelCustomization" -> {
-                        PanelCustomizationContent(
-                            state = state,
-                            blurSupported = state.blurSupported,
-                            onConfigureWidgets = { state.toggleEditMode(true) }
-                        )
-                    }
-                    else -> {
-                        if (state.editMode) {
-                            LazyColumn(
-                                state = feedListState,
-                                userScrollEnabled = state.draggingWidgetId == null,
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp),
-                                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .appBarFade(panelBg, topOverlap)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {}
                             ) {
-                                items(
-                                    items = editEntries,
-                                    key = { it.key }
-                                ) { entry ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateItem(
-                                                placementSpec = spring(
-                                                    dampingRatio = 0.78f,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        when (entry) {
-                                            is EditFeedRenderEntry.DropPlaceholder -> {
-                                                Box(
-                                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                                        onPlaceholderBoundsChanged(coords.boundsInRoot())
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = scheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    if (currentSubscreen == "touchMacroEdit") {
+                                                        state.editingTouchRecordId = null
+                                                        state.openSubscreen("touchRecord")
+                                                    } else {
+                                                        state.closeSubscreen()
                                                     }
-                                                ) {
-                                                    WidgetDropLandingPlaceholder(
-                                                        widgetId = entry.widgetId,
-                                                        state = state
-                                                    )
                                                 }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = ZXSidePanelIcons.get("arrow_back"),
+                                                    contentDescription = "Back to Game Space",
+                                                    tint = scheme.onSurface,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
                                             }
-                                            is EditFeedRenderEntry.ActiveCard -> {
-                                                DisposableEffect(entry.widgetId) {
-                                                    onDispose {
-                                                        onClearActiveCardBounds(entry.widgetId)
-                                                    }
-                                                }
-                                                EditModeWidgetCard(
-                                                    widgetId = entry.widgetId,
-                                                    index = entry.originalIndex,
-                                                    state = state,
-                                                    onReportBounds = { cardBounds, removeBtnBounds ->
-                                                        onReportActiveCardBounds(
-                                                            entry.widgetId,
-                                                            cardBounds,
-                                                            removeBtnBounds
-                                                        )
-                                                    }
+                                        }
+
+                                        Text(
+                                            text = subscreenTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    if (currentSubscreen == "appsManager") {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (state.appsPickMode) scheme.primary else scheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .padding(end = 6.dp)
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .clickable { state.appsPickMode = !state.appsPickMode }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = ZXSidePanelIcons.get(if (state.appsPickMode) "check" else "edit"),
+                                                    contentDescription = "Edit sidepanel apps",
+                                                    tint = if (state.appsPickMode) scheme.onPrimary else scheme.onSurface,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                         }
                                     }
-                                }
-                            }
-                        } else {
-                            val destinationOrder = remember { listOf("dashboard", "quickSettings", "settings") }
-                            val quickSettingsListState = rememberLazyListState()
-                            val pagerState = rememberPagerState(
-                                initialPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
-                            ) { destinationOrder.size }
 
-                            LaunchedEffect(state.activeDestination) {
-                                val targetPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
-                                if (pagerState.currentPage != targetPage) {
-                                    pagerState.animateScrollToPage(targetPage)
-                                }
-                            }
-
-                            LaunchedEffect(pagerState.settledPage) {
-                                val targetDest = destinationOrder.getOrElse(pagerState.settledPage) { "dashboard" }
-                                if (state.activeDestination != targetDest) {
-                                    state.activeDestination = targetDest
-                                }
-                            }
-
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 1
-                            ) { page ->
-                                when (page) {
-                                    0 -> {
-                                        SidePanelNormalFeedList(
-                                            blocks = dashboardBlocks,
-                                            state = state,
-                                            listState = feedListState,
-                                            emptyTitle = "No widgets on home screen",
-                                            emptySubtitle = "Drag or add widgets from the widget library"
-                                        )
-                                    }
-                                    1 -> {
-                                        SidePanelQuickSettingsGrid(
-                                            state = state,
-                                            listState = quickSettingsListState
-                                        )
-                                    }
-                                    2 -> {
-                                        PanelCustomizationContent(
-                                            state = state,
-                                            blurSupported = state.blurSupported,
-                                            onConfigureWidgets = { state.toggleEditMode(true) }
-                                        )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = scheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                state.requestResetConfirm { state.resetCurrentSubscreen() }
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = ZXSidePanelIcons.get("restart_alt"),
+                                                contentDescription = "Reset to default",
+                                                tint = scheme.onSurface,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "Reset",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = scheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
+                            }
+                        }
+
+                        // Full-width Bottom Edge Fade matching Home
+                        SidePanelScrollEdgeFades(
+                            fadeColor = panelBg,
+                            showTop = false,
+                            showBottom = showBottomFade
+                        )
+                    }
+                } else if (state.editMode) {
+                    LazyColumn(
+                        state = feedListState,
+                        userScrollEnabled = state.draggingWidgetId == null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(
+                            items = editEntries,
+                            key = { it.key }
+                        ) { entry ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem(
+                                        placementSpec = spring(
+                                            dampingRatio = 0.78f,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                            ) {
+                                when (entry) {
+                                    is EditFeedRenderEntry.DropPlaceholder -> {
+                                        Box(
+                                            modifier = Modifier.onGloballyPositioned { coords ->
+                                                onPlaceholderBoundsChanged(coords.boundsInRoot())
+                                            }
+                                        ) {
+                                            WidgetDropLandingPlaceholder(
+                                                widgetId = entry.widgetId,
+                                                state = state
+                                            )
+                                        }
+                                    }
+                                    is EditFeedRenderEntry.ActiveCard -> {
+                                        DisposableEffect(entry.widgetId) {
+                                            onDispose {
+                                                onClearActiveCardBounds(entry.widgetId)
+                                            }
+                                        }
+                                        EditModeWidgetCard(
+                                            widgetId = entry.widgetId,
+                                            index = entry.originalIndex,
+                                            state = state,
+                                            onReportBounds = { cardBounds, removeBtnBounds ->
+                                                onReportActiveCardBounds(
+                                                    entry.widgetId,
+                                                    cardBounds,
+                                                    removeBtnBounds
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val destinationOrder = remember { listOf("dashboard", "quickSettings", "settings") }
+                    val quickSettingsListState = rememberLazyListState()
+                    val pagerState = rememberPagerState(
+                        initialPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
+                    ) { destinationOrder.size }
+
+                    LaunchedEffect(state.activeDestination) {
+                        val targetPage = destinationOrder.indexOf(state.activeDestination).coerceAtLeast(0)
+                        if (pagerState.currentPage != targetPage) {
+                            pagerState.animateScrollToPage(targetPage)
+                        }
+                    }
+
+                    LaunchedEffect(pagerState.settledPage) {
+                        val targetDest = destinationOrder.getOrElse(pagerState.settledPage) { "dashboard" }
+                        if (state.activeDestination != targetDest) {
+                            state.activeDestination = targetDest
+                        }
+                    }
+
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 1
+                    ) { page ->
+                        when (page) {
+                            0 -> {
+                                SidePanelNormalFeedList(
+                                    blocks = dashboardBlocks,
+                                    state = state,
+                                    listState = feedListState,
+                                    emptyTitle = "No widgets on home screen",
+                                    emptySubtitle = "Drag or add widgets from the widget library"
+                                )
+                            }
+                            1 -> {
+                                SidePanelQuickSettingsGrid(
+                                    state = state,
+                                    listState = quickSettingsListState
+                                )
+                            }
+                            2 -> {
+                                PanelCustomizationContent(
+                                    state = state,
+                                    blurSupported = state.blurSupported,
+                                    onConfigureWidgets = { state.toggleEditMode(true) }
+                                )
                             }
                         }
                     }
@@ -1695,7 +1671,6 @@ private fun MainSidepanelContent(
             }
         }
     }
-}
 }
 
 @Composable
@@ -1711,11 +1686,11 @@ private fun SidePanelNormalFeedList(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             contentAlignment = Alignment.TopCenter
         ) {
             M3WidgetCard(
-                contentPadding = PaddingValues(32.dp),
+                contentPadding = PaddingValues(28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(
@@ -1723,12 +1698,18 @@ private fun SidePanelNormalFeedList(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("widgets"),
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(30.dp)
-                    )
+                    SidePanelPolygonBadge(
+                        shape = SidePanelExpressiveShapes.SoftBurst,
+                        containerColor = scheme.secondaryContainer,
+                        size = 44.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("widgets"),
+                            contentDescription = null,
+                            tint = scheme.onSecondaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                     Text(
                         text = emptyTitle,
                         style = MaterialTheme.typography.titleSmall,
@@ -1753,7 +1734,7 @@ private fun SidePanelNormalFeedList(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = 10.dp),
                 contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1961,7 +1942,7 @@ private fun SidePanelQuickSettingsGrid(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 2.dp),
+                .padding(horizontal = 10.dp),
             contentPadding = PaddingValues(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -2119,11 +2100,36 @@ private fun PanelCustomizationContent(
         derivedStateOf { scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue }
     }
     Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PanelCustomizationCards(
+                state = state,
+                blurSupported = blurSupported,
+                onConfigureWidgets = onConfigureWidgets
+            )
+        }
+        SidePanelScrollEdgeFades(
+            fadeColor = fadeColor,
+            showTop = showTopFade,
+            showBottom = showBottomFade
+        )
+    }
+}
+
+@Composable
+private fun PanelCustomizationCards(
+    state: ZXSidePanelStateHolder,
+    blurSupported: Boolean,
+    onConfigureWidgets: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 2.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val heroShape = RoundedCornerShape(20.dp)
@@ -2146,19 +2152,17 @@ private fun PanelCustomizationContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = scheme.primary,
-                        contentColor = scheme.onPrimary,
-                        modifier = Modifier.size(34.dp)
+                    SidePanelPolygonBadge(
+                        shape = SidePanelExpressiveShapes.Cookie9,
+                        containerColor = scheme.primary,
+                        size = 38.dp
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("widgets"),
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("widgets"),
+                            contentDescription = null,
+                            tint = scheme.onPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     Column {
                         Text(
@@ -2314,12 +2318,6 @@ private fun PanelCustomizationContent(
                 }
             }
         }
-    }
-    SidePanelScrollEdgeFades(
-        fadeColor = fadeColor,
-        showTop = showTopFade,
-        showBottom = showBottomFade
-    )
     }
 }
 
