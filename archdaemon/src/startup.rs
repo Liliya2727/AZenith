@@ -16,13 +16,12 @@
 
 use crate::android_ffi::{__system_property_foreach, system_property_read_callback};
 use crate::core::{
-    DaemonContext, GAMELIST, JAVA_LOCK_PATH,
+    DaemonContext, GAMELIST, BINDER_COMPANION_LOCK_PATH,
 };
-use crate::io::{check_running_state, is_java_lock_held};
+use crate::io::{check_running_state, is_binder_companion_lock_held};
 use crate::{log_error, log_fatal, log_info, log_warn};
 use crate::module::{check_module_version, is_kanged};
 use crate::profile::init_screenstate_fn;
-use crate::shell::systemv;
 use crate::sysprop::{get, set};
 use crate::fileops;
 use crate::util::notify;
@@ -236,45 +235,17 @@ pub fn migrate_props_to_json_once() {
     if !to_delete.is_empty() {
         log_info!("prop", "deleting legacy persist.sys.azenith* props count={}", to_delete.len());
         for name in to_delete {
-            let cmd = format!("resetprop -p --delete {}", name);
-            let status = systemv(&cmd);
-            if status != 0 {
-                log_error!("prop", "failed to delete legacy prop name={} status={}", name, status);
+            let ok = std::process::Command::new("resetprop")
+                .args(["-p", "--delete", &name])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if !ok {
+                log_error!("prop", "failed to delete legacy prop name={}", name);
             } else {
                 log_info!("prop", "deleted legacy prop name={}", name);
             }
         }
-    }
-}
-
-// Bionic's `__system_property_foreach` callback is
-// `(const prop_info*, void* cookie)`; the name/value pair must be read with
-// `__system_property_read_callback`.
-extern "C" fn validateprop_read_cb(
-    cookie: *mut c_void,
-    name: *const c_char,
-    _value: *const c_char,
-    _serial: u32,
-) {
-    if cookie.is_null() || name.is_null() {
-        return;
-    }
-    let pending: &mut Vec<String> = unsafe { &mut *(cookie as *mut Vec<String>) };
-    let c_name = unsafe { CStr::from_ptr(name) };
-    let name_str = c_name.to_string_lossy();
-
-    if !is_stale_azenith_prop(&name_str) {
-        return;
-    }
-    pending.push(name_str.into_owned());
-}
-
-extern "C" fn validateprop_foreach_cb(pi: *const c_void, cookie: *mut c_void) {
-    if pi.is_null() || cookie.is_null() {
-        return;
-    }
-    unsafe {
-        system_property_read_callback(pi, validateprop_read_cb as *mut c_void, cookie);
     }
 }
 
@@ -290,9 +261,6 @@ pub fn verify_system_integrity() {
         eprintln!("\u{1b}[31mERROR:\u{1b}[0m Daemon is already running!");
         std::process::exit(1);
     }
-
-    let _ = std::fs::File::create(crate::core::PROFILE_MODE_APP);
-    let _ = std::fs::File::create(crate::core::GAME_INFO_APP);
 
     if is_file_empty("/system/bin/dumpsys") == 1 {
         eprintln!("\u{1b}[31mFATAL ERROR:\u{1b}[0m /system/bin/dumpsys was tampered by kill logger module.");
@@ -320,31 +288,31 @@ fn is_file_empty(path: &str) -> i32 {
 }
 
 // ---------------------------------------------------------------------------
-// wait_for_java_companion
+// wait_for_binder_companion
 // ---------------------------------------------------------------------------
-pub fn wait_for_java_companion(ctx: &mut DaemonContext) {
-    log_info!("startup", "waiting for java companion");
-    let mut java_check_retries = 0i32;
-    const MAX_JAVA_RETRIES: i32 = 120;
+pub fn wait_for_binder_companion(ctx: &mut DaemonContext) {
+    log_info!("startup", "waiting for binder companion");
+    let mut companion_check_retries = 0i32;
+    const MAX_COMPANION_RETRIES: i32 = 120;
 
-    let lock_path = JAVA_LOCK_PATH;
-    ctx.java_lock_path = lock_path.to_string();
+    let lock_path = BINDER_COMPANION_LOCK_PATH;
+    ctx.binder_companion_lock_path = lock_path.to_string();
 
-    while !is_java_lock_held(lock_path) {
-        java_check_retries += 1;
-        if java_check_retries > MAX_JAVA_RETRIES {
-            log_fatal!("startup", "java companion absent retries={}", MAX_JAVA_RETRIES);
-            notify("Daemon Error", "Java companion daemon crashed or failed to start.", false, 0, None);
+    while !is_binder_companion_lock_held(lock_path) {
+        companion_check_retries += 1;
+        if companion_check_retries > MAX_COMPANION_RETRIES {
+            log_fatal!("startup", "binder companion absent retries={}", MAX_COMPANION_RETRIES);
+            notify("Daemon Error", "Binder companion daemon crashed or failed to start.", false, 0, None);
             set("sys.azenith.service", "");
             set("sys.azenith.state", "stopped");
             std::process::exit(1);
         }
-        if java_check_retries <= 1 {
-            log_warn!("startup", "java companion lock not held retry={}", java_check_retries);
+        if companion_check_retries <= 1 {
+            log_warn!("startup", "binder companion lock not held retry={}", companion_check_retries);
         }
         thread::sleep(Duration::from_secs(1));
     }
-    log_info!("startup", "java companion detected");
+    log_info!("startup", "binder companion detected");
 }
 
 // ---------------------------------------------------------------------------
@@ -369,10 +337,5 @@ pub fn load_initial_config_files(ctx: &mut DaemonContext) {
         ctx.config.standby_path,
         ctx.config.standby_chg
     );
-}
-
-fn is_stale_azenith_prop(name: &str) -> bool {
-    name.starts_with(AZENITH_PROPERTIES)
-        && !VALID_AZENITH_PROPS.iter().any(|&p| name == p)
 }
 

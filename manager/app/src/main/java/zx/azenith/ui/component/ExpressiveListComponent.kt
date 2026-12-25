@@ -127,6 +127,7 @@ fun ExpressiveList(
     modifier: Modifier = Modifier,
     title: String = "",
     content: List<@Composable () -> Unit>,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
 ) {
     if (content.isEmpty()) return
     val m = currentPersonalization().cornerMultiplier
@@ -140,25 +141,27 @@ fun ExpressiveList(
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
             )
         }
-        Column(
-            modifier = Modifier.clip(
-                singleShape(m)
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            content.forEachIndexed { index, itemContent ->
-                val shape = when {
-                    content.size == 1 -> singleShape(m)
-                    index == 0 -> topShape(m)
-                    index == content.size - 1 -> bottomShape(m)
-                    else -> middleShape(m)
-                }
-                Column(
-                    modifier = Modifier
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
-                ) {
-                    ProvideRowShape(shape) { itemContent() }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier = Modifier.clip(
+                    singleShape(m)
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                content.forEachIndexed { index, itemContent ->
+                    val shape = when {
+                        content.size == 1 -> singleShape(m)
+                        index == 0 -> topShape(m)
+                        index == content.size - 1 -> bottomShape(m)
+                        else -> middleShape(m)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(containerColor, shape)
+                    ) {
+                        ProvideRowShape(shape) { itemContent() }
+                    }
                 }
             }
         }
@@ -246,24 +249,39 @@ fun ExpressiveListItem(
     trailingContent: @Composable (() -> Unit)? = null,
     focusKey: String? = null,
     focusIndex: Int? = null,
+    enabled: Boolean = true,
 ) {
+    val animatedItemAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.5f,
+        animationSpec = tween(durationMillis = 300),
+        label = "ExpressiveListItemAlpha"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .gamepadFocusOutline(
-                register = true,
-                focusKey = focusKey,
-                focusIndex = focusIndex,
-                onActivate = onClick ?: onLongClick
+            .then(
+                if (enabled) {
+                    Modifier.gamepadFocusOutline(
+                        register = true,
+                        focusKey = focusKey,
+                        focusIndex = focusIndex,
+                        onActivate = onClick ?: onLongClick
+                    )
+                } else Modifier
             )
             .let {
-                if (onClick != null || onLongClick != null) {
-                    it.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+                if (enabled && (onClick != null || onLongClick != null)) {
+                    it.combinedClickable(
+                        enabled = true,
+                        onClick = onClick ?: {},
+                        onLongClick = onLongClick
+                    )
                 } else {
                     it
                 }
             }
             .then(modifier)
+            .alpha(animatedItemAlpha)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -527,7 +545,8 @@ fun ExpressiveSwitchItem(
                 interactionSource = interactionSource
             )
         },
-        supportingContent = summary?.let { { Text(it) } }
+        supportingContent = summary?.let { { Text(it) } },
+        enabled = enabled
     )
 }
 
@@ -632,7 +651,8 @@ fun ExpressiveDropdownItem(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
+        },
+        enabled = enabled
     )
 
     if (hasItems && externalMenuState == null) {
@@ -718,7 +738,8 @@ fun ExpressiveRadioItem(
                 enabled = enabled
             )
         },
-        supportingContent = summary?.let { { Text(it) } }
+        supportingContent = summary?.let { { Text(it) } },
+        enabled = enabled
     )
 }
 
@@ -756,7 +777,8 @@ fun ExpressiveCheckboxItem(
                 modifier = Modifier.size(24.dp)
             )
         },
-        supportingContent = summary?.let { { Text(it) } }
+        supportingContent = summary?.let { { Text(it) } },
+        enabled = enabled
     )
 }
 
@@ -778,25 +800,27 @@ fun ExpressiveColumn(
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
             )
         }
-        Column(
-            modifier = Modifier.clip(
-                singleShape(m)
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            content.forEachIndexed { index, itemContent ->
-                val shape = when {
-                    content.size == 1 -> singleShape(m)
-                    index == 0 -> topShape(m)
-                    index == content.size - 1 -> bottomShape(m)
-                    else -> middleShape(m)
-                }
-                Column(
-                    modifier = Modifier
-                        .clip(shape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
-                ) {
-                    ProvideRowShape(shape) { itemContent() }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier = Modifier.clip(
+                    singleShape(m)
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                content.forEachIndexed { index, itemContent ->
+                    val shape = when {
+                        content.size == 1 -> singleShape(m)
+                        index == 0 -> topShape(m)
+                        index == content.size - 1 -> bottomShape(m)
+                        else -> middleShape(m)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+                    ) {
+                        ProvideRowShape(shape) { itemContent() }
+                    }
                 }
             }
         }

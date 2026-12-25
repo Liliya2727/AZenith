@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.util.ConfigUtils
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.isBannerImageEnabled
@@ -82,7 +83,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isBannerEnabled = context.isBannerImageEnabled()) }
         
         observeRootUtils()
+        observeAutoModeBus()
         fetchInitialSystemData()
+    }
+
+    private fun observeAutoModeBus() {
+        viewModelScope.launch {
+            AutoModeBus.changes.collect { state ->
+                _uiState.update { it.copy(autoMode = state) }
+            }
+        }
     }
 
     private fun observeRootUtils() {
@@ -219,7 +229,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $profileReason").submit()
+            val modeInt = profileReason.toIntOrNull()
+            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
+                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $profileReason").submit()
+            }
             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
         }
     }
@@ -247,6 +260,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val mode = if (ConfigUtils.load().autoMode) "1" else "0"
             _uiState.update { it.copy(autoMode = mode) }
+        }
+    }
+
+    /**
+     * Hold action on the home profile tile: flip between auto and manual mode
+     * through the same writes Settings uses, so every observer (home state,
+     * sidepanel, gamespace) converges via AutoModeBus / the modes file.
+     */
+    fun toggleAutoMode() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val nextAuto = !ConfigUtils.load().autoMode
+            val state = if (nextAuto) "1" else "0"
+            ConfigUtils.setBool("auto_mode", nextAuto)
+            AutoModeBus.notify(state)
+            if (!AZenithIpcClient.setAutoMode(if (nextAuto) 1 else 0)) {
+                RootUtils.writeRootFile("/data/adb/.config/AZenith/API/current_modes", "$state\n")
+            }
+            _uiState.update { it.copy(autoMode = state) }
         }
     }
 

@@ -20,6 +20,14 @@ import zx.azenith.ui.theme.azShape
 
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -30,6 +38,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -136,21 +145,35 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
 
-            if (wallpaperBitmap != null) {
-                Image(
-                    bitmap = wallpaperBitmap!!,
-                    contentDescription = stringResource(R.string.cd_wallpaper),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+            Crossfade(
+                targetState = wallpaperBitmap,
+                animationSpec = tween(durationMillis = 300),
+                label = "settingsHeaderWallpaper"
+            ) { bmp ->
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = stringResource(R.string.cd_wallpaper),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.2f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.20f),
+                                Color.Black.copy(alpha = 0.44f),
+                                Color.Black.copy(alpha = 0.28f)
+                            )
+                        )
+                    )
             )
-            
+
 
             val clockColor = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
                 MaterialTheme.colorScheme.inverseSurface
@@ -163,19 +186,15 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = hourFormat.format(time.time),
+                AnimatedClockSegment(
+                    value = hourFormat.format(time.time),
                     color = clockColor,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.displayMedium
+                    label = "settingsClockHour"
                 )
-                Text(
-                    text = minuteFormat.format(time.time),
+                AnimatedClockSegment(
+                    value = minuteFormat.format(time.time),
                     color = clockColor,
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.displayMedium,
+                    label = "settingsClockMinute",
                     modifier = Modifier.offset(y = (-12).dp)
                 )
             }
@@ -190,12 +209,40 @@ fun AppInfoHeaderContent(modifier: Modifier = Modifier) {
         ) {
             AppInfoTextItem(title = stringResource(R.string.app_name_settings), value = context.getString(R.string.app_name))
             AppInfoTextItem(title = stringResource(R.string.str_author), value = stringResource(R.string.str_archhaven_devs))
-            AppInfoTextItem(title = stringResource(R.string.str_build_date), value = buildDateString)
-            AppInfoTextItem(title = stringResource(R.string.str_version_code), value = BuildConfig.VERSION_CODE.toString())
+            AppInfoTextItem(title = stringResource(R.string.str_build_date), value = buildDateString, tabularNums = true)
+            AppInfoTextItem(title = stringResource(R.string.str_version_code), value = BuildConfig.VERSION_CODE.toString(), tabularNums = true)
             AppInfoTextItem(title = stringResource(R.string.str_package_name), value = context.packageName)
 
             LiveUptime(uptimeMillis)
         }
+    }
+}
+
+@Composable
+private fun AnimatedClockSegment(
+    value: String,
+    color: Color,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+            (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(200))) togetherWith
+                (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(150)))
+        },
+        modifier = modifier,
+        label = label
+    ) { segment ->
+        Text(
+            text = segment,
+            color = color,
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.displayMedium.copy(
+                fontFeatureSettings = "tnum"
+            )
+        )
     }
 }
 
@@ -223,7 +270,8 @@ private fun LiveUptime(initialElapsedRealtime: Long, modifier: Modifier = Modifi
     }
     AppInfoTextItem(
         title = stringResource(R.string.str_device_uptime),
-        value = elapsed
+        value = elapsed,
+        tabularNums = true
     )
 }
 
@@ -241,7 +289,7 @@ private fun formatUptime(elapsedRealtime: Long): String {
 }
 
 @Composable
-private fun AppInfoTextItem(title: String, value: String) {
+private fun AppInfoTextItem(title: String, value: String, tabularNums: Boolean = false) {
     Column {
         Text(
             text = title,
@@ -250,7 +298,11 @@ private fun AppInfoTextItem(title: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (tabularNums) {
+                MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium
         )

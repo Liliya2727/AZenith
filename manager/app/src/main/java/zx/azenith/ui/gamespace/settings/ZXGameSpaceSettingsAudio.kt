@@ -60,6 +60,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -328,6 +329,7 @@ internal fun SettingsAudioPane(
         }
     }
 
+    val mainScrollState = rememberScrollState()
     AnimatedContent(
         targetState = currentSubTab,
         transitionSpec = {
@@ -371,6 +373,7 @@ internal fun SettingsAudioPane(
             when (subTab) {
                 AudioSubTab.Main -> {
                     AudioMainSubPane(
+                        scrollState = mainScrollState,
                         soundEffectsEnabled = uiState.soundEffects,
                         onSoundEffectsToggle = { settingsViewModel.setSoundEffects(it) },
                         bgmEnabled = bgmEnabled,
@@ -485,11 +488,11 @@ private fun AudioMainSubPane(
     bgmCardRequester: FocusRequester,
     onCardPositioned: (AudioSubTab) -> Unit,
     onOpenAdvancedSfx: () -> Unit,
-    onOpenAdvancedBgm: () -> Unit
+    onOpenAdvancedBgm: () -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val scrollState = rememberScrollState()
     zx.azenith.ui.component.RegisterGamepadActions(columnScrollState = scrollState)
 
     var sfxVolume by remember { mutableIntStateOf(SoundEffectsState.volume.intValue) }

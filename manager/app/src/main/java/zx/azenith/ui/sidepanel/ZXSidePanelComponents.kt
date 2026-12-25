@@ -79,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -92,10 +93,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -111,6 +115,121 @@ enum class M3SliderVariant {
     Red,
     Green,
     Blue
+}
+
+@Composable
+fun SidePanelFilledSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    min: Float,
+    max: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    step: Float = 1f,
+    variant: M3SliderVariant = M3SliderVariant.Primary,
+    enabled: Boolean = true
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val (accent, onAccent) = when (variant) {
+        M3SliderVariant.Primary -> scheme.primary to scheme.onPrimary
+        M3SliderVariant.Secondary -> scheme.secondary to scheme.onSecondary
+        M3SliderVariant.Red -> Color(0xFFFF6B6B) to Color.White
+        M3SliderVariant.Green -> Color(0xFF51CF66) to Color.Black
+        M3SliderVariant.Blue -> Color(0xFF4DABF7) to Color.White
+    }
+    val range = (max - min).coerceAtLeast(0.001f)
+    val clamped = ((value - min) / range).coerceIn(0f, 1f)
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+
+    val labelTint by animateColorAsState(
+        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
+        animationSpec = tween(150),
+        label = "FilledSliderLabelTint"
+    )
+    val valueTint by animateColorAsState(
+        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "FilledSliderValueTint"
+    )
+
+    fun emitFromX(x: Float, widthPx: Float) {
+        if (widthPx <= 0f) return
+        val frac = (x / widthPx).coerceIn(0f, 1f)
+        val rawVal = min + frac * range
+        val snapped = if (step > 0f) {
+            (Math.round((rawVal - min) / step) * step + min).coerceIn(min, max)
+        } else {
+            rawVal.coerceIn(min, max)
+        }
+        val bucket = (frac * 20f).toInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onValueChange(snapped)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest)
+            .pointerInput(min, max, step, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    emitFromX(offset.x, size.width.toFloat())
+                }
+            }
+            .pointerInput(min, max, step, enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        emitFromX(offset.x, size.width.toFloat())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitFromX(change.position.x, size.width.toFloat())
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val fillWidth = maxWidth * clamped
+        if (fillWidth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = labelTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = valueTint,
+                maxLines = 1
+            )
+        }
+    }
 }
 
 @Composable
@@ -324,6 +443,7 @@ fun M3ToggleTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(12.dp),
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -336,7 +456,7 @@ fun M3ToggleTile(
         label = "ToggleTileCorner"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
         animationSpec = tween(durationMillis = 250),
         label = "ToggleTileContainer"
     )
@@ -361,9 +481,11 @@ fun M3ToggleTile(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                alpha = if (enabled) 1f else 0.45f
             }
             .clip(shape)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
@@ -378,17 +500,27 @@ fun M3ToggleTile(
 @Composable
 fun M3WidgetCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 28.dp,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
+    cornerRadius: Dp = 20.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(cornerRadius)
     Surface(
-        shape = RoundedCornerShape(cornerRadius),
-        color = scheme.surfaceContainer,
+        shape = shape,
+        color = scheme.surfaceContainerHigh,
         contentColor = scheme.onSurface,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(shape)
+                        .clickable(onClick = onClick)
+                } else Modifier
+            )
     ) {
         Column(
             modifier = Modifier
@@ -425,11 +557,11 @@ fun M3ExpressiveRadialGauge(
         label = "GaugeSweepPercent"
     )
 
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(16.dp)
 
     Surface(
         shape = shape,
-        color = scheme.surfaceContainerHigh,
+        color = scheme.surfaceContainer,
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -445,7 +577,7 @@ fun M3ExpressiveRadialGauge(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             val inactiveStrokeColor = scheme.surfaceContainerHighest
@@ -454,16 +586,16 @@ fun M3ExpressiveRadialGauge(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(140f / 132f)
+                    .aspectRatio(140f / 116f)
             ) {
                 val scaleX = size.width / 140f
-                val scaleY = size.height / 132f
+                val scaleY = size.height / 116f
                 val s = min(scaleX, scaleY)
 
                 val cx = size.width / 2f
-                val cy = 70f * s
-                val radius = 52f * s
-                val strokeW = 12f * s
+                val cy = 62f * s
+                val radius = 48f * s
+                val strokeW = 10f * s
 
                 val totalSweepLen = 217.82f
                 val gapLength = 14f
@@ -526,7 +658,7 @@ fun M3ExpressiveRadialGauge(
 
             // Center Readout Overlay
             Column(
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(top = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -535,7 +667,7 @@ fun M3ExpressiveRadialGauge(
                 ) {
                     Text(
                         text = "$percent",
-                        style = MaterialTheme.typography.headlineSmall.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp
                         ),
@@ -543,13 +675,13 @@ fun M3ExpressiveRadialGauge(
                     )
                     Text(
                         text = "%",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = activeColor,
-                        modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)
+                        modifier = Modifier.padding(start = 1.dp, bottom = 3.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Surface(
                     shape = CircleShape,
@@ -559,7 +691,7 @@ fun M3ExpressiveRadialGauge(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = badgeContentColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
                     )
                 }
             }

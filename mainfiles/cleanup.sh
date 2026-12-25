@@ -26,7 +26,14 @@ cleanup_modules() {
         resetprop --delete "$prop" 2>/dev/null
     done
 
-    for prop in persist.sys.rianixia.learning_enabled persist.sys.rianixia.thermalcore-bigdata.path; do
+    for prop in \
+        persist.sys.rynx.learning_enabled \
+        persist.sys.rynx.thermalcore-bigdata.path \
+        persist.sys.rynx.thermal_path \
+        persist.sys.rynx.actuator \
+        persist.sys.rynx.thermalcore-debug \
+        persist.sys.rianixia.learning_enabled \
+        persist.sys.rianixia.thermalcore-bigdata.path; do
         resetprop -p --delete "$prop"
     done
 
@@ -37,7 +44,9 @@ cleanup_modules() {
     rm -rf \
         "/data/adb/.config/AZenith" \
         "/data/AZenith" \
-        "/data/data/zx.azenith"
+        "/data/data/zx.azenith" \
+        "/data/local/tmp/azenith_screenrec" \
+        "/data/local/tmp/azenith_gamelist"
 
     for dir in "/data/adb/ap/bin" "/data/adb/ksu/bin"; do
         rm -rf "$dir/zx"
@@ -46,9 +55,10 @@ cleanup_modules() {
 }
 
 if [ -f /data/adb/modules/AZenith/disable ]; then
-    cat /data/adb/modules/AZenith/module.prop.orig > /data/adb/modules/AZenith/module.prop
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    [ -f /data/adb/modules/AZenith/module.prop.orig ] && \
+        cp -f /data/adb/modules/AZenith/module.prop.orig /data/adb/modules/AZenith/module.prop
+    rm -f /data/adb/service.d/.azenith_cleanup.sh
 elif [ ! -d /data/adb/modules/AZenith ]; then
     cleanup_modules
-    rm /data/adb/service.d/.azenith_cleanup.sh
+    rm -f /data/adb/service.d/.azenith_cleanup.sh
 fi

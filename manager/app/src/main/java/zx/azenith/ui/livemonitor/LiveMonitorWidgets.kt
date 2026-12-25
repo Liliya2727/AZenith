@@ -42,69 +42,39 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import zx.azenith.ui.sidepanel.M3ExpressiveLinearSlider
 import zx.azenith.ui.sidepanel.M3ExpressiveSwitch
 import zx.azenith.ui.sidepanel.M3ToggleTile
 import zx.azenith.ui.sidepanel.M3WidgetCard
+import zx.azenith.ui.sidepanel.SidePanelFilledSlider
 import zx.azenith.ui.sidepanel.ZXSidePanelIcons
 import zx.azenith.ui.sidepanel.ZXSidePanelStateHolder
 import kotlin.math.roundToInt
 
 @Composable
 fun LiveMonitorWidget(
-    state: ZXSidePanelStateHolder,
-    span: Int = 3,
-    overrideTier: Int? = null
+    state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    if (span == 1) {
-        M3WidgetCard(
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.toggleFloatingHud() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("monitoring"),
-                    contentDescription = null,
-                    tint = if (state.liveMonitor.enabled) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (state.liveMonitor.enabled) "ON" else "OFF",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (state.liveMonitor.enabled) scheme.primary else scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Monitor",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
     val styles = remember {
         listOf(
-            "line" to "One line",
-            "stacked" to "Stacked",
-            "minimal" to "Compact"
+            "default" to "Default",
+            "minimal" to "Minimal",
+            "stacked" to "Stacked"
         )
     }
 
@@ -162,7 +132,7 @@ fun LiveMonitorWidget(
 
                 Surface(
                     shape = CircleShape,
-                    color = scheme.surfaceContainerHigh,
+                    color = scheme.surfaceContainerHighest,
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
@@ -181,9 +151,12 @@ fun LiveMonitorWidget(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (state.liveMonitor.enabled) 1f else 0.45f),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            val layoutEnabled = state.liveMonitor.enabled
             styles.forEach { (id, label) ->
                 val isSelected = state.liveMonitor.layoutStyle == id
                 val scale by animateFloatAsState(
@@ -192,7 +165,7 @@ fun LiveMonitorWidget(
                     label = "LiveMonitorStyleScale"
                 )
                 val containerColor by animateColorAsState(
-                    targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
                     animationSpec = tween(durationMillis = 250),
                     label = "LiveMonitorStyleContainer"
                 )
@@ -214,7 +187,7 @@ fun LiveMonitorWidget(
                             scaleY = scale
                         }
                         .clip(shape)
-                        .clickable { state.setLiveMonitorLayoutStyle(id) }
+                        .clickable(enabled = layoutEnabled) { state.setLiveMonitorLayoutStyle(id) }
                 ) {
                     Text(
                         text = label,
@@ -239,17 +212,15 @@ fun LiveMonitorSubscreen(
     val lm = state.liveMonitor
     val styles = remember {
         listOf(
-            "line" to "One line bar",
-            "stacked" to "Stacked box",
-            "minimal" to "Compact pill"
+            "default" to "Default",
+            "minimal" to "Minimal",
+            "stacked" to "Stacked"
         )
     }
     val metricItems = remember {
         listOf(
-            "fps" to "Frame rate (FPS)",
             "cpu" to "CPU load",
             "gpu" to "GPU load",
-            "temp" to "Temperature",
             "ping" to "Network ping",
             "battery" to "Battery level",
             "profile" to "Active profile"
@@ -260,12 +231,11 @@ fun LiveMonitorSubscreen(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // 1. Live Monitor Preview & Main Toggle
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -292,8 +262,8 @@ fun LiveMonitorSubscreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp)
@@ -312,8 +282,8 @@ fun LiveMonitorSubscreen(
 
         // 2. Layout Style Selection
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Monitor layout",
@@ -330,7 +300,8 @@ fun LiveMonitorSubscreen(
                     M3ToggleTile(
                         active = isActive,
                         onClick = { state.setLiveMonitorLayoutStyle(styleId) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = lm.enabled
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -356,8 +327,8 @@ fun LiveMonitorSubscreen(
 
         // 3. Telemetry Metrics to Display
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Telemetry to show",
@@ -376,10 +347,8 @@ fun LiveMonitorSubscreen(
                     ) {
                         rowItems.forEach { (metricKey, label) ->
                             val isActive = when (metricKey) {
-                                "fps" -> lm.showFps
                                 "cpu" -> lm.showCpu
                                 "gpu" -> lm.showGpu
-                                "temp" -> lm.showTemp
                                 "ping" -> lm.showPing
                                 "battery" -> lm.showBattery
                                 "profile" -> lm.showProfile
@@ -389,7 +358,8 @@ fun LiveMonitorSubscreen(
                             M3ToggleTile(
                                 active = isActive,
                                 onClick = { state.toggleLiveMonitorMetric(metricKey) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                enabled = lm.enabled
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -423,77 +393,65 @@ fun LiveMonitorSubscreen(
             }
         }
 
-        // 4. Opacity Slider
+        // 4. Appearance Sliders (Opacity & Size Scale)
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Overlay opacity",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${lm.opacity}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.primary
-                )
+            Text(
+                text = "Appearance",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
+            var sliderDirty by remember { mutableStateOf(false) }
+            LaunchedEffect(lm.opacity, lm.scalePercent, sliderDirty) {
+                if (!sliderDirty) return@LaunchedEffect
+                delay(250L)
+                state.persistLiveMonitorPreferences()
+                sliderDirty = false
             }
-            M3ExpressiveLinearSlider(
+            SidePanelFilledSlider(
+                label = "Overlay opacity",
+                valueText = "${lm.opacity}%",
                 value = lm.opacity.toFloat(),
                 min = 40f,
                 max = 100f,
                 step = 1f,
-                onValueChange = { state.updateLiveMonitorOpacity(it.roundToInt()) }
+                onValueChange = {
+                    sliderDirty = true
+                    state.updateLiveMonitorOpacity(it.roundToInt(), persist = false)
+                },
+                enabled = lm.enabled
             )
-        }
-
-        // 5. Size Scale Slider
-        M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Monitor size",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${lm.scalePercent}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.primary
-                )
-            }
-            M3ExpressiveLinearSlider(
+            SidePanelFilledSlider(
+                label = "Monitor size",
+                valueText = "${lm.scalePercent}%",
                 value = lm.scalePercent.toFloat(),
                 min = 75f,
                 max = 140f,
                 step = 1f,
-                onValueChange = { state.updateLiveMonitorScale(it.roundToInt()) }
+                onValueChange = {
+                    sliderDirty = true
+                    state.updateLiveMonitorScale(it.roundToInt(), persist = false)
+                },
+                enabled = lm.enabled
             )
         }
 
         // 6. Temperature Sensor Selection
-        val tempSources = listOf(
-            "soc" to "SOC / System",
-            "battery" to "Battery",
-            "cpu" to "CPU",
-            "gpu" to "GPU",
-            "skin" to "Skin / Screen"
-        )
+        val tempSources = remember {
+            listOf(
+                "off" to "Off",
+                "battery" to "Battery",
+                "soc" to "SoC",
+                "cpu" to "CPU",
+                "gpu" to "GPU",
+                "skin" to "Skin"
+            )
+        }
         M3WidgetCard(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Temperature sensor",
@@ -506,11 +464,16 @@ fun LiveMonitorSubscreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 tempSources.forEach { (sourceId, label) ->
-                    val isActive = lm.tempSource == sourceId
+                    val isActive = if (sourceId == "off") {
+                        !lm.showTemp
+                    } else {
+                        lm.showTemp && lm.tempSource == sourceId
+                    }
                     M3ToggleTile(
                         active = isActive,
                         onClick = { state.updateLiveMonitorTempSource(sourceId) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = lm.enabled
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

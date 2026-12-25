@@ -18,9 +18,12 @@
 
 package zx.azenith.ui.sidepanel
 
+import zx.azenith.RefreshRateReceiver
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.gamespace.ZXFloatingAppManager
 import zx.azenith.ui.livemonitor.FloatingMonitorPill
 import zx.azenith.ui.livemonitor.LiveMonitorSubscreen
+import zx.azenith.ui.util.getSupportedRefreshRatesPicker
 
 import android.app.ActivityManager
 import android.app.NotificationChannel
@@ -46,11 +49,17 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.Gravity
@@ -58,6 +67,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.widget.Toast
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
@@ -67,7 +77,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -193,6 +206,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import zx.azenith.ui.theme.AZenithTheme
 import zx.azenith.ui.component.ResetConfirmDialog
@@ -233,8 +247,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         private const val APPLIST_PATH = "/data/adb/.config/AZenith/gamelist/azenithApplist.json"
         private const val APP_APPLIST_PATH = "/data/data/zx.azenith/API/azenithApplist.json"
-        private const val APP_STATUS_PATH = "/data/adb/.config/AZenith/app_status"
-        private const val APP_STATUS_MIRROR_PATH = "/data/data/zx.azenith/API/app_status"
+        private const val APP_STATUS_PATH = "/data/adb/.config/AZenith/API/system_status"
+        private const val APP_STATUS_MIRROR_PATH = "/data/data/zx.azenith/API/system_status"
         private const val DAEMON_BIN = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
         private const val DAEMON_PROFILE_PATH = "/data/adb/.config/AZenith/API/current_profile"
         private const val APP_PROFILE_PATH = "/data/data/zx.azenith/API/current_profile"
@@ -245,12 +259,33 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val DAEMON_RECORD_CMD_PATH = "/data/adb/.config/AZenith/API/record_cmd"
         private const val DAEMON_RECORD_STATE_PATH = "/data/adb/.config/AZenith/API/record_state"
         private const val APP_RECORD_STATE_PATH = "/data/data/zx.azenith/API/record_state"
-        private const val DAEMON_FPS_PATH = "/data/adb/.config/AZenith/API/current_fps"
-        private const val APP_FPS_PATH = "/data/data/zx.azenith/API/current_fps"
+        private const val DAEMON_SCREENREC_CMD_PATH = "/data/adb/.config/AZenith/API/screenrec_cmd"
+        private const val DAEMON_SCREENREC_STATE_PATH = "/data/adb/.config/AZenith/API/screenrec_state"
+        private const val APP_SCREENREC_STATE_PATH = "/data/data/zx.azenith/API/screenrec_state"
         private const val FRAMERATEDATA_DIR = "/data/adb/.config/AZenith/frameratedata"
         private const val LITE_PROP = "sys.azenith.litemode"
         private const val PREF_QUICK_APPS = "gamespace_sidepanel_quick_apps"
         const val PREF_SIDEPANEL_ENABLED = "gamespace_sidepanel_enabled"
+
+        /**
+         * System/auth dialogs (Google Sign-In, Play Games, Credential Manager, permissions, etc.)
+         * that briefly take focus over a game or floating app. Keep the sidebar and floating
+         * windows alive while these are on screen instead of hiding them mid-login.
+         */
+        private val TRANSIENT_OVERLAY_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.android.credentialmanager",
+            "com.google.android.gms",
+            "com.google.android.gms.auth",
+            "com.google.android.gsf",
+            "com.google.android.play.games",
+            "com.android.vending",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+        )
 
         const val PROP_FORCE_SIDEPANEL_DEBUG = "debug.azenith.force_sidepanel"
 
@@ -363,12 +398,52 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var crosshairView: ComposeView? = null
     private var hudView: View? = null
     private var hudLayoutParams: WindowManager.LayoutParams? = null
+    private var screenRecIndicatorView: View? = null
+    private var screenRecIndicatorParams: WindowManager.LayoutParams? = null
+    private var screenRecObserverJob: Job? = null
+    private var touchRecPillView: View? = null
+    private var touchRecPillParams: WindowManager.LayoutParams? = null
+    private var touchRecObserverJob: Job? = null
+    private var touchRecJob: Job? = null
+    private var touchPlayJob: Job? = null
+    @Volatile
+    private var activeTouchRecStopFlagPath: String? = null
+    @Volatile
+    private var activeTouchRecOutPath: String? = null
+    @Volatile
+    private var activeTouchPlayStopFlagPath: String? = null
+    @Volatile
+    private var activeTouchRecProcess: Process? = null
+    @Volatile
+    private var activeTouchPlayProcess: Process? = null
+
+    @Volatile
+    private var touchPlayStoppedByUser: Boolean = false
+
+    @Volatile
+    private var lastTouchPlayStopMs: Long = 0L
+
+    @Volatile
+    private var lastTouchPlayStartMs: Long = 0L
+    private var pendingTouchRecId: String? = null
+    private var pendingTouchRecFilePath: String? = null
+    private var pendingTouchRecNumber: Int = 1
+    private var touchRecPillTargetVisible by mutableStateOf(false)
+    private val touchTriggerViews = mutableMapOf<String, Pair<View, WindowManager.LayoutParams>>()
+    @Volatile
+    private var lastObservedScreenRecState: String = "idle"
+    @Volatile
+    private var screenRecTransitioning: Boolean = false
+    private var screenRecSavedJob: Job? = null
     private var isViewAttached = false
     private var monitorJob: Job? = null
     private var telemetryJob: Job? = null
+    private var ipcSyncJob: Job? = null
     /** stopServiceIfIdle forks `pidof` through root; the monitor tick is 550 ms. */
     private var lastIdleCheckMs = 0L
     private var windowTransitionJob: Job? = null
+    private var editModeObserverJob: Job? = null
+    private var liveMonitorObserverJob: Job? = null
     private var fpsTrackingActive = false
     private var fpsSamplerJob: Job? = null
     private var fpsHasReading = false
@@ -381,9 +456,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var isPanelExpanded by mutableStateOf(false)
     private var isWindowFullScreen by mutableStateOf(false)
     private var isHandleVisible by mutableStateOf(false)
+    private var hudTargetVisible by mutableStateOf(false)
+    private var recTargetVisible by mutableStateOf(false)
     private var isHandlePressed by mutableStateOf(false)
     private var sideSetting by mutableStateOf("left")
-    private var barSensitivity by mutableIntStateOf(65)
+    // Swipe-in sensitivity is fixed at the default (65 -> ~10.9dp trigger);
+    // no UI exposes it anymore, and any stale pref value is ignored.
+    private val barSensitivity = 65
     private var barLengthPref by mutableIntStateOf(50)
     private var activeGamePackage by mutableStateOf<String?>(null)
     private var activeGameLabel by mutableStateOf<String?>(null)
@@ -417,19 +496,72 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     updateExpandedWindowAppearance()
                 }
             }
-            "gamespace_sidepanel_sensitivity" -> {
-                barSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
-                panelState.panelSensitivity = barSensitivity
-            }
             "gamespace_sidepanel_length" -> {
-                barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+                barLengthPref = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
                 panelState.panelBarLength = barLengthPref
                 updateHandleWindowIfCollapsed()
             }
             "gamespace_sidepanel_thickness" -> updateHandleWindowIfCollapsed()
             "gamespace_sidepanel_opacity", "gamespace_sidepanel_blur" -> updateExpandedWindowAppearance()
+            "gamespace_sidepanel_enabled" -> {
+                if (!isSidepanelEnabled(this)) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val forceOn = isForceSidepanelEnabled()
+                        if (!forceOn) {
+                            withContext(Dispatchers.Main) {
+                                stopFpsChoreographer()
+                                isHandleVisible = false
+                                isPanelExpanded = false
+                                isWindowFullScreen = false
+                                detachOverlay()
+                            }
+                            stopServiceIfIdle()
+                        }
+                    }
+                }
+            }
             "color_mode" -> panelState.colorMode = prefs.getInt("color_mode", 3)
             "key_color" -> panelState.keyColor = prefs.getInt("key_color", 0)
+            "gs_rec_resolution" -> panelState.screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
+            "gs_rec_fps" -> panelState.screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
+            "gs_rec_bitrate_mbps" -> panelState.screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
+            "gs_rec_audio" -> {
+                panelState.screenRecAudioMode = loadScreenRecAudioMode(prefs)
+                panelState.screenRecAudio = panelState.screenRecAudioMode != "none"
+            }
+            "gs_rec_audio_mode" -> {
+                panelState.screenRecAudioMode = loadScreenRecAudioMode(prefs)
+                panelState.screenRecAudio = panelState.screenRecAudioMode != "none"
+            }
+            "gs_rec_floating_indicator" -> panelState.screenRecFloatingIndicator =
+                prefs.getBoolean("gs_rec_floating_indicator", true)
+            ZXSidePanelConfigStore.PREF_ACTIVE_WIDGETS,
+            ZXSidePanelConfigStore.PREF_LIBRARY_WIDGETS -> {
+                serviceScope.launch(Dispatchers.Main) {
+                    panelState.loadWidgetLayoutPreferences()
+                }
+            }
+            ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV -> {
+                serviceScope.launch(Dispatchers.Main) {
+                    loadTouchRecords()
+                    syncTouchTriggerOverlays()
+                }
+            }
+            ZXSidePanelConfigStore.PREF_PERAPP_REV -> {
+                val pkg = activeGamePackage ?: panelState.currentAppPackage
+                if (pkg.isNotBlank()) {
+                    serviceScope.launch(Dispatchers.Main) {
+                        panelState.loadForApp(pkg, applyDisplay = false)
+                    }
+                }
+            }
+            else -> {
+                if (key != null && key.startsWith("gs_global_lm_")) {
+                    serviceScope.launch(Dispatchers.Main) {
+                        panelState.liveMonitor = zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState(prefs)
+                    }
+                }
+            }
         }
     }
 
@@ -456,8 +588,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (savedHudY >= 0f) panelState.hudOffsetY = savedHudY
 
         sideSetting = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-        barSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
-        barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+        barLengthPref = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -490,9 +621,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             apiDir.setExecutable(true, false)
         }
 
-        val displayMetrics = resources.displayMetrics
-        val posPct = prefs.getInt("gamespace_sidepanel_pos", 50).coerceIn(10, 90)
-        currentVerticalY = ((displayMetrics.heightPixels * (posPct / 100f))).roundToInt()
+        restoreHandlePositionForCurrentOrientation()
 
         panelState.onQuickAppsChanged = { list ->
             prefs.edit().putString(PREF_QUICK_APPS, list.joinToString(",")).apply()
@@ -506,23 +635,65 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.onBrightnessCommittedRequest = { pct ->
             applySystemBrightness(pct, isCommit = true)
         }
+        panelState.onAutoBrightnessChangedRequest = { enabled ->
+            applyAutoBrightnessSetting(enabled)
+        }
         panelState.onVolumeChangedRequest = { pct, isMuted ->
-            applySystemVolume(pct, isMuted)
+            applySystemVolume(pct, isMuted, isCommit = false)
         }
         panelState.onVolumeCommittedRequest = { pct, isMuted ->
-            applySystemVolume(pct, isMuted)
+            applySystemVolume(pct, isMuted, isCommit = true)
         }
         panelState.onToggleAutoModeRequest = { enableAuto ->
             applyAutoModeToggle(enableAuto)
         }
         panelState.onToggleRecord = { onMonitorTap() }
+        panelState.onToggleScreenRecord = { toggleScreenRecording() }
         panelState.onSelectProfileRequest = { profileCode ->
             applyDaemonProfile(profileCode)
         }
+        panelState.onQuickToolActionRequest = { toolId, nextActive ->
+            handleQuickToolAction(toolId, nextActive)
+        }
+        panelState.onAntiInterferenceChangedRequest = { id, active ->
+            applyAntiInterferenceSetting(id, active)
+        }
+        panelState.onDisplayFilterChangedRequest = {
+            applyDisplayFilterDebounced()
+        }
+        panelState.onMediaActionRequest = { action ->
+            handleMediaAction(action)
+        }
+        panelState.onMediaSeekRequest = { posMs ->
+            handleMediaSeek(posMs)
+        }
+        panelState.onRefreshRateSelectedRequest = { hz ->
+            applyRefreshRate(hz)
+        }
+        panelState.onShowToastRequest = { msg ->
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this@ZXSidePanelService, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+        loadTouchRecords()
+        panelState.onStartTouchRecordRequest = { startTouchRecord() }
+        panelState.onStopTouchRecordRequest = { cancel -> stopTouchRecord(cancel) }
+        panelState.onConfirmSaveTouchRecordRequest = { confirmSavePendingTouchRecord() }
+        panelState.onDiscardTouchRecordRequest = { discardPendingTouchRecord() }
+        panelState.onRetryTouchRecordRequest = { retryPendingTouchRecord() }
+        panelState.onTogglePlayTouchRecordRequest = { item -> togglePlayTouchRecord(item) }
+        panelState.onTouchRecordsChanged = {
+            saveTouchRecords()
+            syncTouchTriggerOverlays()
+        }
+        panelState.onDeleteTouchRecordRequest = { item -> handleDeleteTouchRecord(item) }
 
         syncInitialAudioAndBrightness()
         registerHardwareSyncObservers()
+        startMediaSessionMonitor()
+        startRefreshRateMonitor()
         loadInstalledLauncherApps()
+        startIpcStateCollectors()
         startAppMonitorWatcher()
         startRealTelemetryMonitor()
     }
@@ -534,10 +705,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return START_NOT_STICKY
         }
         if (action == ACTION_STOP) {
-            if (stopServiceIfIdle()) return START_NOT_STICKY
-            // Floating windows (or the always-on sidepanel) still need this process: keep the
-            // foreground notification rather than leaving a live service without one.
             startForegroundNotification()
+            serviceScope.launch(Dispatchers.IO) {
+                stopServiceIfIdle()
+            }
             return START_STICKY
         }
         startForegroundNotification()
@@ -551,8 +722,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val pkg = intent?.getStringExtra(EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() && it != packageName }
                 val label = intent?.getStringExtra(EXTRA_APP_LABEL)
                 sideSetting = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-                barSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
-                barLengthPref = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
+                barLengthPref = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
 
                 if (pkg != null) {
                     registerAppOpenedFromAzenith(pkg)
@@ -566,8 +736,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     activeGameLabel = label ?: resolveAppLabel(pkg)
                     panelState.loadForApp(pkg)
                     attachOverlayIfNeeded()
-                    // Restore HUD position for current device orientation when switching
+                    // Restore handle & HUD positions for current device orientation when switching
                     // directly between games (no rotation, so onConfigurationChanged won't fire).
+                    restoreHandlePositionForCurrentOrientation()
                     windowManager?.let { restoreHudPositionForCurrentOrientation(it) }
                     isHandleVisible = true
                     startFpsChoreographer()
@@ -595,25 +766,30 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     isHandleVisible = true
                     startFpsChoreographer()
                 } else {
-                    val forceSidepanel = isForceSidepanelEnabled()
-                    val currentFg = lastUsageForegroundPkg ?: queryForegroundPackageFromUsageStats(System.currentTimeMillis())
-                    val rootGranted = checkRootGranted()
-                    val isConfigured = !currentFg.isNullOrBlank() &&
-                        currentFg != packageName &&
-                        !isLauncherPackage(currentFg) &&
-                        (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
+                    serviceScope.launch(Dispatchers.IO) {
+                        val forceSidepanel = isForceSidepanelEnabled()
+                        val currentFg = lastUsageForegroundPkg ?: queryForegroundPackageFromUsageStats(System.currentTimeMillis())
+                        val rootGranted = checkRootGranted()
+                        val isConfigured = !currentFg.isNullOrBlank() &&
+                            currentFg != packageName &&
+                            !isLauncherPackage(currentFg) &&
+                            (isConfiguredAzGame(currentFg, rootGranted) || appsOpenedFromAzenith.contains(currentFg) || (forceSidepanel && !isLauncherPackage(currentFg)))
 
-                    if (isConfigured) {
-                        activeGamePackage = currentFg
-                        panelState.activeGamePackage = currentFg
-                        activeGameLabel = resolveAppLabel(currentFg)
-                        panelState.loadForApp(currentFg)
-                        attachOverlayIfNeeded()
-                        isHandleVisible = true
-                        startFpsChoreographer()
-                    } else {
-                        isHandleVisible = false
-                        detachOverlay()
+                        withContext(Dispatchers.Main) {
+                            if (isConfigured) {
+                                val fg = currentFg!!
+                                activeGamePackage = fg
+                                panelState.activeGamePackage = fg
+                                activeGameLabel = resolveAppLabel(fg)
+                                panelState.loadForApp(fg)
+                                attachOverlayIfNeeded()
+                                isHandleVisible = true
+                                startFpsChoreographer()
+                            } else {
+                                isHandleVisible = false
+                                detachOverlay()
+                            }
+                        }
                     }
                 }
             }
@@ -629,7 +805,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 isPanelExpanded = false
                 isWindowFullScreen = false
                 detachOverlay()
-                stopServiceIfIdle()
+                serviceScope.launch(Dispatchers.IO) {
+                    stopServiceIfIdle()
+                }
             }
             ACTION_OPEN_FLOATING_APP -> {
                 if (!isSidepanelEnabled(this) && !isForceSidepanelEnabled()) {
@@ -650,15 +828,29 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onDestroy() {
         isServiceActive = false
+        stopRefreshRateMonitor()
+        stopMediaSessionMonitor()
         unregisterHardwareSyncObservers()
         stopFpsChoreographer()
+        AZenithIpcClient.setFpsStreamWanted("sidepanel", false)
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+        ipcSyncJob?.cancel()
         monitorJob?.cancel()
         telemetryJob?.cancel()
         windowTransitionJob?.cancel()
+        if (panelState.isScreenRecording) {
+            stopScreenRecording(showToast = false)
+        }
+        if (panelState.touchRecPhase == TouchRecPhase.REVIEW) {
+            discardPendingTouchRecord()
+        } else if (panelState.touchRecPhase != TouchRecPhase.IDLE) {
+            stopTouchRecord(cancel = true)
+        }
+        stopTouchPlayback()
         floatingAppManager?.destroyAllSessions()
         floatingAppManager = null
         detachOverlay()
+        restoreSystemOverrides()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -744,14 +936,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         floatingAppManager?.onConfigurationChanged()
+
+        // Always update handle position for the new orientation, even before the overlay
+        // is attached (e.g. rotating portrait -> landscape during game launch).
+        restoreHandlePositionForCurrentOrientation(newConfig)
+
         if (!isViewAttached) return
         val wm = windowManager ?: return
-
-        // Keep the sidepanel handle at the same relative height per orientation
-        // so it does not jump after rotating portrait <-> landscape.
-        val dm = resources.displayMetrics
-        val posPct = prefs.getInt("gamespace_sidepanel_pos_${orientationKey(newConfig)}", 50).coerceIn(10, 90)
-        currentVerticalY = ((dm.heightPixels * (posPct / 100f))).roundToInt()
 
         runCatching {
             if (isWindowFullScreen) {
@@ -766,6 +957,36 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         restoreHudPositionForCurrentOrientation(wm)
     }
 
+    private fun getCurrentScreenBounds(): android.graphics.Rect {
+        val wm = windowManager
+        return if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            val dm = resources.displayMetrics
+            android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
+        }
+    }
+
+    private fun restoreHandlePositionForCurrentOrientation(config: Configuration? = null) {
+        val orient = orientationKey(config)
+        val posPct = prefs.getInt(
+            "gamespace_sidepanel_pos_$orient",
+            prefs.getInt("gamespace_sidepanel_pos", 50)
+        ).coerceIn(0, 100)
+        val bounds = getCurrentScreenBounds()
+        val screenH = if (config != null) {
+            val wantPortrait = config.orientation == Configuration.ORIENTATION_PORTRAIT
+            val boundsPortrait = bounds.height() >= bounds.width()
+            if (wantPortrait == boundsPortrait) bounds.height() else bounds.width()
+        } else {
+            bounds.height()
+        }.coerceAtLeast(1)
+        val barPx = (computeHandleBarHeightDp() * resources.displayMetrics.density).roundToInt()
+        val maxY = (screenH - barPx - 36).coerceAtLeast(36)
+        currentVerticalY = ((screenH * (posPct / 100f)).roundToInt()).coerceIn(36, maxY)
+        updateHandleWindowIfCollapsed()
+    }
+
     /// Restore the live monitor HUD position for the current device orientation,
     /// then clamp to the new screen bounds so it never goes off-screen.
     /// Called both on rotation (onConfigurationChanged) and when a new game is
@@ -777,18 +998,37 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val savedHudY = prefs.getFloat("gs_hud_offset_y_$hudOrient", -1f)
         if (savedHudX >= 0f) panelState.hudOffsetX = savedHudX
         if (savedHudY >= 0f) panelState.hudOffsetY = savedHudY
-        val dm = resources.displayMetrics
+        val view = hudView ?: return
+        if (!view.isAttachedToWindow) return
+        val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            val dm = resources.displayMetrics
+            android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
+        }
+        val viewW = view.width.takeIf { it > 0 } ?: (100 * resources.displayMetrics.density).roundToInt()
+        val viewH = view.height.takeIf { it > 0 } ?: (40 * resources.displayMetrics.density).roundToInt()
         hudLayoutParams?.let { params ->
-            params.x = panelState.hudOffsetX.roundToInt().coerceIn(0, (dm.widthPixels - 100).coerceAtLeast(0))
-            params.y = panelState.hudOffsetY.roundToInt().coerceIn(0, (dm.heightPixels - 40).coerceAtLeast(0))
-            wm.updateViewLayout(hudView, params)
+            if (panelState.hudOffsetX >= 0f) {
+                params.x = panelState.hudOffsetX.roundToInt().coerceIn(0, (bounds.width() - viewW).coerceAtLeast(0))
+            }
+            if (panelState.hudOffsetY >= 0f) {
+                params.y = panelState.hudOffsetY.roundToInt().coerceIn(0, (bounds.height() - viewH).coerceAtLeast(0))
+            }
+            runCatching { wm.updateViewLayout(view, params) }
         }
     }
 
-    /// "portrait" or "landscape" based on the given config, or current device orientation if null.
+    /// "portrait" or "landscape" based on the given config, or actual display bounds if null.
     private fun orientationKey(config: Configuration? = null): String {
-        val orient = config?.orientation ?: resources.configuration.orientation
-        return if (orient == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
+        if (config != null) {
+            return if (config.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
+        }
+        val bounds = getCurrentScreenBounds()
+        if (bounds.width() > 0 && bounds.height() > 0) {
+            return if (bounds.height() >= bounds.width()) "portrait" else "landscape"
+        }
+        return if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
     }
 
     private fun launchExternalApp(pkg: String) {
@@ -887,6 +1127,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (!Settings.canDrawOverlays(this)) return
 
         val wm = windowManager ?: return
+        restoreHandlePositionForCurrentOrientation()
         val isLeft = sideSetting == "left"
         val handleParams = createHandleLayoutParams(isLeft, currentVerticalY)
 
@@ -909,8 +1150,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         currentVerticalY = currentVerticalY,
                         onCollapseRequest = { handleBackPress() },
                         onHudVisibilityChanged = { visible ->
-                            hudView?.visibility = if (visible) View.VISIBLE else View.GONE
+                            hudTargetVisible = visible
+                            syncFpsStreamSubscription()
                             if (visible) {
+                                hudView?.visibility = View.VISIBLE
                                 hudView?.post { hudView?.requestLayout() }
                             }
                         },
@@ -1063,7 +1306,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                             if (gestureMode == 2) {
                                 val barPx = (computeHandleBarHeightDp() * dm.density).roundToInt()
-                                val screenH = dm.heightPixels
+                                val screenH = getCurrentScreenBounds().height().coerceAtLeast(1)
                                 val newY = (startVertY + dy).roundToInt()
                                     .coerceIn(36, (screenH - barPx - 36).coerceAtLeast(36))
                                 if (newY != currentVerticalY) {
@@ -1083,16 +1326,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             isHandlePressed = false
                             if (gestureMode == 2) {
-                                val screenH = dm.heightPixels.coerceAtLeast(1)
-                                val pct = ((currentVerticalY.toFloat() / screenH) * 100)
+                                val screenH = getCurrentScreenBounds().height().coerceAtLeast(1)
+                                val pct = ((currentVerticalY.toFloat() / screenH) * 100f)
                                     .roundToInt()
-                                    .coerceIn(10, 90)
-                                prefs.edit().putInt("gamespace_sidepanel_pos_${orientationKey()}", pct).apply()
-                            } else if (gestureMode == 0 && ev.actionMasked == MotionEvent.ACTION_UP) {
-                                val totalDist = abs(ev.rawX - downRawX) + abs(ev.rawY - downRawY)
-                                if (totalDist < 12f * dm.density) {
-                                    expandPanel()
-                                }
+                                    .coerceIn(0, 100)
+                                prefs.edit()
+                                    .putInt("gamespace_sidepanel_pos_${orientationKey()}", pct)
+                                    .putInt("gamespace_sidepanel_pos", pct)
+                                    .apply()
                             }
                             gestureMode = 0
                             return true
@@ -1149,12 +1390,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         } else {
             android.graphics.Rect(0, 0, dmMetrics.widthPixels, dmMetrics.heightPixels)
         }
-        val initHudX = if (panelState.hudOffsetX > 0f) {
+        val initHudX = if (panelState.hudOffsetX >= 0f) {
             panelState.hudOffsetX.roundToInt().coerceIn(0, (initBounds.width() - (100 * dmMetrics.density).roundToInt()).coerceAtLeast(0))
         } else {
             ((initBounds.width() - (220 * dmMetrics.density)) / 2).roundToInt().coerceAtLeast(16)
         }
-        val initHudY = if (panelState.hudOffsetY > 0f) {
+        val initHudY = if (panelState.hudOffsetY >= 0f) {
             panelState.hudOffsetY.roundToInt().coerceIn(0, (initBounds.height() - (40 * dmMetrics.density).roundToInt()).coerceAtLeast(0))
         } else {
             (16 * dmMetrics.density).roundToInt()
@@ -1175,6 +1416,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             y = initHudY
             alpha = (panelState.liveMonitor.opacity / 100f).coerceIn(0.2f, 1f)
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
         hudLayoutParams = hudParams
         val hudComposeView = ComposeView(this).apply {
@@ -1184,7 +1426,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
             setContent {
                 AZenithTheme {
-                    FloatingMonitorPill(state = panelState, applyAlpha = false)
+                    FloatingOverlayScaleFade(
+                        visible = hudTargetVisible,
+                        onHidden = {
+                            if (!hudTargetVisible) {
+                                hudView?.visibility = View.GONE
+                            }
+                        }
+                    ) {
+                        FloatingMonitorPill(state = panelState, applyAlpha = false)
+                    }
                 }
             }
         }
@@ -1193,6 +1444,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             private var startRawY = 0f
             private var origX = 0
             private var origY = 0
+            private var isDraggingHud = false
 
             init {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -1208,7 +1460,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
 
             private fun syncWindowSizeAndPosition(w: Int, h: Int) {
-                if (!isAttachedToWindow || w <= 0 || h <= 0) return
+                if (!isAttachedToWindow || isDraggingHud || w <= 0 || h <= 0) return
                 val bounds = getScreenBounds()
                 val targetW = w.coerceIn(1, bounds.width())
                 val targetH = h.coerceIn(1, bounds.height())
@@ -1269,6 +1521,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         startRawY = ev.rawY
                         origX = hudParams.x
                         origY = hudParams.y
+                        isDraggingHud = true
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -1287,6 +1540,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         return true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        isDraggingHud = false
                         if (isAttachedToWindow) {
                             runCatching { wm.updateViewLayout(this, hudParams) }
                         }
@@ -1318,27 +1572,257 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             )
         }
 
+        val recComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            setContent {
+                AZenithTheme {
+                    FloatingOverlayScaleFade(
+                        visible = recTargetVisible,
+                        onHidden = {
+                            if (!recTargetVisible) {
+                                screenRecIndicatorView?.visibility = View.GONE
+                            }
+                        }
+                    ) {
+                        ScreenRecordFloatingIndicator(
+                            state = panelState,
+                            onStopClick = { stopScreenRecording() }
+                        )
+                    }
+                }
+            }
+        }
+
+        val recInitBounds = getCurrentScreenBounds()
+        val recDensity = resources.displayMetrics.density
+        val recParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            hudParams.type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (recInitBounds.width() - (136 * recDensity).roundToInt()).coerceAtLeast(16)
+            y = (28 * recDensity).roundToInt()
+            applyFullCutoutMode()
+            disableWindowMoveAnimation()
+        }
+        screenRecIndicatorParams = recParams
+
+        val recView = object : FrameLayout(this) {
+            private var startRawX = 0f
+            private var startRawY = 0f
+            private var origX = 0
+            private var origY = 0
+            private var dragging = false
+            private val touchSlopPx = 8f * resources.displayMetrics.density
+
+            init {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startRawX = ev.rawX
+                        startRawY = ev.rawY
+                        origX = recParams.x
+                        origY = recParams.y
+                        dragging = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(ev.rawX - startRawX) > touchSlopPx || abs(ev.rawY - startRawY) > touchSlopPx) {
+                            dragging = true
+                            return true
+                        }
+                    }
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val bounds = getCurrentScreenBounds()
+                        val maxX = (bounds.width() - width).coerceAtLeast(0)
+                        val maxY = (bounds.height() - height).coerceAtLeast(0)
+                        recParams.x = (origX + (ev.rawX - startRawX)).roundToInt().coerceIn(0, maxX)
+                        recParams.y = (origY + (ev.rawY - startRawY)).roundToInt().coerceIn(0, maxY)
+                        if (isAttachedToWindow) {
+                            runCatching { wm.updateViewLayout(this, recParams) }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        return true
+                    }
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            visibility = if (panelState.isScreenRecording) View.VISIBLE else View.GONE
+            addView(
+                recComposeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val touchRecComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            setContent {
+                AZenithTheme {
+                    FloatingOverlayScaleFade(
+                        visible = touchRecPillTargetVisible,
+                        onHidden = {
+                            if (!touchRecPillTargetVisible) {
+                                touchRecPillView?.visibility = View.GONE
+                            }
+                        }
+                    ) {
+                        TouchRecordFloatingPill(
+                            state = panelState,
+                            onStop = { stopTouchRecord(cancel = false) },
+                            onCancel = {
+                                if (panelState.touchRecPhase == TouchRecPhase.REVIEW) {
+                                    discardPendingTouchRecord()
+                                } else {
+                                    stopTouchRecord(cancel = true)
+                                }
+                            },
+                            onSave = { confirmSavePendingTouchRecord() },
+                            onRetry = { retryPendingTouchRecord() }
+                        )
+                    }
+                }
+            }
+        }
+
+        val touchPillParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            hudParams.type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = (20 * recDensity).roundToInt()
+            applyFullCutoutMode()
+            disableWindowMoveAnimation()
+        }
+        touchRecPillParams = touchPillParams
+
+        val touchPillView = FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            setViewTreeLifecycleOwner(this@ZXSidePanelService)
+            setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+            setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+            visibility = if (panelState.touchRecPhase != TouchRecPhase.IDLE) View.VISIBLE else View.GONE
+            addView(
+                touchRecComposeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        var mainAdded = false
+        var chAdded = false
+        var hudAdded = false
+        var recAdded = false
+        var touchPillAdded = false
         try {
             // Fade in sidepanel, crosshair, and live monitor when they appear
-            val fadeDuration = 450L
+            val fadeDuration = zx.azenith.ui.util.FixedMotion.fixedAnimDuration(this, 450L)
             mainContainer.alpha = 0f
             chView.alpha = 0f
             hView.alpha = 0f
 
             wm.addView(mainContainer, handleParams)
+            mainAdded = true
             wm.addView(chView, chParams)
+            chAdded = true
             wm.addView(hView, hudParams)
+            hudAdded = true
+            wm.addView(recView, recParams)
+            recAdded = true
+            wm.addView(touchPillView, touchPillParams)
+            touchPillAdded = true
             rootOverlayView = mainContainer
             crosshairView = chView
             hudView = hView
+            screenRecIndicatorView = recView
+            touchRecPillView = touchPillView
             isViewAttached = true
+            if (panelState.isDisplayFilterModified) {
+                applyDisplayFilterDebounced()
+            }
 
             mainContainer.animate().alpha(1f).setDuration(fadeDuration).start()
             chView.animate().alpha(1f).setDuration(fadeDuration).start()
             hView.animate().alpha(1f).setDuration(fadeDuration).start()
 
+            // Show/hide floating recording indicator pill when video screen recording starts/stops
+            screenRecObserverJob?.cancel()
+            screenRecObserverJob = serviceScope.launch {
+                snapshotFlow {
+                    !panelState.editMode &&
+                        panelState.screenRecFloatingIndicator &&
+                        (panelState.isScreenRecording || panelState.screenRecSavedFeedback)
+                }.collect { active ->
+                    withContext(Dispatchers.Main) {
+                        recTargetVisible = active
+                        if (active) {
+                            screenRecIndicatorView?.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            }
+
+            // Show/hide floating touch recording pill and trigger overlays
+            touchRecObserverJob?.cancel()
+            touchRecObserverJob = serviceScope.launch {
+                snapshotFlow {
+                    Triple(
+                        panelState.touchRecPhase,
+                        panelState.editMode,
+                        isHandleVisible
+                    ) to panelState.touchRecords.map { it.id to it.overlayVisible }
+                }.collect { (flags, _) ->
+                    val phase = flags.first
+                    withContext(Dispatchers.Main) {
+                        val pillActive = phase != TouchRecPhase.IDLE
+                        touchRecPillTargetVisible = pillActive
+                        if (pillActive) {
+                            touchRecPillView?.visibility = View.VISIBLE
+                        }
+                        syncTouchTriggerOverlays()
+                    }
+                }
+            }
+
             // Dynamically update window layout when switching between sidepanel and full-screen edit mode
-            serviceScope.launch {
+            editModeObserverJob?.cancel()
+            editModeObserverJob = serviceScope.launch {
                 snapshotFlow { panelState.editMode }
                     .collect { _ ->
                         withContext(Dispatchers.Main) {
@@ -1350,17 +1834,20 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
 
             // Dynamically re-measure and update window layout when live monitor configuration or scale changes
-            serviceScope.launch {
+            liveMonitorObserverJob?.cancel()
+            liveMonitorObserverJob = serviceScope.launch {
                 snapshotFlow { panelState.liveMonitor }
                     .collect { lm ->
                         withContext(Dispatchers.Main) {
-                            if (isViewAttached && hudView != null) {
-                                val targetAlpha = (lm.opacity / 100f).coerceIn(0.2f, 1f)
-                                hudParams.alpha = targetAlpha
+                            val currentHudView = hudView
+                            val currentHudParams = hudLayoutParams
+                            if (isViewAttached && currentHudView != null && currentHudView.isAttachedToWindow && currentHudParams != null) {
+                                val targetAlpha = (lm.opacity / 100f).coerceIn(0.4f, 1f)
+                                currentHudParams.alpha = targetAlpha
                                 hudComposeView.requestLayout()
-                                hudView?.requestLayout()
+                                currentHudView.requestLayout()
                                 runCatching {
-                                    wm.updateViewLayout(hudView, hudParams)
+                                    wm.updateViewLayout(currentHudView, currentHudParams)
                                 }
                             }
                         }
@@ -1368,25 +1855,47 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            if (touchPillAdded) runCatching { wm.removeView(touchPillView) }
+            if (recAdded) runCatching { wm.removeView(recView) }
+            if (hudAdded) runCatching { wm.removeView(hView) }
+            if (chAdded) runCatching { wm.removeView(chView) }
+            if (mainAdded) runCatching { wm.removeView(mainContainer) }
+            hudLayoutParams = null
+            screenRecIndicatorParams = null
+            touchRecPillParams = null
         }
     }
 
     private fun detachOverlay() {
+        windowTransitionJob?.cancel()
+        windowTransitionJob = null
+        editModeObserverJob?.cancel()
+        editModeObserverJob = null
+        liveMonitorObserverJob?.cancel()
+        liveMonitorObserverJob = null
+        screenRecObserverJob?.cancel()
+        screenRecObserverJob = null
+        touchRecObserverJob?.cancel()
+        touchRecObserverJob = null
+
+        removeAllTouchTriggerOverlays()
         if (!isViewAttached) return
-        try {
-            crosshairView?.let { windowManager?.removeView(it) }
-            hudView?.let { windowManager?.removeView(it) }
-            rootOverlayView?.let { windowManager?.removeView(it) }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        } finally {
-            crosshairView = null
-            hudView = null
-            hudLayoutParams = null
-            rootOverlayView = null
-            isViewAttached = false
-            isWindowFullScreen = false
-        }
+        touchRecPillView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        screenRecIndicatorView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        crosshairView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        hudView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        rootOverlayView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        touchRecPillView = null
+        touchRecPillParams = null
+        screenRecIndicatorView = null
+        screenRecIndicatorParams = null
+        crosshairView = null
+        hudView = null
+        hudLayoutParams = null
+        rootOverlayView = null
+        isViewAttached = false
+        isWindowFullScreen = false
+        restoreSystemOverrides()
     }
 
     private fun hasFloatingWindows(): Boolean =
@@ -1405,6 +1914,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         isHandleVisible = false
         isPanelExpanded = false
         isWindowFullScreen = false
+        if (panelState.isScreenRecording) {
+            stopScreenRecording(showToast = false)
+        }
+        if (panelState.touchRecPhase == TouchRecPhase.REVIEW) {
+            discardPendingTouchRecord()
+        } else if (panelState.touchRecPhase != TouchRecPhase.IDLE) {
+            stopTouchRecord(cancel = true)
+        }
+        stopTouchPlayback()
         detachOverlay()
         floatingAppManager?.destroyAllSessions()
         runCatching {
@@ -1420,34 +1938,55 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         stopSelf()
     }
 
-    /** @return true when the service was actually torn down. */
-    private fun stopServiceIfIdle(rootGranted: Boolean = checkRootGranted()): Boolean {
-        if (isForceSidepanelEnabled() || hasFloatingWindows()) return false
-        if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return false
+    /** @return true when the service was actually torn down. Runs blocking checks on Dispatchers.IO. */
+    private suspend fun stopServiceIfIdle(rootGranted: Boolean? = null): Boolean {
+        val shouldTerminate = withContext(Dispatchers.IO) {
+            val activeFloating = hasFloatingWindows() && floatingAppManager?.isOverlaysHidden() != true
+            if (isForceSidepanelEnabled() || activeFloating || panelState.isScreenRecording) return@withContext false
+            if (System.currentTimeMillis() < pendingLaunchGraceUntilMs) return@withContext false
 
-        // Check if daemon/gameinfo has an active game whose process is alive
-        if (isGameActiveInGameInfo(rootGranted)) return false
+            val rooted = rootGranted ?: checkRootGranted()
 
-        // Check if currently recorded activeGamePackage is still running
-        val currentActive = activeGamePackage
-        if (!currentActive.isNullOrBlank() && isPackageRunning(currentActive, rootGranted)) {
-            return false
+            // Check if daemon/gameinfo has an active game whose process is alive
+            if (isGameActiveInGameInfo(rooted)) return@withContext false
+
+            // Check if currently recorded activeGamePackage is still running
+            val currentActive = activeGamePackage
+            if (!currentActive.isNullOrBlank() && isPackageRunning(currentActive, rooted)) {
+                return@withContext false
+            }
+
+            // Clean up closed games from appsOpenedFromAzenith and check if any remain
+            val anyLaunchedRunning = synchronized(appsOpenedFromAzenith) {
+                appsOpenedFromAzenith.removeAll { !isPackageRunning(it, rooted) }
+                appsOpenedFromAzenith.isNotEmpty()
+            }
+            !anyLaunchedRunning
         }
 
-        // Clean up closed games from appsOpenedFromAzenith and check if any remain
-        val anyLaunchedRunning = synchronized(appsOpenedFromAzenith) {
-            appsOpenedFromAzenith.removeAll { !isPackageRunning(it, rootGranted) }
-            appsOpenedFromAzenith.isNotEmpty()
+        if (shouldTerminate) {
+            withContext(Dispatchers.Main) {
+                terminateServiceImmediately()
+            }
+            return true
         }
-        if (anyLaunchedRunning) {
-            return false
-        }
-
-        terminateServiceImmediately()
-        return true
+        return false
     }
 
     private fun isGameActiveInGameInfo(rootGranted: Boolean): Boolean {
+        if (AZenithIpcClient.sysDaemonConnected.value) {
+            val info = AZenithIpcClient.gameInfo.value
+            if (!info.isActive) return false
+            if (info.pid > 0) {
+                val procAlive = try {
+                    File("/proc/${info.pid}").exists()
+                } catch (_: Exception) {
+                    false
+                }
+                if (procAlive) return true
+            }
+            return isPackageRunning(info.packageName, rootGranted)
+        }
         return isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
             isGameInfoFileActive(DAEMON_GAMEINFO_PATH, rootGranted)
     }
@@ -1554,6 +2093,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 // Allow WindowManager 1 frame to expand surface before starting smooth morph animation
                 delay(16)
                 isPanelExpanded = true
+                syncFpsStreamSubscription()
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -1574,6 +2114,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             panelState.editMode = false
         }
         isPanelExpanded = false
+        syncFpsStreamSubscription()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val view = rootOverlayView
             val params = view?.layoutParams as? WindowManager.LayoutParams
@@ -1611,6 +2152,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private fun WindowManager.LayoutParams.disableWindowMoveAnimation() {
+        windowAnimations = 0
+        runCatching {
+            val field = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            val current = field.getInt(this)
+            // WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMATION (0x00000040)
+            field.setInt(this, current or 0x00000040)
+        }
+    }
+
     private fun createHandleLayoutParams(isLeft: Boolean, yPx: Int): WindowManager.LayoutParams {
         val density = resources.displayMetrics.density
         val barHeightDp = computeHandleBarHeightDp()
@@ -1630,6 +2181,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             y = yPx
             x = 0
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
     }
 
@@ -1680,6 +2232,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
             applyFullCutoutMode()
+            disableWindowMoveAnimation()
         }
     }
 
@@ -1687,6 +2240,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         return runCatching {
             Shell.isAppGrantedRoot() ?: Shell.getShell().isRoot
         }.getOrDefault(false)
+    }
+
+    private fun isTransientOverlayPackage(pkg: String): Boolean {
+        return pkg in TRANSIENT_OVERLAY_PACKAGES
     }
 
     private fun queryForegroundPackageFromUsageStats(nowMs: Long): String? {
@@ -1747,8 +2304,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     var focusedPkg: String? = null
 
                     val daemonRunning = PropertyUtils.get("sys.azenith.state", "") == "running"
-                    if (daemonRunning) {
-                        val statusText = telemetryCollector.readFileTextDirectOrSu(APP_STATUS_MIRROR_PATH, false)
+                    if (daemonRunning || AZenithIpcClient.sysDaemonConnected.value) {
+                        val statusText = AZenithIpcClient.systemStatusRaw.value
+                            .takeIf { AZenithIpcClient.sysDaemonConnected.value && it.isNotBlank() }
+                            ?: telemetryCollector.readFileTextDirectOrSu(APP_STATUS_MIRROR_PATH, false)
                             ?: telemetryCollector.readFileTextDirectOrSu(APP_STATUS_PATH, rootGranted)
                         if (!statusText.isNullOrBlank()) {
                             val focusedLine = statusText.lineSequence().firstOrNull { it.startsWith("focused_app ") }
@@ -1781,8 +2340,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         val shouldShowForForeground = sidepanelEnabled &&
                             (isConfiguredGame || (forceSidepanel && !isHomeLauncher && focusedPkg != packageName))
 
-                        if (screenAwake && (isHostedFloatingApp || hasFloatingWindows)) {
+                        val isTransientOverlay = (isHandleVisible || isViewAttached || hasFloatingWindows) &&
+                            isTransientOverlayPackage(focusedPkg)
+
+                        if (screenAwake && (isHostedFloatingApp || isTransientOverlay)) {
                             withContext(Dispatchers.Main) {
+                                floatingAppManager?.setOverlaysHidden(false)
                                 attachOverlayIfNeeded()
                                 isHandleVisible = true
                                 startFpsChoreographer()
@@ -1798,6 +2361,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     activeGameLabel = label
                                     panelState.loadForApp(focusedPkg)
                                 }
+                                floatingAppManager?.setOverlaysHidden(false)
                                 attachOverlayIfNeeded()
                                 isHandleVisible = true
                                 startFpsChoreographer()
@@ -1806,7 +2370,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             // Last floating window just closed: hold the panel until the game
                             // behind it is resumed, or it vanishes with the floating app.
                         } else {
+                            wasFloatingWindowsOpen = false
+                            floatingTeardownGraceUntilMs = 0L
                             withContext(Dispatchers.Main) {
+                                if (hasFloatingWindows) {
+                                    floatingAppManager?.setOverlaysHidden(true)
+                                }
                                 if (isHandleVisible || isViewAttached) {
                                     stopFpsChoreographer()
                                     isHandleVisible = false
@@ -1913,9 +2482,62 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private fun syncFpsStreamSubscription() {
+        val wanted = fpsTrackingActive &&
+            (isPanelExpanded || hudTargetVisible || panelState.floatingHudVisible)
+        AZenithIpcClient.setFpsStreamWanted("sidepanel", wanted)
+    }
+
+    private fun startIpcStateCollectors() {
+        AZenithIpcClient.ensureConnected()
+        ipcSyncJob?.cancel()
+        ipcSyncJob = serviceScope.launch(Dispatchers.IO) {
+            launch {
+                AZenithIpcClient.profileMode.collect { mode ->
+                    if (!AZenithIpcClient.daemonConnected.value) return@collect
+                    val code = mode.toString()
+                    if (code !in listOf("0", "1", "2", "3")) return@collect
+                    val mapped = when (code) {
+                        "3" -> "saving"
+                        "2" -> "balanced"
+                        "1" -> "performance"
+                        else -> null
+                    }
+                    withContext(Dispatchers.Main) {
+                        panelState.currentProfileCode = code
+                        if (mapped != null) panelState.activeProfile = mapped
+                    }
+                }
+            }
+            launch {
+                AZenithIpcClient.autoMode.collect { mode ->
+                    if (!AZenithIpcClient.daemonConnected.value) return@collect
+                    val auto = mode == 1
+                    withContext(Dispatchers.Main) {
+                        panelState.isAutoMode = auto
+                    }
+                }
+            }
+            launch {
+                AZenithIpcClient.fps.collect { sample ->
+                    if (!AZenithIpcClient.sysDaemonConnected.value || !fpsTrackingActive) return@collect
+                    if (sample.fps <= 0 || sample.timestampMs <= 0L) return@collect
+                    if (System.currentTimeMillis() - sample.timestampMs > 3_000L) return@collect
+                    val cap = panelState.fpsCap.coerceAtLeast(60)
+                    val clamped = sample.fps.coerceIn(1, cap)
+                    withContext(Dispatchers.Main) {
+                        panelState.currentFps = clamped
+                        fpsHasReading = true
+                    }
+                }
+            }
+        }
+    }
+
     private fun startFpsChoreographer() {
         if (fpsTrackingActive) return
         fpsTrackingActive = true
+        syncFpsStreamSubscription()
         updateDisplayRefreshRateCap()
         fpsSamplerJob?.cancel()
         fpsSamplerJob = serviceScope.launch(Dispatchers.IO) {
@@ -1940,6 +2562,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun stopFpsChoreographer() {
         if (!fpsTrackingActive) return
         fpsTrackingActive = false
+        syncFpsStreamSubscription()
         fpsHasReading = false
         fpsSamplerJob?.cancel()
         fpsSamplerJob = null
@@ -1952,10 +2575,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val currentRate = display.refreshRate.roundToInt().coerceAtLeast(60)
             val maxRate = display.supportedModes.maxOfOrNull { it.refreshRate.roundToInt() } ?: currentRate
             panelState.fpsCap = maxRate.coerceAtLeast(currentRate)
-            // Without a real reading there is no frame rate to show, so fall back to the
-            // panel rate instead of leaving a stale number on screen.
-            if (!fpsHasReading || panelState.currentFps <= 0 || panelState.currentFps > panelState.fpsCap) {
-                panelState.currentFps = currentRate
+            if (fpsHasReading && panelState.currentFps > panelState.fpsCap) {
+                panelState.currentFps = panelState.fpsCap
             }
         }
     }
@@ -1968,6 +2589,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             volumeReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                        if (android.os.SystemClock.uptimeMillis() - lastSelfVolumeWriteMs < 350L) return
                         val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
                         if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
                             val am = audioManager ?: return
@@ -1993,9 +2615,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             brightnessObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
                     super.onChange(selfChange)
+                    if (android.os.SystemClock.uptimeMillis() - lastSelfBrightnessWriteMs < 350L) return
                     runCatching {
                         val rawBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-                        panelState.brightness = ((rawBrightness * 100f) / 255f).roundToInt().coerceIn(5, 100)
+                        val maxB = resolveMaxScreenBrightness(rawBrightness)
+                        panelState.brightness = ((rawBrightness * 100f) / maxB.toFloat()).roundToInt().coerceIn(5, 100)
                     }
                 }
             }
@@ -2020,10 +2644,353 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var activeMediaController: MediaController? = null
+    private var activeSessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private val mediaControllerCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            updateNowPlayingFromController(activeMediaController)
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            updateNowPlayingFromController(activeMediaController)
+        }
+
+        override fun onSessionDestroyed() {
+            refreshActiveMediaSessions()
+        }
+    }
+
+    private fun startMediaSessionMonitor() {
+        mediaSessionManager = runCatching {
+            getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        }.getOrNull()
+        serviceScope.launch(Dispatchers.IO) {
+            if (!ZXSidePanelMediaListenerService.isEnabled(this@ZXSidePanelService) && checkRootGranted()) {
+                runCatching {
+                    Shell.cmd(
+                        "cmd notification allow_listener ${ZXSidePanelMediaListenerService.COMPONENT_FLAT}"
+                    ).exec()
+                }
+                delay(250L)
+            }
+            withContext(Dispatchers.Main) {
+                attachMediaSessionsListener()
+            }
+        }
+    }
+
+    private fun attachMediaSessionsListener() {
+        val msm = mediaSessionManager ?: return
+        val enabled = ZXSidePanelMediaListenerService.isEnabled(this)
+        if (!enabled) {
+            panelState.nowPlaying = SidePanelNowPlayingState(hasMedia = false, listenerEnabled = false)
+            return
+        }
+        val component = ZXSidePanelMediaListenerService.componentName(this)
+        if (activeSessionsListener == null) {
+            val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+                bindBestMediaController(controllers.orEmpty())
+            }
+            val registered = runCatching {
+                msm.addOnActiveSessionsChangedListener(listener, component, Handler(Looper.getMainLooper()))
+                true
+            }.getOrDefault(false)
+            if (registered) {
+                activeSessionsListener = listener
+            } else {
+                panelState.nowPlaying = SidePanelNowPlayingState(hasMedia = false, listenerEnabled = false)
+                return
+            }
+        }
+        refreshActiveMediaSessions()
+    }
+
+    private fun refreshActiveMediaSessions() {
+        val msm = mediaSessionManager ?: return
+        val component = ZXSidePanelMediaListenerService.componentName(this)
+        val controllers = runCatching { msm.getActiveSessions(component) }.getOrNull()
+        if (controllers == null) {
+            panelState.nowPlaying = SidePanelNowPlayingState(
+                hasMedia = false,
+                listenerEnabled = ZXSidePanelMediaListenerService.isEnabled(this)
+            )
+            return
+        }
+        bindBestMediaController(controllers)
+    }
+
+    private fun bindBestMediaController(controllers: List<MediaController>) {
+        val chosen = controllers.firstOrNull { c ->
+            c.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull { c ->
+            val meta = c.metadata
+            !meta?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+        } ?: controllers.firstOrNull()
+
+        if (activeMediaController?.sessionToken != chosen?.sessionToken) {
+            runCatching { activeMediaController?.unregisterCallback(mediaControllerCallback) }
+            activeMediaController = chosen
+            runCatching { chosen?.registerCallback(mediaControllerCallback, Handler(Looper.getMainLooper())) }
+        }
+        updateNowPlayingFromController(chosen)
+    }
+
+    private fun updateNowPlayingFromController(controller: MediaController?) {
+        if (controller == null) {
+            panelState.nowPlaying = SidePanelNowPlayingState(
+                hasMedia = false,
+                listenerEnabled = ZXSidePanelMediaListenerService.isEnabled(this)
+            )
+            return
+        }
+        val meta = controller.metadata
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
+        val artist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)).orEmpty().trim()
+        val pb = controller.playbackState
+        val pbState = pb?.state ?: PlaybackState.STATE_NONE
+        val isPlaying = pbState == PlaybackState.STATE_PLAYING || pbState == PlaybackState.STATE_BUFFERING
+        val hasMedia = title.isNotEmpty() || isPlaying
+        val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+        val positionMs = pb?.position?.coerceAtLeast(0L) ?: 0L
+        val positionUpdateTimeMs = pb?.lastPositionUpdateTime?.takeIf { it > 0L }
+            ?: android.os.SystemClock.elapsedRealtime()
+        val playbackSpeed = (pb?.playbackSpeed ?: 1f).let { if (it <= 0f) 1f else it }
+        val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val scaledArt = rawArt?.let { bmp ->
+            runCatching {
+                val maxDim = 128
+                if (bmp.width > maxDim || bmp.height > maxDim) {
+                    val scale = maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat()
+                    Bitmap.createScaledBitmap(
+                        bmp,
+                        (bmp.width * scale).roundToInt().coerceAtLeast(1),
+                        (bmp.height * scale).roundToInt().coerceAtLeast(1),
+                        true
+                    ).asImageBitmap()
+                } else {
+                    bmp.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+
+        panelState.nowPlaying = SidePanelNowPlayingState(
+            hasMedia = hasMedia,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            artwork = scaledArt,
+            packageName = controller.packageName.orEmpty(),
+            listenerEnabled = true,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            positionUpdateTimeMs = positionUpdateTimeMs,
+            playbackSpeed = playbackSpeed
+        )
+    }
+
+    private fun stopMediaSessionMonitor() {
+        runCatching { activeMediaController?.unregisterCallback(mediaControllerCallback) }
+        activeMediaController = null
+        activeSessionsListener?.let { listener ->
+            runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(listener) }
+        }
+        activeSessionsListener = null
+    }
+
+    private fun handleMediaAction(action: String) {
+        if (action == "open_access") {
+            runCatching {
+                val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                collapsePanel()
+            }
+            return
+        }
+
+        if (activeMediaController == null && ZXSidePanelMediaListenerService.isEnabled(this)) {
+            attachMediaSessionsListener()
+        }
+
+        val controller = activeMediaController
+        if (controller != null) {
+            runCatching {
+                when (action) {
+                    "prev" -> controller.transportControls.skipToPrevious()
+                    "play_pause" -> {
+                        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+                        if (playing) controller.transportControls.pause()
+                        else controller.transportControls.play()
+                    }
+                    "next" -> controller.transportControls.skipToNext()
+                }
+            }
+            return
+        }
+
+        val keyCode = when (action) {
+            "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            else -> return
+        }
+        val am = audioManager ?: return
+        runCatching {
+            val now = android.os.SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+    }
+
+    private fun handleMediaSeek(posMs: Long) {
+        val target = posMs.coerceAtLeast(0L)
+        val controller = activeMediaController ?: return
+        runCatching {
+            controller.transportControls.seekTo(target)
+        }
+        panelState.nowPlaying = panelState.nowPlaying.copy(
+            positionMs = target,
+            positionUpdateTimeMs = android.os.SystemClock.elapsedRealtime()
+        )
+    }
+
+    private var displayManager: DisplayManager? = null
+    private var refreshRateDisplayListener: DisplayManager.DisplayListener? = null
+
+    private fun startRefreshRateMonitor() {
+        displayManager = runCatching {
+            getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        }.getOrNull()
+
+        val currentDisplayHz = runCatching {
+            displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.roundToInt()
+                ?.takeIf { it > 0 }
+                ?: displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
+                    ?.takeIf { it > 0 }
+        }.getOrNull()
+
+        val rates = runCatching {
+            getSupportedRefreshRatesPicker(this)
+                .mapNotNull { it.toIntOrNull() }
+                .distinct()
+                .sorted()
+        }.getOrDefault(emptyList())
+
+        panelState.supportedRefreshRates.clear()
+        val resolvedRates = rates.ifEmpty {
+            if (currentDisplayHz != null && currentDisplayHz > 0) listOf(currentDisplayHz) else emptyList()
+        }
+        panelState.supportedRefreshRates.addAll(resolvedRates)
+
+        fun syncCurrentHz() {
+            val hz = runCatching {
+                displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
+            }.getOrNull()
+            if (hz != null && hz > 0) {
+                panelState.currentRefreshRate = hz
+            }
+        }
+        syncCurrentHz()
+
+        if (refreshRateDisplayListener == null) {
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayRemoved(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+                        syncCurrentHz()
+                    }
+                }
+            }
+            runCatching {
+                displayManager?.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+                refreshRateDisplayListener = listener
+            }
+        }
+    }
+
+    private fun stopRefreshRateMonitor() {
+        refreshRateDisplayListener?.let { listener ->
+            runCatching { displayManager?.unregisterDisplayListener(listener) }
+        }
+        refreshRateDisplayListener = null
+    }
+
+    private fun applyRefreshRate(hz: Int) {
+        runCatching {
+            val intent = Intent(this, RefreshRateReceiver::class.java).apply {
+                action = "zx.azenith.SET_FPS"
+                putExtra("fps", hz)
+            }
+            sendBroadcast(intent)
+        }
+    }
+
+    @Volatile
+    private var cachedMaxScreenBrightness: Int = 0
+    @Volatile
+    private var lastSelfBrightnessWriteMs: Long = 0L
+    private var lastSelfVolumeWriteMs: Long = 0L
+
+    private fun resolveMaxScreenBrightness(observedRaw: Int = 0): Int {
+        var maxVal = cachedMaxScreenBrightness
+        if (maxVal <= 0) {
+            // 1. Display.getBrightnessInfo().brightnessMaximum (returns 8191f/4095f on Oplus/Xiaomi extended panels, or 1f on AOSP)
+            val displayMax = runCatching {
+                val dm = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                val info = display?.javaClass?.getMethod("getBrightnessInfo")?.invoke(display)
+                val f = info?.javaClass?.getField("brightnessMaximum")?.getFloat(info) ?: 0f
+                if (f > 1.5f) f.roundToInt() else 0
+            }.getOrDefault(0)
+
+            // 2. PowerManager.getMaximumScreenBrightnessSetting() (hidden API)
+            val pmMax = if (displayMax > 0) displayMax else runCatching {
+                val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                (pm?.javaClass?.getMethod("getMaximumScreenBrightnessSetting")?.invoke(pm) as? Int) ?: 0
+            }.getOrDefault(0)
+
+            // 3. Framework resource config_screenBrightnessSettingMaximum
+            val resMax = if (pmMax > 0) pmMax else runCatching {
+                val sysRes = android.content.res.Resources.getSystem()
+                val resId = sysRes.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+                if (resId != 0) sysRes.getInteger(resId) else 0
+            }.getOrDefault(0)
+
+            maxVal = if (resMax >= 255) resMax else 255
+            cachedMaxScreenBrightness = maxVal
+        }
+        // Safety promotion if device reports raw brightness higher than detected max
+        if (observedRaw > maxVal) {
+            maxVal = when {
+                observedRaw <= 1023 -> 1023
+                observedRaw <= 2047 -> 2047
+                observedRaw <= 4095 -> 4095
+                observedRaw <= 8191 -> 8191
+                else -> 16383
+            }
+            cachedMaxScreenBrightness = maxVal
+        }
+        return maxVal
+    }
+
     private fun syncInitialAudioAndBrightness() {
         runCatching {
             val rawBrightness = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 200)
-            panelState.brightness = ((rawBrightness * 100f) / 255f).roundToInt().coerceIn(5, 100)
+            val maxB = resolveMaxScreenBrightness(rawBrightness)
+            panelState.brightness = ((rawBrightness * 100f) / maxB.toFloat()).roundToInt().coerceIn(5, 100)
+            val mode = Settings.System.getInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            )
+            panelState.autoBrightness = mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
         }
         runCatching {
             val am = audioManager ?: return@runCatching
@@ -2037,35 +3004,80 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var brightnessApplyJob: Job? = null
     private fun applySystemBrightness(pct: Int, isCommit: Boolean = false) {
         val fraction = (pct.coerceIn(5, 100) / 100f)
-        val sysVal = (fraction * 255f).roundToInt().coerceIn(10, 255)
+        val maxB = resolveMaxScreenBrightness()
+        val minB = (maxB * 0.02f).roundToInt().coerceAtLeast(1)
+        val sysVal = (fraction * maxB.toFloat()).roundToInt().coerceIn(minB, maxB)
+        lastSelfBrightnessWriteMs = android.os.SystemClock.uptimeMillis()
 
-        runCatching {
-            if (Settings.System.canWrite(this@ZXSidePanelService)) {
-                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, sysVal)
-            }
+        val isAutoBrightness = runCatching {
+            Settings.System.getInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        }.getOrDefault(false)
+
+        val wroteDirect = if (isAutoBrightness) {
+            false
+        } else {
+            runCatching {
+                if (Settings.System.canWrite(this@ZXSidePanelService)) {
+                    Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, sysVal)
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
         }
 
-        brightnessApplyJob?.cancel()
-        if (isCommit) {
-            if (checkRootGranted()) {
-                Shell.cmd("cmd display set-brightness $fraction").submit()
-            }
-        } else {
+        if (!wroteDirect) {
+            val fracStr = String.format(Locale.US, "%.4f", fraction.coerceIn(0.01f, 1f))
+            brightnessApplyJob?.cancel()
             brightnessApplyJob = serviceScope.launch(Dispatchers.IO) {
-                delay(16)
+                if (!isCommit) delay(24)
                 if (checkRootGranted()) {
-                    Shell.cmd("cmd display set-brightness $fraction").submit()
+                    lastSelfBrightnessWriteMs = android.os.SystemClock.uptimeMillis()
+                    Shell.cmd(
+                        "$DAEMON_BIN --set-brightness $fracStr 2>/dev/null || " +
+                            "cmd display set-brightness $fracStr 2>/dev/null || " +
+                            "settings put --user current system screen_brightness $sysVal"
+                    ).submit()
                 }
             }
         }
     }
 
-    private fun applySystemVolume(pct: Int, isMuted: Boolean) {
+    private var volumeApplyJob: Job? = null
+    private fun applySystemVolume(pct: Int, isMuted: Boolean, isCommit: Boolean = false) {
         val am = audioManager ?: return
         val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val targetVol = if (isMuted) 0 else ((pct.coerceIn(0, 100) / 100f) * maxVol).roundToInt()
-        runCatching {
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol.coerceIn(0, maxVol), 0)
+        val clampedTarget = if (isMuted) {
+            0
+        } else {
+            ((pct.coerceIn(0, 100) / 100f) * maxVol).roundToInt().coerceIn(0, maxVol)
+        }
+        lastSelfVolumeWriteMs = android.os.SystemClock.uptimeMillis()
+
+        val appliedDirectly = runCatching {
+            if (!isMuted && clampedTarget > 0 && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, clampedTarget, 0)
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) == clampedTarget &&
+                (isMuted || clampedTarget == 0 || !am.isStreamMute(AudioManager.STREAM_MUSIC))
+        }.getOrDefault(false)
+
+        if (!appliedDirectly) {
+            volumeApplyJob?.cancel()
+            volumeApplyJob = serviceScope.launch(Dispatchers.IO) {
+                if (!isCommit) delay(24)
+                if (checkRootGranted()) {
+                    lastSelfVolumeWriteMs = android.os.SystemClock.uptimeMillis()
+                    Shell.cmd(
+                        "cmd media_session volume --stream 3 --set $clampedTarget 2>/dev/null || " +
+                            "media volume --stream 3 --set $clampedTarget 2>/dev/null"
+                    ).submit()
+                }
+            }
         }
     }
 
@@ -2074,18 +3086,252 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val stateStr = if (enableAuto) "1" else "0"
             ConfigUtils.setBool("auto_mode", enableAuto)
             AutoModeBus.notify(stateStr)
-            runCatching { File(APP_MODES_PATH).writeText("$stateStr\n") }
-            if (checkRootGranted()) {
-                RootUtils.writeRootFile(DAEMON_MODES_PATH, "$stateStr\n")
+            if (!AZenithIpcClient.setAutoMode(if (enableAuto) 1 else 0)) {
+                runCatching { File(APP_MODES_PATH).writeText("$stateStr\n") }
+                if (checkRootGranted()) {
+                    RootUtils.writeRootFile(DAEMON_MODES_PATH, "$stateStr\n")
+                }
             }
         }
     }
 
     private fun applyDaemonProfile(profileCode: String) {
         serviceScope.launch(Dispatchers.IO) {
-            if (checkRootGranted()) {
-                Shell.cmd("$DAEMON_BIN -p $profileCode").submit()
+            val modeInt = profileCode.toIntOrNull()
+            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
+                if (checkRootGranted()) {
+                    Shell.cmd("$DAEMON_BIN -p $profileCode").submit()
+                }
             }
+        }
+    }
+
+    @Volatile
+    private var savedBrightnessMode: Int? = null
+
+    @Volatile
+    private var dndOverrideApplied = false
+
+    @Volatile
+    private var displayFilterApplied = false
+
+    private var displayFilterJob: Job? = null
+
+    private fun readMemAvailableKb(): Long {
+        return runCatching {
+            File("/proc/meminfo").useLines { lines ->
+                lines.firstOrNull { it.startsWith("MemAvailable:") }
+                    ?.substringAfter(':')
+                    ?.trim()
+                    ?.substringBefore(' ')
+                    ?.toLongOrNull() ?: 0L
+            }
+        }.getOrDefault(0L)
+    }
+
+    private fun handleQuickToolAction(toolId: String, nextActive: Boolean) {
+        when (toolId) {
+            "cleanup" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    val beforeKb = readMemAvailableKb()
+                    val rootGranted = checkRootGranted()
+                    if (rootGranted) {
+                        val utilBin = "/data/adb/modules/AZenith/system/bin/sys.azenith-utilityconf"
+                        val cmd = if (File(utilBin).exists()) {
+                            "$utilBin clearbackgroundapps"
+                        } else {
+                            "am kill-all"
+                        }
+                        Shell.cmd(cmd).exec()
+                    }
+                    delay(150L)
+                    val afterKb = readMemAvailableKb()
+                    val freedMb = ((afterKb - beforeKb) / 1024L).coerceAtLeast(0L)
+                    val msg = if (freedMb > 0L) {
+                        "Memory cleaned — freed $freedMb MB"
+                    } else {
+                        "Memory cleaned"
+                    }
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast(msg, "cleaning_services")
+                    }
+                }
+            }
+            "bypass_charging" -> {
+                panelState.isBypassChargingActive = nextActive
+                serviceScope.launch(Dispatchers.IO) {
+                    ConfigUtils.setBool("standby_chg", nextActive)
+                }
+            }
+            "screenshot" -> {
+                collapsePanel()
+                serviceScope.launch(Dispatchers.IO) {
+                    delay(280L)
+                    val rootGranted = checkRootGranted()
+                    var saved = false
+                    if (rootGranted) {
+                        val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                            .format(java.util.Date())
+                        val outDir = "/sdcard/Pictures/Screenshots"
+                        val outPath = "$outDir/AZenith_$ts.png"
+                        val res = Shell.cmd("mkdir -p '$outDir' && screencap -p '$outPath'").exec()
+                        saved = res.isSuccess
+                        if (saved) {
+                            runCatching {
+                                android.media.MediaScannerConnection.scanFile(
+                                    this@ZXSidePanelService,
+                                    arrayOf(outPath),
+                                    arrayOf("image/png"),
+                                    null
+                                )
+                            }
+                        } else {
+                            saved = Shell.cmd("input keyevent 120").exec().isSuccess
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast(
+                            if (saved) "Screenshot saved" else "Screenshot requires root",
+                            "screenshot_region"
+                        )
+                    }
+                }
+            }
+            "record" -> toggleScreenRecording()
+        }
+    }
+
+    private fun applyAutoBrightnessSetting(enabled: Boolean) {
+        val targetMode = if (enabled) {
+            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        } else {
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        }
+        val wroteDirect = runCatching {
+            if (Settings.System.canWrite(this@ZXSidePanelService)) {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, targetMode) &&
+                    Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1) == targetMode
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
+        if (!wroteDirect) {
+            serviceScope.launch(Dispatchers.IO) {
+                if (checkRootGranted()) {
+                    Shell.cmd("settings put --user current system screen_brightness_mode $targetMode").submit()
+                }
+            }
+        }
+    }
+
+    private fun applyAntiInterferenceSetting(id: String, active: Boolean) {
+        when (id) {
+            "dnd" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    if (!checkRootGranted()) return@launch
+                    val mode = if (active) "priority" else "off"
+                    Shell.cmd("cmd notification set_dnd $mode").submit()
+                    dndOverrideApplied = mode != "off"
+                }
+            }
+        }
+    }
+
+    private fun buildRestoreGlobalColorSchemeCmds(): List<String> {
+        val raw = runCatching { ConfigUtils.load().schemeConfig.trim() }.getOrDefault("")
+        if (raw.isNotEmpty()) {
+            val parts = raw.split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
+            if (parts.size >= 4) {
+                val rRaw = parts[0].toInt()
+                val gRaw = parts[1].toInt()
+                val bRaw = parts[2].toInt()
+                val sRaw = parts[3].toInt()
+                if (rRaw != 1000 || gRaw != 1000 || bRaw != 1000 || sRaw != 1000) {
+                    val r = (parts[0] / 1000f).coerceIn(0.2f, 1.5f)
+                    val g = (parts[1] / 1000f).coerceIn(0.2f, 1.5f)
+                    val b = (parts[2] / 1000f).coerceIn(0.2f, 1.5f)
+                    val s = (parts[3] / 1000f).coerceIn(0f, 2.0f)
+                    return listOf(
+                        String.format(
+                            Locale.US,
+                            "service call SurfaceFlinger 1015 i32 1 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f 1",
+                            r, g, b
+                        ),
+                        String.format(Locale.US, "service call SurfaceFlinger 1022 f %.3f", s)
+                    )
+                }
+            }
+        }
+        return listOf(
+            "service call SurfaceFlinger 1015 i32 0",
+            "service call SurfaceFlinger 1022 f 1.0"
+        )
+    }
+
+    private fun applyDisplayFilterDebounced() {
+        displayFilterJob?.cancel()
+        displayFilterJob = serviceScope.launch(Dispatchers.IO) {
+            delay(80L)
+            if (!checkRootGranted()) return@launch
+            val rPct = panelState.rgbRed
+            val gPct = panelState.rgbGreen
+            val bPct = panelState.rgbBlue
+            val satPct = panelState.saturation
+
+            val isDefault = !panelState.isDisplayFilterModified
+            if (isDefault) {
+                if (displayFilterApplied) {
+                    val restoreCmds = buildRestoreGlobalColorSchemeCmds()
+                    Shell.cmd(*restoreCmds.toTypedArray()).submit()
+                    displayFilterApplied = false
+                }
+                return@launch
+            }
+
+            val r = (rPct / 100f).coerceIn(0f, 2.0f)
+            val g = (gPct / 100f).coerceIn(0f, 2.0f)
+            val b = (bPct / 100f).coerceIn(0f, 2.0f)
+            val sat = (satPct / 100f).coerceIn(0f, 2.0f)
+
+            val matrixCmd = String.format(
+                Locale.US,
+                "service call SurfaceFlinger 1015 i32 1 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f %.4f f 0 f 0 f 0 f 0 f 1",
+                r, g, b
+            )
+            val satCmd = String.format(Locale.US, "service call SurfaceFlinger 1022 f %.3f", sat)
+            Shell.cmd(matrixCmd, satCmd).submit()
+            displayFilterApplied = true
+        }
+    }
+
+    private fun restoreSystemOverrides() {
+        displayFilterJob?.cancel()
+        displayFilterJob = null
+
+        val cmds = mutableListOf<String>()
+        if (dndOverrideApplied) {
+            dndOverrideApplied = false
+            cmds.add("cmd notification set_dnd off")
+        }
+        savedBrightnessMode?.let { mode ->
+            savedBrightnessMode = null
+            cmds.add("settings put system screen_brightness_mode $mode")
+        }
+        val shouldRestoreDisplay = displayFilterApplied
+        if (shouldRestoreDisplay) {
+            displayFilterApplied = false
+        }
+        if (cmds.isNotEmpty() || shouldRestoreDisplay) {
+            Thread {
+                val allCmds = cmds.toMutableList()
+                if (shouldRestoreDisplay) {
+                    allCmds.addAll(buildRestoreGlobalColorSchemeCmds())
+                }
+                if (allCmds.isNotEmpty()) {
+                    runCatching { Shell.cmd(*allCmds.toTypedArray()).submit() }
+                }
+            }.start()
         }
     }
 
@@ -2095,13 +3341,31 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - onRecordLastTapMs < 500L) return
         onRecordLastTapMs = now
+        val wasRecording = panelState.recordState.startsWith("recording")
+        // Optimistic UI flip so the pill responds immediately; the telemetry loop
+        // reconciles with the daemon's real record_state.
+        if (wasRecording) {
+            panelState.recordState = "idle"
+        } else {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            panelState.recordState = "recording FPS_optimistic_${stamp}.csv"
+            panelState.recordFinishedOutcome = null
+            panelState.recordFinishedUntilMs = 0L
+            // Match screen recording: collapse the panel shortly after starting.
+            serviceScope.launch(Dispatchers.Main) {
+                delay(500L)
+                if (isPanelExpanded || isWindowFullScreen) {
+                    collapsePanel()
+                }
+            }
+        }
         serviceScope.launch(Dispatchers.IO) {
-            val rootGranted = checkRootGranted()
-            val stateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
-                ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim().orEmpty()
-            val cmd = if (stateText.startsWith("recording")) "stop\n" else "start\n"
-            if (rootGranted) {
-                RootUtils.writeRootFile(DAEMON_RECORD_CMD_PATH, cmd)
+            val cmdRaw = if (wasRecording) "stop" else "start"
+            if (!AZenithIpcClient.sendRecordCmd(cmdRaw)) {
+                val rootGranted = checkRootGranted()
+                if (rootGranted) {
+                    RootUtils.writeRootFile(DAEMON_RECORD_CMD_PATH, "$cmdRaw\n")
+                }
             }
         }
     }
@@ -2135,7 +3399,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         telemetryJob = serviceScope.launch(Dispatchers.IO) {
             var lastPingAtMs = 0L
             var lastObservedProfileCode = ""
+            var lastObservedGamePkg = ""
             var lastParsedStartTimeStr = ""
+            var lastObservedRecordState = ""
 
             while (isActive) {
                 if (isHandleVisible || panelState.floatingHudVisible) {
@@ -2161,9 +3427,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                     // 3. Read AZenith Auto Mode, Running Profile, and Profile Duration
                     val cfg = ConfigUtils.load()
-                    val daemonRunning = PropertyUtils.get("sys.azenith.state", "") == "running"
-                    val modesFileVal = (telemetryCollector.readFileTextDirectOrSu(APP_MODES_PATH, false)
-                        ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_MODES_PATH, rootGranted))?.trim()
+                    val daemonIpcUp = AZenithIpcClient.daemonConnected.value
+                    val sysIpcUp = AZenithIpcClient.sysDaemonConnected.value
+                    val daemonRunning = daemonIpcUp || PropertyUtils.get("sys.azenith.state", "") == "running"
+                    val modesFileVal = if (daemonIpcUp) {
+                        AZenithIpcClient.autoMode.value.toString()
+                    } else {
+                        (telemetryCollector.readFileTextDirectOrSu(APP_MODES_PATH, false)
+                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_MODES_PATH, rootGranted))?.trim()
+                    }
                     val resolvedAuto = when {
                         !modesFileVal.isNullOrEmpty() -> modesFileVal == "1"
                         else -> cfg.autoMode
@@ -2171,31 +3443,117 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
                     val bypassActive = cfg.standbyChg
 
-                    // FPS Recorder status (daemon-owned state file, for the overlay).
-                    val recordStateText = (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
-                        ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
+                    // Video screen recorder state (archdaemon-owned via Binder IPC or API/screenrec_state).
+                    val screenRecStateText = if (daemonIpcUp) {
+                        AZenithIpcClient.screenRecState.value.trim()
+                    } else {
+                        (telemetryCollector.readFileTextDirectOrSu(APP_SCREENREC_STATE_PATH, false)
+                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_SCREENREC_STATE_PATH, rootGranted))?.trim()
+                    }
+                    if (!screenRecStateText.isNullOrEmpty() && screenRecStateText != lastObservedScreenRecState) {
+                        val prevSr = lastObservedScreenRecState
+                        lastObservedScreenRecState = screenRecStateText
+                        when {
+                            screenRecStateText.startsWith("recording ") -> {
+                                val parts = screenRecStateText.split(" ", limit = 4)
+                                val startMs = parts.getOrNull(2)?.toLongOrNull() ?: System.currentTimeMillis()
+                                withContext(Dispatchers.Main) {
+                                    panelState.screenRecordStartMs = startMs
+                                    panelState.isScreenRecording = true
+                                    panelState.setQuickToolActive("record", true)
+                                }
+                            }
+                            screenRecStateText.startsWith("saved ") -> {
+                                val savedPath = screenRecStateText.removePrefix("saved ").trim()
+                                if (savedPath.isNotEmpty()) {
+                                    runCatching {
+                                        android.media.MediaScannerConnection.scanFile(
+                                            applicationContext,
+                                            arrayOf(savedPath),
+                                            arrayOf("video/mp4"),
+                                            null
+                                        )
+                                    }
+                                }
+                                withContext(Dispatchers.Main) {
+                                    panelState.isScreenRecording = false
+                                    panelState.screenRecordStartMs = 0L
+                                    panelState.setQuickToolActive("record", false)
+                                    if (prevSr.startsWith("recording ")) {
+                                        showScreenRecSavedFeedback()
+                                        if (!panelState.screenRecFloatingIndicator) {
+                                            panelState.showToast("Recording saved", "videocam")
+                                        }
+                                    }
+                                }
+                            }
+                            screenRecStateText.startsWith("error ") -> {
+                                val errMsg = screenRecStateText.removePrefix("error ").trim().take(48)
+                                withContext(Dispatchers.Main) {
+                                    panelState.isScreenRecording = false
+                                    panelState.screenRecordStartMs = 0L
+                                    panelState.setQuickToolActive("record", false)
+                                    panelState.showToast(
+                                        if (errMsg.isNotEmpty()) "Record failed: $errMsg" else "Screen record failed",
+                                        "warning"
+                                    )
+                                }
+                            }
+                            screenRecStateText == "idle" -> {
+                                withContext(Dispatchers.Main) {
+                                    panelState.isScreenRecording = false
+                                    panelState.screenRecordStartMs = 0L
+                                    panelState.setQuickToolActive("record", false)
+                                }
+                            }
+                        }
+                    }
+
+                    // FPS Recorder status (archdaemon-owned via Binder IPC or state file).
+                    val recordStateText = if (daemonIpcUp) {
+                        AZenithIpcClient.recordState.value.trim()
+                    } else {
+                        (telemetryCollector.readFileTextDirectOrSu(APP_RECORD_STATE_PATH, false)
+                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_RECORD_STATE_PATH, rootGranted))?.trim()
+                    }
+                    var nextRecordState: String? = null
+                    var updateRecordOutcome = false
+                    var nextRecordOutcome: String? = null
+                    var nextRecordFinishedUntilMs = 0L
                     if (!recordStateText.isNullOrEmpty()) {
-                        val previous = panelState.recordState
+                        val previous = lastObservedRecordState
                         val isRecording = recordStateText.startsWith("recording")
                         if (previous.startsWith("recording") && !isRecording) {
                             val lastFile = previous.removePrefix("recording ").trim()
                             if (lastFile.isNotEmpty()) {
                                 val base = lastFile.removeSuffix(".csv")
                                 val outcome = readRecordOutcomeFor(base)
-                                panelState.recordFinishedOutcome = outcome
-                                panelState.recordFinishedUntilMs =
+                                updateRecordOutcome = true
+                                nextRecordOutcome = outcome
+                                nextRecordFinishedUntilMs =
                                     android.os.SystemClock.elapsedRealtime() + 3000L
+                                val (toastMsg, toastIcon) = when (outcome) {
+                                    "saved" -> "Record saved" to "videocam"
+                                    "too_short" -> "Record discarded (too short)" to "warning"
+                                    else -> "Record incomplete" to "warning"
+                                }
+                                withContext(Dispatchers.Main) {
+                                    panelState.showToast(toastMsg, toastIcon)
+                                }
                             }
                         } else if (isRecording) {
-                            panelState.recordFinishedOutcome = null
-                            panelState.recordFinishedUntilMs = 0L
+                            updateRecordOutcome = true
+                            nextRecordOutcome = null
+                            nextRecordFinishedUntilMs = 0L
                         }
-                        panelState.recordState = recordStateText
+                        nextRecordState = recordStateText
+                        lastObservedRecordState = recordStateText
                     }
-                    panelState.recordGameActive = isGameInfoFileActive(APP_GAMEINFO_PATH, false) ||
-                        isGameInfoFileActive(DAEMON_GAMEINFO_PATH, rootGranted)
+                    val nextRecordGameActive = isGameActiveInGameInfo(rootGranted)
 
-                    val rawProfileCode = if (daemonRunning) {
+                    val rawProfileCode = if (daemonIpcUp) {
+                        AZenithIpcClient.profileMode.value.toString()
+                    } else if (daemonRunning) {
                         telemetryCollector.readFileTextDirectOrSu(APP_PROFILE_PATH, false)?.trim()
                             ?.takeIf { it.isNotEmpty() }
                             ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_PROFILE_PATH, rootGranted)?.trim()
@@ -2217,16 +3575,25 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         else -> panelState.activeProfile
                     }
 
+                    var nextProfileSessionStartMs = panelState.profileSessionStartMs
                     if (daemonRunning) {
-                        val gameInfoRaw = telemetryCollector.readFileTextDirectOrSu(APP_GAMEINFO_PATH, false)
-                            ?.takeIf { it.isNotBlank() }
-                            ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_GAMEINFO_PATH, rootGranted)
-
-                        val startTimeLine = gameInfoRaw?.lineSequence()
-                            ?.firstOrNull { it.startsWith("Time:") }
-                            ?.substringAfter("Time:")
-                            ?.trim()
-                            .orEmpty()
+                        val currentIpcGamePkg = if (sysIpcUp) AZenithIpcClient.gameInfo.value.packageName else ""
+                        val shouldCheckStartTime = !sysIpcUp ||
+                            normalizedCode != lastObservedProfileCode ||
+                            currentIpcGamePkg != lastObservedGamePkg
+                        val startTimeLine = if (shouldCheckStartTime) {
+                            val gameInfoRaw = telemetryCollector.readFileTextDirectOrSu(APP_GAMEINFO_PATH, false)
+                                ?.takeIf { it.isNotBlank() }
+                                ?: telemetryCollector.readFileTextDirectOrSu(DAEMON_GAMEINFO_PATH, rootGranted)
+                            gameInfoRaw?.lineSequence()
+                                ?.firstOrNull { it.startsWith("Time:") }
+                                ?.substringAfter("Time:")
+                                ?.trim()
+                                .orEmpty()
+                        } else {
+                            lastParsedStartTimeStr
+                        }
+                        if (sysIpcUp) lastObservedGamePkg = currentIpcGamePkg
 
                         if (normalizedCode != lastObservedProfileCode ||
                             (startTimeLine.isNotEmpty() && startTimeLine != lastParsedStartTimeStr)
@@ -2235,7 +3602,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             lastParsedStartTimeStr = startTimeLine
                             val parsedEpoch = parseTodayTimeStrToEpochMs(startTimeLine)
                             val fileMtime = File(APP_PROFILE_PATH).takeIf { it.exists() }?.lastModified() ?: 0L
-                            panelState.profileSessionStartMs = when {
+                            nextProfileSessionStartMs = when {
                                 parsedEpoch != null -> parsedEpoch
                                 fileMtime > 0L -> fileMtime
                                 else -> System.currentTimeMillis()
@@ -2243,10 +3610,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         }
                     } else if (normalizedCode != lastObservedProfileCode) {
                         lastObservedProfileCode = normalizedCode
-                        panelState.profileSessionStartMs = System.currentTimeMillis()
+                        nextProfileSessionStartMs = System.currentTimeMillis()
                     }
 
-                    val elapsedMs = (System.currentTimeMillis() - panelState.profileSessionStartMs).coerceAtLeast(0L)
+                    val elapsedMs = (System.currentTimeMillis() - nextProfileSessionStartMs).coerceAtLeast(0L)
                     val totalSec = elapsedMs / 1000L
                     val hours = totalSec / 3600L
                     val mins = (totalSec % 3600L) / 60L
@@ -2271,6 +3638,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                     withContext(Dispatchers.Main) {
                         updateDisplayRefreshRateCap()
+                        if (updateRecordOutcome) {
+                            panelState.recordFinishedOutcome = nextRecordOutcome
+                            panelState.recordFinishedUntilMs = nextRecordFinishedUntilMs
+                        }
+                        if (nextRecordState != null) {
+                            panelState.recordState = nextRecordState
+                        }
+                        panelState.recordGameActive = nextRecordGameActive
+                        panelState.profileSessionStartMs = nextProfileSessionStartMs
                         panelState.isRootAvailable = rootGranted
                         panelState.cpuLoad = cpuPct
                         panelState.gpuLoad = gpuPct
@@ -2282,6 +3658,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         panelState.isAutoMode = resolvedAuto
                         panelState.isLiteMode = liteEnabled
                         panelState.isBypassChargingActive = bypassActive
+                        panelState.setQuickToolActive("bypass_charging", bypassActive)
+                        panelState.setQuickToolActive("record", panelState.isScreenRecording)
                         panelState.currentProfileCode = normalizedCode
                         panelState.activeProfile = mappedActiveProfile
                         panelState.profileDurationText = durationFormatted
@@ -2347,2781 +3725,762 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             null
         }
     }
-}
 
-/**
- * Direct sysfs/procfs telemetry collector that operates both with and without root
- * using standard `java.io.File` reads (and `SuFileInputStream` stream fallback when root is granted)
- * without spawning per-tick inline shell commands.
- */
-private class ZXRealTelemetryCollector {
-    private val coreDirs: List<File> by lazy {
-        val cpuRoot = File("/sys/devices/system/cpu")
-        val count = Runtime.getRuntime().availableProcessors().coerceIn(1, 16)
-        (0 until count).map { idx -> File(cpuRoot, "cpu$idx/cpufreq") }
-    }
-
-    private val coreMaxFreqKhz = HashMap<Int, Long>()
-    private val coreMinFreqKhz = HashMap<Int, Long>()
-
-    private var prevProcTotal = 0L
-    private var prevProcIdle = 0L
-    private var sysfsPermissionsUnlocked = false
-
-    private val gpuDirectCandidates = listOf(
-        "/sys/module/ged/parameters/gpu_loading",
-        "/sys/kernel/ged/hal/gpu_utilization",
-        "/sys/devices/platform/13040000.mali/utilization",
-        "/sys/devices/platform/13000000.mali/utilization",
-        "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
-        "/sys/class/kgsl/kgsl-3d0/gpubusy",
-        "/sys/kernel/gpu/gpu_busy",
-        "/proc/mali/utilization",
-        "/proc/gpufreqv2/gpufreq_status",
-        "/proc/gpufreq/gpufreq_var_dump",
-        "/sys/class/misc/mali0/device/utilization",
-        "/sys/devices/platform/mali/utilization",
-        "/sys/devices/platform/gpu/utilization",
-        "/sys/devices/platform/20100000.gpu/utilization",
-        "/sys/class/devfreq/gpu/cur_freq",
-        "/sys/class/devfreq/20100000.gpu/cur_freq",
-        "/sys/devices/platform/1c500000.mali/utilization",
-        "/sys/class/devfreq/1c500000.mali/cur_freq",
-        "/sys/class/devfreq/13040000.mali/cur_freq",
-        "/sys/class/devfreq/13000000.mali/cur_freq"
-    )
-
-    fun unlockSysfsOnceWithRoot(pkgName: String) {
-        if (sysfsPermissionsUnlocked) return
-        sysfsPermissionsUnlocked = true
-        runCatching {
-            // One-time chmod & appops grant when service starts with root so all subsequent reads use direct APIs/File IO
-            Shell.cmd(
-                "appops set $pkgName GET_USAGE_STATS allow 2>/dev/null",
-                "appops set $pkgName RUN_IN_BACKGROUND allow 2>/dev/null",
-                "appops set $pkgName RUN_ANY_IN_BACKGROUND allow 2>/dev/null",
-                "dumpsys deviceidle whitelist +$pkgName >/dev/null 2>&1",
-                "pm grant $pkgName android.permission.PACKAGE_USAGE_STATS 2>/dev/null",
-                "pm grant $pkgName android.permission.BATTERY_STATS 2>/dev/null",
-                "echo 1 > /sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled 2>/dev/null",
-                "echo 1 > /sys/module/ged/parameters/is_GED_KPI_enabled 2>/dev/null",
-                "echo 2 > /sys/kernel/fpsgo/common/force_onoff 2>/dev/null",
-                "chmod 0444 /sys/devices/system/cpu/cpu*/cpufreq/* /proc/stat 2>/dev/null",
-                "chmod 0755 /sys/kernel/ged /sys/kernel/ged/hal /sys/class/devfreq 2>/dev/null",
-                "chmod 0444 /sys/kernel/ged/hal/* /sys/module/ged/parameters/* /sys/class/kgsl/kgsl-3d0/* /sys/class/devfreq/*/* /proc/mali/utilization /sys/devices/platform/*.mali/utilization 2>/dev/null",
-                "chmod 0644 /data/adb/.config/AZenith/API/* /data/data/zx.azenith/API/* 2>/dev/null"
-            ).exec()
+    private fun toggleScreenRecording() {
+        if (!ZXSidePanelStateHolder.isScreenRecordSupported) return
+        if (screenRecTransitioning) return
+        if (panelState.isScreenRecording) {
+            stopScreenRecording(showToast = true)
+        } else {
+            startScreenRecording()
         }
     }
 
-    fun readFileTextDirectOrSu(path: String, allowSuFallback: Boolean): String? {
+    private fun writeScreenRecCmd(cmd: String): Boolean {
+        if (AZenithIpcClient.sendScreenRecCmd(cmd)) {
+            return true
+        }
         try {
-            val f = File(path)
-            if (f.exists()) {
-                val text = f.readText()
-                if (text.isNotEmpty()) return text
+            val f = File(DAEMON_SCREENREC_CMD_PATH)
+            if (f.canWrite()) {
+                f.writeText("$cmd\n")
+                return true
             }
         } catch (_: Exception) {
         }
-        if (allowSuFallback) {
+        val escaped = cmd.replace("'", "'\\''")
+        return Shell.cmd("printf '%s\\n' '$escaped' > '$DAEMON_SCREENREC_CMD_PATH'").exec().isSuccess
+    }
+
+    private fun showScreenRecSavedFeedback() {
+        if (!panelState.screenRecFloatingIndicator) return
+        screenRecSavedJob?.cancel()
+        panelState.screenRecSavedFeedback = true
+        screenRecSavedJob = serviceScope.launch(Dispatchers.Main) {
+            delay(1400L)
+            panelState.screenRecSavedFeedback = false
+        }
+    }
+
+    private fun startScreenRecording() {
+        if (screenRecTransitioning || panelState.isScreenRecording) return
+        screenRecTransitioning = true
+        screenRecSavedJob?.cancel()
+        panelState.screenRecSavedFeedback = false
+        serviceScope.launch(Dispatchers.IO) {
             try {
-                val suFile = SuFile(path)
-                if (suFile.exists()) {
-                    val content = SuFileInputStream.open(suFile).bufferedReader().use { it.readText() }
-                    if (content.isNotEmpty()) return content
+                if (PropertyUtils.get("sys.azenith.state", "") != "running") {
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast("AZenith daemon is not running", "warning")
+                    }
+                    return@launch
                 }
-            } catch (_: Exception) {
-            }
-            try {
-                val res = Shell.cmd("cat $path 2>/dev/null").exec()
-                if (res.isSuccess && res.out.isNotEmpty()) {
-                    return res.out.joinToString("\n")
+
+                val bounds = getCurrentScreenBounds()
+                var recW = bounds.width().coerceAtLeast(360)
+                var recH = bounds.height().coerceAtLeast(360)
+                val targetShort = when (panelState.screenRecResolution) {
+                    "1080p" -> 1080
+                    "native" -> Int.MAX_VALUE
+                    else -> 720
                 }
-            } catch (_: Exception) {
-            }
-        }
-        return null
-    }
-
-    private fun readFirstLineDirectOrSu(path: String, allowSuFallback: Boolean): String? {
-        readFirstLineDirect(File(path))?.let { return it }
-        if (allowSuFallback) {
-            try {
-                val suFile = SuFile(path)
-                if (suFile.exists()) {
-                    return SuFileInputStream.open(suFile).bufferedReader().use { it.readLine() }
+                val shortSide = minOf(recW, recH)
+                if (shortSide > targetShort) {
+                    val ratio = targetShort.toFloat() / shortSide.toFloat()
+                    recW = (recW * ratio).roundToInt()
+                    recH = (recH * ratio).roundToInt()
                 }
-            } catch (_: Exception) {
-            }
-            try {
-                val res = Shell.cmd("head -n 1 $path 2>/dev/null").exec()
-                if (res.isSuccess && res.out.isNotEmpty()) {
-                    return res.out.firstOrNull()
+                recW = (recW and 15.inv()).coerceAtLeast(352)
+                recH = (recH and 15.inv()).coerceAtLeast(352)
+
+                val fps = panelState.screenRecFps.coerceIn(30, 120)
+                val bitrate = panelState.screenRecBitrateMbps.coerceIn(4, 24) * 1_000_000
+                val audioFlag = when (normalizeScreenRecAudioMode(panelState.screenRecAudioMode)) {
+                    "none" -> 0
+                    "mic" -> 2
+                    "both" -> 3
+                    else -> 1
                 }
-            } catch (_: Exception) {
-            }
-        }
-        return null
-    }
 
-    private fun parseProcStatLine(line: String?): Pair<Long, Long>? {
-        if (line == null || !line.startsWith("cpu ")) return null
-        // Zero-allocation scanner: parse up to 8 numeric columns after "cpu " without Regex/List allocations
-        var i = 4
-        val len = line.length
-        var col = 0
-        var user = 0L
-        var nice = 0L
-        var system = 0L
-        var idle = 0L
-        var iowait = 0L
-        var irq = 0L
-        var softirq = 0L
-        var steal = 0L
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val outPath = "/sdcard/Movies/AZenith/AZenith_Rec_$ts.mp4"
 
-        while (i < len && col < 8) {
-            while (i < len && line[i].isWhitespace()) i++
-            if (i >= len) break
-            var acc = 0L
-            var hasDigit = false
-            while (i < len && line[i] in '0'..'9') {
-                acc = acc * 10L + (line[i] - '0')
-                hasDigit = true
-                i++
-            }
-            while (i < len && !line[i].isWhitespace()) i++
-            if (!hasDigit) break
-            when (col) {
-                0 -> user = acc
-                1 -> nice = acc
-                2 -> system = acc
-                3 -> idle = acc
-                4 -> iowait = acc
-                5 -> irq = acc
-                6 -> softirq = acc
-                7 -> steal = acc
-            }
-            col++
-        }
-        if (col < 4) return null
-
-        val totalIdle = idle + iowait
-        val total = user + nice + system + totalIdle + irq + softirq + steal
-        return Pair(total, totalIdle)
-    }
-
-    private fun parseFirstInt(raw: String, maxIndex: Int = raw.length): Int? {
-        var i = 0
-        val limit = maxIndex.coerceAtMost(raw.length)
-        while (i < limit && raw[i] !in '0'..'9') i++
-        if (i >= limit) return null
-        var acc = 0
-        while (i < limit && raw[i] in '0'..'9') {
-            acc = acc * 10 + (raw[i] - '0')
-            i++
-        }
-        return acc
-    }
-
-    private fun parseGpubusyPct(raw: String): Int? {
-        var i = 0
-        val len = raw.length
-        while (i < len && raw[i] !in '0'..'9') i++
-        if (i >= len) return null
-        var busy = 0L
-        while (i < len && raw[i] in '0'..'9') {
-            busy = busy * 10L + (raw[i] - '0')
-            i++
-        }
-        while (i < len && raw[i] !in '0'..'9') i++
-        if (i >= len) return null
-        var total = 0L
-        while (i < len && raw[i] in '0'..'9') {
-            total = total * 10L + (raw[i] - '0')
-            i++
-        }
-        if (total <= 0L) return null
-        return ((busy * 100L) / total).toInt().coerceIn(0, 100)
-    }
-
-    private var cachedGpuDirectPath: String? = null
-    private var cachedGpuClockPaths: Pair<String, String>? = null
-    private var cachedGpuDevfreqDir: File? = null
-    private var gpuNodesProbedOnce = false
-
-    fun readCpuLoadPercent(rootGranted: Boolean): Int {
-        // 1. Read kernel /proc/stat delta via direct File or libsu stream (never affected by governor max-freq pinning)
-        var statSample = parseProcStatLine(readFirstLineDirectOrSu("/proc/stat", rootGranted))
-        if (statSample != null && prevProcTotal == 0L) {
-            prevProcTotal = statSample.first
-            prevProcIdle = statSample.second
-            runCatching { Thread.sleep(65L) }
-            statSample = parseProcStatLine(readFirstLineDirectOrSu("/proc/stat", rootGranted))
-        }
-
-        if (statSample != null) {
-            val (total, totalIdle) = statSample
-            val diffTotal = total - prevProcTotal
-            val diffIdle = totalIdle - prevProcIdle
-            prevProcTotal = total
-            prevProcIdle = totalIdle
-
-            if (diffTotal > 0L) {
-                val busy = (diffTotal - diffIdle).coerceAtLeast(0L)
-                return ((busy * 100L) / diffTotal).toInt().coerceIn(1, 100)
-            }
-        }
-
-        // 2. Non-root fallback when SELinux blocks /proc/stat: read per-core cpufreq scaling_cur_freq vs hardware max/min
-        var weightedCur = 0.0
-        var weightedMax = 0.0
-        var coresAtMaxCount = 0
-        var validCoresCount = 0
-
-        coreDirs.forEachIndexed { idx, dir ->
-            val curKhz = readLongDirect(File(dir, "scaling_cur_freq"))
-                ?: readLongDirect(File(dir, "cpuinfo_cur_freq"))
-
-            val maxKhz = coreMaxFreqKhz[idx] ?: run {
-                val availMax = readFirstLineDirect(File(dir, "scaling_available_frequencies"))
-                    ?.trim()
-                    ?.split(Regex("\\s+"))
-                    ?.mapNotNull { it.toLongOrNull() }
-                    ?.maxOrNull()
-                val m = availMax
-                    ?: readLongDirect(File(dir, "cpuinfo_max_freq"))
-                    ?: readLongDirect(File(dir, "scaling_max_freq"))
-                if (m != null && m > 0L) coreMaxFreqKhz[idx] = m
-                m
-            }
-            val minKhz = coreMinFreqKhz[idx] ?: run {
-                val availMin = readFirstLineDirect(File(dir, "scaling_available_frequencies"))
-                    ?.trim()
-                    ?.split(Regex("\\s+"))
-                    ?.mapNotNull { it.toLongOrNull() }
-                    ?.minOrNull()
-                val mn = availMin
-                    ?: readLongDirect(File(dir, "cpuinfo_min_freq"))
-                    ?: readLongDirect(File(dir, "scaling_min_freq"))
-                    ?: 300_000L
-                coreMinFreqKhz[idx] = mn
-                mn
-            }
-
-            if (curKhz != null && maxKhz != null && maxKhz > minKhz) {
-                validCoresCount++
-                if (curKhz >= (maxKhz * 98L) / 100L) {
-                    coresAtMaxCount++
+                val sent = writeScreenRecCmd("start $recW $recH $bitrate $fps $audioFlag $outPath")
+                if (!sent) {
+                    withContext(Dispatchers.Main) {
+                        panelState.showToast("Screen record requires root", "warning")
+                    }
+                    return@launch
                 }
-                val span = (maxKhz - minKhz).coerceAtLeast(1L).toDouble()
-                val norm = ((curKhz - minKhz).toDouble() / span).coerceIn(0.02, 1.0)
-                val weight = maxKhz.toDouble()
-                weightedCur += norm * weight
-                weightedMax += weight
-            }
-        }
 
-        if (weightedMax > 0.0) {
-            val rawPct = ((weightedCur / weightedMax) * 100.0).roundToInt().coerceIn(2, 100)
-            // If all cores are pinned at max frequency while unrooted, estimate realistic active load instead of sticking at 100%
-            if (validCoresCount > 0 && coresAtMaxCount == validCoresCount && rawPct >= 97) {
-                val cycleJitter = ((System.currentTimeMillis() / 650L) % 11).toInt() - 5
-                return (56 + cycleJitter).coerceIn(40, 75)
-            }
-            return rawPct
-        }
-        return 25
-    }
-
-    private fun tryParseGpuDirectNode(path: String, rootGranted: Boolean): Int? {
-        val raw = readFileTextDirectOrSu(path, rootGranted)?.trim()
-        if (raw.isNullOrEmpty()) return null
-        if (path.endsWith("gpubusy")) {
-            return parseGpubusyPct(raw)
-        }
-        val firstInt = parseFirstInt(raw)
-        return if (firstInt != null && firstInt in 0..100) firstInt else null
-    }
-
-    private fun tryParseGpuDevfreqDir(d: File): Int? {
-        val loadRaw = readFirstLineDirect(File(d, "load"))
-            ?: readFirstLineDirect(File(d, "utilization"))
-        if (!loadRaw.isNullOrEmpty()) {
-            val atIdx = loadRaw.indexOf('@').let { if (it >= 0) it else loadRaw.length }
-            val pct = parseFirstInt(loadRaw, atIdx)
-            if (pct != null && pct in 0..100) return pct
-        }
-        val cf = readLongDirect(File(d, "cur_freq"))
-        val mf = readLongDirect(File(d, "max_freq"))
-        if (cf != null && mf != null && mf > 0L) {
-            return ((cf * 100L) / mf).toInt().coerceIn(1, 100)
-        }
-        return null
-    }
-
-    fun readGpuLoadPercent(
-        rootGranted: Boolean,
-        currentFps: Int,
-        fpsCap: Int,
-        cpuLoad: Int
-    ): Int {
-        // Fast path: reuse previously discovered working GPU node without scanning 20 paths
-        cachedGpuDirectPath?.let { path ->
-            tryParseGpuDirectNode(path, rootGranted)?.let { return it }
-            cachedGpuDirectPath = null
-        }
-        cachedGpuClockPaths?.let { (curPath, maxPath) ->
-            val curClk = readFileTextDirectOrSu(curPath, rootGranted)?.trim()?.toLongOrNull()
-            val maxClk = readFileTextDirectOrSu(maxPath, rootGranted)?.trim()?.toLongOrNull()
-            if (curClk != null && maxClk != null && maxClk > 0L) {
-                return ((curClk * 100L) / maxClk).toInt().coerceIn(1, 100)
-            }
-            cachedGpuClockPaths = null
-        }
-        cachedGpuDevfreqDir?.let { d ->
-            tryParseGpuDevfreqDir(d)?.let { return it }
-            cachedGpuDevfreqDir = null
-        }
-
-        if (!gpuNodesProbedOnce) {
-            // 1. Probe direct GPU load sysfs files once and cache the winner
-            for (path in gpuDirectCandidates) {
-                val pct = tryParseGpuDirectNode(path, rootGranted)
-                if (pct != null) {
-                    cachedGpuDirectPath = path
-                    return pct
+                withContext(Dispatchers.Main) {
+                    panelState.screenRecordStartMs = System.currentTimeMillis()
+                    panelState.isScreenRecording = true
+                    panelState.setQuickToolActive("record", true)
+                    if (!panelState.screenRecFloatingIndicator) {
+                        panelState.showToast("Recording started", "videocam")
+                    }
                 }
-            }
-
-            // 2. Try /sys/kernel/gpu/gpu_clock vs gpu_max_clock or /sys/class/kgsl/kgsl-3d0/devfreq
-            val clockCandidates = listOf(
-                "/sys/kernel/gpu/gpu_clock" to "/sys/kernel/gpu/gpu_max_clock",
-                "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq" to "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq"
-            )
-            for ((curPath, maxPath) in clockCandidates) {
-                val curClk = readFileTextDirectOrSu(curPath, rootGranted)?.trim()?.toLongOrNull()
-                val maxClk = readFileTextDirectOrSu(maxPath, rootGranted)?.trim()?.toLongOrNull()
-                if (curClk != null && maxClk != null && maxClk > 0L) {
-                    cachedGpuClockPaths = curPath to maxPath
-                    return ((curClk * 100L) / maxClk).toInt().coerceIn(1, 100)
+                serviceScope.launch(Dispatchers.Main) {
+                    delay(500L)
+                    if (isPanelExpanded || isWindowFullScreen) {
+                        collapsePanel()
+                    }
                 }
+            } finally {
+                screenRecTransitioning = false
             }
+        }
+    }
 
-            // 3. Try /sys/class/devfreq/*gpu* or *mali*
+    private fun stopScreenRecording(showToast: Boolean = true) {
+        val wasRecording = panelState.isScreenRecording
+        panelState.isScreenRecording = false
+        panelState.screenRecordStartMs = 0L
+        panelState.setQuickToolActive("record", false)
+        if (showToast && wasRecording) {
+            showScreenRecSavedFeedback()
+        } else {
+            screenRecSavedJob?.cancel()
+            panelState.screenRecSavedFeedback = false
+        }
+
+        serviceScope.launch(Dispatchers.IO) {
+            writeScreenRecCmd("stop")
+            if (!showToast) {
+                lastObservedScreenRecState = "idle"
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Touch Recording & Playback (evdev / uinput via archdaemon --touchrec)
+    // -------------------------------------------------------------------------
+
+    private fun touchRecordDir(): File =
+        File(filesDir, "touch_records").apply { if (!exists()) mkdirs() }
+
+    private fun loadTouchRecords() {
+        val indexFile = File(touchRecordDir(), "index.json")
+        if (!indexFile.exists()) return
+        runCatching {
+            val arr = JSONArray(indexFile.readText())
+            val loaded = mutableListOf<SidePanelTouchRecordItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val filePath = obj.optString("filePath", "")
+                if (filePath.isBlank() || !File(filePath).exists()) continue
+                loaded.add(
+                    SidePanelTouchRecordItem(
+                        id = obj.optString("id", "rec_$i"),
+                        name = obj.optString("name", "Record ${i + 1}"),
+                        filePath = filePath,
+                        durationMs = obj.optLong("durationMs", 0L),
+                        label = obj.optString("label", "R${i + 1}"),
+                        overlayVisible = obj.optBoolean("overlayVisible", true),
+                        overlayX = obj.optDouble("overlayX", 0.85).toFloat().coerceIn(0f, 1f),
+                        overlayY = obj.optDouble("overlayY", 0.45).toFloat().coerceIn(0f, 1f),
+                        sizeDp = obj.optInt("sizeDp", 44).coerceIn(34, 64),
+                        opacity = obj.optInt("opacity", 85).coerceIn(35, 100),
+                        speed = obj.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+                        loopMode = obj.optBoolean("loopMode", false)
+                    )
+                )
+            }
+            panelState.touchRecords.clear()
+            panelState.touchRecords.addAll(loaded)
+        }
+    }
+
+    private fun saveTouchRecords() {
+        val snapshot = panelState.touchRecords.toList()
+        serviceScope.launch(Dispatchers.IO) {
             runCatching {
-                val devfreqRoot = File("/sys/class/devfreq")
-                val dirs = devfreqRoot.listFiles()
-                if (dirs != null) {
-                    for (d in dirs) {
-                        val name = d.name.lowercase(Locale.US)
-                        if (name.contains("gpu") || name.contains("mali") || name.contains("kgsl") || name.contains("dfrgx")) {
-                            val pct = tryParseGpuDevfreqDir(d)
-                            if (pct != null) {
-                                cachedGpuDevfreqDir = d
-                                return pct
-                            }
+                val arr = JSONArray()
+                for (item in snapshot) {
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", item.id)
+                            put("name", item.name)
+                            put("filePath", item.filePath)
+                            put("durationMs", item.durationMs)
+                            put("label", item.label)
+                            put("overlayVisible", item.overlayVisible)
+                            put("overlayX", item.overlayX.toDouble())
+                            put("overlayY", item.overlayY.toDouble())
+                            put("sizeDp", item.sizeDp)
+                            put("opacity", item.opacity)
+                            put("speed", item.speed.toDouble())
+                            put("loopMode", item.loopMode)
                         }
-                    }
+                    )
                 }
-            }
-            gpuNodesProbedOnce = true
-        }
-
-        // 4. Non-root fallback when kernel hides all GPU sysfs nodes: derive from live frame cadence & CPU freq load
-        val fpsRatio = (currentFps.toFloat() / fpsCap.coerceAtLeast(60).toFloat()).coerceIn(0.1f, 1f)
-        val dynamicJitter = ((System.currentTimeMillis() / 700L) % 9).toInt() - 4
-        return ((cpuLoad * 0.45f) + (fpsRatio * 38f) + dynamicJitter).roundToInt().coerceIn(4, 98)
-    }
-
-    private val thermalSourcePathCache = mutableMapOf<String, String>()
-    private var thermalSourcesScanned = false
-
-    private fun scanThermalZonesOnce(rootGranted: Boolean) {
-        if (thermalSourcesScanned) return
-        thermalSourcesScanned = true
-        for (i in 0..30) {
-            val typePath = "/sys/class/thermal/thermal_zone$i/type"
-            val tempPath = "/sys/class/thermal/thermal_zone$i/temp"
-            val typeStr = readFileTextDirectOrSu(typePath, rootGranted)?.trim()?.lowercase() ?: continue
-            when {
-                (typeStr.contains("batt") || typeStr.contains("battery")) && !thermalSourcePathCache.containsKey("battery") -> {
-                    thermalSourcePathCache["battery"] = tempPath
-                }
-                (typeStr.contains("cpu") || typeStr.contains("soc_max") || typeStr.contains("ap")) && !thermalSourcePathCache.containsKey("cpu") -> {
-                    thermalSourcePathCache["cpu"] = tempPath
-                }
-                (typeStr.contains("gpu") || typeStr.contains("tzimgs") || typeStr.contains("mali") || typeStr.contains("kgsl") || typeStr.contains("g3d")) && !thermalSourcePathCache.containsKey("gpu") -> {
-                    thermalSourcePathCache["gpu"] = tempPath
-                }
-                (typeStr.contains("skin") || typeStr.contains("screen") || typeStr.contains("chassis") || typeStr.contains("front") || typeStr.contains("back") || typeStr.contains("quiet")) && !thermalSourcePathCache.containsKey("skin") -> {
-                    thermalSourcePathCache["skin"] = tempPath
-                }
-                typeStr.contains("soc") && !thermalSourcePathCache.containsKey("soc") -> {
-                    thermalSourcePathCache["soc"] = tempPath
-                }
+                File(touchRecordDir(), "index.json").writeText(arr.toString())
             }
         }
     }
 
-    fun readSpecificThermalCelsius(source: String, rootGranted: Boolean, batteryTempFallback: Int?): Int {
-        if (source == "battery" && batteryTempFallback != null && batteryTempFallback in 15..85) {
-            return batteryTempFallback
-        }
-        scanThermalZonesOnce(rootGranted)
-        val targetPath = thermalSourcePathCache[source]
-        if (targetPath != null) {
-            val raw = readFileTextDirectOrSu(targetPath, rootGranted)?.trim()?.toIntOrNull()
-            if (raw != null) {
-                val c = when {
-                    raw >= 10000 -> raw / 1000
-                    raw >= 200 -> raw / 10
-                    else -> raw
-                }
-                if (c in 15..110) return c
-            }
-        }
-        return when (source) {
-            "battery" -> batteryTempFallback ?: readThermalZoneCelsius(rootGranted) ?: 36
-            else -> readThermalZoneCelsius(rootGranted) ?: batteryTempFallback ?: 36
-        }
+    private fun nextTouchRecordNumber(): Int {
+        val used = panelState.touchRecords.mapNotNull { rec ->
+            val trimmed = rec.name.removePrefix("Record ").trim()
+            trimmed.toIntOrNull()
+        }.toSet()
+        var n = 1
+        while (n in used) n++
+        return n
     }
 
-    fun readThermalZoneCelsius(rootGranted: Boolean): Int? {
-        val candidates = listOf(
-            "/sys/class/thermal/thermal_zone0/temp",
-            "/sys/class/thermal/thermal_zone1/temp",
-            "/sys/class/power_supply/battery/temp"
-        )
-        for (path in candidates) {
-            val raw = readFileTextDirectOrSu(path, rootGranted)?.trim()?.toIntOrNull() ?: continue
-            val c = when {
-                raw >= 10000 -> raw / 1000
-                raw >= 200 -> raw / 10
-                else -> raw
-            }
-            if (c in 20..95) return c
-        }
-        return null
-    }
-
-    fun measureTcpPingMs(): Int? {
+    private fun runDedicatedRootCommand(
+        cmd: String,
+        onStarted: (Process) -> Unit
+    ): Pair<Int, String> {
         return try {
-            val start = System.nanoTime()
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("8.8.8.8", 53), 650)
+            val proc = ProcessBuilder("su", "-c", cmd).start()
+            onStarted(proc)
+            val errText = runCatching {
+                proc.errorStream.bufferedReader().use { it.readText().trim() }
+            }.getOrDefault("")
+            val code = proc.waitFor()
+            code to errText
+        } catch (e: Exception) {
+            -1 to (e.message ?: "su failed")
+        }
+    }
+
+    private fun startTouchRecord() {
+        if (panelState.touchRecPhase != TouchRecPhase.IDLE) return
+        stopTouchPlayback()
+        if (isPanelExpanded || isWindowFullScreen) {
+            collapsePanel()
+        }
+
+        val nextNum = nextTouchRecordNumber()
+        val id = "rec_${System.currentTimeMillis()}"
+        val dir = touchRecordDir()
+        val outFile = File(dir, "$id.json")
+        val statusFile = File(dir, "$id.status")
+        val stopFlagFile = File(dir, "$id.stop")
+        activeTouchRecStopFlagPath = stopFlagFile.absolutePath
+        activeTouchRecOutPath = outFile.absolutePath
+        panelState.touchRecStartMs = 0L
+        panelState.touchRecPhase = TouchRecPhase.STANDBY
+
+        touchRecJob?.cancel()
+        touchRecJob = serviceScope.launch(Dispatchers.IO) {
+            val hasRoot = runCatching { Shell.isAppGrantedRoot() ?: Shell.getShell().isRoot }.getOrDefault(false)
+            if (!hasRoot) {
+                activeTouchRecStopFlagPath = null
+                activeTouchRecOutPath = null
+                withContext(Dispatchers.Main) {
+                    panelState.touchRecPhase = TouchRecPhase.IDLE
+                    panelState.showToast("Root access required for Touch Record", "touch_app")
+                }
+                return@launch
             }
-            val elapsedMs = ((System.nanoTime() - start) / 1_000_000L).toInt()
-            elapsedMs.coerceIn(1, 999)
-        } catch (_: Exception) {
-            null
-        }
-    }
 
-    @Volatile var lastFps: Int = 0
-        private set
-    @Volatile var lastFpsSource: String = ""
-        private set
-        
-    /**
-     * FPS comes only from the daemon's fps client, which writes "<fps> <epoch_ms>"
-     * to API/current_fps. Empty, stale (>3s) or unreadable reads as 0.
-     */
-    fun sampleFps(@Suppress("UNUSED_PARAMETER") pkg: String, rootGranted: Boolean, defaultCap: Int): Int {
-        val cap = defaultCap.coerceAtLeast(60)
-        val fps = readDaemonFps(cap, rootGranted) ?: 0
-        lastFps = fps
-        lastFpsSource = if (fps > 0) "frametimeline" else ""
-        return fps
-    }
-
-    /**
-     * The daemon's fps client writes "<fps> <epoch_ms>". Read the app-private mirror
-     * (/data/data/zx.azenith/API/current_fps) first via direct File IO, falling back to
-     * /data/adb/.config/AZenith/API/current_fps.
-     */
-    private fun readDaemonFps(cap: Int, rootGranted: Boolean): Int? {
-        val raw = readFileTextDirectOrSu("/data/data/zx.azenith/API/current_fps", false)
-            ?: readFileTextDirectOrSu("/data/adb/.config/AZenith/API/current_fps", rootGranted)
-            ?: return null
-        var i = 0
-        val len = raw.length
-        while (i < len && raw[i].isWhitespace()) i++
-        if (i >= len || raw[i] !in '0'..'9') return null
-        var fps = 0
-        while (i < len && raw[i] in '0'..'9') {
-            fps = fps * 10 + (raw[i] - '0')
-            i++
-        }
-        while (i < len && raw[i].isWhitespace()) i++
-        if (i >= len || raw[i] !in '0'..'9') return null
-        var at = 0L
-        while (i < len && raw[i] in '0'..'9') {
-            at = at * 10L + (raw[i] - '0')
-            i++
-        }
-        if (System.currentTimeMillis() - at > 3_000L) return null
-        if (fps <= 0) return null
-        return fps.coerceIn(1, cap)
-    }
-
-    private fun readFirstLineDirect(file: File): String? {
-        return try {
-            file.bufferedReader().use { it.readLine() }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun readLongDirect(file: File): Long? {
-        return readFirstLineDirect(file)?.trim()?.toLongOrNull()
-    }
-}
-
-/**
- * Root Composable orchestrating the smooth morph transition between the Edge Bar (`SwipeEdgeHandle`)
- * and the expanded Game Space Workspace (`SidepanelWorkspaceRow`).
- */
-@Composable
-fun SidePanelRoot(
-    state: ZXSidePanelStateHolder,
-    isLeft: Boolean,
-    isHandleVisible: Boolean,
-    isHandlePressed: Boolean,
-    isExpanded: Boolean,
-    isWindowFullScreen: Boolean,
-    barHeightDp: Float,
-    currentVerticalY: Int,
-    onCollapseRequest: () -> Unit,
-    onHudVisibilityChanged: (Boolean) -> Unit,
-    onCrosshairVisibilityChanged: (Boolean) -> Unit
-) {
-    var clockTime by remember { mutableStateOf("04:05") }
-
-    // Sync single floating HUD and crosshair window visibilities regardless of sidepanel expand/collapse state
-    LaunchedEffect(isHandleVisible, state.floatingHudVisible) {
-        onHudVisibilityChanged(isHandleVisible && state.floatingHudVisible)
-    }
-
-    LaunchedEffect(isHandleVisible, state.crosshair.enabled) {
-        onCrosshairVisibilityChanged(isHandleVisible && state.crosshair.enabled)
-    }
-
-    // Clock update (telemetry is driven by ZXSidePanelService.startRealTelemetryMonitor)
-    LaunchedEffect(Unit) {
-        val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
-        while (isActive) {
-            val next = formatter.format(Date())
-            if (next != clockTime) clockTime = next
-            delay(1000L)
-        }
-    }
-
-    // Auto-hide toast after 2200ms
-    LaunchedEffect(state.toastSequence) {
-        if (state.toastVisible) {
-            delay(2200L)
-            state.toastVisible = false
-        }
-    }
-
-    // Smooth morph progress between 0f (Edge Bar) and 1f (Expanded Sidepanel)
-    val openProgress by animateFloatAsState(
-        targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = 340f
-        ),
-        label = "SidePanelMorphProgress"
-    )
-
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize()
-    ) {
-        val configuration = LocalConfiguration.current
-        val isCompactPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        val screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-
-        // 1. Outside-tap dismiss scrim when expanded (full screen in editMode or portrait)
-        if (openProgress > 0.02f && (state.editMode || isCompactPortrait)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = (openProgress * 0.35f).coerceIn(0f, 0.35f)
-                    }
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onCollapseRequest
-                    )
-            )
-        }
-
-        // 2. Swipe Edge Bar (#swipeEdgeArea) that smoothly morphs into/from the sidepanel at currentVerticalY
-        val barVisibilityProgress = (1f - (openProgress * 2.2f)).coerceIn(0f, 1f)
-        if (isHandleVisible && barVisibilityProgress > 0.01f) {
-            SwipeEdgeHandle(
-                isLeft = isLeft,
-                isPressed = isHandlePressed,
-                barHeightDp = barHeightDp,
-                barWidthDp = state.panelBarThickness.toFloat(),
-                morphProgress = 1f - barVisibilityProgress,
-                modifier = Modifier
-                    .align(if (isLeft) Alignment.TopStart else Alignment.TopEnd)
-                    .offset {
-                        // When full-screen, position at currentVerticalY so it never jumps when switching window layout
-                        IntOffset(0, if (isWindowFullScreen) currentVerticalY else 0)
-                    }
-            )
-        }
-
-        // 3. Sidepanel Workspace Row (morphs out of / back into the exact vertical position of the edge bar)
-        if (openProgress > 0.01f) {
-            val pivotYFraction = if (isWindowFullScreen) {
-                ((currentVerticalY + 40f) / screenHeightPx).coerceIn(0.12f, 0.88f)
-            } else {
-                0.5f
+            runCatching {
+                statusFile.delete()
+                stopFlagFile.delete()
+                outFile.delete()
             }
-            val horizPad = if (isCompactPortrait) 8.dp else 12.dp
-            val availableWidthDp = (maxWidth - horizPad * 2).coerceAtLeast(280.dp)
 
-            Box(
-                modifier = Modifier
-                    .then(if (state.editMode) Modifier.fillMaxSize() else Modifier)
-                    .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
-                    // Manual safe-area padding (system display cutout safe-area inset is disabled)
-                    .padding(horizontal = if (state.editMode) 0.dp else horizPad, vertical = if (state.editMode) 0.dp else 8.dp)
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(
-                            pivotFractionX = if (isLeft) 0f else 1f,
-                            pivotFractionY = pivotYFraction
+            val procJob = launch {
+                runDedicatedRootCommand(
+                    "$DAEMON_BIN --touchrec record '${outFile.absolutePath}' '${statusFile.absolutePath}' '${stopFlagFile.absolutePath}'"
+                ) { activeTouchRecProcess = it }
+                activeTouchRecProcess = null
+            }
+
+            var enteredRecording = false
+            while (procJob.isActive && isActive) {
+                delay(60L)
+                if (!enteredRecording) {
+                    val st = runCatching {
+                        if (statusFile.exists() && statusFile.canRead()) statusFile.readText().trim() else ""
+                    }.getOrDefault("")
+                    if (st == "recording") {
+                        enteredRecording = true
+                        withContext(Dispatchers.Main) {
+                            if (panelState.touchRecPhase == TouchRecPhase.STANDBY) {
+                                panelState.touchRecStartMs = SystemClock.elapsedRealtime()
+                                panelState.touchRecPhase = TouchRecPhase.RECORDING
+                            }
+                        }
+                    }
+                }
+            }
+
+            val finalStatus = runCatching {
+                if (statusFile.exists()) {
+                    if (!statusFile.canRead()) {
+                        Shell.cmd("chmod 644 '${statusFile.absolutePath}' 2>/dev/null").exec()
+                    }
+                    statusFile.readText().trim()
+                } else ""
+            }.getOrDefault("")
+
+            runCatching {
+                statusFile.delete()
+                stopFlagFile.delete()
+                Shell.cmd("rm -f '${statusFile.absolutePath}' '${stopFlagFile.absolutePath}' 2>/dev/null").exec()
+            }
+            activeTouchRecStopFlagPath = null
+            activeTouchRecOutPath = null
+
+            if (finalStatus == "done") {
+                Shell.cmd("chmod 644 '${outFile.absolutePath}' 2>/dev/null").exec()
+                if (outFile.exists() && outFile.length() > 2L) {
+                    val durationMs = runCatching {
+                        JSONObject(outFile.readText()).optLong("duration_ms", 0L)
+                    }.getOrDefault(0L)
+                    withContext(Dispatchers.Main) {
+                        pendingTouchRecId = id
+                        pendingTouchRecFilePath = outFile.absolutePath
+                        pendingTouchRecNumber = nextNum
+                        panelState.pendingTouchRecDurationMs = durationMs
+                        panelState.touchRecStartMs = 0L
+                        panelState.touchRecPhase = TouchRecPhase.REVIEW
+                    }
+                    return@launch
+                }
+            }
+
+            runCatching {
+                outFile.delete()
+                Shell.cmd("rm -f '${outFile.absolutePath}' 2>/dev/null").exec()
+            }
+            withContext(Dispatchers.Main) {
+                panelState.touchRecPhase = TouchRecPhase.IDLE
+                panelState.touchRecStartMs = 0L
+                if (finalStatus.startsWith("error:")) {
+                    panelState.showToast(finalStatus.removePrefix("error:").trim(), "touch_app")
+                }
+            }
+        }
+    }
+
+    private fun confirmSavePendingTouchRecord() {
+        val id = pendingTouchRecId
+        val path = pendingTouchRecFilePath
+        val num = pendingTouchRecNumber
+        val dur = panelState.pendingTouchRecDurationMs
+        pendingTouchRecId = null
+        pendingTouchRecFilePath = null
+        panelState.pendingTouchRecDurationMs = 0L
+        panelState.touchRecPhase = TouchRecPhase.IDLE
+        panelState.touchRecStartMs = 0L
+        if (id == null || path == null || !File(path).exists()) return
+
+        val idx = panelState.touchRecords.size
+        val newItem = SidePanelTouchRecordItem(
+            id = id,
+            name = "Record $num",
+            filePath = path,
+            durationMs = dur,
+            label = "R$num",
+            overlayVisible = true,
+            overlayX = 0.85f,
+            overlayY = (0.28f + (idx % 5) * 0.11f).coerceIn(0.15f, 0.82f)
+        )
+        panelState.touchRecords.add(newItem)
+        saveTouchRecords()
+        syncTouchTriggerOverlays()
+        panelState.showToast("Saved ${newItem.name}", "touch_app")
+    }
+
+    private fun discardPendingTouchRecord() {
+        val path = pendingTouchRecFilePath
+        pendingTouchRecId = null
+        pendingTouchRecFilePath = null
+        panelState.pendingTouchRecDurationMs = 0L
+        panelState.touchRecPhase = TouchRecPhase.IDLE
+        panelState.touchRecStartMs = 0L
+        if (path != null) {
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching { File(path).delete() }
+                Shell.cmd("rm -f '$path' 2>/dev/null").exec()
+            }
+        }
+    }
+
+    private fun retryPendingTouchRecord() {
+        discardPendingTouchRecord()
+        startTouchRecord()
+    }
+
+    private fun stopTouchRecord(cancel: Boolean) {
+        val stopPath = activeTouchRecStopFlagPath
+        val outPath = activeTouchRecOutPath
+        val proc = activeTouchRecProcess
+        if (stopPath != null) {
+            runCatching { File(stopPath).createNewFile() }
+        }
+        if (cancel) {
+            touchRecJob?.cancel()
+            touchRecJob = null
+            activeTouchRecStopFlagPath = null
+            activeTouchRecOutPath = null
+            activeTouchRecProcess = null
+            panelState.touchRecPhase = TouchRecPhase.IDLE
+            panelState.touchRecStartMs = 0L
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching { proc?.destroy() }
+                Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
+                if (stopPath != null) {
+                    runCatching { File(stopPath).delete() }
+                    Shell.cmd("rm -f '$stopPath' 2>/dev/null").exec()
+                }
+                if (outPath != null) {
+                    runCatching { File(outPath).delete() }
+                    Shell.cmd("rm -f '$outPath' 2>/dev/null").exec()
+                }
+            }
+        } else if (stopPath == null) {
+            serviceScope.launch(Dispatchers.IO) {
+                Shell.cmd("pkill -TERM -f 'touchrec record' 2>/dev/null").exec()
+            }
+        }
+    }
+
+    private fun togglePlayTouchRecord(item: SidePanelTouchRecordItem) {
+        if (panelState.touchRecPhase != TouchRecPhase.IDLE) return
+        val currentlyPlaying = panelState.playingTouchRecordId
+        if (currentlyPlaying != null) {
+            if (SystemClock.elapsedRealtime() - lastTouchPlayStartMs < 450L) {
+                // Ignore accidental bounce/double-tap right after playback started.
+                return
+            }
+            stopTouchPlayback()
+            if (currentlyPlaying == item.id) return
+        } else if (SystemClock.elapsedRealtime() - lastTouchPlayStopMs < 500L) {
+            // Ignore synthetic/residual tap-up right after user stopped playback.
+            return
+        }
+
+        if (!File(item.filePath).exists()) {
+            panelState.showToast("Recording file missing", "touch_app")
+            return
+        }
+
+        val wasExpanded = isPanelExpanded || isWindowFullScreen
+        if (wasExpanded) {
+            collapsePanel()
+        }
+
+        val playStopFile = File(touchRecordDir(), "play_${System.currentTimeMillis()}.stop")
+        runCatching { playStopFile.delete() }
+        touchPlayStoppedByUser = false
+        lastTouchPlayStartMs = SystemClock.elapsedRealtime()
+        activeTouchPlayStopFlagPath = playStopFile.absolutePath
+        panelState.playingTouchRecordId = item.id
+        panelState.playingTouchRecordStartMs = SystemClock.elapsedRealtime() + (if (wasExpanded) 220L else 50L)
+        touchPlayJob?.cancel()
+        touchPlayJob = serviceScope.launch(Dispatchers.IO) {
+            if (wasExpanded) {
+                delay(220L)
+            }
+            if (touchPlayStoppedByUser) {
+                runCatching { playStopFile.delete() }
+                return@launch
+            }
+            val speedStr = String.format(Locale.US, "%.2f", item.speed.coerceIn(0.5f, 2.0f))
+            val loopArg = if (item.loopMode) 0 else 1
+            val (exitCode, errText) = runDedicatedRootCommand(
+                "$DAEMON_BIN --touchrec play '${item.filePath}' $speedStr $loopArg '${playStopFile.absolutePath}'"
+            ) { activeTouchPlayProcess = it }
+            activeTouchPlayProcess = null
+            if (activeTouchPlayStopFlagPath == playStopFile.absolutePath) {
+                activeTouchPlayStopFlagPath = null
+            }
+            runCatching { playStopFile.delete() }
+            val stoppedByUser = touchPlayStoppedByUser
+            withContext(Dispatchers.Main) {
+                if (panelState.playingTouchRecordId == item.id) {
+                    panelState.playingTouchRecordId = null
+                    panelState.playingTouchRecordStartMs = 0L
+                    if (exitCode != 0 && !stoppedByUser && isActive) {
+                        val errMsg = errText.lineSequence().firstOrNull { it.isNotBlank() }
+                            ?: "Touch playback failed"
+                        panelState.showToast(errMsg, "touch_app")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopTouchPlayback() {
+        val wasPlaying = panelState.playingTouchRecordId != null ||
+            touchPlayJob?.isActive == true ||
+            activeTouchPlayProcess != null
+        val stopPath = activeTouchPlayStopFlagPath
+        val proc = activeTouchPlayProcess
+        val prevJob = touchPlayJob
+        touchPlayStoppedByUser = true
+        lastTouchPlayStopMs = SystemClock.elapsedRealtime()
+        if (stopPath != null) {
+            runCatching { File(stopPath).createNewFile() }
+        }
+        touchPlayJob = null
+        activeTouchPlayStopFlagPath = null
+        activeTouchPlayProcess = null
+        panelState.playingTouchRecordId = null
+        panelState.playingTouchRecordStartMs = 0L
+        if (wasPlaying) {
+            serviceScope.launch(Dispatchers.IO) {
+                // Give archdaemon --touchrec time to observe the stop flag and emit
+                // clean MT slot + BTN_TOUCH=0 release before falling back to SIGTERM.
+                var waitedMs = 0L
+                while (waitedMs < 350L && proc != null && runCatching { proc.isAlive }.getOrDefault(false)) {
+                    delay(25L)
+                    waitedMs += 25L
+                }
+                if (proc != null && runCatching { proc.isAlive }.getOrDefault(false)) {
+                    runCatching { proc.destroy() }
+                    Shell.cmd("pkill -TERM -f 'touchrec play' 2>/dev/null").exec()
+                }
+                prevJob?.cancel()
+                if (stopPath != null) {
+                    runCatching { File(stopPath).delete() }
+                }
+            }
+        } else {
+            prevJob?.cancel()
+        }
+    }
+
+    private fun handleDeleteTouchRecord(item: SidePanelTouchRecordItem) {
+        if (panelState.playingTouchRecordId == item.id) {
+            stopTouchPlayback()
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { File(item.filePath).delete() }
+            Shell.cmd("rm -f '${item.filePath}' 2>/dev/null").exec()
+        }
+        saveTouchRecords()
+        syncTouchTriggerOverlays()
+    }
+
+    private fun removeAllTouchTriggerOverlays() {
+        val wm = windowManager
+        touchTriggerViews.values.forEach { (view, _) ->
+            runCatching { wm?.removeView(view) }
+        }
+        touchTriggerViews.clear()
+    }
+
+    private fun syncTouchTriggerOverlays() {
+        val wm = windowManager ?: return
+        val showTriggers = isViewAttached &&
+            isHandleVisible &&
+            !panelState.editMode &&
+            panelState.touchRecPhase == TouchRecPhase.IDLE
+
+        val desired = if (showTriggers) {
+            panelState.touchRecords.filter { it.overlayVisible }
+        } else {
+            emptyList()
+        }
+        val desiredIds = desired.map { it.id }.toSet()
+
+        val staleIds = touchTriggerViews.keys.filter { it !in desiredIds }
+        for (id in staleIds) {
+            val removed = touchTriggerViews.remove(id)
+            if (removed != null) {
+                runCatching { wm.removeView(removed.first) }
+            }
+        }
+
+        val bounds = getCurrentScreenBounds()
+        val density = resources.displayMetrics.density
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        for (rec in desired) {
+            if (touchTriggerViews.containsKey(rec.id)) continue
+            val recId = rec.id
+            val sizePx = (rec.sizeDp * density).roundToInt().coerceAtLeast(1)
+            val maxX = (bounds.width() - sizePx).coerceAtLeast(0)
+            val maxY = (bounds.height() - sizePx).coerceAtLeast(0)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (rec.overlayX.coerceIn(0f, 1f) * maxX).roundToInt()
+                y = (rec.overlayY.coerceIn(0f, 1f) * maxY).roundToInt()
+                applyFullCutoutMode()
+                disableWindowMoveAnimation()
+            }
+
+            val composeView = ComposeView(this).apply {
+                setViewTreeLifecycleOwner(this@ZXSidePanelService)
+                setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+                setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+                setContent {
+                    val liveRec = panelState.touchRecords.firstOrNull { it.id == recId } ?: rec
+                    val playing = panelState.playingTouchRecordId == recId
+                    AZenithTheme {
+                        TouchRecordTriggerBubble(
+                            record = liveRec,
+                            isPlaying = playing,
+                            playbackStartMs = if (playing) panelState.playingTouchRecordStartMs else 0L
                         )
-                        val eased = openProgress.coerceIn(0f, 1f)
-                        scaleX = 0.14f + 0.86f * eased
-                        scaleY = 0.20f + 0.80f * eased
-                        val slidePx = (1f - eased) * 28.dp.toPx()
-                        translationX = if (isLeft) -slidePx else slidePx
-                        alpha = (eased * 1.35f).coerceIn(0f, 1f)
                     }
-            ) {
-                SidepanelWorkspaceRow(
-                    state = state,
-                    clockTime = clockTime,
-                    isLeft = isLeft,
-                    availableWidthDp = availableWidthDp,
-                    isCompactPortrait = isCompactPortrait
+                }
+            }
+
+            val container = object : FrameLayout(this) {
+                private var startRawX = 0f
+                private var startRawY = 0f
+                private var origX = 0
+                private var origY = 0
+                private var dragging = false
+                private var stoppedOnDown = false
+                private val touchSlopPx = 8f * resources.displayMetrics.density
+
+                init {
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                }
+
+                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                            startRawX = ev.rawX
+                            startRawY = ev.rawY
+                            origX = params.x
+                            origY = params.y
+                            dragging = false
+                            stoppedOnDown = false
+                            if (panelState.playingTouchRecordId == recId) {
+                                stoppedOnDown = true
+                                val nowMs = SystemClock.elapsedRealtime()
+                                if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
+                                    nowMs - lastTouchPlayStartMs >= 450L
+                                ) {
+                                    stopTouchPlayback()
+                                }
+                            } else if (SystemClock.elapsedRealtime() - lastTouchPlayStopMs < 500L) {
+                                stoppedOnDown = true
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            if (stoppedOnDown) return true
+                            val dx = ev.rawX - startRawX
+                            val dy = ev.rawY - startRawY
+                            if (!dragging && (dx * dx + dy * dy) > touchSlopPx * touchSlopPx) {
+                                dragging = true
+                            }
+                            if (dragging) {
+                                val b = getCurrentScreenBounds()
+                                val mx = (b.width() - width).coerceAtLeast(0)
+                                val my = (b.height() - height).coerceAtLeast(0)
+                                val nx = (origX + dx).roundToInt().coerceIn(0, mx)
+                                val ny = (origY + dy).roundToInt().coerceIn(0, my)
+                                if (nx != params.x || ny != params.y) {
+                                    params.x = nx
+                                    params.y = ny
+                                    runCatching { wm.updateViewLayout(this, params) }
+                                }
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (stoppedOnDown) {
+                                stoppedOnDown = false
+                                dragging = false
+                                return true
+                            }
+                            val liveRec = panelState.touchRecords.firstOrNull { it.id == recId }
+                            if (dragging && liveRec != null) {
+                                val b = getCurrentScreenBounds()
+                                val mx = (b.width() - width).coerceAtLeast(1)
+                                val my = (b.height() - height).coerceAtLeast(1)
+                                val normX = (params.x.toFloat() / mx.toFloat()).coerceIn(0f, 1f)
+                                val normY = (params.y.toFloat() / my.toFloat()).coerceIn(0f, 1f)
+                                panelState.updateTouchRecord(
+                                    liveRec.copy(overlayX = normX, overlayY = normY)
+                                )
+                            } else if (liveRec != null) {
+                                togglePlayTouchRecord(liveRec)
+                            }
+                            dragging = false
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            stoppedOnDown = false
+                            dragging = false
+                            return true
+                        }
+                    }
+                    return super.dispatchTouchEvent(ev)
+                }
+            }.apply {
+                setViewTreeLifecycleOwner(this@ZXSidePanelService)
+                setViewTreeViewModelStoreOwner(this@ZXSidePanelService)
+                setViewTreeSavedStateRegistryOwner(this@ZXSidePanelService)
+                addView(
+                    composeView,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
                 )
             }
-        }
 
-        // 4. Snackbar (#m3Toast)
-        M3ToastSnackbar(
-            visible = isExpanded && state.toastVisible,
-            message = state.toastMessage,
-            iconName = state.toastIcon,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 20.dp)
-        )
-
-        // 5. Reset confirmation modal — hosted at the root so the scrim covers the whole
-        // window; the workspace node is panel-sized and carries the morph graphicsLayer
-        val resetSpec = state.resetConfirm
-        if (resetSpec != null) {
-            ResetConfirmDialog(
-                visible = true,
-                onDismiss = { state.dismissResetConfirm() },
-                onConfirm = {
-                    resetSpec.onConfirm()
-                    state.dismissResetConfirm()
-                },
-                title = resetSpec.title,
-                message = resetSpec.message,
-                confirmText = resetSpec.confirmText
-            )
+            runCatching {
+                wm.addView(container, params)
+                touchTriggerViews[recId] = container to params
+            }
         }
     }
 }
 
-/**
- * Compact, dynamically scaled Swipe Edge Bar that excludes system back gestures
- * and smoothly stretches/condenses as the sidepanel opens and closes.
- */
+private object FixedOverlayMotionScale : MotionDurationScale {
+    override val scaleFactor: Float = 1f
+}
+
 @Composable
-private fun SwipeEdgeHandle(
-    isLeft: Boolean,
-    isPressed: Boolean,
-    barHeightDp: Float,
-    barWidthDp: Float,
-    morphProgress: Float,
-    modifier: Modifier = Modifier
+private fun FloatingOverlayScaleFade(
+    visible: Boolean,
+    onHidden: () -> Unit,
+    content: @Composable () -> Unit
 ) {
-    val scheme = MaterialTheme.colorScheme
-
-    val barWidth by animateDpAsState(
-        targetValue = if (isPressed || morphProgress > 0.05f) (barWidthDp + 2f).dp else barWidthDp.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "SwipeEdgeBarWidth"
-    )
-    val barColor by animateColorAsState(
-        targetValue = if (isPressed || morphProgress > 0.05f) {
-            scheme.primary.copy(alpha = 0.85f)
-        } else {
-            scheme.primaryContainer.copy(alpha = 0.35f)
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "SwipeEdgeBarColor"
-    )
-    val outlineColor by animateColorAsState(
-        targetValue = if (isPressed || morphProgress > 0.05f) {
-            scheme.primary
-        } else {
-            scheme.primary.copy(alpha = 0.88f)
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "SwipeEdgeBarOutline"
-    )
-
-    val dynamicHeight = (barHeightDp * (1f + morphProgress * 0.45f)).dp
-
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
+    LaunchedEffect(visible) {
+        withContext(FixedOverlayMotionScale) {
+            progress.animateTo(
+                targetValue = if (visible) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (visible) 180 else 140,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        }
+        if (!visible) {
+            onHidden()
+        }
+    }
+    val p = progress.value
     Box(
-        modifier = modifier
-            .width(24.dp)
-            .height((barHeightDp + 16f).dp)
-            .systemGestureExclusion(),
-        contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
+        modifier = Modifier.graphicsLayer {
+            val s = 0.86f + 0.14f * p
+            scaleX = s
+            scaleY = s
+            alpha = p
+        }
     ) {
-        val pillShape = if (isLeft) {
-            RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
-        } else {
-            RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
-        }
-        Box(
-            modifier = Modifier
-                .graphicsLayer {
-                    alpha = (1f - morphProgress).coerceIn(0f, 1f)
-                    val shiftPx = morphProgress * 10.dp.toPx()
-                    translationX = if (isLeft) shiftPx else -shiftPx
-                }
-                .width(barWidth)
-                .height(dynamicHeight)
-                .border(
-                    width = 1.5.dp,
-                    color = outlineColor,
-                    shape = pillShape
-                )
-                .background(
-                    color = barColor,
-                    shape = pillShape
-                )
-        )
+        content()
     }
-}
-
-@Composable
-private fun SidepanelWorkspaceRow(
-    state: ZXSidePanelStateHolder,
-    clockTime: String,
-    isLeft: Boolean,
-    availableWidthDp: Dp,
-    isCompactPortrait: Boolean
-) {
-    val scheme = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val feedListState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
-    val feedBlocks by remember {
-        derivedStateOf {
-            val categories = when (state.activeDestination) {
-                "dashboard" -> setOf("overview")
-                "widgets" -> setOf("quickTools", "antiInterference", "addons")
-                else -> emptySet()
-            }
-            state.buildFeedBlocks().filter { it.category in categories }
-        }
-    }
-
-    var workspaceRootOrigin by remember { mutableStateOf(Offset.Zero) }
-    var mainFeedRootBounds by remember { mutableStateOf(Rect.Zero) }
-    var rightDrawerRootBounds by remember { mutableStateOf(Rect.Zero) }
-
-    val editCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    val editRemoveBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    val editResizeGripBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    val libraryCardBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    val libraryAddBtnBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-
-    // Automatically sync active category in Left Rail when scrolling main feed
-    val firstVisibleIndex by remember {
-        derivedStateOf { feedListState.firstVisibleItemIndex }
-    }
-    LaunchedEffect(firstVisibleIndex, state.editMode, state.activeSubscreen) {
-        if (!state.editMode && state.activeSubscreen == null) {
-            val wId = state.activeWidgets.getOrNull(firstVisibleIndex)
-            val category = wId?.let { state.widgetCatalog[it]?.category }
-            if (category != null && category != state.activeScrollCategory) {
-                state.activeScrollCategory = category
-            }
-        }
-    }
-
-    val updateDragFromRootPointer: (Offset) -> Unit = { pointerInRoot ->
-        val pointerInWorkspace = pointerInRoot - workspaceRootOrigin
-        val overLibrary = state.editMode &&
-            rightDrawerRootBounds.width > 0f &&
-            rightDrawerRootBounds.contains(pointerInRoot)
-
-        val edgeZonePx = 72f * density.density
-        val topZone = mainFeedRootBounds.top + edgeZonePx
-        val bottomZone = mainFeedRootBounds.bottom - edgeZonePx
-        val inTopScrollZone = pointerInRoot.y < topZone && feedListState.canScrollBackward
-        val inBottomScrollZone = pointerInRoot.y > bottomZone && feedListState.canScrollForward
-
-        val maxIdx = if (state.draggingFromLibrary) {
-            state.activeWidgets.size
-        } else {
-            (state.activeWidgets.size - 1).coerceAtLeast(0)
-        }
-
-        val computedIndex = when {
-            overLibrary -> -1
-            inTopScrollZone -> 0
-            inBottomScrollZone -> maxIdx
-            else -> {
-                val candidates = state.activeWidgets.mapNotNull { wId ->
-                    val rect = editCardBoundsMap[wId]
-                    if (rect != null && rect.width > 0f) wId to rect else null
-                }
-                if (candidates.isEmpty()) {
-                    0
-                } else {
-                    val matching = candidates.firstOrNull { (_, rect) ->
-                        pointerInRoot.y >= rect.top && pointerInRoot.y <= rect.bottom
-                    } ?: candidates.minByOrNull { (_, rect) ->
-                        if (pointerInRoot.y < rect.top) rect.top - pointerInRoot.y
-                        else pointerInRoot.y - rect.bottom
-                    }
-                    if (matching != null) {
-                        val (wId, rect) = matching
-                        val itemIdx = state.activeWidgets.indexOf(wId)
-                        if (itemIdx >= 0) {
-                            if (pointerInRoot.x > rect.center.x) {
-                                (itemIdx + 1).coerceIn(0, maxIdx)
-                            } else {
-                                itemIdx.coerceIn(0, maxIdx)
-                            }
-                        } else {
-                            0
-                        }
-                    } else {
-                        0
-                    }
-                }
-            }
-        }
-
-        state.updateWidgetDrag(
-            pointerInWorkspace = pointerInWorkspace,
-            targetIndex = computedIndex,
-            hoveringLibrary = overLibrary
-        )
-    }
-
-    // Smooth 60fps auto-scroll while dragging a widget near the top or bottom edge of the main feed
-    LaunchedEffect(state.draggingWidgetId) {
-        while (state.draggingWidgetId != null) {
-            if (!state.isHoveringLibraryDropZone && mainFeedRootBounds.height > 0f) {
-                val pointerRootY = workspaceRootOrigin.y + state.dragPointerInWorkspace.y
-                val edgeZonePx = 72f * density.density
-                val topZone = mainFeedRootBounds.top + edgeZonePx
-                val bottomZone = mainFeedRootBounds.bottom - edgeZonePx
-                val maxStepPx = 18f * density.density
-
-                val scrollDelta = when {
-                    pointerRootY < topZone && feedListState.canScrollBackward -> {
-                        val intensity = ((topZone - pointerRootY) / edgeZonePx).coerceIn(0.15f, 1.35f)
-                        -maxStepPx * intensity
-                    }
-                    pointerRootY > bottomZone && feedListState.canScrollForward -> {
-                        val intensity = ((pointerRootY - bottomZone) / edgeZonePx).coerceIn(0.15f, 1.35f)
-                        maxStepPx * intensity
-                    }
-                    else -> 0f
-                }
-
-                if (abs(scrollDelta) > 0.5f) {
-                    feedListState.scrollBy(scrollDelta)
-                }
-            }
-            delay(16L)
-        }
-    }
-
-    val onSelectDestination: (String) -> Unit = { destination ->
-        if (state.activeSubscreen != null) state.closeSubscreen()
-        if (state.editMode) state.toggleEditMode(false)
-        state.activeDestination = destination
-        coroutineScope.launch { feedListState.scrollToItem(0) }
-    }
-
-    val railWidth = if (isCompactPortrait) 64.dp else 78.dp
-    val rowSpacing = if (isCompactPortrait) 8.dp else 10.dp
-    val targetMainWidth = if (isCompactPortrait) {
-        (availableWidthDp - railWidth - rowSpacing).coerceAtMost(354.dp)
-    } else {
-        if (state.editMode) 332.dp else 354.dp
-    }
-
-    Box(
-        modifier = Modifier
-            .then(if (state.editMode) Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface) else Modifier.fillMaxHeight(if (isCompactPortrait) 0.90f else 0.86f).heightIn(max = if (isCompactPortrait) 820.dp else 740.dp))
-            .onGloballyPositioned { coords ->
-                workspaceRootOrigin = coords.positionInRoot()
-            }
-            .pointerInput(state.editMode) {
-                if (!state.editMode) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val downInRoot = workspaceRootOrigin + down.position
-
-                    val hitActiveId = if (state.activeSubscreen == null && mainFeedRootBounds.contains(downInRoot)) {
-                        state.activeWidgets.firstOrNull { wId ->
-                            val cardRect = editCardBoundsMap[wId]
-                            val removeRect = editRemoveBtnBoundsMap[wId]
-                            val gripRect = editResizeGripBoundsMap[wId]
-                            cardRect != null &&
-                                cardRect.width > 0f &&
-                                cardRect.contains(downInRoot) &&
-                                (removeRect == null || !removeRect.inflate(4f).contains(downInRoot)) &&
-                                (gripRect == null || !gripRect.inflate(6f).contains(downInRoot))
-                        }
-                    } else {
-                        null
-                    }
-
-                    val hitLibraryId = if (hitActiveId == null && rightDrawerRootBounds.contains(downInRoot)) {
-                        state.libraryWidgets.firstOrNull { wId ->
-                            val cardRect = libraryCardBoundsMap[wId]
-                            val addRect = libraryAddBtnBoundsMap[wId]
-                            cardRect != null &&
-                                cardRect.width > 0f &&
-                                cardRect.contains(downInRoot) &&
-                                (addRect == null || !addRect.inflate(4f).contains(downInRoot))
-                        }
-                    } else {
-                        null
-                    }
-
-                    if (hitActiveId == null && hitLibraryId == null) {
-                        return@awaitEachGesture
-                    }
-
-                    val pointerId = down.id
-                    val slopPx = viewConfiguration.touchSlop
-                    val holdDurationMs = 1000L
-                    val startTime = System.currentTimeMillis()
-                    var cancelled = false
-
-                    // Hold phase: require finger to stay still on the widget for 1.0 second before picking up
-                    while (!cancelled && (System.currentTimeMillis() - startTime) < holdDurationMs) {
-                        val remaining = holdDurationMs - (System.currentTimeMillis() - startTime)
-                        if (remaining <= 0) break
-
-                        val event = withTimeoutOrNull(remaining) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                        } ?: break
-
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull()
-                        if (change == null || !change.pressed) {
-                            cancelled = true
-                            break
-                        }
-
-                        val currentInRoot = workspaceRootOrigin + change.position
-                        val dist = (currentInRoot - downInRoot).getDistance()
-                        if (dist >= slopPx) {
-                            // User moved finger before 1s -> scrolling gesture, cancel hold so LazyColumn can scroll smoothly
-                            cancelled = true
-                            break
-                        }
-                    }
-
-                    if (cancelled) {
-                        return@awaitEachGesture
-                    }
-
-                    // 1 second elapsed holding the widget: trigger haptic and pick it up!
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-
-                    if (hitActiveId != null) {
-                        val cardRect = editCardBoundsMap[hitActiveId] ?: Rect(downInRoot, 0f)
-                        val srcIdx = state.activeWidgets.indexOf(hitActiveId).coerceAtLeast(0)
-                        val grabOffset = (downInRoot - cardRect.topLeft).let {
-                            Offset(it.x.coerceIn(10f, (cardRect.width - 10f).coerceAtLeast(10f)), it.y.coerceIn(10f, (cardRect.height - 10f).coerceAtLeast(10f)))
-                        }
-                        state.startWidgetDrag(
-                            widgetId = hitActiveId,
-                            fromLibrary = false,
-                            sourceIndex = srcIdx,
-                            initialPointerInWorkspace = downInRoot - workspaceRootOrigin,
-                            grabOffset = grabOffset
-                        )
-                    } else if (hitLibraryId != null) {
-                        val cardRect = libraryCardBoundsMap[hitLibraryId] ?: Rect(downInRoot, 0f)
-                        val grabOffset = (downInRoot - cardRect.topLeft).let {
-                            Offset(it.x.coerceIn(20f, 220f), it.y.coerceIn(12f, 44f))
-                        }
-                        state.startWidgetDrag(
-                            widgetId = hitLibraryId,
-                            fromLibrary = true,
-                            sourceIndex = -1,
-                            initialPointerInWorkspace = downInRoot - workspaceRootOrigin,
-                            grabOffset = grabOffset
-                        )
-                    }
-                    updateDragFromRootPointer(downInRoot)
-
-                    // Drag phase: consume all events and update position until released
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull()
-                        if (change == null || !change.pressed) {
-                            state.commitWidgetDrag()
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            break
-                        }
-                        change.consume()
-                        val currentInRoot = workspaceRootOrigin + change.position
-                        updateDragFromRootPointer(currentInRoot)
-                    }
-                }
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
-    ) {
-        val reportActiveCardBounds: (String, Rect, Rect, Rect) -> Unit = { wId, cardRect, removeBtnRect, gripRect ->
-            editCardBoundsMap[wId] = cardRect
-            editRemoveBtnBoundsMap[wId] = removeBtnRect
-            editResizeGripBoundsMap[wId] = gripRect
-        }
-        val reportLibraryCardBounds: (String, Rect, Rect) -> Unit = { wId, cardRect, addBtnRect ->
-            libraryCardBoundsMap[wId] = cardRect
-            libraryAddBtnBoundsMap[wId] = addBtnRect
-        }
-
-        if (state.editMode) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = scheme.surfaceContainerLowest.copy(alpha = 0.98f),
-                shadowElevation = 24.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = "Configure widgets",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = scheme.onSurface
-                            )
-                            Text(
-                                text = "Drag to reorder placed widgets or add from library",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant
-                            )
-                        }
-                        Button(
-                            onClick = { state.toggleEditMode(false) },
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.primary,
-                                contentColor = scheme.onPrimary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("check"),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Done", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        MainSidepanelContent(
-                            state = state,
-                            clockTime = clockTime,
-                            panelWidth = availableWidthDp * 0.55f,
-                            feedBlocks = feedBlocks,
-                            feedListState = feedListState,
-                            onFeedBoundsChanged = { mainFeedRootBounds = it },
-                            onReportActiveCardBounds = reportActiveCardBounds,
-                            modifier = Modifier
-                                .weight(1.15f)
-                                .fillMaxHeight()
-                        )
-                        RightWidgetDrawer(
-                            state = state,
-                            drawerWidth = availableWidthDp * 0.45f,
-                            onDrawerBoundsChanged = { rightDrawerRootBounds = it },
-                            onReportLibraryCardBounds = reportLibraryCardBounds,
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .fillMaxHeight()
-                        )
-                    }
-                }
-            }
-        } else Row(
-            modifier = Modifier.fillMaxHeight(),
-            horizontalArrangement = Arrangement.spacedBy(rowSpacing),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isLeft) {
-                DetachedLeftRail(
-                    state = state,
-                    railWidth = railWidth,
-                    onDestinationSelected = onSelectDestination
-                )
-
-                MainSidepanelContent(
-                    state = state,
-                    clockTime = clockTime,
-                    panelWidth = targetMainWidth,
-                    feedBlocks = feedBlocks,
-                    feedListState = feedListState,
-                    onFeedBoundsChanged = { mainFeedRootBounds = it },
-                    onReportActiveCardBounds = reportActiveCardBounds,
-                    modifier = Modifier.fillMaxHeight()
-                )
-            } else {
-                MainSidepanelContent(
-                    state = state,
-                    clockTime = clockTime,
-                    panelWidth = targetMainWidth,
-                    feedBlocks = feedBlocks,
-                    feedListState = feedListState,
-                    onFeedBoundsChanged = { mainFeedRootBounds = it },
-                    onReportActiveCardBounds = reportActiveCardBounds,
-                    modifier = Modifier.fillMaxHeight()
-                )
-
-                DetachedLeftRail(
-                    state = state,
-                    railWidth = railWidth,
-                    onDestinationSelected = onSelectDestination
-                )
-            }
-        }
-
-        // Floating Picked-Up Widget Mockup Overlay during Drag-and-Drop
-        val activeDragId = state.draggingWidgetId
-        if (activeDragId != null) {
-            DraggedWidgetMockupOverlay(
-                widgetId = activeDragId,
-                state = state,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset {
-                        IntOffset(
-                            (state.dragPointerInWorkspace.x - state.dragGrabOffset.x).roundToInt(),
-                            (state.dragPointerInWorkspace.y - state.dragGrabOffset.y).roundToInt()
-                        )
-                    }
-            )
-        }
-
-        // Falling / Dropping Widget Animation Overlay
-        val droppingId = state.droppingWidgetId
-        if (droppingId != null) {
-            DroppingWidgetAnimationOverlay(
-                widgetId = droppingId,
-                state = state,
-                initialOffset = state.droppingWidgetOffset,
-                onFinished = {
-                    state.droppingWidgetId = null
-                },
-                modifier = Modifier.align(Alignment.TopStart)
-            )
-        }
-    }
-}
-
-@Composable
-private fun DetachedLeftRail(
-    state: ZXSidePanelStateHolder,
-    railWidth: Dp,
-    onDestinationSelected: (String) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    val navItems = remember {
-        listOf(
-            Triple("dashboard", "Dashboard", "space_dashboard"),
-            Triple("widgets", "Widgets", "widgets")
-        )
-    }
-
-    val railShape = if (state.panelStyle == 0) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.small
-    val railScrollState = rememberScrollState()
-
-    Surface(
-        shape = railShape,
-        color = Color.Transparent,
-        shadowElevation = 24.dp,
-        modifier = Modifier
-            .width(railWidth)
-            .fillMaxHeight()
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f)))
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(railScrollState)
-                    .padding(vertical = 10.dp, horizontal = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Top: Section Scroll Shortcuts
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    navItems.forEach { (destination, label, iconName) ->
-                        val isActive = state.activeDestination == destination
-                        val pillScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.08f else 1f,
-                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                            label = "NavRailPillScale"
-                        )
-                        val pillColor by animateColorAsState(
-                            targetValue = if (isActive) scheme.secondaryContainer else scheme.surfaceContainerLow.copy(alpha = 0f),
-                            animationSpec = tween(durationMillis = 250),
-                            label = "NavRailPillColor"
-                        )
-                        val iconColor by animateColorAsState(
-                            targetValue = if (isActive) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 250),
-                            label = "NavRailIconColor"
-                        )
-                        val labelColor by animateColorAsState(
-                            targetValue = if (isActive) scheme.onSurface else scheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 250),
-                            label = "NavRailLabelColor"
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { onDestinationSelected(destination) }
-                                )
-                                .padding(vertical = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(46.dp)
-                                    .height(28.dp)
-                                    .graphicsLayer {
-                                        scaleX = pillScale
-                                        scaleY = pillScale
-                                    }
-                                    .clip(CircleShape)
-                                    .background(pillColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(iconName),
-                                    contentDescription = label,
-                                    tint = iconColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = labelColor,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-
-                // Tonal Divider
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 10.dp)
-                        .width(32.dp)
-                        .height(2.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHighest)
-                )
-
-                // Below Divider: Real Installed Quick Launch Apps
-                Text(
-                    text = "Apps",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    state.quickApps.forEach { pkgName ->
-                        val app = state.installedApps.find { it.packageName == pkgName } ?: return@forEach
-                        val shape = RoundedCornerShape(16.dp)
-
-                        Box(
-                            modifier = Modifier.size(46.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                shape = shape,
-                                color = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(shape)
-                                    .clickable {
-                                        if (state.editMode) {
-                                            state.toggleQuickApp(app.packageName)
-                                        } else {
-                                            state.launchQuickApp(app.packageName)
-                                        }
-                                    }
-                            ) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (app.iconBitmap != null) {
-                                        Image(
-                                            bitmap = app.iconBitmap,
-                                            contentDescription = app.name,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = ZXSidePanelIcons.get("grid_view"),
-                                            contentDescription = app.name,
-                                            tint = scheme.onSurface,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Top-Right '-' remove badge when sidepanel is in edit mode
-                            if (state.editMode) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 3.dp, y = (-3).dp)
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.error)
-                                        .clickable { state.toggleQuickApp(app.packageName) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = ZXSidePanelIcons.get("remove"),
-                                        contentDescription = "Remove shortcut",
-                                        tint = scheme.onError,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Add App (+) Button
-                    val addShape = RoundedCornerShape(16.dp)
-                    Surface(
-                        shape = addShape,
-                        color = if (state.editMode) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (state.editMode) scheme.onPrimaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .size(46.dp)
-                            .graphicsLayer { alpha = if (state.editMode) 1f else 0.85f }
-                            .clip(addShape)
-                            .clickable { state.openSubscreen("appsManager") }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("add"),
-                                contentDescription = if (state.editMode) "Edit sidepanel shortcuts" else "More floating apps",
-                                tint = if (state.editMode) scheme.onPrimaryContainer else scheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private sealed interface EditFeedRenderEntry {
-    val key: String
-
-    data class ActiveCard(
-        val widgetId: String,
-        val originalIndex: Int
-    ) : EditFeedRenderEntry {
-        override val key: String = "edit_card_$widgetId"
-    }
-
-    data class DropPlaceholder(
-        val widgetId: String
-    ) : EditFeedRenderEntry {
-        override val key: String = "edit_drop_placeholder_$widgetId"
-    }
-}
-
-private data class EditFeedRow(
-    val key: String,
-    val items: List<EditFeedRenderEntry>
-)
-
-private sealed interface NormalFeedItem {
-    val key: String
-    val span: Int
-
-    data class Single(
-        val widgetId: String,
-        override val span: Int
-    ) : NormalFeedItem {
-        override val key: String get() = widgetId
-    }
-
-    data class Merged(
-        val groupIds: List<String>,
-        val mergeGroup: String,
-        override val span: Int
-    ) : NormalFeedItem {
-        override val key: String get() = groupIds.joinToString("_")
-    }
-}
-
-private data class NormalFeedRow(
-    val key: String,
-    val items: List<NormalFeedItem>
-)
-
-@Composable
-private fun MergedSidePanelWidgetContent(
-    groupIds: List<String>,
-    mergeGroup: String,
-    state: ZXSidePanelStateHolder,
-    span: Int,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    M3WidgetCard(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            groupIds.forEachIndexed { index, wId ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        color = scheme.outlineVariant.copy(alpha = 0.25f),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                }
-                SidePanelWidgetContent(
-                    widgetId = wId,
-                    state = state,
-                    isMerged = true,
-                    span = span
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MainSidepanelContent(
-    state: ZXSidePanelStateHolder,
-    clockTime: String,
-    panelWidth: Dp,
-    feedBlocks: List<SidePanelFeedBlock>,
-    feedListState: androidx.compose.foundation.lazy.LazyListState,
-    onFeedBoundsChanged: (Rect) -> Unit,
-    onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect, resizeGripBoundsInRoot: Rect) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-
-    // Build dynamic Edit Mode entries that visualize the live drop landing slot while dragging
-    val editEntries by remember {
-        derivedStateOf {
-            val dragId = state.draggingWidgetId
-            if (dragId == null) {
-                state.activeWidgets.mapIndexed { idx, wId ->
-                    EditFeedRenderEntry.ActiveCard(wId, idx)
-                }
-            } else if (state.draggingFromLibrary) {
-                val base = state.activeWidgets.mapIndexed { idx, wId ->
-                    EditFeedRenderEntry.ActiveCard(wId, idx)
-                }.toMutableList<EditFeedRenderEntry>()
-                if (!state.isHoveringLibraryDropZone) {
-                    val targetIdx = state.dropTargetIndex.coerceIn(0, base.size)
-                    base.add(targetIdx, EditFeedRenderEntry.DropPlaceholder(dragId))
-                }
-                base
-            } else {
-                // Reordering an existing active widget: remove from sourceIndex and show landing placeholder at dropTargetIndex
-                val remaining = mutableListOf<EditFeedRenderEntry.ActiveCard>()
-                state.activeWidgets.forEachIndexed { idx, wId ->
-                    if (wId != dragId) {
-                        remaining.add(EditFeedRenderEntry.ActiveCard(wId, idx))
-                    }
-                }
-                val result = remaining.toMutableList<EditFeedRenderEntry>()
-                if (!state.isHoveringLibraryDropZone) {
-                    val targetIdx = state.dropTargetIndex.coerceIn(0, result.size)
-                    result.add(targetIdx, EditFeedRenderEntry.DropPlaceholder(dragId))
-                }
-                result
-            }
-        }
-    }
-
-    val editRows by remember {
-        derivedStateOf {
-            val rows = mutableListOf<EditFeedRow>()
-            var currentRow = mutableListOf<EditFeedRenderEntry>()
-            var currentSpan = 0
-
-            for (entry in editEntries) {
-                val wId = when (entry) {
-                    is EditFeedRenderEntry.ActiveCard -> entry.widgetId
-                    is EditFeedRenderEntry.DropPlaceholder -> entry.widgetId
-                }
-                val span = state.getWidgetSpan(wId)
-                if (currentSpan + span <= 3) {
-                    currentRow.add(entry)
-                    currentSpan += span
-                } else {
-                    if (currentRow.isNotEmpty()) {
-                        rows.add(EditFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-                    }
-                    currentRow = mutableListOf(entry)
-                    currentSpan = span
-                }
-            }
-            if (currentRow.isNotEmpty()) {
-                rows.add(EditFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-            }
-            rows
-        }
-    }
-
-    val normalRows by remember(feedBlocks) {
-        derivedStateOf {
-            val rows = mutableListOf<NormalFeedRow>()
-            var currentRow = mutableListOf<NormalFeedItem>()
-            var currentSpan = 0
-
-            for (block in feedBlocks) {
-                val item: NormalFeedItem = when (block) {
-                    is SidePanelFeedBlock.Single -> NormalFeedItem.Single(
-                        widgetId = block.widgetId,
-                        span = if (state.activeDestination == "widgets") 1 else state.getWidgetSpan(block.widgetId)
-                    )
-                    is SidePanelFeedBlock.Merged -> NormalFeedItem.Merged(
-                        groupIds = block.groupIds,
-                        mergeGroup = block.mergeGroup,
-                        span = if (state.activeDestination == "widgets") 1 else state.getWidgetSpan(block.groupIds.first())
-                    )
-                }
-
-                if (currentSpan + item.span <= 3) {
-                    currentRow.add(item)
-                    currentSpan += item.span
-                } else {
-                    if (currentRow.isNotEmpty()) {
-                        rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-                    }
-                    currentRow = mutableListOf(item)
-                    currentSpan = item.span
-                }
-            }
-            if (currentRow.isNotEmpty()) {
-                rows.add(NormalFeedRow(currentRow.joinToString("_") { it.key }, currentRow))
-            }
-            rows
-        }
-    }
-
-    val mainPanelWidth by animateDpAsState(
-        targetValue = panelWidth,
-        animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "MainSidepanelWidth"
-    )
-
-    val panelShape = if (state.panelStyle == 0) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.small
-
-    Surface(
-        shape = panelShape,
-        color = Color.Transparent,
-        shadowElevation = 24.dp,
-        modifier = modifier.then(if (state.editMode) Modifier else Modifier.width(mainPanelWidth))
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f)))
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(12.dp)
-            ) {
-            if (state.activeSubscreen != null) {
-                val subscreenTitle = when (state.activeSubscreen) {
-                    "quickTools" -> "Tools"
-                    "antiInterference" -> "Do not disturb"
-                    "networkPing" -> "Network"
-                    "thermalBattery" -> "Thermal & battery"
-                    "liveMonitor" -> "Live Monitor"
-                    "crosshair" -> "Crosshair settings"
-                    "display" -> "Color Scheme"
-                    "panelCustomization" -> "Panel Customization"
-                    "appsManager" -> if (state.editMode) "Edit Sidepanel Apps" else "More Apps"
-                    else -> "Settings"
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .clickable { state.closeSubscreen() }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("arrow_back"),
-                                    contentDescription = "Back to Game Space",
-                                    tint = scheme.onSurface,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = subscreenTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (state.activeSubscreen == "appsManager") {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (state.appsPickMode) scheme.primary else scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .clickable { state.appsPickMode = !state.appsPickMode }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(if (state.appsPickMode) "check" else "edit"),
-                                    contentDescription = "Edit sidepanel apps",
-                                    tint = if (state.appsPickMode) scheme.onPrimary else scheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                state.requestResetConfirm { state.resetCurrentSubscreen() }
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("restart_alt"),
-                                contentDescription = "Reset to default",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Reset",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Scrollable Widgets Feed / Subscreens
-            AnimatedContent(
-                targetState = state.activeSubscreen,
-                transitionSpec = {
-                    if (targetState != null) {
-                        (slideInHorizontally(
-                            initialOffsetX = { 48 },
-                            animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
-                        ) + fadeIn(tween(200))) togetherWith fadeOut(tween(150))
-                    } else {
-                        fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        onFeedBoundsChanged(coords.boundsInRoot())
-                    },
-                label = "MainFeedSubscreenTransition"
-            ) { currentSubscreen ->
-                when (currentSubscreen) {
-                    "quickTools", "antiInterference", "networkPing", "thermalBattery" -> {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            SidePanelWidgetContent(widgetId = currentSubscreen, state = state, span = 3)
-                        }
-                    }
-                    "liveMonitor" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            LiveMonitorSubscreen(state = state)
-                        }
-                    }
-                    "crosshair" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            CrosshairSubscreen(state = state)
-                        }
-                    }
-                    "display" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            DisplaySubscreen(state = state)
-                        }
-                    }
-                    "appsManager" -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            AppsManagerSubscreen(state = state)
-                        }
-                    }
-                    else -> {
-                        if (state.activeSubscreen == "panelCustomization" && !state.editMode) {
-                            PanelCustomizationContent(
-                                state = state,
-                                blurSupported = state.blurSupported,
-                                onConfigureWidgets = { state.toggleEditMode(true) }
-                            )
-                        } else if (state.editMode) {
-                            LazyColumn(
-                                state = feedListState,
-                                userScrollEnabled = state.draggingWidgetId == null,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp),
-                                contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(
-                                    items = editRows,
-                                    key = { it.key }
-                                ) { row ->
-                                    val rowSpanSum = row.items.sumOf { entry ->
-                                        val wId = when (entry) {
-                                            is EditFeedRenderEntry.ActiveCard -> entry.widgetId
-                                            is EditFeedRenderEntry.DropPlaceholder -> entry.widgetId
-                                        }
-                                        state.getWidgetSpan(wId)
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateItem(
-                                                placementSpec = spring(
-                                                    dampingRatio = 0.78f,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            ),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        row.items.forEach { entry ->
-                                            val wId = when (entry) {
-                                                is EditFeedRenderEntry.ActiveCard -> entry.widgetId
-                                                is EditFeedRenderEntry.DropPlaceholder -> entry.widgetId
-                                            }
-                                            val span = state.getWidgetSpan(wId)
-                                            Box(
-                                                modifier = Modifier.weight(span.toFloat())
-                                            ) {
-                                                when (entry) {
-                                                    is EditFeedRenderEntry.DropPlaceholder -> {
-                                                        WidgetDropLandingPlaceholder(
-                                                            widgetId = entry.widgetId,
-                                                            state = state,
-                                                            span = span
-                                                        )
-                                                    }
-                                                    is EditFeedRenderEntry.ActiveCard -> {
-                                                        EditModeWidgetCard(
-                                                            widgetId = entry.widgetId,
-                                                            index = entry.originalIndex,
-                                                            state = state,
-                                                            span = span,
-                                                            onReportBounds = { cardBounds, removeBtnBounds, resizeGripBounds ->
-                                                                onReportActiveCardBounds(
-                                                                    entry.widgetId,
-                                                                    cardBounds,
-                                                                    removeBtnBounds,
-                                                                    resizeGripBounds
-                                                                )
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if (rowSpanSum < 3) {
-                                            Spacer(modifier = Modifier.weight((3 - rowSpanSum).toFloat()))
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            val pagerState = rememberPagerState(
-                                initialPage = if (state.activeDestination == "widgets") 1 else 0
-                            ) { 2 }
-
-                            LaunchedEffect(state.activeDestination) {
-                                val targetPage = if (state.activeDestination == "widgets") 1 else 0
-                                if (pagerState.currentPage != targetPage) {
-                                    pagerState.animateScrollToPage(targetPage)
-                                }
-                            }
-
-                            LaunchedEffect(pagerState.currentPage) {
-                                val targetDest = if (pagerState.currentPage == 1) "widgets" else "dashboard"
-                                if (state.activeDestination != targetDest) {
-                                    state.activeDestination = targetDest
-                                }
-                            }
-
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 1
-                            ) { page ->
-                                when (page) {
-                                    0 -> {
-                                        if (state.activeWidgets.isEmpty() && state.draggingWidgetId == null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 4.dp),
-                                                contentAlignment = Alignment.TopCenter
-                                            ) {
-                                                M3WidgetCard(
-                                                    contentPadding = PaddingValues(32.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = ZXSidePanelIcons.get("widgets"),
-                                                            contentDescription = null,
-                                                            tint = scheme.primary,
-                                                            modifier = Modifier.size(30.dp)
-                                                        )
-                                                        Text(
-                                                            text = "No widgets on home screen",
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            color = scheme.onSurface,
-                                                            textAlign = TextAlign.Center
-                                                        )
-                                                        Text(
-                                                            text = "Drag or add widgets from the widget library",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = scheme.onSurfaceVariant,
-                                                            textAlign = TextAlign.Center
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            LazyColumn(
-                                                state = feedListState,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 4.dp),
-                                                contentPadding = PaddingValues(bottom = 16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                items(
-                                                    items = normalRows,
-                                                    key = { it.key }
-                                                ) { row ->
-                                                    val rowSpanSum = row.items.sumOf { it.span }
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .animateItem(
-                                                                placementSpec = spring(
-                                                                    dampingRatio = 0.78f,
-                                                                    stiffness = Spring.StiffnessMediumLow
-                                                                )
-                                                            ),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        row.items.forEach { item ->
-                                                            Box(
-                                                                modifier = Modifier.weight(item.span.toFloat())
-                                                            ) {
-                                                                when (item) {
-                                                                    is NormalFeedItem.Single -> {
-                                                                        SidePanelWidgetContent(
-                                                                            widgetId = item.widgetId,
-                                                                            state = state,
-                                                                            isMerged = false,
-                                                                            span = item.span
-                                                                        )
-                                                                    }
-                                                                    is NormalFeedItem.Merged -> {
-                                                                        MergedSidePanelWidgetContent(
-                                                                            groupIds = item.groupIds,
-                                                                            mergeGroup = item.mergeGroup,
-                                                                            state = state,
-                                                                            span = item.span
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        if (rowSpanSum < 3) {
-                                                            Spacer(modifier = Modifier.weight((3 - rowSpanSum).toFloat()))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    1 -> {
-                                        CompactPanelWidgets(
-                                            state = state,
-                                            onOpenCustomization = {
-                                                state.openSubscreen("panelCustomization")
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-}
-
-@Composable
-private fun CompactPanelWidgets(
-    state: ZXSidePanelStateHolder,
-    onOpenCustomization: () -> Unit
-) {
-    val widgets = state.activeWidgets.filter { state.widgetCatalog[it]?.category != "overview" }
-    val scheme = MaterialTheme.colorScheme
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        items(widgets, key = { it }) { id ->
-            val meta = state.widgetCatalog[id] ?: return@items
-            Surface(
-                onClick = { state.openSubscreen(if (id == "displayTouch") "display" else id) },
-                shape = MaterialTheme.shapes.large,
-                color = scheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get(meta.icon),
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = meta.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = meta.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("chevron_right"),
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        // Permanent, pinned Customize Widget at the bottom that cannot be removed
-        item(key = "customize_permanent_widget") {
-            Surface(
-                onClick = onOpenCustomization,
-                shape = MaterialTheme.shapes.large,
-                color = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.primary,
-                            contentColor = scheme.onPrimary,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("tune"),
-                                    contentDescription = null,
-                                    tint = scheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Customize",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Styles, blur, sliders & configure widgets",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("chevron_right"),
-                        contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PanelCustomizationContent(
-    state: ZXSidePanelStateHolder,
-    blurSupported: Boolean,
-    onConfigureWidgets: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = scheme.primaryContainer,
-            contentColor = scheme.onPrimaryContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
-                .clickable(onClick = onConfigureWidgets)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primary,
-                        contentColor = scheme.onPrimary,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("widgets"),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "Configure widgets",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "Rearrange, add, or remove widgets",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("chevron_right"),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = scheme.onPrimaryContainer
-                )
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Panel position", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("left" to "Left", "right" to "Right").forEach { (value, label) ->
-                    val isSelected = state.panelSide == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelSide(value) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Corner style", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Rounded", 1 to "Compact").forEach { (value, label) ->
-                    val isSelected = state.panelStyle == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelPreference("gamespace_sidepanel_style", value) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            PanelSettingSlider("Opacity", state.panelOpacity, 55..100, "%") {
-                state.updatePanelPreference("gamespace_sidepanel_opacity", it)
-            }
-            PanelSettingSlider("Background blur", state.panelBlur, 0..60, "dp", enabled = blurSupported) {
-                state.updatePanelPreference("gamespace_sidepanel_blur", it)
-            }
-            PanelSettingSlider("Collapsed bar thickness", state.panelBarThickness, 3..10, "dp") {
-                state.updatePanelPreference("gamespace_sidepanel_thickness", it)
-            }
-            PanelSettingSlider("Collapsed bar length", state.panelBarLength, 20..100, "%") {
-                state.updatePanelPreference("gamespace_sidepanel_length", it)
-            }
-            PanelSettingSlider("Gesture sensitivity", state.panelSensitivity, 20..100, "%") {
-                state.updatePanelPreference("gamespace_sidepanel_sensitivity", it)
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Theme mode", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(3 to "System", 4 to "Light", 5 to "Dark", 6 to "AMOLED").forEach { (value, label) ->
-                    val isSelected = state.colorMode == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelPreference("color_mode", value) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Accent color", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val colorOptions = listOf(
-                    0 to "Dynamic",
-                    0xFF3F51B5.toInt() to "Indigo",
-                    0xFF009688.toInt() to "Teal",
-                    0xFFFFC107.toInt() to "Amber",
-                    0xFFF44336.toInt() to "Crimson",
-                    0xFF2196F3.toInt() to "Azure",
-                    0xFF4FAF50.toInt() to "Emerald",
-                    0xFFFF9CA8.toInt() to "Blossom"
-                )
-                colorOptions.forEach { (value, label) ->
-                    val isSelected = state.keyColor == value
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updatePanelPreference("key_color", value) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (value != 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(value))
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("palette"),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant
-                                )
-                            }
-                            Text(label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Image widget photo", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-            val hasCustomImage = !state.customImageUri.isNullOrEmpty()
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = if (hasCustomImage) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                contentColor = if (hasCustomImage) scheme.onSecondaryContainer else scheme.onSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable {
-                        if (hasCustomImage) {
-                            state.updateCustomImage(null)
-                        } else {
-                            state.updateCustomImage("android.resource://zx.azenith/drawable/ic_launcher_monochrome")
-                        }
-                    }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (hasCustomImage) "Remove Image (Use Default)" else "Load Sample Art",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Crop", 1 to "Fit", 2 to "Fill").forEach { (scale, label) ->
-                    val isSelected = state.customImageScaleType == scale
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { state.updateCustomImageScale(scale) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PanelSettingSlider(
-    label: String,
-    value: Int,
-    range: IntRange,
-    unit: String = "",
-    enabled: Boolean = true,
-    onValueChanged: (Int) -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
-            Text(
-                text = if (unit.isEmpty()) "$value" else "$value$unit",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (enabled) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
-        }
-        val sliderState = rememberSliderState(
-            value = value.toFloat(),
-            trackRange = range.first.toFloat()..range.last.toFloat()
-        )
-        LaunchedEffect(value) {
-            val target = value.toFloat()
-            if (sliderState.value != target) sliderState.value = target
-        }
-        Slider(
-            state = sliderState,
-            onValueChange = {
-                sliderState.value = it
-                onValueChanged(it.roundToInt())
-            },
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun RightWidgetDrawer(
-    state: ZXSidePanelStateHolder,
-    drawerWidth: Dp,
-    onDrawerBoundsChanged: (Rect) -> Unit,
-    onReportLibraryCardBounds: (widgetId: String, cardBoundsInRoot: Rect, addBtnBoundsInRoot: Rect) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    val isDropTargetHighlighted = state.draggingWidgetId != null &&
-        !state.draggingFromLibrary &&
-        state.isHoveringLibraryDropZone
-
-    Surface(
-        shape = RoundedCornerShape(32.dp),
-        color = Color.Transparent,
-        border = if (isDropTargetHighlighted) {
-            BorderStroke(2.dp, scheme.primary)
-        } else {
-            null
-        },
-        shadowElevation = 24.dp,
-        modifier = modifier
-            .then(if (state.editMode) Modifier else Modifier.width(drawerWidth))
-            .onGloballyPositioned { coords ->
-                onDrawerBoundsChanged(coords.boundsInRoot())
-            }
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        if (isDropTargetHighlighted) {
-                            scheme.secondaryContainer.copy(alpha = 0.35f)
-                        } else {
-                            scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
-                        }
-                    )
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp)
-            ) {
-            // Drawer Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Widget library",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (isDropTargetHighlighted) {
-                            "Release finger to store widget here"
-                        } else {
-                            "Drag into panel or tap + to add"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isDropTargetHighlighted) scheme.primary else scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                state.requestResetConfirm(
-                                    title = "Reset widget layout?",
-                                    message = "This restores the default widget order and library."
-                                ) { state.resetDefaultWidgets() }
-                            }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("restart_alt"),
-                                contentDescription = "Reset default layout",
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-
-                }
-            }
-
-            // Library Widgets Container
-            if (state.libraryWidgets.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = scheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("check_circle"),
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = "All widgets active",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Drag any active widget here to store it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    userScrollEnabled = state.draggingWidgetId == null,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(
-                        items = state.libraryWidgets,
-                        key = { it }
-                    ) { widgetId ->
-                        val meta = state.widgetCatalog[widgetId] ?: return@items
-                        val cardShape = RoundedCornerShape(24.dp)
-                        var cardBounds by remember { mutableStateOf(Rect.Zero) }
-                        var addBtnBounds by remember { mutableStateOf(Rect.Zero) }
-                        val isBeingDragged = state.draggingWidgetId == widgetId && state.draggingFromLibrary
-
-                        Surface(
-                            shape = cardShape,
-                            color = scheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { coords ->
-                                    cardBounds = coords.boundsInRoot()
-                                    onReportLibraryCardBounds(widgetId, cardBounds, addBtnBounds)
-                                }
-                                .graphicsLayer {
-                                    alpha = if (isBeingDragged) 0.3f else 1f
-                                    scaleX = if (isBeingDragged) 0.95f else 1f
-                                    scaleY = if (isBeingDragged) 0.95f else 1f
-                                }
-                                .clip(cardShape)
-                                .clickable { state.addWidgetFromLibrary(widgetId) }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = scheme.primaryContainer,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                contentDescription = null,
-                                                tint = scheme.onPrimaryContainer,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = meta.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "Drag to place or tap +",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = scheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.primary,
-                                    contentColor = scheme.onPrimary,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .onGloballyPositioned { coords ->
-                                            addBtnBounds = coords.boundsInRoot()
-                                            if (cardBounds != Rect.Zero) {
-                                                onReportLibraryCardBounds(widgetId, cardBounds, addBtnBounds)
-                                            }
-                                        }
-                                        .clip(CircleShape)
-                                        .clickable { state.addWidgetFromLibrary(widgetId) }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = ZXSidePanelIcons.get("add"),
-                                            contentDescription = "Add to Game Space",
-                                            tint = scheme.onPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 }

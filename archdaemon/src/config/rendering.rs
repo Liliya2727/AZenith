@@ -15,7 +15,6 @@
 //! Rendering / HWUI.
 
 use crate::{log_debug, log_info};
-use crate::shell::systemv;
 use crate::sysprop::get_or_default;
 
 // ---------------------------------------------------------------------------
@@ -26,7 +25,18 @@ pub fn apply_smart_renderer(target_type: &str, saved_ref: &mut [u8], saved_sys: 
         return false;
     }
 
+    let sdk = get_or_default("ro.build.version.sdk", "31")
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(31);
+    let Some((target_hwui, target_re, _)) =
+        crate::profiles_bin::utility::resolve_renderer_props(target_type, sdk)
+    else {
+        return false;
+    };
+
     let current_renderer = get_or_default("debug.hwui.renderer", "");
+    let current_re = get_or_default("debug.renderengine.backend", "");
     let current_sys_renderer = archconfig::load().renderer;
 
     let current_renderer = if current_renderer.is_empty() { "default".to_string() } else { current_renderer };
@@ -48,11 +58,20 @@ pub fn apply_smart_renderer(target_type: &str, saved_ref: &mut [u8], saved_sys: 
         saved_sys[n] = 0;
     }
 
-    if current_renderer != target_type {
-        log_info!("render", "renderer changed from={} to={}", current_renderer, target_type);
-        systemv(&format!("sys.azenith-profilesettings setrender {target_type}"));
-        let _ = archconfig::update(|c| c.renderer = target_type.to_string());
-        return true;
+    let hwui_changed = current_renderer != target_hwui;
+    let re_changed = current_re != target_re;
+
+    if hwui_changed || re_changed {
+        log_info!(
+            "render",
+            "renderer changed from={} to={} target_hwui={} target_re={}",
+            current_renderer,
+            target_type,
+            target_hwui,
+            target_re
+        );
+        crate::profiles_bin::utility::setrender(target_type);
+        return hwui_changed;
     }
 
     log_debug!("render", "renderer already matches value={}", current_renderer);

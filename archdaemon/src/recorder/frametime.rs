@@ -249,6 +249,7 @@ pub fn diff_reason(prev: &FrametimeSnapshot, cur: &FrametimeSnapshot) -> Result<
 /// backwards, a histogram count decreased, or no new frames arrived —
 /// in every case the caller rebases (the current snapshot becomes the
 /// new baseline) and emits no delta for that tick.
+#[cfg(test)]
 pub fn diff(prev: &FrametimeSnapshot, cur: &FrametimeSnapshot) -> Option<Delta> {
     diff_reason(prev, cur).ok()
 }

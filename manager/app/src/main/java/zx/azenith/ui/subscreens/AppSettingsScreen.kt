@@ -30,6 +30,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -93,6 +95,7 @@ import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveListItem
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.util.getSupportedRefreshRates
+import zx.azenith.ui.util.isMultiRefreshRateSupported
 import zx.azenith.ui.util.getSupportedDownscaleFactors
 import zx.azenith.ui.util.getSupportedFpsTargets
 import zx.azenith.ui.util.DebugUtils
@@ -120,16 +123,21 @@ fun AppSettingsScreen(
     }
 
     val config = viewModel.fullConfig[packageName]
-    var isFullModeEnabled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        isFullModeEnabled = DebugUtils.isFullModeEnabled()
+    val settingsPrefs = remember(context) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     }
+    var infoBannerDismissed by remember {
+        mutableStateOf(settingsPrefs.getBoolean("app_settings_info_dismissed", false))
+    }
+    var isFullModeEnabled by remember { mutableStateOf(false) }
     var bypassSupported by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        bypassSupported = withContext(Dispatchers.IO) {
+        val (fullMode, bypassOk) = withContext(Dispatchers.IO) {
             val path = ConfigUtils.load().standbyPath
-            path != "UNSUPPORTED" && path != "NEED_SETUP"
+            DebugUtils.isFullModeEnabled() to (path != "UNSUPPORTED" && path != "NEED_SETUP")
         }
+        isFullModeEnabled = fullMode
+        bypassSupported = bypassOk
     }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val coroutineScope = rememberCoroutineScope()
@@ -213,25 +221,60 @@ fun AppSettingsScreen(
         scrollState = if (isLandscape) landscapeRightListState else portraitListState,
     )
 
+    val activeOverrideCount = remember(config, isGameApp, bypassSupported, isFullModeEnabled) {
+        val cfg = config ?: return@remember 0
+        countActiveOverrides(
+            cfg = cfg,
+            isGameApp = isGameApp,
+            bypassSupported = bypassSupported,
+            isFullModeEnabled = isFullModeEnabled
+        )
+    }
+
     // Each region is built once and the layouts only decide where it goes: portrait stacks them
     // in one column, landscape keeps identity and its switch on the left and the tweaks they
     // gate on the right.
     val bannerItem: LazyListScope.() -> Unit = {
         item {
-            Spacer(modifier = Modifier.height(16.dp))
-            ExpressiveList(
-                modifier = Modifier.padding(horizontal = panePadding),
-                content = listOf( 
-                   {
-                       ExpressiveInfoCard(
-                           supportingContent = { Text(text = stringResource(R.string.str_app_specific_settings_will_ove)) },
-                           leadingContent = { LeadingIcon(icon = Icons.Filled.Info) },
-                           containerColor = colorScheme.surfaceContainerLow,
-                           onClick = {}
-                       )
-                   }
-                )
-            )
+            val motionScheme = MaterialTheme.motionScheme
+            AnimatedVisibility(
+                visible = !infoBannerDismissed,
+                enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    ExpressiveList(
+                        modifier = Modifier.padding(horizontal = panePadding),
+                        content = listOf(
+                            {
+                                ExpressiveInfoCard(
+                                    supportingContent = { Text(text = stringResource(R.string.str_app_specific_settings_will_ove)) },
+                                    leadingContent = { LeadingIcon(icon = Icons.Filled.Info) },
+                                    trailingContent = {
+                                        IconButton(
+                                            onClick = {
+                                                infoBannerDismissed = true
+                                                settingsPrefs.edit().putBoolean("app_settings_info_dismissed", true).apply()
+                                            },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Dismiss",
+                                                modifier = Modifier.size(18.dp),
+                                                tint = colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    containerColor = colorScheme.surfaceContainerLow,
+                                    onClick = null
+                                )
+                            }
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -244,7 +287,16 @@ fun AppSettingsScreen(
             // header collapsed into a skeleton for every app AZenith was not
             // tuned for -- including one the user had just switched off. Only
             // the rows below depend on the config; those keep their own gate.
-            AppHeader(appDetails, packageName, compact = isLandscape)
+            AppHeader(
+                appDetails = appDetails,
+                packageName = packageName,
+                compact = isLandscape,
+                masterOn = localMasterOn,
+                overrideCount = activeOverrideCount,
+                onResetOverrides = {
+                    packageName?.let { viewModel.resetOverrides(it) }
+                }
+            )
         }
     }
 
@@ -260,6 +312,7 @@ fun AppSettingsScreen(
                         title = stringResource(R.string.master_switch),
                         summary = stringResource(R.string.master_switch_desc),
                         checked = localMasterOn,
+                        focusKey = "appsettings.master",
                         onCheckedChange = { isChecked ->
                             userToggled = true
                             localMasterOn = isChecked 
@@ -273,30 +326,32 @@ fun AppSettingsScreen(
 
     val tweaks: LazyListScope.() -> Unit = {
         item {
+            val motionScheme = MaterialTheme.motionScheme
+            val sectionStartPadding = panePadding + 12.dp
             AnimatedVisibility(
                 visible = localMasterOn,
-
                 enter = if (userToggled) {
-                    expandVertically(animationSpec = tween(400)) + fadeIn()
+                    expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec())
                 } else {
                     EnterTransition.None
                 },
-                exit = shrinkVertically(animationSpec = tween(400)) + fadeOut()
+                exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
             ) {
                 val displayConfig = config ?: zx.azenith.ui.util.AppConfig()
 
                 Column {
-                    SectionHeader(stringResource(R.string.section_performance))
+                    SectionHeader(stringResource(R.string.section_performance), horizontalPadding = sectionStartPadding)
                     ExpressiveList(
                         modifier = Modifier.padding(horizontal = panePadding),
                         content = buildList {
                             add {
                                 ExpressiveDropdownItem(
-                                    icon = Icons.Rounded.Speed,
+                                    icon = Icons.Rounded.Bolt,
                                     title = stringResource(R.string.perf_lite_mode),
                                     summary = stringResource(R.string.perf_lite_mode_desc_short),
                                     items = booleanModes,
                                     selectedIndex = getBoolIndex(displayConfig.perf_lite_mode),
+                                    focusKey = "appsettings.perf_lite",
                                     onItemSelected = { index ->
                                         val value = listOf("default", "true", "false")[index]
                                         packageName?.let { viewModel.updateSetting(it, "perf_lite_mode", value) }
@@ -306,7 +361,7 @@ fun AppSettingsScreen(
                         }
                     )
                 
-                    SectionHeader(stringResource(R.string.section_additionalsettings))
+                    SectionHeader(stringResource(R.string.section_additionalsettings), horizontalPadding = sectionStartPadding)
                     ExpressiveList(
                         modifier = Modifier.padding(horizontal = panePadding),
                         content = buildList {
@@ -318,6 +373,7 @@ fun AppSettingsScreen(
                                         summary = stringResource(R.string.enable_bypass_charge_desc),
                                         items = booleanModes,
                                         selectedIndex = getBoolIndex(displayConfig.bypass_charging),
+                                        focusKey = "appsettings.bypass_charging",
                                         onItemSelected = { index ->
                                             val value = listOf("default", "true", "false")[index]
                                             packageName?.let { viewModel.updateSetting(it, "bypass_charging", value) }
@@ -332,6 +388,7 @@ fun AppSettingsScreen(
                                     summary = stringResource(R.string.game_preload_desc),
                                     items = booleanModes,
                                     selectedIndex = getBoolIndex(displayConfig.game_preload),
+                                    focusKey = "appsettings.game_preload",
                                     onItemSelected = { index ->
                                         val value = listOf("default", "true", "false")[index]
                                         packageName?.let { viewModel.updateSetting(it, "game_preload", value) }
@@ -346,6 +403,7 @@ fun AppSettingsScreen(
                                         summary = stringResource(R.string.app_priority_desc),
                                         items = booleanModes,
                                         selectedIndex = getBoolIndex(displayConfig.app_priority),
+                                        focusKey = "appsettings.app_priority",
                                         onItemSelected = { index ->
                                             val value = listOf("default", "true", "false")[index]
                                             packageName?.let { viewModel.updateSetting(it, "app_priority", value) }
@@ -360,6 +418,7 @@ fun AppSettingsScreen(
                                     summary = stringResource(R.string.dnd_mode_desc),
                                     items = booleanModes,
                                     selectedIndex = getBoolIndex(displayConfig.dnd_on_gaming),
+                                    focusKey = "appsettings.dnd",
                                     onItemSelected = { index ->
                                         val value = listOf("default", "true", "false")[index]
                                         packageName?.let { viewModel.updateSetting(it, "dnd_on_gaming", value) }
@@ -369,19 +428,29 @@ fun AppSettingsScreen(
                         }
                     )
                 
-                    SectionHeader(stringResource(R.string.section_display_render_settings))
+                    SectionHeader(stringResource(R.string.section_display_render_settings), horizontalPadding = sectionStartPadding)
                     ExpressiveList(
                         modifier = Modifier.padding(horizontal = panePadding),
                         content = buildList {
                             add {
+                                val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                                val singleHz = rawRefreshModes.firstOrNull { !it.equals("default", ignoreCase = true) }
+                                val rrSummary = if (isMultiRefreshRate) {
+                                    stringResource(R.string.refreshrates_desc)
+                                } else {
+                                    if (singleHz != null) "Only $singleHz Hz supported on this display"
+                                    else "Single refresh rate display"
+                                }
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.WebStories,
                                     title = stringResource(R.string.refreshrates),
-                                    summary = stringResource(R.string.refreshrates_desc),
+                                    summary = rrSummary,
                                     items = dynamicRefreshDisplayModes,
+                                    enabled = isMultiRefreshRate,
                                     selectedIndex = rawRefreshModes.indexOfFirst {
                                         it.equals(displayConfig.refresh_rate, ignoreCase = true)
                                     }.coerceAtLeast(0),
+                                    focusKey = "appsettings.refresh_rate",
                                     onItemSelected = { index ->
                                         val value = rawRefreshModes[index]
                                         packageName?.let { viewModel.updateSetting(it, "refresh_rate", value) }
@@ -396,6 +465,7 @@ fun AppSettingsScreen(
                                     summary = stringResource(R.string.renderengine_desc),
                                     items = rendererModes,
                                     selectedIndex = rendererValues.indexOfFirst { it.equals(displayConfig.renderer, ignoreCase = true) }.coerceAtLeast(0),
+                                    focusKey = "appsettings.renderer",
                                     onItemSelected = { index ->
                                         val value = rendererValues[index]
                                         packageName?.let { viewModel.updateSetting(it, "renderer", value) }
@@ -406,7 +476,7 @@ fun AppSettingsScreen(
                     )
                 
                     if (isGameApp) {
-                        SectionHeader(stringResource(R.string.section_resolution_settings))
+                        SectionHeader(stringResource(R.string.section_resolution_settings), horizontalPadding = sectionStartPadding)
                         ExpressiveList(
                             modifier = Modifier.padding(horizontal = panePadding),
                             content = buildList {
@@ -459,38 +529,29 @@ fun AppSettingsScreen(
                             }
                         )
                     }
-                }
-            }
-        }
-        
-        item {
-            AnimatedVisibility(
-                visible = localMasterOn,
 
-                enter = if (userToggled) {
-                    expandVertically(animationSpec = tween(400)) + fadeIn()
-                } else {
-                    EnterTransition.None
-                },
-                exit = shrinkVertically(animationSpec = tween(400)) + fadeOut()
-            ) {
-                val displayConfig = config ?: zx.azenith.ui.util.AppConfig() 
-                    
-                Column {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    ExpressiveList(
-                        modifier = Modifier.padding(horizontal = panePadding),
-                        content = listOf( 
-                           {
-                               ExpressiveInfoCard(
-                                   supportingContent = { Text(text = stringResource(R.string.str_by_using_per_app_refresh_rate)) },
-                                   leadingContent = { LeadingIcon(icon = Icons.Filled.Info) },
-                                   containerColor = colorScheme.surfaceContainerLow,
-                                   onClick = {}
-                               )
-                           }
-                        )
-                    )
+                    AnimatedVisibility(
+                        visible = !displayConfig.refresh_rate.equals("default", ignoreCase = true),
+                        enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+                        exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            ExpressiveList(
+                                modifier = Modifier.padding(horizontal = panePadding),
+                                content = listOf(
+                                    {
+                                        ExpressiveInfoCard(
+                                            supportingContent = { Text(text = stringResource(R.string.str_by_using_per_app_refresh_rate)) },
+                                            leadingContent = { LeadingIcon(icon = Icons.Filled.Info) },
+                                            containerColor = colorScheme.surfaceContainerLow,
+                                            onClick = null
+                                        )
+                                    }
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -587,9 +648,9 @@ fun AppSettingsScreen(
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    bannerItem()
                     headerItem()
                     switchItem()
+                    bannerItem()
                     tweaks()
                 }
             }
@@ -597,15 +658,41 @@ fun AppSettingsScreen(
 }
 
 
+private fun countActiveOverrides(
+    cfg: zx.azenith.ui.util.AppConfig,
+    isGameApp: Boolean,
+    bypassSupported: Boolean,
+    isFullModeEnabled: Boolean
+): Int {
+    var count = 0
+    if (!cfg.perf_lite_mode.equals("default", ignoreCase = true)) count++
+    if (bypassSupported && !cfg.bypass_charging.equals("default", ignoreCase = true)) count++
+    if (!cfg.game_preload.equals("default", ignoreCase = true)) count++
+    if (isFullModeEnabled && !cfg.app_priority.equals("default", ignoreCase = true)) count++
+    if (!cfg.dnd_on_gaming.equals("default", ignoreCase = true)) count++
+    if (!cfg.refresh_rate.equals("default", ignoreCase = true)) count++
+    if (!cfg.renderer.equals("default", ignoreCase = true)) count++
+    if (isGameApp && !cfg.resolution_downscale.equals("default", ignoreCase = true)) {
+        count++
+        if (!cfg.resolution_fps.equals("60", ignoreCase = true) && !cfg.resolution_fps.equals("default", ignoreCase = true)) {
+            count++
+        }
+    }
+    return count
+}
+
 @Composable
-fun SectionHeader(title: String) {
+fun SectionHeader(
+    title: String,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 28.dp
+) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(
-            start = 28.dp,
-            end = 28.dp,
+            start = horizontalPadding,
+            end = horizontalPadding,
             top = 16.dp,
             bottom = 8.dp
         )
@@ -616,16 +703,21 @@ fun SectionHeader(title: String) {
 fun AppHeader(
     appDetails: Triple<String, android.content.pm.ApplicationInfo?, String>,
     packageName: String?,
-    compact: Boolean = false
+    compact: Boolean = false,
+    masterOn: Boolean = false,
+    overrideCount: Int = 0,
+    onResetOverrides: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val pm = context.packageManager
     val density = LocalDensity.current
+    val colorScheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
     
 
     // A landscape side pane gives the same header a fraction of the height, so the tile and the
     // 32dp of breathing room that read as generous in portrait push the version chip off the pane.
-    val tileSize = if (compact) 68.dp else 100.dp
+    val tileSize = if (compact) 68.dp else 92.dp
     val targetSizePx = remember(tileSize, density) {
         with(density) { tileSize.roundToPx() }
     }
@@ -648,19 +740,36 @@ fun AppHeader(
         }
     }
 
+    val overrideTransition = updateTransition(
+        targetState = overrideCount > 0,
+        label = "appHeaderOverrideBadge"
+    )
+    val badgeBg by overrideTransition.animateColor(
+        transitionSpec = { motionScheme.defaultEffectsSpec() },
+        label = "overrideBadgeBg"
+    ) { hasOverrides ->
+        if (hasOverrides) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh
+    }
+    val badgeFg by overrideTransition.animateColor(
+        transitionSpec = { motionScheme.defaultEffectsSpec() },
+        label = "overrideBadgeFg"
+    ) { hasOverrides ->
+        if (hasOverrides) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = if (compact) 8.dp else 32.dp),
+            .padding(vertical = if (compact) 8.dp else 20.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = azShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.size(tileSize),
-            shadowElevation = 2.dp
+            color = colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.size(tileSize)
         ) {
-            Box(modifier = Modifier.padding(16.dp).fillMaxSize()) {
+            Box(modifier = Modifier.padding(if (compact) 12.dp else 14.dp).fillMaxSize()) {
                 Crossfade(
                     targetState = appBitmap,
                     animationSpec = tween(durationMillis = 200),
@@ -672,7 +781,7 @@ fun AppHeader(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(azShape(8.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                                .background(colorScheme.secondaryContainer.copy(alpha = 0.5f))
                         )
                     } else {
 
@@ -688,33 +797,89 @@ fun AppHeader(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = appDetails.first,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
 
         Text(
             text = packageName ?: stringResource(R.string.unknown_package),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp)
         )
 
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            shape = CircleShape,
-            modifier = Modifier.padding(top = 12.dp)
+        Row(
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.str_v_appdetails_third, appDetails.third),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+            Surface(
+                color = colorScheme.secondaryContainer,
+                shape = CircleShape
+            ) {
+                Text(
+                    text = stringResource(R.string.str_v_appdetails_third, appDetails.third),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSecondaryContainer
+                )
+            }
+
+            AnimatedVisibility(
+                visible = masterOn,
+                enter = fadeIn(motionScheme.defaultEffectsSpec()) + expandHorizontally(motionScheme.defaultSpatialSpec()),
+                exit = fadeOut(motionScheme.defaultEffectsSpec()) + shrinkHorizontally(motionScheme.defaultSpatialSpec())
+            ) {
+                Surface(
+                    color = badgeBg,
+                    shape = CircleShape
+                ) {
+                    BlurCrossfadeText(
+                        text = when (overrideCount) {
+                            0 -> "Using global"
+                            1 -> "1 override"
+                            else -> "$overrideCount overrides"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = badgeFg,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = masterOn && overrideCount > 0 && onResetOverrides != null,
+            enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+            exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(modifier = Modifier.height(6.dp))
+                TextButton(
+                    onClick = { onResetOverrides?.invoke() },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Reset overrides",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
         }
     }
 }

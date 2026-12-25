@@ -31,12 +31,19 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -185,26 +193,10 @@ fun TweakScreen(
     val loadingDialog = rememberLoadingDialog()
     val confirmDialog = rememberConfirmDialog(onConfirm = {}, onDismiss = {})
 
-    var pendingToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val rebootDialog = rememberConfirmDialog(
-        onConfirm = {
-            pendingToggle?.invoke()
-            pendingToggle = null
-        },
-        onDismiss = { pendingToggle = null }
-    )
-
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingToggle = apply
-            rebootDialog.showConfirm(
-                title = context.getString(R.string.dialog_reboot_required_title),
-                content = context.getString(R.string.reboot_required_content),
-                confirm = context.getString(R.string.yes),
-                dismiss = context.getString(R.string.no)
-            )
-        } else {
-            apply()
+    val revertVersion by RebootManager.revertVersion.collectAsState()
+    LaunchedEffect(revertVersion) {
+        if (revertVersion > 0) {
+            viewModel.refreshDisableTweak()
         }
     }
 
@@ -216,7 +208,6 @@ fun TweakScreen(
 
     LoadingDialogHost(handle = loadingDialog)
     ConfirmDialogHost(handle = confirmDialog)
-    ConfirmDialogHost(handle = rebootDialog)
 
     // Gamepad shortcuts: Square opens Tweaks search, Triangle toggles the cloud
     // (backup/restore) sheet beside it.
@@ -238,7 +229,6 @@ fun TweakScreen(
             if (showRefreshRateDialog) { showRefreshRateDialog = false; closed = true }
             if (showBackupOptionsDialog) { showBackupOptionsDialog = false; closed = true }
             if (showRestoreDialog) { showRestoreDialog = false; closed = true }
-            if (rebootDialog.isShown) { rebootDialog.cancel(); closed = true }
             closed
         },
         scrollState = listState,
@@ -287,9 +277,16 @@ fun TweakScreen(
     // first frame of the Tweaks tab, which is exactly when this screen is
     // entered, so move it off and let the row render immediately.
     var isFullModeEnabled by remember { mutableStateOf(false) }
+    var socType by remember { mutableStateOf<String?>(null) }
+    var infoCardDismissed by remember {
+        mutableStateOf(settingsPrefs.getBoolean("tweaks_info_card_dismissed", false))
+    }
     LaunchedEffect(Unit) {
         isFullModeEnabled = withContext(Dispatchers.IO) {
             DebugUtils.isFullModeEnabled()
+        }
+        socType = withContext(Dispatchers.IO) {
+            getChipsetVendor(context)
         }
     }
 
@@ -382,19 +379,44 @@ fun TweakScreen(
         ) {
 
             item {
-                Spacer(modifier = Modifier.height(16.dp))
-                ExpressiveList(
-                    content = listOf(
-                        {
-                            ExpressiveInfoCard(
-                                supportingContent = { Text(text = stringResource(R.string.str_these_settings_apply_to_all_en)) },
-                                leadingContent = { LeadingIcon(icon = Icons.Filled.Info) },
-                                containerColor = colorScheme.surfaceContainerLow,
-                                onClick = {}
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedVisibility(
+                    visible = !infoCardDismissed,
+                    enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+                ) {
+                    Column {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        ExpressiveList(
+                            content = listOf(
+                                {
+                                    ExpressiveInfoCard(
+                                        supportingContent = { Text(text = stringResource(R.string.str_these_settings_apply_to_all_en)) },
+                                        leadingContent = { LeadingIcon(icon = Icons.Filled.Info) },
+                                        trailingContent = {
+                                            IconButton(
+                                                onClick = {
+                                                    infoCardDismissed = true
+                                                    settingsPrefs.edit().putBoolean("tweaks_info_card_dismissed", true).apply()
+                                                },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Dismiss",
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        },
+                                        containerColor = colorScheme.surfaceContainerLow,
+                                        onClick = null
+                                    )
+                                }
                             )
-                        }
-                    )
-                )
+                        )
+                    }
+                }
             }
 
             item {
@@ -403,7 +425,7 @@ fun TweakScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     JumpRow(
                         activeId = jumpPulse,
@@ -453,68 +475,114 @@ fun TweakScreen(
 
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_general", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.section_general)) } }
             item {
-                if (viewModel.disableTweakState != null) {
-                    ExpressiveList(
-                        content = listOf(
-                            {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.disable_tweak") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Filled.DeveloperBoardOff,
-                                        title = stringResource(R.string.disable_tweak),
-                                        summary = stringResource(R.string.disable_tweak_desc),
-                                        checked = viewModel.disableTweakState!!,
-                                        onCheckedChange = { isChecked ->
-                                            toggleWithRebootCheck("disable_tweak", isChecked) {
-                                                viewModel.updateDisableTweak(isChecked)
-                                                RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = viewModel.disableTweakState != null,
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec())
+                    },
+                    label = "tweaksGeneralLoaded"
+                ) { loaded ->
+                    if (loaded) {
+                        val isDisabled = viewModel.disableTweakState == true
+                        Column {
+                            ExpressiveList(
+                                content = listOf(
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "tweaks.disable_tweak") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Filled.DeveloperBoardOff,
+                                                title = stringResource(R.string.disable_tweak),
+                                                summary = stringResource(R.string.disable_tweak_desc),
+                                                checked = isDisabled,
+                                                onCheckedChange = { isChecked ->
+                                                    viewModel.updateDisableTweak(isChecked)
+                                                    RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
+                                                },
+                                                focusKey = "tweaks.disable_tweak",
+                                                focusIndex = 3
+                                            )
+                                        }
+                                    }
+                                )
+                            )
+                            AnimatedVisibility(
+                                visible = isDisabled,
+                                enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+                                exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+                            ) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    ExpressiveList(
+                                        content = listOf(
+                                            {
+                                                ExpressiveInfoCard(
+                                                    leadingContent = {
+                                                        LeadingIcon(
+                                                            icon = Icons.Rounded.WarningAmber,
+                                                            containerColor = colorScheme.errorContainer,
+                                                            contentColor = colorScheme.onErrorContainer
+                                                        )
+                                                    },
+                                                    supportingContent = {
+                                                        Text(
+                                                            text = "Profile tweaks, governor, and I/O scheduler overrides are currently paused.",
+                                                            color = colorScheme.onSurface
+                                                        )
+                                                    },
+                                                    containerColor = colorScheme.errorContainer.copy(alpha = 0.35f),
+                                                    onClick = null
+                                                )
                                             }
-                                        },
-                                        focusKey = "tweaks.disable_tweak",
-                                        focusIndex = 3
+                                        )
                                     )
                                 }
                             }
-                        )
-                    )
-                } else {
-                    SectionLoadingIndicator()
+                        }
+                    } else {
+                        SectionLoadingIndicator(rowCount = 1)
+                    }
                 }
             }
 
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_performance", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.section_performance)) } }
             item {
-                var socType by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(Unit) {
-                    socType = withContext(Dispatchers.IO) { getChipsetVendor(context) }
-                }
-                if (socType != null && viewModel.liteState != null) {
-                    val isMediaTek   = socType == "mediatek"
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = socType != null && viewModel.liteState != null,
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec())
+                    },
+                    label = "tweaksPerfLoaded"
+                ) { loaded ->
+                    if (loaded) {
+                        val isMediaTek = socType == "mediatek"
 
-                    ExpressiveList(
-                        content = listOf(
-                            {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.perf_lite") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Rounded.Speed,
-                                        title = stringResource(R.string.perf_lite_mode),
-                                        summary = stringResource(R.string.perf_lite_mode_desc),
-                                        checked = viewModel.liteState!!,
-                                        onCheckedChange = { viewModel.updateLiteMode(it) },
-                                        focusKey = "tweaks.perf_lite",
-                                        focusIndex = 5
-                                    )
-                                }
-                            },
-                            {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.fpsgo") {
-                                    Box(modifier = Modifier.alpha(if (isMediaTek) 1f else 0.4f)) {
+                        ExpressiveList(
+                            content = listOf(
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.perf_lite") {
+                                        ExpressiveSwitchItem(
+                                            icon = Icons.Rounded.Bolt,
+                                            title = stringResource(R.string.perf_lite_mode),
+                                            summary = stringResource(R.string.perf_lite_mode_desc),
+                                            checked = viewModel.liteState == true,
+                                            onCheckedChange = { viewModel.updateLiteMode(it) },
+                                            focusKey = "tweaks.perf_lite",
+                                            focusIndex = 5
+                                        )
+                                    }
+                                },
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.fpsgo") {
                                         ExpressiveListItem(
-                                            leadingContent = { LeadingIcon(icon = Icons.Filled.Speed) },
+                                            leadingContent = { LeadingIcon(icon = Icons.Rounded.Speed) },
                                             onClick = {
                                                 if (isMediaTek) {
                                                     navController.navigate("fpsgoscreen")
                                                 }
                                             },
+                                            enabled = isMediaTek,
                                             headlineContent = { Text(text = stringResource(R.string.str_fpsgo_settings)) },
                                             supportingContent = {
                                                 Text(
@@ -530,255 +598,318 @@ fun TweakScreen(
                                         )
                                     }
                                 }
-                            }
+                            )
                         )
-                    )
-                } else {
-                    SectionLoadingIndicator()
+                    } else {
+                        SectionLoadingIndicator(rowCount = 2)
+                    }
                 }
             }
 
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_additional", highlightShape = azShape(14.dp)) { TweaksSectionTitle(stringResource(R.string.section_additionalsettings)) } }
             item {
-                if (viewModel.preloadState != null &&
+                val motionScheme = MaterialTheme.motionScheme
+                val additionalLoaded = viewModel.preloadState != null &&
                     viewModel.memKillerState != null &&
                     viewModel.appPriorState != null &&
                     viewModel.dndState != null &&
-                    viewModel.fstrimState != null) {
-                    ExpressiveList(
-                        content = buildList {
-                            add {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.game_preload") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Rounded.RocketLaunch,
-                                        title = stringResource(R.string.game_preload),
-                                        summary = stringResource(R.string.game_preload_desc),
-                                        checked = viewModel.preloadState!!,
-                                        onCheckedChange = { viewModel.updatePreloadMode(it) },
-                                        focusKey = "tweaks.game_preload",
-                                        focusIndex = 7
-                                    )
-                                }
-                            }
-                            if (isFullModeEnabled) {
+                    viewModel.fstrimState != null
+                AnimatedContent(
+                    targetState = additionalLoaded,
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec())
+                    },
+                    label = "tweaksAdditionalLoaded"
+                ) { loaded ->
+                    if (loaded) {
+                        ExpressiveList(
+                            content = buildList {
                                 add {
-                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.memory_killer") {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.game_preload") {
                                         ExpressiveSwitchItem(
-                                            icon = Icons.Rounded.CleaningServices,
-                                            title = stringResource(R.string.memory_killer),
-                                            summary = stringResource(R.string.memory_killer_desc),
-                                            checked = viewModel.memKillerState!!,
-                                            onCheckedChange = { viewModel.updateMemoryKiller(it) },
-                                            focusKey = "tweaks.memory_killer",
+                                            icon = Icons.Rounded.RocketLaunch,
+                                            title = stringResource(R.string.game_preload),
+                                            summary = stringResource(R.string.game_preload_desc),
+                                            checked = viewModel.preloadState == true,
+                                            onCheckedChange = { viewModel.updatePreloadMode(it) },
+                                            focusKey = "tweaks.game_preload",
+                                            focusIndex = 7
+                                        )
+                                    }
+                                }
+                                if (isFullModeEnabled) {
+                                    add {
+                                        JumpRow(activeId = jumpPulse, entryId = "tweaks.memory_killer") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.CleaningServices,
+                                                title = stringResource(R.string.memory_killer),
+                                                summary = stringResource(R.string.memory_killer_desc),
+                                                checked = viewModel.memKillerState == true,
+                                                onCheckedChange = { viewModel.updateMemoryKiller(it) },
+                                                focusKey = "tweaks.memory_killer",
+                                                focusIndex = 7
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isFullModeEnabled) {
+                                    add {
+                                        JumpRow(activeId = jumpPulse, entryId = "tweaks.app_priority") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.SwapVerticalCircle,
+                                                title = stringResource(R.string.app_priority_control),
+                                                summary = stringResource(R.string.app_priority_control_desc),
+                                                checked = viewModel.appPriorState == true,
+                                                onCheckedChange = { viewModel.updateAppPriority(it) },
+                                                focusKey = "tweaks.app_priority",
+                                                focusIndex = 7
+                                            )
+                                        }
+                                    }
+                                }
+                                add {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.dnd") {
+                                        ExpressiveSwitchItem(
+                                            icon = Icons.Rounded.DoNotDisturbOn,
+                                            title = stringResource(R.string.dnd_mode_gaming),
+                                            summary = stringResource(R.string.dnd_mode_gaming_desc),
+                                            checked = viewModel.dndState == true,
+                                            onCheckedChange = { viewModel.updateDndMode(it) },
+                                            focusKey = "tweaks.dnd",
+                                            focusIndex = 7
+                                        )
+                                    }
+                                }
+                                if (isFullModeEnabled) {
+                                    add {
+                                        JumpRow(activeId = jumpPulse, entryId = "tweaks.fstrim") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Outlined.ContentCut,
+                                                title = stringResource(R.string.trim_filesystem),
+                                                summary = stringResource(R.string.trim_filesystem_desc),
+                                                checked = viewModel.fstrimState == true,
+                                                onCheckedChange = { viewModel.updateFstrim(it) },
+                                                focusKey = "tweaks.fstrim",
+                                                focusIndex = 7
+                                            )
+                                        }
+                                    }
+                                }
+                                add {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.governors") {
+                                        ExpressiveListItem(
+                                            leadingContent = { LeadingIcon(icon = Icons.Filled.Ballot) },
+                                            onClick = { navController.navigate("governorsettings") },
+                                            headlineContent = { Text(stringResource(R.string.gov_settings)) },
+                                            supportingContent = { Text(stringResource(R.string.gov_settingsdesc)) },
+                                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                            focusKey = "tweaks.governors",
                                             focusIndex = 7
                                         )
                                     }
                                 }
                             }
-                            if (isFullModeEnabled) {
-                                add {
-                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.app_priority") {
-                                        ExpressiveSwitchItem(
-                                            icon = Icons.Rounded.SwapVerticalCircle,
-                                            title = stringResource(R.string.app_priority_control),
-                                            summary = stringResource(R.string.app_priority_control_desc),
-                                            checked = viewModel.appPriorState!!,
-                                            onCheckedChange = { viewModel.updateAppPriority(it) },
-                                            focusKey = "tweaks.app_priority",
-                                            focusIndex = 7
-                                        )
-                                    }
-                                }
-                            }
-                            add {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.dnd") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Rounded.DoNotDisturbOn,
-                                        title = stringResource(R.string.dnd_mode_gaming),
-                                        summary = stringResource(R.string.dnd_mode_gaming_desc),
-                                        checked = viewModel.dndState!!,
-                                        onCheckedChange = { viewModel.updateDndMode(it) },
-                                        focusKey = "tweaks.dnd",
-                                        focusIndex = 7
-                                    )
-                                }
-                            }
-                            if (isFullModeEnabled) {
-                                add {
-                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.fstrim") {
-                                        ExpressiveSwitchItem(
-                                            icon = Icons.Outlined.ContentCut,
-                                            title = stringResource(R.string.trim_filesystem),
-                                            summary = stringResource(R.string.trim_filesystem_desc),
-                                            checked = viewModel.fstrimState!!,
-                                            onCheckedChange = { viewModel.updateFstrim(it) },
-                                            focusKey = "tweaks.fstrim",
-                                            focusIndex = 7
-                                        )
-                                    }
-                                }
-                            }
-                            add {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.governors") {
-                                    ExpressiveListItem(
-                                        leadingContent = { LeadingIcon(icon = Icons.Filled.Ballot) },
-                                        onClick = { navController.navigate("governorsettings") },
-                                        headlineContent = { Text(stringResource(R.string.gov_settings)) },
-                                        supportingContent = { Text(stringResource(R.string.gov_settingsdesc)) },
-                                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                        focusKey = "tweaks.governors",
-                                        focusIndex = 7
-                                    )
-                                }
-                            }
-                        }
-                    )
-                } else {
-                    SectionLoadingIndicator()
+                        )
+                    } else {
+                        SectionLoadingIndicator(rowCount = 3)
+                    }
                 }
             }
 
             item {
                 Spacer(modifier = Modifier.height(16.dp))
-                if (viewModel.currentRefreshRate != null && viewModel.currentRenderer != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        JumpRow(
-                            activeId = jumpPulse,
-                            entryId = "tweaks.refresh_rate",
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = viewModel.currentRefreshRate != null && viewModel.currentRenderer != null,
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec())
+                    },
+                    label = "tweaksDisplayTilesLoaded"
+                ) { loaded ->
+                    if (loaded) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .then(refreshRateOrigin.trackedModifier())
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = !showRefreshRateDialog,
-                                enter = fadeIn(animationSpec = tween(180)),
-                                exit = fadeOut(animationSpec = tween(120)),
-                                modifier = Modifier.fillMaxSize()
+                            JumpRow(
+                                activeId = jumpPulse,
+                                entryId = "tweaks.refresh_rate",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .then(refreshRateOrigin.trackedModifier())
                             ) {
-                                val tileShape = azShape(26.dp)
-                                val sharedTileModifier = if (sharedScope != null) {
-                                    with(sharedScope) {
-                                        Modifier.sharedBounds(
-                                            sharedContentState = rememberSharedContentState(key = refreshRateSharedKey),
-                                            animatedVisibilityScope = this@AnimatedVisibility,
-                                            enter = fadeIn(animationSpec = tween(180)),
-                                            exit = fadeOut(animationSpec = tween(120)),
-                                            zIndexInOverlay = if (showRefreshRateDialog) 2f else 0f,
-                                            clipInOverlayDuringTransition = OverlayClip(tileShape)
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                                ExpressiveTile(
-                                    modifier = Modifier.fillMaxSize().then(sharedTileModifier),
-                                    icon = Icons.Rounded.WebStories,
-                                    label = stringResource(R.string.refreshrates),
-                                    value = stringResource(R.string.refresh_rate_format, viewModel.currentRefreshRate.toString()),
-                                    showArrow = true,
-                                    highlight = true,
-                                    isLoading = viewModel.isRefreshRateLoading,
-                                    focusKey = "tweaks.refresh_rate",
-                                    focusIndex = 8,
-                                    horizontalNav = HorizontalNav.BLOCK_LEFT
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showRefreshRateDialog,
+                                    enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                                    exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
-                                    showRefreshRateDialog = true
+                                    val tileShape = azShape(26.dp)
+                                    val sharedTileModifier = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = refreshRateSharedKey),
+                                                animatedVisibilityScope = this@AnimatedVisibility,
+                                                enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                                                exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                                                boundsTransform = FixedMotion.fixedBoundsTransform(context),
+                                                zIndexInOverlay = if (showRefreshRateDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                    val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                                    ExpressiveTile(
+                                        modifier = Modifier.fillMaxSize().then(sharedTileModifier),
+                                        icon = Icons.Rounded.WebStories,
+                                        label = stringResource(R.string.refreshrates),
+                                        value = stringResource(R.string.refresh_rate_format, viewModel.currentRefreshRate.toString()),
+                                        showArrow = isMultiRefreshRate,
+                                        highlight = isMultiRefreshRate,
+                                        enabled = isMultiRefreshRate,
+                                        isLoading = viewModel.isRefreshRateLoading,
+                                        focusKey = "tweaks.refresh_rate",
+                                        focusIndex = 8,
+                                        horizontalNav = HorizontalNav.BLOCK_LEFT
+                                    ) {
+                                        if (isMultiRefreshRate) showRefreshRateDialog = true
+                                    }
                                 }
                             }
-                        }
 
-                        JumpRow(
-                            activeId = jumpPulse,
-                            entryId = "tweaks.renderer",
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .then(rendererOrigin.trackedModifier())
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = !showRendererDialog,
-                                enter = fadeIn(animationSpec = tween(180)),
-                                exit = fadeOut(animationSpec = tween(120)),
-                                modifier = Modifier.fillMaxSize()
+                            JumpRow(
+                                activeId = jumpPulse,
+                                entryId = "tweaks.renderer",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .then(rendererOrigin.trackedModifier())
                             ) {
-                                val tileShape = azShape(26.dp)
-                                val sharedTileModifier = if (sharedScope != null) {
-                                    with(sharedScope) {
-                                        Modifier.sharedBounds(
-                                            sharedContentState = rememberSharedContentState(key = rendererSharedKey),
-                                            animatedVisibilityScope = this@AnimatedVisibility,
-                                            enter = fadeIn(animationSpec = tween(180)),
-                                            exit = fadeOut(animationSpec = tween(120)),
-                                            zIndexInOverlay = if (showRendererDialog) 2f else 0f,
-                                            clipInOverlayDuringTransition = OverlayClip(tileShape)
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                                ExpressiveTile(
-                                    modifier = Modifier.fillMaxSize().then(sharedTileModifier),
-                                    icon = Icons.Rounded.SettingsSuggest,
-                                    label = stringResource(R.string.renderengine),
-                                    value = formatRendererLabel(context, viewModel.currentRenderer!!),
-                                    showArrow = true,
-                                    highlight = true,
-                                    isLoading = viewModel.isRendererLoading,
-                                    focusKey = "tweaks.renderer",
-                                    focusIndex = 8,
-                                    horizontalNav = HorizontalNav.BLOCK_RIGHT
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showRendererDialog,
+                                    enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                                    exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
-                                    showRendererDialog = true
+                                    val tileShape = azShape(26.dp)
+                                    val sharedTileModifier = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = rendererSharedKey),
+                                                animatedVisibilityScope = this@AnimatedVisibility,
+                                                enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                                                exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                                                boundsTransform = FixedMotion.fixedBoundsTransform(context),
+                                                zIndexInOverlay = if (showRendererDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                    ExpressiveTile(
+                                        modifier = Modifier.fillMaxSize().then(sharedTileModifier),
+                                        icon = Icons.Rounded.SettingsSuggest,
+                                        label = "Renderer",
+                                        value = formatRendererLabel(context, viewModel.currentRenderer ?: ""),
+                                        showArrow = true,
+                                        highlight = true,
+                                        isLoading = viewModel.isRendererLoading,
+                                        focusKey = "tweaks.renderer",
+                                        focusIndex = 8,
+                                        horizontalNav = HorizontalNav.BLOCK_RIGHT
+                                    ) {
+                                        showRendererDialog = true
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        SectionLoadingIndicator(rowCount = 2)
                     }
-                } else {
-                    SectionLoadingIndicator()
                 }
             }
 
             item { JumpRow(activeId = jumpPulse, entryId = "tweaks.section_power_thermal", highlightShape = azShape(14.dp)) { TweaksSectionTitle(text = stringResource(R.string.section_power_thermal)) } }
             item {
-                if (viewModel.thermalState != null) {
-                    ExpressiveList(
-                        content = listOf(
-                            {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.bypass_charge") {
-                                    ExpressiveListItem(
-                                        leadingContent = { LeadingIcon(icon = Icons.Filled.Cable) },
-                                        onClick = { navController.navigate("bypasschg") },
-                                        headlineContent = { Text(stringResource(R.string.bcharging)) },
-                                        supportingContent = { Text(stringResource(R.string.bcharging_desc)) },
-                                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                        focusKey = "tweaks.bypass_charge",
-                                        focusIndex = 10
-                                    )
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = viewModel.thermalState != null,
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith fadeOut(motionScheme.defaultEffectsSpec())
+                    },
+                    label = "tweaksPowerThermalLoaded"
+                ) { loaded ->
+                    if (loaded) {
+                        val thermalActive = viewModel.thermalState == true
+                        ExpressiveList(
+                            content = listOf(
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.bypass_charge") {
+                                        ExpressiveListItem(
+                                            leadingContent = { LeadingIcon(icon = Icons.Filled.Cable) },
+                                            onClick = { navController.navigate("bypasschg") },
+                                            headlineContent = { Text(stringResource(R.string.bcharging)) },
+                                            supportingContent = { Text(stringResource(R.string.bcharging_desc)) },
+                                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                            focusKey = "tweaks.bypass_charge",
+                                            focusIndex = 10
+                                        )
+                                    }
+                                },
+                                {
+                                    JumpRow(activeId = jumpPulse, entryId = "tweaks.thermalcore") {
+                                        ExpressiveListItem(
+                                            leadingContent = { LeadingIcon(icon = Icons.Filled.ThermostatAuto) },
+                                            onClick = { navController.navigate("thermalcore") },
+                                            headlineContent = { Text(stringResource(R.string.thermalcore_service)) },
+                                            supportingContent = {
+                                                val pillColor = if (thermalActive) {
+                                                    colorScheme.primary
+                                                } else {
+                                                    colorScheme.onSurfaceVariant
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = stringResource(R.string.thermalcore_service_merged_desc),
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Surface(
+                                                        color = pillColor.copy(alpha = 0.1f),
+                                                        shape = azShape(14.dp),
+                                                        modifier = Modifier.padding(top = 4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = if (thermalActive) "Active" else "Off",
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                            color = pillColor,
+                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.ExtraBold
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            trailingContent = {
+                                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                            },
+                                            focusKey = "tweaks.thermalcore",
+                                            focusIndex = 10
+                                        )
+                                    }
                                 }
-                            },
-                            {
-                                JumpRow(activeId = jumpPulse, entryId = "tweaks.thermalcore") {
-                                    ExpressiveSwitchItem(
-                                        icon = Icons.Filled.ThermostatAuto,
-                                        title = stringResource(R.string.thermalcore_service),
-                                        summary = stringResource(R.string.thermalcore_service_desc),
-                                        checked = viewModel.thermalState!!,
-                                        onCheckedChange = { viewModel.updateThermalCore(it) },
-                                        focusKey = "tweaks.thermalcore",
-                                        focusIndex = 10
-                                    )
-                                }
-                            }
+                            )
                         )
-                    )
-                } else {
-                    SectionLoadingIndicator()
+                    } else {
+                        SectionLoadingIndicator(rowCount = 2)
+                    }
                 }
             }
 
@@ -1010,8 +1141,8 @@ fun TweakScreen(
 }
 
 @Composable
-fun SectionLoadingIndicator() {
-    SkeletonSettingsList(rowCount = 3)
+fun SectionLoadingIndicator(rowCount: Int = 3) {
+    SkeletonSettingsList(rowCount = rowCount)
 }
 
 @Composable
@@ -1106,112 +1237,188 @@ fun ExpressiveTile(
     highlight: Boolean,
     showArrow: Boolean = false,
     isLoading: Boolean = false,
+    enabled: Boolean = true,
+    wide: Boolean = false,
     focusKey: String? = null,
     focusIndex: Int? = null,
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
 
     val cardBgColor = colorScheme.surfaceContainerLow
     val tileShape = azShape(26.dp)
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.5f,
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "ExpressiveTileAlpha"
+    )
 
-    val iconBoxBgColor by animateColorAsState(
-        targetValue = if (highlight) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        animationSpec = tween(400),
+    val highlightTransition = updateTransition(
+        targetState = highlight,
+        label = "ExpressiveTileHighlight"
+    )
+
+    val iconBoxBgColor by highlightTransition.animateColor(
+        transitionSpec = { motionScheme.defaultEffectsSpec() },
         label = "iconBoxBgColorAnim"
-    )
+    ) { isHighlighted ->
+        if (isHighlighted) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    }
 
-    val iconColor by animateColorAsState(
-        targetValue = if (highlight) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-        animationSpec = tween(400),
+    val iconColor by highlightTransition.animateColor(
+        transitionSpec = { motionScheme.defaultEffectsSpec() },
         label = "iconColorAnim"
-    )
+    ) { isHighlighted ->
+        if (isHighlighted) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
+    }
 
     Surface(
         modifier = modifier
+            .graphicsLayer { alpha = animatedAlpha }
             .clip(tileShape)
-            .gamepadFocusOutline(
-                shape = tileShape,
-                onActivate = onClick,
-                focusKey = focusKey,
-                focusIndex = focusIndex,
-                horizontalNav = horizontalNav
+            .then(
+                if (enabled) {
+                    Modifier
+                        .gamepadFocusOutline(
+                            shape = tileShape,
+                            onActivate = onClick,
+                            focusKey = focusKey,
+                            focusIndex = focusIndex,
+                            horizontalNav = horizontalNav
+                        )
+                        .clickable { onClick() }
+                } else {
+                    Modifier
+                }
             )
-            .clickable { onClick() }
             .animateContentSize(animationSpec = tween(BlurCrossfadeDurationMillis)),
         color = cardBgColor,
         shape = tileShape
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(82.dp)
-                    .clip(azShape(18.dp))
-                    .background(iconBoxBgColor),
-                contentAlignment = Alignment.Center
+        if (wide) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(36.dp)
+                ExpressiveTileIconBox(
+                    modifier = Modifier.size(82.dp),
+                    icon = icon,
+                    iconColor = iconColor,
+                    boxColor = iconBoxBgColor,
+                    showArrow = showArrow
                 )
-
-                if (showArrow) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(20.dp),
-                        tint = iconColor.copy(alpha = 0.6f)
-                    )
-                }
+                Spacer(modifier = Modifier.width(14.dp))
+                ExpressiveTileContent(
+                    label = label,
+                    value = value,
+                    isLoading = isLoading,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                )
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            
+        } else {
             Column(
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(14.dp)
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                ExpressiveTileIconBox(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(82.dp),
+                    icon = icon,
+                    iconColor = iconColor,
+                    boxColor = iconBoxBgColor,
+                    showArrow = showArrow
                 )
-                
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BlurCrossfadeText(
-                        text = value,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    
+                Spacer(modifier = Modifier.height(14.dp))
 
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = colorScheme.primary
-                        )
-                    }
-                }
+                ExpressiveTileContent(
+                    label = label,
+                    value = value,
+                    isLoading = isLoading,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
             }
-            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveTileIconBox(
+    modifier: Modifier,
+    icon: ImageVector,
+    iconColor: Color,
+    boxColor: Color,
+    showArrow: Boolean
+) {
+    Box(
+        modifier = modifier
+            .clip(azShape(18.dp))
+            .background(boxColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(36.dp)
+        )
+
+        if (showArrow) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(20.dp),
+                tint = iconColor.copy(alpha = 0.6f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveTileContent(
+    label: String,
+    value: String,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BlurCrossfadeText(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = colorScheme.primary
+                )
+            }
         }
     }
 }

@@ -187,6 +187,11 @@ internal fun ZenithSlider(
                 activeTrackColor = accent,
                 activeTickColor = accent,
                 inactiveTrackColor = accent.copy(alpha = 0.24f),
+                disabledThumbColor = accent.copy(alpha = 0.38f),
+                disabledActiveTrackColor = accent.copy(alpha = 0.38f),
+                disabledActiveTickColor = accent.copy(alpha = 0.38f),
+                disabledInactiveTrackColor = accent.copy(alpha = 0.12f),
+                disabledInactiveTickColor = accent.copy(alpha = 0.12f),
             ),
         )
     }

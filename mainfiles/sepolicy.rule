@@ -1,0 +1,4 @@
+allow { ksu magisk su } default_android_service service_manager { add find }
+allow { untrusted_app untrusted_app_29 untrusted_app_30 untrusted_app_32 untrusted_app_all } default_android_service service_manager find
+allow { untrusted_app untrusted_app_29 untrusted_app_30 untrusted_app_32 untrusted_app_all } { ksu magisk su } binder { call transfer }
+allow { ksu magisk su } { untrusted_app untrusted_app_29 untrusted_app_30 untrusted_app_32 untrusted_app_all } binder { call transfer }

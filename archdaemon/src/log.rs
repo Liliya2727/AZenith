@@ -67,14 +67,6 @@ fn write_line(path: &str, level: LogLevel, component: &str, body: &str) {
     let _ = write2file(path, true, true, &line);
 }
 
-/// Core file+logcat writer.
-pub fn log_write(level: LogLevel, component: &str, _message: &str, args: std::fmt::Arguments<'_>) {
-    let body = format!("{args}");
-    write_line(LOG_FILE, level, component, &body);
-    let comp = safe_component(component);
-    logcat(level.as_c_int(), LOG_TAG, &format!("[{comp}] {body}"));
-}
-
 pub fn log_debug(component: &str, _message: &str, args: std::fmt::Arguments<'_>) {
     if !debug_enabled() {
         return;

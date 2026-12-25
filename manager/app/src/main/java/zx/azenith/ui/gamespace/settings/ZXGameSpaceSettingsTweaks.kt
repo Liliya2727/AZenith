@@ -30,8 +30,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +59,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +111,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -191,6 +195,7 @@ import zx.azenith.ui.util.RebootManager
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.util.getChipsetVendor
 import zx.azenith.ui.util.getSupportedRefreshRatesPicker
+import zx.azenith.ui.util.isMultiRefreshRateSupported
 import zx.azenith.ui.viewmodel.AutoModeBus
 import zx.azenith.ui.viewmodel.TweakViewModel
 
@@ -337,6 +342,7 @@ internal fun SettingsTweaksPane(
         currentSubTab = TweaksSubTab.Main
     }
 
+    val mainScrollState = rememberScrollState()
     AnimatedContent(
         targetState = currentSubTab,
         transitionSpec = {
@@ -380,6 +386,7 @@ internal fun SettingsTweaksPane(
             when (subTab) {
                 TweaksSubTab.Main -> {
                     TweaksMainSubPane(
+                        scrollState = mainScrollState,
                         profile = profile,
                         profileValue = profileValue,
                         refreshHz = refreshHz,
@@ -458,12 +465,12 @@ private fun TweaksMainSubPane(
     tweakViewModel: TweakViewModel,
     subTabCardRequesters: Map<TweaksSubTab, FocusRequester>,
     onCardPositioned: (TweaksSubTab) -> Unit,
-    onNavigateToSubTab: (TweaksSubTab) -> Unit
+    onNavigateToSubTab: (TweaksSubTab) -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val scrollState = rememberScrollState()
     zx.azenith.ui.component.RegisterGamepadActions(columnScrollState = scrollState)
 
     val refreshRateDropDown = rememberZXDropDownState()
@@ -619,22 +626,19 @@ private fun TweaksMainSubPane(
                 var positions by remember { mutableStateOf(mapOf<String, Pair<Float, Float>>()) }
                 val currentPillPos = positions[currentTarget] ?: (0f to 0f)
 
-                val animatedPillX by animateFloatAsState(
-                    targetValue = currentPillPos.first,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                val motionScheme = MaterialTheme.motionScheme
+                val pillTransition = updateTransition(
+                    targetState = currentPillPos,
+                    label = "GameSpaceProfilePill"
+                )
+                val animatedPillX by pillTransition.animateFloat(
+                    transitionSpec = { motionScheme.defaultSpatialSpec() },
                     label = "ProfilePillX"
-                )
-                val animatedPillWidth by animateFloatAsState(
-                    targetValue = currentPillPos.second,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                ) { it.first }
+                val animatedPillWidth by pillTransition.animateFloat(
+                    transitionSpec = { motionScheme.defaultSpatialSpec() },
                     label = "ProfilePillWidth"
-                )
+                ) { it.second }
 
                 val containerShape = RoundedCornerShape(22.dp)
                 val pillItemShape = RoundedCornerShape(18.dp)
@@ -786,7 +790,7 @@ private fun TweaksMainSubPane(
             val cards = mutableListOf<@Composable () -> Unit>()
             cards.add {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Speed,
+                    icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.perf_lite_mode),
                     summary = stringResource(R.string.perf_lite_mode_desc),
                     checked = tweakViewModel.liteState ?: false,
@@ -832,11 +836,45 @@ private fun TweaksMainSubPane(
                 }
             }
             cards.add {
+                val thermalChecked = tweakViewModel.thermalState ?: false
+                val liveSummary by produceState<String?>(initialValue = null, key1 = thermalChecked) {
+                    if (!thermalChecked) {
+                        value = null
+                        return@produceState
+                    }
+                    value = withContext(Dispatchers.IO) {
+                        val line = Shell.cmd(
+                            "tail -n 1 '/data/adb/.config/AZenith/debug/thermal-decisions.jsonl' 2>/dev/null"
+                        ).exec().out.firstOrNull()?.trim()
+                        if (line.isNullOrEmpty() || !line.startsWith("{")) return@withContext null
+                        runCatching {
+                            val obj = org.json.JSONObject(line)
+                            val ctrl = obj.optInt("control_temp_deg10", Int.MIN_VALUE)
+                            val tgt = obj.optInt("target_temp_deg10", Int.MIN_VALUE)
+                            if (ctrl == Int.MIN_VALUE || tgt == Int.MIN_VALUE) return@runCatching null
+                            val mode = obj.optString("mode", "—")
+                            val profile = obj.optString("azenith_profile", "").ifBlank { "balanced" }
+                                .replaceFirstChar { it.uppercase() }
+                            val actuator = obj.optString("actuator_mode", "—").uppercase(java.util.Locale.ROOT)
+                            String.format(
+                                java.util.Locale.ROOT,
+                                "%.1f°C / %.1f°C · %s · %s · %s",
+                                ctrl / 10f,
+                                tgt / 10f,
+                                mode,
+                                profile,
+                                actuator
+                            )
+                        }.getOrNull()
+                    }
+                }
                 SettingsSwitchCard(
                     icon = Icons.Rounded.ThermostatAuto,
                     title = stringResource(R.string.thermalcore_service),
-                    summary = stringResource(R.string.thermalcore_service_desc),
-                    checked = tweakViewModel.thermalState ?: false,
+                    summary = liveSummary?.let { "Active · $it" }
+                        ?: if (thermalChecked) "Active · ${stringResource(R.string.thermalcore_service_merged_desc)}"
+                        else "Off · ${stringResource(R.string.thermalcore_service_merged_desc)}",
+                    checked = thermalChecked,
                     onCheckedChange = { tweakViewModel.updateThermalCore(it) }
                 )
             }
@@ -876,12 +914,21 @@ private fun TweaksMainSubPane(
                     .clip(RoundedCornerShape(blockLargeCorner)),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                val currentRrVal = tweakViewModel.currentRefreshRate ?: refreshHz
+                val rrSummary = if (isMultiRefreshRate) {
+                    stringResource(R.string.refreshrates_desc)
+                } else {
+                    if (currentRrVal > 0) "Only $currentRrVal Hz supported on this display"
+                    else "Single refresh rate display"
+                }
                 SettingsActionCard(
                     icon = Icons.Rounded.WebStories,
                     title = stringResource(R.string.refreshrates),
-                    summary = stringResource(R.string.refreshrates_desc),
-                    trailingBadge = "${tweakViewModel.currentRefreshRate ?: refreshHz} Hz",
-                    onClick = { refreshRateDropDown.show() },
+                    summary = rrSummary,
+                    trailingBadge = "$currentRrVal Hz",
+                    enabled = isMultiRefreshRate,
+                    onClick = { if (isMultiRefreshRate) refreshRateDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(refreshRateDropDown),
                     shape = blockTopShape
                 )
@@ -1897,18 +1944,11 @@ private fun PreferencedTweaksSubPane(
     var disableTrace by remember { mutableStateOf(false) }
     var disableLogd by remember { mutableStateOf(false) }
     var maliSched by remember { mutableStateOf(false) }
-    var disableThermal by remember { mutableStateOf(false) }
-    var pendingRebootAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    fun toggleWithRebootCheck(key: String, isChecked: Boolean, apply: () -> Unit) {
-        if (RebootManager.wouldRequireReboot(key, isChecked)) {
-            pendingRebootAction = apply
-        } else {
-            apply()
-        }
-    }
+    val revertVersion by RebootManager.revertVersion.collectAsState()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(revertVersion) {
+        RebootManager.refreshModuleFlag()
         withContext(Dispatchers.IO) {
             isFullModeEnabled = DebugUtils.isFullModeEnabled()
             val cfg = ConfigUtils.load()
@@ -1919,7 +1959,6 @@ private fun PreferencedTweaksSubPane(
             disableTrace = cfg.disableTrace
             disableLogd = cfg.killLogd
             maliSched = cfg.maliSched
-            disableThermal = cfg.disableThermal
 
             RebootManager.captureBaselineOnce("pref_schedtunes", schedTunes)
             RebootManager.captureBaselineOnce("pref_walttunes", waltTunes)
@@ -1928,7 +1967,6 @@ private fun PreferencedTweaksSubPane(
             RebootManager.captureBaselineOnce("pref_disabletrace", disableTrace)
             RebootManager.captureBaselineOnce("pref_logd", disableLogd)
             RebootManager.captureBaselineOnce("pref_malisched", maliSched)
-            RebootManager.captureBaselineOnce("pref_DThermal", disableThermal)
         }
     }
 
@@ -1943,15 +1981,13 @@ private fun PreferencedTweaksSubPane(
             focusRequester = firstFocusRequester,
             onPositioned = onFirstPositioned,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_schedtunes", isChecked) {
-                    schedTunes = isChecked
-                    ConfigUtils.setBool("schedtunes", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
-                    if (isChecked && waltTunes) {
-                        waltTunes = false
-                        ConfigUtils.setBool("walttunes", false)
-                        RebootManager.checkAgainstBaseline("pref_walttunes", false)
-                    }
+                schedTunes = isChecked
+                ConfigUtils.setBool("schedtunes", isChecked)
+                RebootManager.checkAgainstBaseline("pref_schedtunes", isChecked)
+                if (isChecked && waltTunes) {
+                    waltTunes = false
+                    ConfigUtils.setBool("walttunes", false)
+                    RebootManager.checkAgainstBaseline("pref_walttunes", false)
                 }
             },
             shape = shape
@@ -1966,15 +2002,13 @@ private fun PreferencedTweaksSubPane(
             checked = waltTunes,
             enabled = isSnapdragon,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_walttunes", isChecked) {
-                    waltTunes = isChecked
-                    ConfigUtils.setBool("walttunes", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
-                    if (isChecked && schedTunes) {
-                        schedTunes = false
-                        ConfigUtils.setBool("schedtunes", false)
-                        RebootManager.checkAgainstBaseline("pref_schedtunes", false)
-                    }
+                waltTunes = isChecked
+                ConfigUtils.setBool("walttunes", isChecked)
+                RebootManager.checkAgainstBaseline("pref_walttunes", isChecked)
+                if (isChecked && schedTunes) {
+                    schedTunes = false
+                    ConfigUtils.setBool("schedtunes", false)
+                    RebootManager.checkAgainstBaseline("pref_schedtunes", false)
                 }
             },
             shape = shape
@@ -1988,11 +2022,9 @@ private fun PreferencedTweaksSubPane(
             summary = stringResource(R.string.sfl_latency_desc),
             checked = sflState,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_SFL", isChecked) {
-                    sflState = isChecked
-                    ConfigUtils.setBool("sfl", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
-                }
+                sflState = isChecked
+                ConfigUtils.setBool("sfl", isChecked)
+                RebootManager.checkAgainstBaseline("pref_SFL", isChecked)
             },
             shape = shape
         )
@@ -2006,11 +2038,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.jit_compilation_desc),
                 checked = jitState,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_justintime", isChecked) {
-                        jitState = isChecked
-                        ConfigUtils.setBool("justintime", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
-                    }
+                    jitState = isChecked
+                    ConfigUtils.setBool("justintime", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_justintime", isChecked)
                 },
                 shape = shape
             )
@@ -2023,11 +2053,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_trace_desc),
                 checked = disableTrace,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_disabletrace", isChecked) {
-                        disableTrace = isChecked
-                        ConfigUtils.setBool("disable_trace", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
-                    }
+                    disableTrace = isChecked
+                    ConfigUtils.setBool("disable_trace", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_disabletrace", isChecked)
                 },
                 shape = shape
             )
@@ -2040,11 +2068,9 @@ private fun PreferencedTweaksSubPane(
                 summary = stringResource(R.string.disable_logging_desc),
                 checked = disableLogd,
                 onCheckedChange = { isChecked ->
-                    toggleWithRebootCheck("pref_logd", isChecked) {
-                        disableLogd = isChecked
-                        ConfigUtils.setBool("kill_logd", isChecked)
-                        RebootManager.checkAgainstBaseline("pref_logd", isChecked)
-                    }
+                    disableLogd = isChecked
+                    ConfigUtils.setBool("kill_logd", isChecked)
+                    RebootManager.checkAgainstBaseline("pref_logd", isChecked)
                 },
                 shape = shape
             )
@@ -2059,28 +2085,9 @@ private fun PreferencedTweaksSubPane(
             checked = maliSched,
             enabled = isMediaTek,
             onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_malisched", isChecked) {
-                    maliSched = isChecked
-                    ConfigUtils.setBool("mali_sched", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
-                }
-            },
-            shape = shape
-        )
-    }
-
-    cards.add { shape ->
-        SettingsSwitchCard(
-            icon = Icons.Rounded.Thermostat,
-            title = stringResource(R.string.disable_thermals),
-            summary = stringResource(R.string.disable_thermals_desc),
-            checked = disableThermal,
-            onCheckedChange = { isChecked ->
-                toggleWithRebootCheck("pref_DThermal", isChecked) {
-                    disableThermal = isChecked
-                    ConfigUtils.setBool("disable_thermal", isChecked)
-                    RebootManager.checkAgainstBaseline("pref_DThermal", isChecked)
-                }
+                maliSched = isChecked
+                ConfigUtils.setBool("mali_sched", isChecked)
+                RebootManager.checkAgainstBaseline("pref_malisched", isChecked)
             },
             shape = shape
         )
@@ -2115,100 +2122,6 @@ private fun PreferencedTweaksSubPane(
                     else -> blockMiddleShape
                 }
                 cardComposable(shape)
-            }
-        }
-    }
-
-    val noRequester = remember { FocusRequester() }
-    val confirmRequester = remember { FocusRequester() }
-    val confirmRebootAction = {
-        AudioUtil.playOk(context)
-        pendingRebootAction?.invoke()
-        pendingRebootAction = null
-    }
-    val dismissRebootAction = {
-        AudioUtil.playCancel(context)
-        pendingRebootAction = null
-    }
-
-    GameSpaceDialog(
-        visible = pendingRebootAction != null,
-        overlayTag = "PrefTweaksRebootDialog",
-        onDismiss = { pendingRebootAction = null },
-        spec = DialogSpec(
-            minWidth = 360.dp,
-            maxWidth = 480.dp,
-            cornerRadius = 24.dp,
-            contentPadding = 20.dp
-        )
-    ) {
-        LaunchedEffect(pendingRebootAction) {
-            if (pendingRebootAction != null &&
-                (GameSpaceInputSource.isGamepadLast || GamepadInput.dpadMode || GamepadInput.controllerConnected)
-            ) {
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
-                }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = stringResource(R.string.dialog_reboot_required_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-            }
-            Text(
-                text = stringResource(R.string.reboot_required_content),
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = dismissRebootAction,
-                    colors = ButtonDefaults.textButtonColors(),
-                    modifier = Modifier
-                        .focusRequester(noRequester)
-                        .focusProperties { right = confirmRequester }
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = dismissRebootAction
-                        )
-                        .focusProperties { canFocus = false }
-                ) {
-                    Text(stringResource(R.string.no), color = scheme.outline)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = confirmRebootAction,
-                    modifier = Modifier
-                        .focusRequester(confirmRequester)
-                        .focusProperties { left = noRequester }
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            register = true,
-                            onActivate = confirmRebootAction
-                        )
-                        .focusProperties { canFocus = false }
-                ) {
-                    Text(stringResource(R.string.yes))
-                }
             }
         }
     }

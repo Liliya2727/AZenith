@@ -34,6 +34,7 @@ import zx.azenith.R
 
 private const val PREFS_NAME = "settings"
 private const val KEY_HEADER_IMAGE = "header_image_uri"
+const val KEY_SIDEPANEL_BANNER_IMAGE = "sidepanel_banner_image_uri"
 private const val KEY_GAMESPACE_HOME_WALLPAPER = "gamespace_home_wallpaper_uri"
 private const val KEY_ENABLE_BANNER = "enable_banner_image"
 private const val KEY_BANNER_GRADIENT_ALPHA = "banner_gradient_alpha"
@@ -213,6 +214,31 @@ fun Context.clearHeaderImage() {
     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .remove(KEY_HEADER_IMAGE)
+        .apply()
+}
+
+fun Context.getSidepanelBannerImage(): String? {
+    return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getString(KEY_SIDEPANEL_BANNER_IMAGE, null)
+}
+
+fun Context.saveSidepanelBannerImage(uri: String) {
+    val oldUri = getSidepanelBannerImage()
+    if (oldUri != null && oldUri != uri) {
+        deleteOldBannerFile(oldUri, excludingKey = KEY_SIDEPANEL_BANNER_IMAGE)
+    }
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_SIDEPANEL_BANNER_IMAGE, uri)
+        .apply()
+}
+
+fun Context.clearSidepanelBannerImage() {
+    val oldUri = getSidepanelBannerImage()
+    deleteOldBannerFile(oldUri, excludingKey = KEY_SIDEPANEL_BANNER_IMAGE)
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_SIDEPANEL_BANNER_IMAGE)
         .apply()
 }
 

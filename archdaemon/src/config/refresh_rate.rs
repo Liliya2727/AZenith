@@ -15,15 +15,14 @@
 //! Refresh rate helpers.
 use std::io::BufRead;
 
-use crate::core::APP_MONITOR_FILE;
-use crate::{log_info, log_warn};
-use crate::shell::systemv;
+use crate::core::SYSTEM_STATUS_FILE;
+use crate::log_info;
 
 // ---------------------------------------------------------------------------
 // get_current_refresh_rate
 // ---------------------------------------------------------------------------
 pub fn get_current_refresh_rate() -> i32 {
-    let Ok(fp) = std::fs::File::open(APP_MONITOR_FILE) else {
+    let Ok(fp) = std::fs::File::open(SYSTEM_STATUS_FILE) else {
         return -1;
     };
 
@@ -38,33 +37,44 @@ pub fn get_current_refresh_rate() -> i32 {
     refresh_rate
 }
 
-// ---------------------------------------------------------------------------
-// get_max_refresh_rate
-// ---------------------------------------------------------------------------
-pub fn get_max_refresh_rate() -> i32 {
-    let Ok(fp) = std::fs::File::open(APP_MONITOR_FILE) else {
-        log_warn!("refresh", "app monitor file missing path={} default_max=60Hz", APP_MONITOR_FILE);
-        return 60;
-    };
+const RR_MODES_PATH: &str = "/data/adb/.config/AZenith/rr_modes.json";
 
-    let mut max_rr = 60i32;
-    for line in std::io::BufReader::new(fp).lines().flatten() {
-        if let Some(rest) = line.strip_prefix("max_refresh_rate ") {
-            max_rr = rest.trim().parse::<i32>().unwrap_or(60);
-            break;
-        }
+fn distinct_rr_mode_count() -> Option<usize> {
+    let raw = std::fs::read_to_string(RR_MODES_PATH).ok()?;
+    let val: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    let arr = val.as_array()?;
+    let mut rates: Vec<i64> = arr
+        .iter()
+        .filter_map(|item| item.get("hz").and_then(|v| v.as_i64()))
+        .filter(|&hz| hz > 0)
+        .collect();
+    rates.sort_unstable();
+    rates.dedup();
+    if rates.is_empty() {
+        None
+    } else {
+        Some(rates.len())
     }
-
-    if max_rr > 0 { max_rr } else { 60 }
 }
 
 // ---------------------------------------------------------------------------
 // apply_dynamic_refresh_rate
 // ---------------------------------------------------------------------------
 pub fn apply_dynamic_refresh_rate(target_rr: i32) {
+    if let Some(count) = distinct_rr_mode_count() {
+        if count <= 1 {
+            log_info!(
+                "refresh",
+                "skip refresh rate change target={}Hz (single-mode display count={})",
+                target_rr,
+                count
+            );
+            return;
+        }
+    }
     // No hardware-max capping (explicitly dropped per user request): the
-    // value requested is applied as-is. sys.azenith-profilesettings clamps
+    // value requested is applied as-is. The profile utility clamps
     // unsupported rates itself if needed.
     log_info!("refresh", "refresh rate changed target={}Hz applied={}Hz", target_rr, target_rr);
-    systemv(&format!("sys.azenith-profilesettings setrefreshrates {target_rr}"));
+    crate::profiles_bin::utility::setrefreshrates(&target_rr.to_string());
 }

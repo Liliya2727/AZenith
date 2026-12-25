@@ -79,6 +79,16 @@
         </service>
 
         <service
+            android:name=".ui.sidepanel.ZXSidePanelMediaListenerService"
+            android:exported="true"
+            android:label="AZenith Now Playing"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".ui.gamespace.ZXFloatingAppRootService"
             android:exported="false"
             tools:ignore="Instantiatable" />

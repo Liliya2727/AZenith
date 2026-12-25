@@ -111,6 +111,7 @@ import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Smartphone
@@ -204,6 +205,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.component.AppIconImage
 import zx.azenith.ui.component.MediaBannerRenderer
 import zx.azenith.ui.component.gamepadFocusOutline
@@ -212,6 +214,7 @@ import zx.azenith.ui.component.ZXDropDownMenu
 import zx.azenith.ui.component.rememberZXDropDownState
 import zx.azenith.ui.component.zxDropDownAnchor
 import zx.azenith.ui.util.ConfigUtils
+import zx.azenith.ui.util.RebootManager
 import zx.azenith.ui.util.RootUtils
 import zx.azenith.ui.viewmodel.AutoModeBus
 import zx.azenith.ui.viewmodel.ApplistViewmodel
@@ -365,11 +368,29 @@ internal fun ZXGameSpaceTileRibbon(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Top
         ) {
+            val introReveal = LocalIntroRevealState.current
             val showWrapTile = selectedIndex >= libraryIndex && libraryIndex >= 0
             entries.forEachIndexed { index, item ->
                 val dist = (carouselPos.value - index).absoluteValue
                 val selectionFraction = (1f - dist).coerceIn(0f, 1f)
                 val isSelected = index == selectedIndex
+                val staggerSlot = index.coerceAtMost(8)
+                val tileEntranceModifier = Modifier.graphicsLayer {
+                    val p = introReveal?.ribbonProgress?.value ?: 1f
+                    if (p < 1f) {
+                        val start = staggerSlot * 0.055f
+                        val span = 0.56f
+                        val rawT = ((p - start) / span).coerceIn(0f, 1f)
+                        val eased = Ps5EntranceEasing.transform(rawT)
+                        alpha = (rawT * 2.2f).coerceIn(0f, 1f)
+                        val s = 0.48f + 0.52f * eased
+                        scaleX = s
+                        scaleY = s
+                        translationX = (1f - eased) * (72.dp.toPx() + staggerSlot * 18.dp.toPx())
+                        translationY = (1f - eased) * (-8.dp.toPx())
+                        transformOrigin = TransformOrigin(0.2f, 0.5f)
+                    }
+                }
                 if (item is RibbonEntry.WrapToFirst) {
                     AnimatedVisibility(
                         visible = showWrapTile,
@@ -387,7 +408,8 @@ internal fun ZXGameSpaceTileRibbon(
                                 } else {
                                     onSelect(index)
                                 }
-                            }
+                            },
+                            modifier = tileEntranceModifier
                         )
                     }
                 } else {
@@ -402,7 +424,8 @@ internal fun ZXGameSpaceTileRibbon(
                             } else {
                                 onSelect(index)
                             }
-                        }
+                        },
+                        modifier = tileEntranceModifier
                     )
                 }
             }
@@ -411,12 +434,21 @@ internal fun ZXGameSpaceTileRibbon(
         // Adjacent label sits just right of the expanded tile's lower edge and stays anchored at slot 3.
         val visualSlot = carouselPos.value.coerceIn(0f, 2f)
         val labelOffsetPx = ((visualSlot * itemPitchPx) + expandedRightBasePx).roundToInt()
+        val labelIntroReveal = LocalIntroRevealState.current
 
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .offset { IntOffset(x = labelOffsetPx, y = 0) }
-                .padding(bottom = 4.dp),
+                .padding(bottom = 4.dp)
+                .graphicsLayer {
+                    val p = labelIntroReveal?.ribbonProgress?.value ?: 1f
+                    if (p < 1f) {
+                        val eased = staggeredReveal(p, start = 0.28f, span = 0.45f)
+                        alpha = eased
+                        translationX = (1f - eased) * 16.dp.toPx()
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -781,12 +813,15 @@ internal fun WelcomeHubStage(
     onSelectGame: (ApplistViewmodel.AppInfo) -> Unit,
     onLaunchGame: (ApplistViewmodel.AppInfo) -> Unit,
     onOpenLibrary: () -> Unit = {},
-    onOpenHomeWallpaper: () -> Unit = {}
+    onOpenHomeWallpaper: () -> Unit = {},
+    onOpenPendingRebootDialog: () -> Unit = {},
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val uriHandler = LocalUriHandler.current
     val scheme = MaterialTheme.colorScheme
     val wordmark = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
     val expandedNow = rememberUpdatedState(expanded)
     val notifyExpanded = rememberUpdatedState(onExpandedChange)
     var dragExpandDistance by remember { mutableStateOf(0f) }
@@ -925,6 +960,9 @@ internal fun WelcomeHubStage(
         else -> stringResource(R.string.status_checking)
     }
     val suspended = stringResource(R.string.status_suspended)
+    val isServiceSuspended = moduleInstalled == true && service.first == R.string.status_suspended
+    val displayedProfile = if (isServiceSuspended) stringResource(R.string.status_unknown) else profile
+    val displayedProfileValue = if (isServiceSuspended) "unknown" else profileValue
     val pidBadge = if (service.second.isNotBlank()) {
         stringResource(R.string.pid_format, service.second)
     } else {
@@ -955,7 +993,7 @@ internal fun WelcomeHubStage(
             ) {
             val stageH = maxHeight
             val dynamicCompactH = (stageH * 0.22f).coerceIn(52.dp, 72.dp)
-            val restBottomSpacer = (14.dp + 4.dp * (scaleRatio - 0.8f)).coerceIn(12.dp, 20.dp)
+            val restBottomSpacer = (14.dp + 4.dp * (scaleRatio - 0.8f)).coerceIn(12.dp, 20.dp) + bottomInset
             val dynamicGap = (stageH * 0.04f).coerceIn(4.dp, 12.dp)
             val dynamicRestTopRoom = (stageH - dynamicCompactH - dynamicGap - restBottomSpacer)
                 .coerceAtLeast(32.dp)
@@ -998,7 +1036,8 @@ internal fun WelcomeHubStage(
                         deviceName = deviceName,
                         chipsetName = chipsetName,
                         scaleRatio = scaleRatio,
-                        onOpenHomeWallpaper = onOpenHomeWallpaper
+                        onOpenHomeWallpaper = onOpenHomeWallpaper,
+                        onOpenPendingRebootDialog = onOpenPendingRebootDialog
                     )
                 }
 
@@ -1007,16 +1046,7 @@ internal fun WelcomeHubStage(
                     Spacer(Modifier.height(wordmarkToBentoGap))
                 }
 
-                val introReveal = LocalIntroRevealState.current
-                Box(
-                    modifier = Modifier.graphicsLayer {
-                        val p = introReveal?.chromeProgress?.value ?: 1f
-                        alpha = p
-                        val s = 0.9f + 0.1f * p
-                        scaleX = s
-                        scaleY = s
-                    }
-                ) {
+                Box {
                     HubBentoGrid(
                         expandProgress = expandProgress,
                         compactHeight = dynamicCompactH,
@@ -1028,13 +1058,28 @@ internal fun WelcomeHubStage(
                         servicePid = service.second.takeIf { moduleInstalled == true && it.isNotBlank() },
                         rootGranted = rootGranted,
                         rootValue = rootValue,
-                        profile = profile,
-                        profileValue = profileValue,
+                        profile = displayedProfile,
+                        profileValue = displayedProfileValue,
                         isManualMode = isManualMode,
                         isProfileApplying = isProfileApplying,
                         onProfileClick = if (isManualMode && !isProfileApplying) {
                             { profileDropDown.show() }
                         } else null,
+                        onProfileLongClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch(Dispatchers.IO) {
+                                val nextAuto = !ConfigUtils.load().autoMode
+                                val state = if (nextAuto) "1" else "0"
+                                ConfigUtils.setBool("auto_mode", nextAuto)
+                                AutoModeBus.notify(state)
+                                if (!AZenithIpcClient.setAutoMode(if (nextAuto) 1 else 0)) {
+                                    RootUtils.writeRootFile(
+                                        "/data/adb/.config/AZenith/API/current_modes",
+                                        "$state\n"
+                                    )
+                                }
+                            }
+                        },
                         profileDropDownState = profileDropDown,
                         deviceName = deviceName,
                         chipsetName = chipsetName,
@@ -1048,7 +1093,7 @@ internal fun WelcomeHubStage(
                     )
                 }
 
-                val bottomSpacer = lerp(restBottomSpacer, 32.dp, expandProgress.coerceIn(0f, 1f))
+                val bottomSpacer = lerp(restBottomSpacer, 32.dp + bottomInset, expandProgress.coerceIn(0f, 1f))
                 Spacer(Modifier.height(bottomSpacer))
             }
         }
@@ -1115,7 +1160,8 @@ internal fun HomeWordmark(
     deviceName: String,
     chipsetName: String,
     scaleRatio: Float = 1f,
-    onOpenHomeWallpaper: () -> Unit = {}
+    onOpenHomeWallpaper: () -> Unit = {},
+    onOpenPendingRebootDialog: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val introReveal = LocalIntroRevealState.current
@@ -1185,10 +1231,11 @@ internal fun HomeWordmark(
                         .padding(top = badgeTopPad)
                         .graphicsLayer {
                             val p = introReveal?.chromeProgress?.value ?: 1f
-                            alpha = p
-                            val s = 0.9f + 0.1f * p
-                            scaleX = s
-                            scaleY = s
+                            if (p < 1f) {
+                                val eased = staggeredReveal(p, start = 0.12f, span = 0.56f)
+                                alpha = eased
+                                translationY = (1f - eased) * 10.dp.toPx()
+                            }
                         }
                 ) {
                     Text(
@@ -1215,43 +1262,101 @@ internal fun HomeWordmark(
                     .padding(start = 2.dp, top = 2.dp)
                     .graphicsLayer {
                         val p = introReveal?.chromeProgress?.value ?: 1f
-                        alpha = p
-                        val s = 0.9f + 0.1f * p
-                        scaleX = s
-                        scaleY = s
+                        if (p < 1f) {
+                            val eased = staggeredReveal(p, start = 0.20f, span = 0.56f)
+                            alpha = eased
+                            translationY = (1f - eased) * 10.dp.toPx()
+                        }
                     }
             )
         }
 
+        val pendingReboot by RebootManager.pendingReboot.collectAsState()
+        val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
         val penShape = CircleShape
-        Surface(
-            shape = penShape,
-            color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
-            contentColor = scheme.onSurfaceVariant,
-            modifier = Modifier
-                .graphicsLayer {
-                    val p = introReveal?.chromeProgress?.value ?: 1f
-                    alpha = headerAlpha * p
-                    val s = headerScale * (0.9f + 0.1f * p)
-                    scaleX = s
-                    scaleY = s
-                    translationY = headerTranslationY
-                    transformOrigin = TransformOrigin(1f, 1f)
-                }
-                .size(penSize)
-                .clip(penShape)
-                // The wordmark pen sits above the Bento grid. A focusable node here
-                // is where Up from the top card escapes, so keep it touch-only.
-                .pointerInput(onOpenHomeWallpaper) {
-                    detectTapGestures { onOpenHomeWallpaper() }
-                }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.graphicsLayer {
+                val p = introReveal?.chromeProgress?.value ?: 1f
+                val eased = if (p < 1f) staggeredReveal(p, start = 0.24f, span = 0.56f) else 1f
+                alpha = headerAlpha * eased
+                val s = headerScale * (0.88f + 0.12f * eased)
+                scaleX = s
+                scaleY = s
+                translationY = headerTranslationY
+                transformOrigin = TransformOrigin(1f, 1f)
+            }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Edit Home Wallpaper",
-                    modifier = Modifier.size(penSize * 0.54f)
-                )
+            AnimatedVisibility(
+                visible = pendingReboot,
+                enter = fadeIn() + expandHorizontally(),
+                exit = fadeOut() + shrinkHorizontally()
+            ) {
+                Box {
+                    Surface(
+                        shape = penShape,
+                        color = scheme.errorContainer,
+                        contentColor = scheme.onErrorContainer,
+                        modifier = Modifier
+                            .size(penSize)
+                            .clip(penShape)
+                            .pointerInput(onOpenPendingRebootDialog) {
+                                detectTapGestures { onOpenPendingRebootDialog() }
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = stringResource(R.string.reboot),
+                                modifier = Modifier.size(penSize * 0.56f)
+                            )
+                        }
+                    }
+                    if (dirtyRebootKeys.isNotEmpty()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.error,
+                            contentColor = scheme.onError,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .size(15.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = dirtyRebootKeys.size.coerceAtMost(9).toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = penShape,
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                contentColor = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(penSize)
+                    .clip(penShape)
+                    // The wordmark pen sits above the Bento grid. A focusable node here
+                    // is where Up from the top card escapes, so keep it touch-only.
+                    .pointerInput(onOpenHomeWallpaper) {
+                        detectTapGestures { onOpenHomeWallpaper() }
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit Home Wallpaper",
+                        modifier = Modifier.size(penSize * 0.54f)
+                    )
+                }
             }
         }
     }
@@ -1570,6 +1675,7 @@ internal fun OptimizationTrophiesBentoCard(
         "1" -> 3
         "2" -> 2
         "3" -> 1
+        "unknown" -> 0
         else -> 2
     }
 
@@ -1914,7 +2020,8 @@ internal fun GameHeroStage(
     movingForward: Boolean = true,
     onLaunch: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onOpenWallpaperSettings: () -> Unit = {}
+    onOpenWallpaperSettings: () -> Unit = {},
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -1988,7 +2095,7 @@ internal fun GameHeroStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(bottom = 12.dp, end = 12.dp),
+                .padding(bottom = 12.dp + bottomInset, end = 12.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             AnimatedContent(

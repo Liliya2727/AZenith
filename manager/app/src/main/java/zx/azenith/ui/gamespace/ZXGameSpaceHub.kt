@@ -50,16 +50,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import zx.azenith.R
+import zx.azenith.ui.component.DialogSpec
 import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.ui.util.RebootManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -195,6 +206,13 @@ fun ZXGameSpaceHub(
     var pendingLaunchApp by remember { mutableStateOf<ApplistViewmodel.AppInfo?>(null) }
     var pendingLaunchPkg by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var sidePanelPromptOpen by remember { mutableStateOf(false) }
+    var pendingRebootDialogOpen by remember { mutableStateOf(false) }
+    val pendingReboot by RebootManager.pendingReboot.collectAsState()
+    val dirtyRebootKeys by RebootManager.dirtyKeys.collectAsState()
+    LaunchedEffect(Unit) {
+        RebootManager.attachContext(context)
+        RebootManager.refreshModuleFlag()
+    }
     val launchController = remember { GameLaunchController() }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, launchController) {
@@ -329,19 +347,11 @@ fun ZXGameSpaceHub(
         activeEntry == RibbonEntry.Library -> GameSpaceScreenId.Library
         else -> GameSpaceScreenId.WrapToFirst
     }
-    val hintOverlayOpen = introActive ||
-        GameSpaceOverlayState.isAnyOpen ||
-        ZXDropDownNav.isActive ||
-        exitPrompt ||
-        sidePanelPromptOpen ||
-        tuningPkg != null ||
-        wallpaperPkg != null ||
-        nowPlayingOpen ||
-        quickSettingsOpen ||
-        searchOpen
+    val hintOverlayOpen = introActive
 
     val isTopLevelPopupOpen = exitPrompt ||
         sidePanelPromptOpen ||
+        pendingRebootDialogOpen ||
         tuningPkg != null ||
         wallpaperPkg != null ||
         nowPlayingOpen ||
@@ -404,6 +414,8 @@ fun ZXGameSpaceHub(
         } else if (sidePanelPromptOpen) {
             sidePanelPromptOpen = false
             pendingLaunchApp = null
+        } else if (pendingRebootDialogOpen) {
+            pendingRebootDialogOpen = false
         } else if (tuningPkg != null) {
             tuningPkg = null
         } else if (wallpaperPkg != null) {
@@ -449,6 +461,7 @@ fun ZXGameSpaceHub(
             .fillMaxSize()
             .background(scheme.surfaceContainerLowest)
             .onPreviewKeyEvent { event ->
+                if (introActive) return@onPreviewKeyEvent true
                 if (event.type == KeyEventType.KeyDown) {
                     when (event.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_BUTTON_L1 -> {
@@ -504,37 +517,31 @@ fun ZXGameSpaceHub(
                             }
                             true
                         }
-                        // Face buttons: Triangle = the stage's primary action,
-                        // Square = wallpaper settings, Start = launch the game.
-                        // Suppressed while any popup/overlay is open.
+                        // Face buttons: Cross (A) opens Welcome/Library/WrapToFirst,
+                        // Triangle (Y) opens game Tuning, Square (X) opens Wallpaper,
+                        // Start launches the game. Suppressed while any popup/overlay is open.
                         KeyEvent.KEYCODE_BUTTON_Y -> {
                             if (isPopupConfinementActive) {
                                 true
                             } else if (category != TopCategory.Games) {
                                 false
-                            } else {
+                            } else if (activeEntry is RibbonEntry.Game) {
                                 android.util.Log.d("PAD", "gs key Y idx=$safeIndex entry=$activeEntry")
-                                when (activeEntry) {
-                                    RibbonEntry.Welcome -> {
-                                        homeExpanded = true
-                                        // Drop focus into the Bento cards instead of letting
-                                        // it land back on the (now non-focusable) top bar.
-                                        scope.launch {
-                                            withFrameNanos { }
-                                            focusManager.moveFocus(FocusDirection.Down)
-                                        }
-                                    }
-                                    is RibbonEntry.Game -> tuningPkg = lastGameApp?.packageName
-                                    RibbonEntry.Library -> {
-                                        // Collapse the ribbon and drop focus straight into the
-                                        // filter bar / applist below it.
-                                        libraryExpanded = true
-                                        scope.launch {
-                                            withFrameNanos { }
-                                            runCatching { libraryFilterFocusRequester.requestFocus() }
-                                        }
-                                    }
-                                    RibbonEntry.WrapToFirst -> backToStart()
+                                tuningPkg = lastGameApp?.packageName
+                                true
+                            } else if (activeEntry == RibbonEntry.WrapToFirst) {
+                                backToStart()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        KeyEvent.KEYCODE_BUTTON_THUMBR -> {
+                            if (isPopupConfinementActive || !pendingReboot) {
+                                false
+                            } else {
+                                if (event.nativeKeyEvent.repeatCount == 0) {
+                                    pendingRebootDialogOpen = true
                                 }
                                 true
                             }
@@ -558,18 +565,39 @@ fun ZXGameSpaceHub(
                             }
                         }
                         KeyEvent.KEYCODE_BUTTON_A -> {
-                            // While a popup is open, pass Cross through to the popup's
-                            // focused control. On the end stop of the base ribbon, return
-                            // to the first entry.
-                            if (isPopupConfinementActive) {
+                            // While a popup or expanded stage is open, pass Cross through to
+                            // the focused control. On the base ribbon, Cross opens Welcome/Library
+                            // or wraps back to the first entry.
+                            if (isPopupConfinementActive || category != TopCategory.Games) {
                                 false
-                            } else if (category == TopCategory.Games &&
-                                activeEntry == RibbonEntry.WrapToFirst
-                            ) {
-                                backToStart()
-                                true
                             } else {
-                                false
+                                when (activeEntry) {
+                                    RibbonEntry.Welcome -> if (!homeExpanded) {
+                                        homeExpanded = true
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            focusManager.moveFocus(FocusDirection.Down)
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                    RibbonEntry.Library -> if (!libraryExpanded) {
+                                        libraryExpanded = true
+                                        scope.launch {
+                                            withFrameNanos { }
+                                            runCatching { libraryFilterFocusRequester.requestFocus() }
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                    RibbonEntry.WrapToFirst -> {
+                                        backToStart()
+                                        true
+                                    }
+                                    is RibbonEntry.Game -> false
+                                }
                             }
                         }
                         KeyEvent.KEYCODE_BUTTON_START -> {
@@ -826,29 +854,31 @@ fun ZXGameSpaceHub(
         val endSafePad = maxOf(32.dp, cutoutInsets.calculateEndPadding(layoutDirection))
         val topSafePad = maxOf(14.dp, cutoutInsets.calculateTopPadding())
 
-        val screenHeightPx = with(LocalDensity.current) {
-            LocalConfiguration.current.screenHeightDp.dp.toPx()
+        val screenDensity = LocalDensity.current
+        var hintBarHeightPx by remember { mutableIntStateOf(0) }
+        val hintBarBottomInset = if (GameSpaceHintState.isVisible && hintBarHeightPx > 0) {
+            with(screenDensity) { hintBarHeightPx.toDp() }
+        } else {
+            0.dp
         }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(overlayHazeState, zIndex = 1f)
-                .padding(
-                    start = startSafePad,
-                    end = endSafePad,
-                    top = topSafePad,
-                    bottom = 0.dp
-                )
+                .padding(top = topSafePad)
         ) {
             Box(
-                modifier = Modifier.graphicsLayer {
-                    val p = introReveal?.chromeProgress?.value ?: 1f
-                    alpha = p
-                    val s = 0.9f + 0.1f * p
-                    scaleX = s
-                    scaleY = s
-                }
+                modifier = Modifier
+                    .padding(start = startSafePad, end = endSafePad)
+                    .graphicsLayer {
+                        val p = introReveal?.chromeProgress?.value ?: 1f
+                        if (p < 1f) {
+                            val eased = staggeredReveal(p, start = 0.0f, span = 0.62f)
+                            alpha = eased
+                            translationY = -(1f - eased) * 14.dp.toPx()
+                        }
+                    }
             ) {
                 ZXGameSpaceTopBar(
                 selectedCategory = category,
@@ -927,7 +957,12 @@ fun ZXGameSpaceHub(
 
             Spacer(Modifier.height(6.dp))
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = startSafePad, end = endSafePad)
+            ) {
                 AnimatedContent(
                     targetState = category,
                     transitionSpec = {
@@ -963,42 +998,31 @@ fun ZXGameSpaceHub(
                                     exit = fadeOut(effectsSpec) + shrinkVertically(spatialSpec)
                                 ) {
                                     Column {
-                                        Box(
-                                            modifier = Modifier.graphicsLayer {
-                                                val p = introReveal?.ribbonProgress?.value ?: 1f
-                                                alpha = p.coerceIn(0f, 1f)
-                                                val s = 0.55f + 0.45f * p
-                                                scaleX = s
-                                                scaleY = s
-                                                translationY = (1f - p) * (screenHeightPx * 0.30f)
-                                            }
-                                        ) {
-                                            ZXGameSpaceTileRibbon(
-                                                entries = ribbonEntries,
-                                                selectedIndex = safeIndex,
-                                                onSelect = {
-                                                    selectedRibbonIndex = it
-                                                    if (ribbonEntries.getOrNull(it) != RibbonEntry.Welcome) {
-                                                        homeExpanded = false
+                                        ZXGameSpaceTileRibbon(
+                                            entries = ribbonEntries,
+                                            selectedIndex = safeIndex,
+                                            onSelect = {
+                                                selectedRibbonIndex = it
+                                                if (ribbonEntries.getOrNull(it) != RibbonEntry.Welcome) {
+                                                    homeExpanded = false
+                                                }
+                                            },
+                                            onActivate = { entry ->
+                                                when (entry) {
+                                                    is RibbonEntry.Game -> requestAppLaunch(entry.app)
+                                                    RibbonEntry.Welcome -> {
+                                                        enabledApps.firstOrNull()?.let { selectedRibbonIndex = 1 }
                                                     }
-                                                },
-                                                onActivate = { entry ->
-                                                    when (entry) {
-                                                        is RibbonEntry.Game -> requestAppLaunch(entry.app)
-                                                        RibbonEntry.Welcome -> {
-                                                            enabledApps.firstOrNull()?.let { selectedRibbonIndex = 1 }
-                                                        }
-                                                        RibbonEntry.Library -> {
-                                                            selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
-                                                        }
-                                                        RibbonEntry.WrapToFirst -> {
-                                                            selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.WrapToFirst)
-                                                        }
+                                                    RibbonEntry.Library -> {
+                                                        selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
                                                     }
-                                                },
-                                                focusRequester = ribbonFocusRequester
-                                            )
-                                        }
+                                                    RibbonEntry.WrapToFirst -> {
+                                                        selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.WrapToFirst)
+                                                    }
+                                                }
+                                            },
+                                            focusRequester = ribbonFocusRequester
+                                        )
 
                                         Spacer(Modifier.height(10.dp))
                                     }
@@ -1146,7 +1170,9 @@ fun ZXGameSpaceHub(
                                                     homeExpanded = false
                                                     selectedRibbonIndex = ribbonEntries.indexOf(RibbonEntry.Library)
                                                 },
-                                                onOpenHomeWallpaper = { wallpaperPkg = "home" }
+                                                onOpenHomeWallpaper = { wallpaperPkg = "home" },
+                                                onOpenPendingRebootDialog = { pendingRebootDialogOpen = true },
+                                                bottomInset = hintBarBottomInset
                                             )
 
                                             RibbonStageType.Game -> {
@@ -1157,7 +1183,8 @@ fun ZXGameSpaceHub(
                                                         movingForward = isNavigatingForward,
                                                         onLaunch = { requestAppLaunch(currentGame) },
                                                         onOpenAppSettings = { tuningPkg = currentGame.packageName },
-                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName }
+                                                        onOpenWallpaperSettings = { wallpaperPkg = currentGame.packageName },
+                                                        bottomInset = hintBarBottomInset
                                                     )
                                                 }
                                             }
@@ -1194,7 +1221,9 @@ fun ZXGameSpaceHub(
                                 deviceName = deviceName,
                                 chipsetName = chipsetName,
                                 onApplyProfile = onApplyProfile,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = hintBarBottomInset)
                             )
                         }
                     }
@@ -1244,7 +1273,8 @@ fun ZXGameSpaceHub(
         // Floating Quick Settings Panel (overlay on right side, does not distort background)
         ZXGameSpaceQuickSettingsOverlay(
             visible = quickSettingsOpen,
-            onClose = { quickSettingsOpen = false }
+            onClose = { quickSettingsOpen = false },
+            bottomInset = hintBarBottomInset
         )
 
         // Floating Now Playing Media Panel (morphing popover anchored to dot)
@@ -1281,7 +1311,8 @@ fun ZXGameSpaceHub(
             hazeState = overlayHazeState,
             onLaunch = requestAppLaunch,
             onLaunchPackage = { pkg -> requestPackageLaunch(pkg, null) },
-            onClose = { tuningPkg = null }
+            onClose = { tuningPkg = null },
+            bottomInset = hintBarBottomInset
         )
 
         ZXGameSpaceWallpaperOverlay(
@@ -1291,7 +1322,8 @@ fun ZXGameSpaceHub(
             hazeState = overlayHazeState,
             onLaunch = requestAppLaunch,
             onLaunchPackage = { pkg -> requestPackageLaunch(pkg, null) },
-            onClose = { wallpaperPkg = null }
+            onClose = { wallpaperPkg = null },
+            bottomInset = hintBarBottomInset
         )
 
         ZXGameSpaceSidePanelOnboardingOverlay(
@@ -1318,6 +1350,153 @@ fun ZXGameSpaceHub(
                     }
                 }
             }
+        )
+
+        val rebootCancelRequester = remember { FocusRequester() }
+        val rebootLaterRequester = remember { FocusRequester() }
+        val rebootNowRequester = remember { FocusRequester() }
+        val dismissRebootDialog = { pendingRebootDialogOpen = false }
+        val triggerCancelChanges: () -> Unit = {
+            pendingRebootDialogOpen = false
+            scope.launch { RebootManager.cancelAllChanges() }
+        }
+        val triggerRebootNow = {
+            pendingRebootDialogOpen = false
+            RebootManager.rebootNow()
+        }
+        val hubScheme = MaterialTheme.colorScheme
+        GameSpaceDialog(
+            visible = pendingRebootDialogOpen,
+            overlayTag = "GameSpacePendingRebootDialog",
+            onDismiss = dismissRebootDialog,
+            spec = DialogSpec(
+                minWidth = 360.dp,
+                maxWidth = 480.dp,
+                cornerRadius = 24.dp,
+                contentPadding = 20.dp
+            )
+        ) {
+            LaunchedEffect(pendingRebootDialogOpen) {
+                if (pendingRebootDialogOpen) {
+                    for (attempt in 1..12) {
+                        withFrameNanos { }
+                        if (runCatching { rebootLaterRequester.requestFocus() }.getOrDefault(false)) break
+                    }
+                }
+            }
+            var displayedRebootKeys by remember { mutableStateOf(dirtyRebootKeys) }
+            if (dirtyRebootKeys.isNotEmpty()) displayedRebootKeys = dirtyRebootKeys
+            val count = displayedRebootKeys.size
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        tint = hubScheme.error,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.dialog_reboot_required_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = hubScheme.onSurface
+                    )
+                }
+                Text(
+                    text = if (count > 0) {
+                        if (count == 1) "1 pending change requires a device reboot:"
+                        else "$count pending changes require a device reboot:"
+                    } else {
+                        stringResource(R.string.dialog_reboot_required_content)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = hubScheme.onSurfaceVariant
+                )
+                if (displayedRebootKeys.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = hubScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            displayedRebootKeys.forEach { key ->
+                                Text(
+                                    text = "• ${RebootManager.labelFor(key)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = hubScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (displayedRebootKeys.isNotEmpty()) {
+                        TextButton(
+                            onClick = triggerCancelChanges,
+                            modifier = Modifier
+                                .focusRequester(rebootCancelRequester)
+                                .focusProperties { right = rebootLaterRequester }
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    onActivate = triggerCancelChanges
+                                )
+                        ) {
+                            Text("Cancel changes", color = hubScheme.error)
+                        }
+                    }
+                    TextButton(
+                        onClick = dismissRebootDialog,
+                        modifier = Modifier
+                            .focusRequester(rebootLaterRequester)
+                            .focusProperties {
+                                if (displayedRebootKeys.isNotEmpty()) left = rebootCancelRequester
+                                right = rebootNowRequester
+                            }
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = dismissRebootDialog
+                            )
+                    ) {
+                        Text("Later")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Button(
+                        onClick = triggerRebootNow,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = hubScheme.error,
+                            contentColor = hubScheme.onError
+                        ),
+                        modifier = Modifier
+                            .focusRequester(rebootNowRequester)
+                            .focusProperties { left = rebootLaterRequester }
+                            .gamepadFocusOutline(
+                                shape = CircleShape,
+                                onActivate = triggerRebootNow
+                            )
+                    ) {
+                        Text("Reboot now")
+                    }
+                }
+            }
+        }
+
+        // Persistent SteamOS-style bottom legend overlaid above popups/dialogs/overlays
+        // so it never shrinks the Home Bento cards and stays visible everywhere.
+        GameSpaceHintBar(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            startPadding = startSafePad,
+            endPadding = endSafePad,
+            inPopup = isPopupConfinementActive,
+            onHeightMeasured = { hintBarHeightPx = it }
         )
         } // end Hub UI + popups layer
 

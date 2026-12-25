@@ -18,37 +18,9 @@ use crate::sysprop::{get_or_default, set};
 use crate::core::MODULE_PROP;
 use std::io::BufRead;
 use crate::{log_error, log_fatal, log_info, log_warn};
-use crate::shell::systemv;
 
 use std::ffi::CString;
 use std::os::raw::c_int;
-
-// ---------------------------------------------------------------------------
-// trim_newline
-// ---------------------------------------------------------------------------
-pub fn trim_newline(string: &mut String) {
-    if string.ends_with('\n') {
-        string.pop();
-    }
-    if string.ends_with('\r') {
-        string.pop();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// escape_shell_string
-// ---------------------------------------------------------------------------
-pub fn escape_shell_string(src: &str) -> String {
-    let mut dest = String::with_capacity(src.len() + 8);
-    for ch in src.chars() {
-        if ch == '\'' {
-            dest.push_str("'\\''");
-        } else {
-            dest.push(ch);
-        }
-    }
-    dest
-}
 
 // ---------------------------------------------------------------------------
 // timern
@@ -130,24 +102,21 @@ pub fn notify(title: &str, fmt: &str, chrono: bool, timeout_ms: i32, args: Optio
         fmt.to_string()
     };
 
-    let safe_title = escape_shell_string(title);
-    let safe_message = escape_shell_string(&message);
-
     let action = "zx.azenith.ACTION_MANAGE";
     let component = "zx.azenith/zx.azenith.receiver.ZenithReceiver";
     let chrono_str = if chrono { "true" } else { "false" };
-
-    let status = if timeout_ms > 0 {
-        systemv(&format!(
-            "su -c \"am broadcast -a {action} -n {component} --es notifytitle '{safe_title}' --es notifytext '{safe_message}' --ez chrono_bool {chrono_str} --es timeout '{timeout_ms}' >/dev/null 2>&1\""
-        ))
-    } else {
-        systemv(&format!(
-            "su -c \"am broadcast -a {action} -n {component} --es notifytitle '{safe_title}' --es notifytext '{safe_message}' --ez chrono_bool {chrono_str} >/dev/null 2>&1\""
-        ))
-    };
-    if status != 0 {
-        log_warn!("notify", "broadcast failed exit={status}");
+    let timeout_arg;
+    let mut extras: Vec<&str> = vec![
+        "--es", "notifytitle", title,
+        "--es", "notifytext", &message,
+        "--ez", "chrono_bool", chrono_str,
+    ];
+    if timeout_ms > 0 {
+        timeout_arg = timeout_ms.to_string();
+        extras.extend_from_slice(&["--es", "timeout", &timeout_arg]);
+    }
+    if !crate::shell::am_broadcast(action, component, &extras) {
+        log_warn!("notify", "broadcast failed");
     }
 }
 
@@ -156,12 +125,29 @@ pub fn notify(title: &str, fmt: &str, chrono: bool, timeout_ms: i32, args: Optio
 // ---------------------------------------------------------------------------
 pub fn toast(message: &str) {
     if archconfig::load().show_toast {
-        let safe_message = escape_shell_string(message);
-        let exit = systemv(&format!(
-            "su -c \"am broadcast -a zx.azenith.ACTION_MANAGE -n zx.azenith/.receiver.ZenithReceiver --es toasttext '{safe_message}' >/dev/null 2>&1\""
-        ));
-        if exit != 0 {
+        let ok = crate::shell::am_broadcast(
+            "zx.azenith.ACTION_MANAGE",
+            "zx.azenith/.receiver.ZenithReceiver",
+            &["--es", "toasttext", message],
+        );
+        if !ok {
             log_warn!("notify", "toast broadcast failed message={message}");
+        }
+    }
+}
+
+/// Current foreground user id via Binder `SHELL_COMMAND_TRANSACTION` on
+/// `activity` (`get-current-user`), with `am` binary as fallback.
+pub fn current_user_id() -> i32 {
+    let out = crate::rbinder::shell_command_capture("activity", &["get-current-user"])
+        .filter(|r| r.exit_code == 0)
+        .map(|r| r.output)
+        .or_else(|| crate::shell::capture_tool("am", &["get-current-user"]));
+    match out {
+        Some(out) => out.trim().parse::<i32>().unwrap_or(0),
+        None => {
+            log_warn!("util", "am get-current-user failed, defaulting to user 0");
+            0
         }
     }
 }
@@ -171,25 +157,98 @@ pub fn toast(message: &str) {
 // ---------------------------------------------------------------------------
 pub fn restart_target_app(pkg: &str) {
     log_info!("daemon", "restarting app pkg={} reason=pending_changes", pkg);
-    let safe_pkg = escape_shell_string(pkg);
-    let cmd = format!(
-        "am force-stop '{safe_pkg}' && am start -n \"$(cmd package resolve-activity --brief '{safe_pkg}' | tail -n 1)\""
-    );
-    let res = crate::shell::systemv_capture_both(&cmd);
-    if res.exit_code != 0
-        || res.output.contains("Error")
-        || res.output.contains("Exception")
-        || res.output.contains("No activity")
-    {
-        log_error!(
-            "daemon",
-            "restart_target_app failed pkg={} rc={} out={}",
-            pkg,
-            res.exit_code,
-            res.output
-        );
+    let user_id = current_user_id();
+    // Force-stop via AMS binder, `am` spawn as fallback.
+    let mut stopped = false;
+    let fs_code = crate::codes::code(crate::codes::Q_AM_FORCESTOP);
+    if fs_code != 0 {
+        if let Some(svc) = crate::rbinder::service("activity") {
+            stopped = crate::rbinder::transact("activity", &svc, fs_code, |parcel| {
+                let _ = parcel.write(pkg);
+                let _ = parcel.write_i32(user_id);
+            })
+            .is_some();
+        }
+    }
+    if !stopped {
+        crate::shell::run_tool("am", &["force-stop", pkg]);
+    }
+    // Resolve the launch component directly, then start it — the old
+    // form nested this inside one `sh -c` command substitution.
+    let resolved =
+        crate::rbinder::shell_command_capture("package", &["resolve-activity", "--brief", pkg])
+            .filter(|r| r.exit_code == 0)
+            .map(|r| r.output)
+            .or_else(|| crate::shell::capture_tool("cmd", &["package", "resolve-activity", "--brief", pkg]))
+            .and_then(|out| {
+                out.lines()
+                    .filter_map(|l| {
+                        let l = l.trim();
+                        if l.is_empty() { None } else { Some(l.to_string()) }
+                    })
+                    .last()
+            });
+    match resolved {
+        Some(component) => {
+            let res = crate::rbinder::shell_command_capture("activity", &["start", "-n", &component])
+                .unwrap_or_else(|| crate::shell::capture_tool_both("am", &["start", "-n", &component]));
+            if res.exit_code != 0
+                || res.output.contains("Error")
+                || res.output.contains("Exception")
+                || res.output.contains("No activity")
+            {
+                log_error!(
+                    "daemon",
+                    "restart_target_app failed pkg={} rc={} out={}",
+                    pkg,
+                    res.exit_code,
+                    res.output
+                );
+            }
+        }
+        None => {
+            log_error!("daemon", "restart_target_app failed pkg={} reason=no_activity", pkg);
+        }
     }
     std::thread::sleep(std::time::Duration::from_millis(700));
+}
+
+fn write_module_prop_atomic(content: &[u8], orig_perms: Option<std::fs::Permissions>) {
+    let tmp_path = format!("{MODULE_PROP}.tmp.{}", std::process::id());
+    let write_res = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut tmp = std::fs::File::create(&tmp_path)?;
+        tmp.write_all(content)?;
+        tmp.flush()?;
+        let perms = orig_perms.unwrap_or_else(|| std::fs::Permissions::from_mode(0o644));
+        let _ = tmp.set_permissions(perms);
+        drop(tmp);
+        std::fs::rename(&tmp_path, MODULE_PROP)?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        log_error!("daemon", "module.prop write failed path={} errno={}", MODULE_PROP, e.raw_os_error().unwrap_or(-1));
+    }
+}
+
+pub fn restore_module_prop() {
+    let base = std::path::Path::new("/data/adb/modules/AZenith");
+    if base.join("update").exists() || base.join("remove").exists() {
+        return;
+    }
+    let orig_path = format!("{MODULE_PROP}.orig");
+    let Ok(content) = std::fs::read(&orig_path) else {
+        return;
+    };
+    if content.is_empty() {
+        return;
+    }
+    let orig_perms = std::fs::metadata(MODULE_PROP).ok().map(|m| m.permissions());
+    write_module_prop_atomic(&content, orig_perms);
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +262,8 @@ pub fn update_module_description(pid: i32) {
             return;
         }
     };
+
+    let orig_perms = fp.metadata().ok().map(|m| m.permissions());
 
     let lines: Vec<String> = std::io::BufReader::new(fp)
         .lines()
@@ -230,9 +291,7 @@ pub fn update_module_description(pid: i32) {
         out.push_str(&new_desc);
     }
 
-    if let Err(e) = std::fs::write(MODULE_PROP, &out) {
-         log_error!("daemon", "module.prop write failed path={} errno={}", MODULE_PROP, e.raw_os_error().unwrap_or(-1));
-    }
+    write_module_prop_atomic(out.as_bytes(), orig_perms);
 }
 
 // ---------------------------------------------------------------------------
@@ -240,64 +299,9 @@ pub fn update_module_description(pid: i32) {
 // ---------------------------------------------------------------------------
 pub fn runthermalcore() {
     if archconfig::load().thermalcore {
-        systemv("sys.azenith-rianixiathermalcore &");
-        let output = crate::shell::execute_command("pidof sys.azenith-rianixiathermalcore");
-
-        if let Some(pid_str) = output {
-            // pidof can return multiple PIDs separated by space; take the first like C's atoi
-            if let Some(first) = pid_str.split_whitespace().next() {
-                if let Ok(pid) = first.parse::<i32>() {
-                    log_info!("thermal", "thermalcore started pid={pid}");
-                } else {
-                    log_warn!("thermal", "thermalcore started but pid not found");
-                }
-            } else {
-                log_warn!("thermal", "thermalcore started but pid not found");
-            }
-        } else {
-            log_warn!("thermal", "thermalcore spawn failed resource=pidof");
+        match crate::thermalcore_bin::spawn_loop_bound() {
+            Some(pid) => log_info!("thermal", "thermalcore started pid={pid}"),
+            None => log_warn!("thermal", "thermalcore spawn failed"),
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// extract_string_value
-// ---------------------------------------------------------------------------
-pub fn extract_string_value(dest: &mut [u8], key_pos: &str, max_len: usize) {
-    let dest_len = dest.len().min(max_len);
-    let colon = match key_pos.find(':') {
-        Some(c) => c,
-        None => {
-            let def = b"default";
-            let n = def.len().min(dest_len);
-            dest[..n].copy_from_slice(&def[..n]);
-            return;
-        }
-    };
-
-    let mut start = &key_pos[colon + 1..];
-    start = start.trim_start_matches(|c: char| c == ' ' || c == '\t');
-
-    let start = if start.starts_with('"') { &start[1..] } else { start };
-
-    let end = match start.find('"') {
-        Some(e) => e,
-        None => {
-            let def = b"default";
-            let n = def.len().min(dest_len);
-            dest[..n].copy_from_slice(&def[..n]);
-            return;
-        }
-    };
-
-    let len = end.min(dest_len - 1);
-    dest[..len].copy_from_slice(&start.as_bytes()[..len]);
-    dest[len] = 0;
-}
-
-// ---------------------------------------------------------------------------
-// log_fatal helper (used by checkstate)
-// ---------------------------------------------------------------------------
-pub fn log_fatal(component: &str, message: &str, args: std::fmt::Arguments<'_>) {
-    crate::log::log_fatal(component, message, args);
 }

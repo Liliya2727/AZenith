@@ -50,6 +50,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
@@ -74,6 +75,7 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import zx.azenith.ui.theme.ACCENT_TINT_BLUR
 import zx.azenith.ui.theme.accentTint
 import zx.azenith.ui.theme.azShape
+import zx.azenith.ui.util.FixedMotion
 
 /**
  * The one dialog shell. Every dialog in the app goes through here, so motion, layout and the
@@ -119,6 +121,7 @@ fun AZenithDialog(
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
 
     val dialogRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    var dialogHasFocus by remember { mutableStateOf(false) }
 
     val cardOrigin = if (rootSize == IntSize.Zero || cardSize == IntSize.Zero) {
         origin
@@ -138,27 +141,31 @@ fun AZenithDialog(
             wasVisible = true
             Log.d("PAD", "dialog opened dismissible=${spec.dismissible}")
             if (!GamepadInput.active) return@LaunchedEffect
-            dialogRequester.requestFocus()
-            // Focusing the root is not enough: Cross invokes the activation of
-            // an outlined control, so step into the first button/checkbox and
-            // retry briefly while the dialog's content is being laid out.
             val seedStart = android.os.SystemClock.uptimeMillis()
-            // Always make at least one attempt: the previous screen's row can
-            // still be the published activation during the frame the dialog opens.
-            for (attempt in 0 until 16) {
+            // Retry requesting focus onto the dialog root until AnimatedVisibility
+            // has composed its focusable content, so we never call moveFocus()
+            // against a node still focused behind the dialog.
+            for (attempt in 0 until 20) {
                 withFrameNanos { }
-                val moved = runCatching {
-                    dialogFocusManager.moveFocus(FocusDirection.Next) ||
-                        dialogFocusManager.moveFocus(FocusDirection.Down) ||
-                        dialogFocusManager.moveFocus(FocusDirection.Enter)
-                }.getOrDefault(false)
-                if (moved && GamepadShortcuts.hasRowFocus) break
-                if (android.os.SystemClock.uptimeMillis() - seedStart >= 500) break
+                if (!dialogHasFocus) {
+                    runCatching { dialogRequester.requestFocus() }
+                    withFrameNanos { }
+                }
+                if (dialogHasFocus) {
+                    if (GamepadShortcuts.hasRowFocus) break
+                    val moved = runCatching {
+                        dialogFocusManager.moveFocus(FocusDirection.Enter) ||
+                            dialogFocusManager.moveFocus(FocusDirection.Next) ||
+                            dialogFocusManager.moveFocus(FocusDirection.Down)
+                    }.getOrDefault(false)
+                    if (moved && GamepadShortcuts.hasRowFocus) break
+                }
+                if (android.os.SystemClock.uptimeMillis() - seedStart >= 600) break
                 kotlinx.coroutines.delay(32)
             }
             Log.d(
                 "PAD",
-                "dialog seed rowFocus=${GamepadShortcuts.hasRowFocus} " +
+                "dialog seed dialogHasFocus=$dialogHasFocus rowFocus=${GamepadShortcuts.hasRowFocus} " +
                     "ms=${android.os.SystemClock.uptimeMillis() - seedStart}"
             )
         } else if (wasVisible) {
@@ -181,6 +188,7 @@ fun AZenithDialog(
             .fillMaxSize()
             .onGloballyPositioned { rootSize = it.size }
             .focusRequester(dialogRequester)
+            .onFocusChanged { dialogHasFocus = it.hasFocus }
             .focusGroup()
             // Circle / B: the shared key watch defers to the dialog shell while
             // one is open, so dismiss here and keep the animated hide path.
@@ -259,12 +267,12 @@ fun AZenithDialog(
                 visible = visible,
                 enter = when {
                     !dialogsAnimated -> EnterTransition.None
-                    useSharedBounds -> fadeIn(animationSpec = tween(180))
+                    useSharedBounds -> fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180)))
                     else -> Motion.cardEnterFrom(cardOrigin)
                 },
                 exit = when {
                     !dialogsAnimated -> ExitTransition.None
-                    useSharedBounds -> fadeOut(animationSpec = tween(150))
+                    useSharedBounds -> fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 150)))
                     else -> Motion.cardExitTo(cardOrigin)
                 }
             ) {
@@ -274,8 +282,9 @@ fun AZenithDialog(
                         Modifier.sharedBounds(
                             sharedContentState = rememberSharedContentState(key = sharedKey),
                             animatedVisibilityScope = this@AnimatedVisibility,
-                            enter = fadeIn(animationSpec = tween(180)),
-                            exit = fadeOut(animationSpec = tween(150)),
+                            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 180))),
+                            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 150))),
+                            boundsTransform = FixedMotion.fixedBoundsTransform(context),
                             zIndexInOverlay = if (visible) 2f else 0f,
                             clipInOverlayDuringTransition = OverlayClip(cardShape)
                         )

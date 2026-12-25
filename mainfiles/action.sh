@@ -59,6 +59,17 @@ install_manager() {
 		if ! echo "$install_output" | grep -iq "Success"; then
 			install_output=$(cmd package install -r -d --user 0 "$TMP_APK" 2>&1)
 		fi
+		if echo "$install_output" | grep -iqE "UPDATE_INCOMPATIBLE|INCONSISTENT_CERTIFICATES|signatures do not match"; then
+			pm uninstall --user 0 zx.azenith >/dev/null 2>&1 \
+				|| cmd package uninstall --user 0 zx.azenith >/dev/null 2>&1
+			install_output=$(pm install -r -d --user 0 "$TMP_APK" 2>&1)
+			if ! echo "$install_output" | grep -iq "Success"; then
+				install_output=$(cmd package install -r -d --user 0 "$TMP_APK" 2>&1)
+			fi
+			if echo "$install_output" | grep -iq "Success"; then
+				install_output="Success (reinstalled, signature changed)"
+			fi
+		fi
 		echo "$install_output" >"$tmp_log"
 	) &
 	local pid=$!

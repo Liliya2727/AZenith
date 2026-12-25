@@ -156,7 +156,7 @@ impl Default for AZenithConfig {
             app_priority: true,
             dnd: false,
             fstrim: false,
-            thermalcore: false,
+            thermalcore: true,
 
             // Preferences
             schedtunes: false,
@@ -666,8 +666,14 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
         return;
     };
 
-    // Only mirror if the manager app data directory exists (or if we can create API dir inside it)
-    let app_meta = fs::metadata(app_data_dir).ok();
+    // Only mirror if the manager app data directory already exists.
+    // Creating it here (as root, before the APK is installed) leaves
+    // /data/data/zx.azenith root-owned: installd does not chown a
+    // pre-existing dir on some ROMs (Android 11 MIUI), and the app then
+    // cannot write its own cache/shared_prefs/files and dies on start.
+    let Some(app_meta) = fs::metadata(app_data_dir).ok() else {
+        return;
+    };
     let _ = fs::create_dir_all(api_dir);
     chmod_c(api_dir, 0o777);
 
@@ -677,7 +683,8 @@ pub fn mirror_to_app_api(mirror_path: &Path, bytes: &[u8]) {
 
     // Inherit uid/gid and SELinux label from `/data/data/zx.azenith` when available
     // so the unprivileged manager process can read `API/config.json` under strict SELinux.
-    if let Some(meta) = app_meta {
+    {
+        let meta = &app_meta;
         let uid = meta.uid();
         let gid = meta.gid();
         if let Some(s) = mirror_path.to_str() {

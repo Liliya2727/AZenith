@@ -10,8 +10,10 @@ Standby Charge controller, in-process preloader, and FPS telemetry
 recorder.
 
 > Companion project notes: this repo also ships `sysdaemon` (app monitor
-> + pure-Binder/eBPF FPS supervisor), `thermalcore` (thermal telemetry),
-> `binprofiles` (`sys.azenith-profilesettings`, profile & utility helper),
+> + pure-Binder/eBPF FPS supervisor and game-session owner), `thermalcore_bin`
+> (thermal control loop submodule inside `azenith-service`, formerly the
+> standalone `thermalcore` crate), `profiles_bin` (profile & utility
+> submodule inside `azenith-service`, formerly `binprofiles`),
 > `archconfig` (shared JSON config crate), and the `manager` app (Manager
 > UI, AZenith Space, and Sidepanel). Those are referenced where relevant
 > but are not part of this crate.
@@ -30,22 +32,32 @@ telemetry recording for packages listed in
 `gamelist/azenithApplist.json`.
 
 Actual CPU/GPU/I/O sysfs profile writes and utility commands are
-delegated to `sys.azenith-profilesettings` (`binprofiles`). The
-`azenith-service` binary also embeds the `vmtouch`-compatible `preload`
-engine both as a `preload` subcommand and as a multicall shim
-(`sys.azenith-preloadbin` / `preloadbin` / `vmtouch`).
+handled by the in-binary `profiles_bin` submodule. The thermal control
+loop likewise lives in-binary as `thermalcore_bin`, reached by multicall
+name (`sys.azenith-rianixiathermalcore`, `thermal-collector`) or spawned
+detached via `--thermal-run`. Game-session ownership (which pid is the
+active game) sits in `sysdaemon`; this daemon only consumes the
+resulting `API/gameinfo` session. The `azenith-service` binary also embeds
+the `vmtouch`-compatible `preload` engine both as a `preload` subcommand
+and as a multicall shim (`sys.azenith-preloadbin` / `preloadbin` / `vmtouch`).
+
+Both daemons expose pure-Rust rsbinder services: `archdaemon` serves
+`azenith.daemon` (`zx.azenith.ipc.IAZenithDaemon`) and subscribes to
+`sysdaemon`'s `azenith.sysdaemon` telemetry stream; see §5.1.
 
 Persistent configuration lives in `/data/adb/.config/AZenith/config.json`
 (managed via the shared `archconfig` crate and mirrored to
 `/data/data/zx.azenith/API/config.json`). Live runtime state uses
 non-persistent `sys.azenith.*` properties (`state`, `service`,
-`litemode`), plus `persist.sys.rynx.*` for `thermalcore`.
+`litemode`). Thermalcore configuration is hardcoded in
+`src/thermalcore_bin/constants.rs` (no `persist.sys.rynx.*` props).
 
 | Capability | Detail |
 |---|---|
 | **Binaries** | `azenith-service` (`sys.azenith-service`) + standalone `preload` |
 | **Profile modes** | `0` common/init, `1` performance, `2` balanced, `3` eco |
 | **Config store** | `/data/adb/.config/AZenith/config.json` (`archconfig`, schema v1) |
+| **Binder IPC** | `azenith.daemon` (`zx.azenith.ipc.IAZenithDaemon`) service + one-way subscription to `azenith.sysdaemon` telemetry |
 | **Logcat tag** | `AZenith` / `AZenith_Profiles` |
 | **Target** | `aarch64-linux-android`, `armv7-linux-androideabi` (Android 10+) |
 | **Root required** | Yes (`getuid() == 0`) for daemon/CLI; rootless for `preload` |
@@ -65,16 +77,24 @@ archdaemon/
     ├── preload_bin.rs      # standalone `preload` binary entry point (host/Termux)
     ├── version.rs          # FULL_VERSION constant (CI-injected)
     ├── core.rs             # path constants, DaemonContext, enums, shared state
-    ├── daemon.rs           # main_daemon() startup, java_lock_watcher, poll() loop
+    ├── daemon.rs           # main_daemon() startup, binder_companion_lock_watcher, poll() loop
     ├── startup.rs          # integrity checks, companion wait, props->JSON migration
     ├── ipc.rs              # raw libc inotify watchers + debounced event handling
-    ├── monitor.rs          # app_status parser, lock-free gamelist cache + app mirror
+    ├── binder_ipc.rs       # azenith.daemon rsbinder service + sysdaemon subscriber
+    ├── monitor.rs          # system_status parser, lock-free gamelist cache + applist mirror
     ├── profile.rs          # profile dispatch, manual mode, prelaunch, per-app overrides
-    ├── bypass.rs           # Standby Charge (78 nodes, dynamic target/floor, -cbc/-tb)
+    ├── bypass/             # Standby Charge (78 nodes, dynamic target/floor, -cbc/-tb)
     ├── cli.rs              # CLI handlers (--config-get/set, --prelaunch, --profile, ...)
     ├── config/             # rendering, refresh_rate, resolution (A12-A16), daemon state
     ├── preload/            # 11-module native vmtouch v1.4.1 engine + GamePreload
+    ├── profiles_bin/       # profile application + utility commands (exec-self --profiles-run)
+    ├── thermalcore_bin/    # thermal control loop + collector/simulator (multicall, --thermal-run)
     ├── recorder/           # FPS telemetry recorder (sampler, frametime, writer, retention)
+    ├── gamelist.rs         # embedded app_process dex game-list scanner
+    ├── screenrec.rs        # embedded screen-recorder launcher (API/screenrec_cmd)
+    ├── touchrec.rs         # evdev/uinput touch recorder & player (--touchrec)
+    ├── label.rs            # APK AndroidManifest/resources.arsc label resolver
+    ├── rbinder.rs / codes.rs / dex.rs  # native Binder helpers + VDEX/DEX transaction codes
     └── …                   # android_ffi, fileops, io, log, module, proc, shell, sysprop, util
 ```
 
@@ -84,23 +104,30 @@ archdaemon/
 |---|---|
 | `main` / `preload_bin` | Entry points, multicall `vmtouch`/`preloadbin` shim, rootless `preload` subcommand, CLI dispatch |
 | `core` | Path/limit constants, `DaemonContext`, `ProfileMode`, `LogLevel`, `GameConfig`, `OnceLock` caches |
-| `daemon` | `main_daemon()`, `java_lock_watcher` thread, deadline-driven `nix::poll` main loop |
-| `startup` | `verify_system_integrity`, `wait_for_java_companion`, `load_initial_config_files`, `validateprop` (`migrate_props_to_json_once`) |
-| `ipc` | Raw `libc` inotify watchers on config/gamelist/module dirs and specific API files; 100 ms/250 ms debounced reloads |
-| `monitor` | `app_status` parsing, `get_visible_package`, lock-free `azenithApplist.json` reload + app mirror |
-| `profile` | `run_profiler` (calls `sys.azenith-profilesettings`), Auto/Manual mode, Prelaunch, per-app overrides & restore |
-| `config::rendering` | Smart renderer override (`debug.hwui.renderer`, `sys.azenith-profilesettings setrender`) |
-| `config::refresh_rate` | Dynamic refresh rate read (`app_status`) and apply (`sys.azenith-profilesettings setrefreshrates`) |
+| `daemon` | `main_daemon()`, `binder_companion_lock_watcher` thread, deadline-driven `nix::poll` main loop, companion-death/signal shutdown (recorder finalize, screenrec stop, module.prop restore) |
+| `startup` | `verify_system_integrity`, `wait_for_binder_companion`, `load_initial_config_files`, `validateprop` (`migrate_props_to_json_once`) |
+| `ipc` | Raw `libc` inotify watchers on config/gamelist/module dirs and the six `API/` files (`current_profile`, `current_modes`, `system_status`, `gameinfo`, `record_cmd`, `screenrec_cmd`); 100 ms/250 ms debounced reloads |
+| `binder_ipc` | Exposes `azenith.daemon` (`IAZenithDaemon`): setProfile, setAutoMode, sendRecordCmd, sendScreenRecCmd, reloadConfig, reloadApplist, callback snapshot/changes; one-way subscriber to `azenith.sysdaemon` with death-recipient reconnect; root/`zx.azenith` UID auth |
+| `monitor` | `system_status` parsing, `get_visible_package`, lock-free `azenithApplist.json` reload + applist mirror |
+| `profile` | `run_profiler` (exec-self `--profiles-run` into `profiles_bin`), Auto/Manual mode, Prelaunch, per-app overrides & restore |
+| `config::rendering` | Smart renderer override (`debug.hwui.renderer`, `profiles_bin` utility `setrender`) |
+| `config::refresh_rate` | Dynamic refresh rate read (`API/system_status`) and apply (`profiles_bin` utility `setrefreshrates`) |
 | `config::resolution` | Android 12–16 `cmd game` / `device_config` resolution & FPS downscale, pre-apply snapshot, post-apply verify & restore |
 | `config::state` | `daemon_state` persistence/restore (renderer, refresh rate, DND, cur_mode, standby target) |
 | `bypass` | 78-node `BYPASS_LIST`, dynamic Standby Charge (20% floor, 2% hysteresis), write-ahead `pending_restore`, `-cbc`/`-tb` diagnostics |
 | `preload` | 11-module native `vmtouch` v1.4.1 implementation (`cli`, `walker`, `fileops`, `stats`, `filters`, `dedup`, `pages`, `range`, `size`, `report`, `GamePreload`) |
 | `recorder` | 1 Hz zero-fork telemetry sampler, `current_frametime` delta/histogram (`low1`/`low01`/`jank`), CSV + JSON v3 writer, retention |
-| `cli` | Handlers for `--config-get`, `--config-set`, `--prelaunch`, `--profile`, `--log`, `--verboselog`, `--clearlogs`, `--rerun`, `--setup-access`, etc. |
+| `screenrec` | Embedded `libazenith_screenrec_*.so` + dex extracted to `/data/local/tmp/azenith_screenrec/`, spawned via `app_process`, driven by `API/screenrec_cmd`, writes `API/screenrec_state`, media-scans output via `/system/bin/content` |
+| `touchrec` | Evdev touchscreen recorder and uinput player (`--touchrec record\|play`) |
+| `gamelist` | Embedded `app_process` dex scanner that builds `gamelist/azenithApplist.json` from installed game-category apps (`--generate-game-list`) |
+| `label` | Direct APK label resolver (`AndroidManifest.xml` + `resources.arsc`) for notifications/sidepanel |
+| `cli` | Handlers for `--config-get`, `--config-set`, `--prelaunch`, `--profile`, `--log`, `--verboselog`, `--clearlogs`, `--rerun`, `--setup-access`, `--set-brightness`, `--add-rules`, etc. |
 | `module` | `is_kanged`, `check_module_version` (`version::FULL_VERSION`), `runthermalcore`, module description updates |
 | `log` | File (`AZenith.log`, `AZenithVerbose.log`, `AZenithPR.log`, 512 KB keep 2) + logcat (`AZenith`/`AZenith_Profiles`) |
 | `sysprop` / `android_ffi` | Bionic `__system_property_get/set/foreach` + `dlsym` `__system_property_read_callback`, `liblog`, syscalls |
-| `io` / `fileops` / `proc` / `shell` / `util` | Atomic/locked file I/O, PID liveness & `setpriority`/`ioprio_set`, `fork`/`execle` shell helpers, signals, notifications |
+| `profiles_bin` | CPU/GPU/I/O/chipset profile application and zx utility flags (exec-self `--profiles-run` isolation) |
+| `thermalcore_bin` | Thermal control loop + dataset collector + simulator; multicall names and `--thermal-run` child spawn, `/proc` argv pid scan |
+| `io` / `fileops` / `proc` / `shell` / `util` | Atomic/locked file I/O, `setpriority`/`ioprio_set`, direct-exec tool helpers (`run_tool`/`capture_tool*`/`am_broadcast` binder-first via `rbinder::shell_command`; `systemv` retained only for the `service.sh` utility restart), signals, notifications |
 
 ---
 
@@ -152,7 +179,14 @@ Outputs:
 ### 3.4 Dependencies
 
 `archconfig` (workspace path `../archconfig`), `libc`, `nix` (`poll`,
-`fs`, `time`), `glob`, `serde_json`. Pure Rust, zero C build phase.
+`fs`, `time`), `glob`, `serde_json`, `serde`, `inotify`, `postcard`,
+`signal-hook`, and `rsbinder` (archdaemon-side `azenith.daemon` service,
+subscription to `azenith.sysdaemon`, and binder-first calls: notification
+DND, package grants, AppOps, deviceidle whitelist, AMS force-stop,
+`am broadcast`; codes resolved by the in-binary VDEX resolver in
+`codes.rs`/`dex.rs` copied from sysdaemon, with the weak
+`process_vm_readv` fallback in `main.rs` for pre-API-23 bionic stubs).
+Pure Rust, zero C build phase.
 
 ---
 
@@ -178,27 +212,52 @@ When launched with `-r` / `--run`:
 2. `libc::daemon(0, 0)` + `SIGINT`/`SIGTERM` handlers (`EXIT_SIGNAL`).
 3. `probe_game_capability()` (Android 12–16 `cmd game` support).
 4. `init_daemon_context()`, `bypass::replay_pending_restore()`,
-   `restore_daemon_state()`, and `Recorder::recover()` (rebuilds
+   `restore_daemon_state()`, `Recorder::recover()` (rebuilds
    incomplete JSON summaries from leftover CSVs and resets
-   `record_state` to `idle`).
-5. `wait_for_java_companion()` — waits for `sysdaemon`'s `java.lock`
-   (max 120 s) and spawns the `java_lock_watcher` thread (wakes `poll()`
-   via pipe if `sysdaemon` exits).
-6. `read_app_status` + `reload_gamelist_cache` (primes game cache and
+   `record_state` to `idle`), and `screenrec::recover()`.
+5. `wait_for_binder_companion()` — waits for `sysdaemon`'s
+   `binder_companion.lock` (max 120 s) and spawns the
+   `binder_companion_lock_watcher` thread (wakes `poll()` via pipe if
+   `sysdaemon` exits).
+6. `read_system_status` + `reload_gamelist_cache` (primes game cache and
    mirrors `azenithApplist.json` to app API).
-7. Sets `persist.sys.rynx.learning_enabled=true`,
-   `persist.sys.rynx.thermalcore-bigdata.path=/data/adb/.config/AZenith/debug`,
-   and `sys.azenith.state=running`.
+7. Sets `sys.azenith.state=running`.
 8. `validateprop()` (`migrate_props_to_json_once()`) and
    `load_initial_config_files()`.
-9. `setup_inotify_watchers()`, `checkstate()`, `is_kanged()`,
-   `check_module_version()`, `runthermalcore()`, `run_profiler(0)`
-   (initial phase), `update_module_description()`, `update_game_info()`,
-   and removes `/dev/.azenithSingleInstance`.
-10. Enters the main `nix::poll` loop on `[inotify_fd, java_lock_pipe_read]`
-    with dynamic deadline timeout (immediate if `need_loop`, remaining
-    10 s screen-off / 30 s fg-away grace, `recorder.ms_until_next_tick()`
-    ≤ 1000 ms while recording, capped at 5000 ms idle).
+9. `setup_inotify_watchers()`, `binder_ipc::start()` (publishes
+   `azenith.daemon` and subscribes to `azenith.sysdaemon`), `checkstate()`,
+   `is_kanged()`, `check_module_version()`, `runthermalcore()`,
+   `run_profiler(0)` (initial phase), `update_module_description()`, and
+   removes `/dev/.azenithSingleInstance`. (`gameinfo` is written by
+   sysdaemon, not here.)
+10. Enters the main `nix::poll` loop on
+    `[inotify_fd, binder_companion_lock_pipe_read]` with dynamic
+    deadline timeout (immediate if `need_loop`, remaining 10 s
+    screen-off grace, `recorder.ms_until_next_tick()` ≤ 1000 ms while
+    recording, capped at 5000 ms idle). Each tick runs `screenrec::tick()`;
+    companion death, clean module update/remove, or `SIGINT`/`SIGTERM`
+    finalizes the recorder, stops an active screen recording, and restores
+    `module.prop` as needed before exiting. Game-session expiry is not a
+    local timer: sysdaemon clears `gameinfo` (pid death, or its 30 s
+    `drop_foreground` timeout) and the resulting `system_status` event
+    drives the checkup that drops the profile.
+
+### 5.1 Binder IPC (`src/binder_ipc.rs`)
+
+- **Service**: publishes `azenith.daemon` (`zx.azenith.ipc.IAZenithDaemon`,
+  protocol v1) on the default Binder context. Transactions: get protocol
+  version, register/unregister callback, `setProfile`, `setAutoMode`,
+  `sendRecordCmd`, `sendScreenRecCmd`, `reloadConfig`, `reloadApplist`.
+- **Callbacks**: pushes one-way `IAZenithCallback` events (snapshot, profile
+  changed, auto-mode changed, record state changed, screenrec state
+  changed) via a dedicated non-blocking dispatcher thread.
+- **Auth**: every transaction checks `calling_uid` is root or the
+  `zx.azenith` app UID.
+- **Sysdaemon subscription**: connects to `azenith.sysdaemon`, registers a
+  one-way `IAZenithSysCallback` (`wantFpsStream=false`), and mirrors
+  snapshot/gameinfo/system_status/rr_modes events into the local cache.
+  A death recipient triggers automatic reconnect with backoff if
+  `sysdaemon` restarts.
 
 ---
 
@@ -231,11 +290,19 @@ hardlinks), `-i <pat>` (ignore), `-I <pat>` (include), `-b <file>`
 | `-hn`, `--hidenotifications` / `-sn`, `--shownotifications` | Hide or re-post current profile notification |
 | `-bpl`, `--bypasspathlist` | Print all 78 Standby Charge nodes and existence status |
 | `-rp`, `--restorepending` | Replay `bypasschgconfig/pending_restore` |
-| `-rr`, `--rerun` | Daemonize and run `sys.azenith-profilesettings restartservice` |
-| `-sa`, `--setup-access` | Mirror API/config files, `chmod` telemetry nodes, grant app permissions/whitelist |
+| `-rr`, `--rerun` | Daemonize and run `restartservice` in-process (no sub-binary) |
+| `-sa`, `--setup-access` | Mirror config/applist, remove stale transient app API mirrors, `chmod` telemetry nodes, grant app permissions/whitelist, repair root-owned `shared_prefs` owner |
 | `-actv`, `--appactivity` | Launch `zx.azenith/.MainActivity` |
 | `--config-get <KEY>` | Read a key from `config.json` (migrates legacy props first if needed) |
 | `--config-set <KEY> <VAL>` | Atomically update a key in `config.json` |
+| `--generate-game-list` | Generate `gamelist/azenithApplist.json` from installed game-category apps via the embedded dump dex (first install only; skipped when an applist already exists) |
+| `-aR`, `--add-rules <PKG> <RULE>` | Add a per-package FPS rule to `debug/fps_rules` (currently `noUprobe`) |
+| `-sb`, `--set-brightness <0.01..1.0>` | Set display brightness now via `cmd display set-brightness` |
+| `-tr`, `--touchrec <record\|play> ...` | Evdev touch recording / uinput playback (`play` accepts speed `0.25–4.0` and loop count) |
+| `--set-governor` / `--set-performance-governor <GOV>`, `--set-io-scheduler <SCHED>`, `--set-mali-governor <GOV>` | Apply CPU governor / I/O scheduler / Mali governor immediately |
+| `--set-thermalcore <0\|1>`, `--check-mali-path` | Start/stop thermalcore daemon, or print whether the Mali devfreq path exists |
+| `--fstrim`, `--enable-dnd`, `--disable-dnd`, `--set-refresh-rates <HZ>`, `--set-render <TYPE>`, `--prefs` | Trim filesystems, toggle DND, apply refresh rate / renderer / preference tweaks now |
+| `--thermal-simulate <FILE>`, `--thermal-replay <FILE>`, `--thermal-train-bandit <FILE> <OUT>`, `--thermal-collect` | Run thermal simulator on a trace, replay a decision JSONL offline, build a bandit prior from replay windows, or run the observe-only dataset collector |
 
 ### Root + running daemon required
 
@@ -253,22 +320,26 @@ hardlinks), `-i <pat>` (ignore), `-I <pat>` (include), `-b <file>`
 ## 7. Runtime paths (`src/core.rs`)
 
 Config base: `/data/adb/.config/AZenith` (`<cfg>`).
-App mirror base: `/data/data/zx.azenith/API` (`<app>`).
+App mirror base: `/data/data/zx.azenith/API` (`<app>`). Only `config.json`
+and `gamelist/azenithApplist.json` are mirrored there; transient IPC state
+is served over `azenith.daemon`/`azenith.sysdaemon` Binder instead, and
+stale legacy mirrors are deleted by `--setup-access` (`cli.rs:565-577`).
 
 | Path | Purpose |
 |---|---|
 | `<cfg>/config.json`, `<cfg>/.config.lock` | Persistent JSON config + lock (mirrored to `<app>/config.json`) |
 | `<cfg>/API/.lock` | Single-instance `flock` lock file |
-| `<cfg>/API/current_profile` | Active profile mode (`0`–`3`, mirrored to `<app>/current_profile`) |
-| `<cfg>/API/gameinfo` | Active game `<pkg> <pid> <uid>` or `NULL 0 0` (mirrored to `<app>/gameinfo`) |
-| `<cfg>/API/current_modes` | Auto (`1`) / Manual (`0`) mode (mirrored to `<app>/current_modes`) |
-| `<cfg>/API/record_cmd`, `<cfg>/API/record_state` | FPS recorder command input & state output (state mirrored to `<app>/record_state`) |
+| `<cfg>/API/current_profile` | Active profile mode (`0`–`3`) |
+| `<cfg>/API/gameinfo` | Active game session `<pkg> <pid> <uid>` or `NULL 0 0`, written by `sysdaemon` |
+| `<cfg>/API/current_modes` | Auto (`1`) / Manual (`0`) mode |
+| `<cfg>/API/record_cmd`, `<cfg>/API/record_state` | FPS recorder command input & state output |
+| `<cfg>/API/screenrec_cmd`, `<cfg>/API/screenrec_state`, `screenrec.log` | Screen recorder command input, state output, child log |
 | `<cfg>/API/current_fps`, `<cfg>/API/current_frametime` | FPS & frametime streams published by `sysdaemon` |
-| `<cfg>/app_status`, `<cfg>/background_apps` | Focus/system state & recent PIDs published by `sysdaemon` |
+| `<cfg>/API/system_status` | Focus/system state published by `sysdaemon` (`background_apps` is no longer published or read) |
 | `<cfg>/gamelist/azenithApplist.json` | Per-game config JSON (mirrored to `<app>/azenithApplist.json`) |
 | `<cfg>/daemon_state` | Saved renderer, refresh rate, DND, mode, and standby target |
 | `<cfg>/prelaunch` | Atomic prelaunch trigger file (unlinked by daemon as ack) |
-| `<cfg>/java.lock` | Companion `sysdaemon` POSIX lock |
+| `<cfg>/binder_companion.lock` | Companion `sysdaemon` POSIX instance lock (legacy `java.lock` removed at sysdaemon seed) |
 | `<cfg>/bypasschgconfig/pending_restore`, `last_check` | Write-ahead test restore guard & last `-cbc` scan verdicts |
 | `<cfg>/frameratedata/<pkg>_<yyyyMMdd_HHmmss>.{csv,json}` | Recorded telemetry sessions |
 | `<cfg>/debug/AZenith.log`, `AZenithVerbose.log`, `<cfg>/preload/AZenithPR.log` | Logs (512 KB, keep 2) |
@@ -277,8 +348,10 @@ App mirror base: `/data/data/zx.azenith/API` (`<app>`).
 
 Inotify watches `<cfg>/`, `<cfg>/gamelist/`, and `/data/adb/modules/AZenith/`
 as directories, plus individual file watches on `API/current_profile`,
-`API/current_modes`, and `API/record_cmd` (deliberately avoiding an `API/`
-directory watch so 1 Hz `current_fps` updates do not wake the daemon).
+`API/current_modes`, `API/system_status`, `API/gameinfo`,
+`API/record_cmd`, and `API/screenrec_cmd` (deliberately avoiding an
+`API/` directory watch so 1 Hz `current_fps` updates do not wake the
+daemon).
 
 ---
 
@@ -302,10 +375,103 @@ directory watch so 1 Hz `current_fps` updates do not wake the daemon).
 |---|---|
 | `sys.azenith.state` | `running` / `stopped` |
 | `sys.azenith.service` | Daemon PID or empty |
-| `sys.azenith.litemode` | `0` / `1` (read by `sys.azenith-profilesettings`) |
-| `persist.sys.rynx.learning_enabled` | Set to `true` for `thermalcore` |
-| `persist.sys.rynx.thermalcore-bigdata.path` | Set to `/data/adb/.config/AZenith/debug` |
+| `sys.azenith.litemode` | `0` / `1` (read by `profiles_bin`) |
 | `debug.hwui.renderer`, `ro.build.version.sdk` | Read-only system queries |
+
+Thermalcore configuration (data path, sensor path, actuator auto-detect,
+debug logging) is hardcoded in `src/thermalcore_bin/constants.rs`.
+Legacy `persist.sys.rynx.*` properties are no longer read; the
+cleanup/uninstall scripts remove them when present.
+
+### 8.2.1 Thermalcore decision log & simulator
+
+* **Decision log**: `<DEFAULT_DATA_PATH>/thermal-decisions.jsonl`
+  (`/data/adb/.config/AZenith/debug/thermal-decisions.jsonl`). One JSONL
+  line per controller tick, flushed per line; when the active file reaches
+  `DECISION_LOG_MAX_BYTES` (4 MiB) it rotates to `thermal-decisions.jsonl.1`
+  (active + one backup). Fields: `t_mono_ms`, `t_wall_s`,
+  `raw_temp_deg10`, `filtered_temp_deg10`, `soc_temp_deg10`,
+  `control_temp_deg10`, `base_target_temp_deg10`,
+  `adaptive_target_offset_deg10`, `target_temp_deg10`,
+  `adaptive_gain_scale`, `adaptive_level`, `effectiveness_score`, `mode`,
+  `screen_on`, `cpu_load`, `load_variance`, `is_charging`,
+  `current_now_abs`, `temp_gradient_deg10`, `pid_output`, `predict_bias`,
+  `predict_bias_weight`, `predictor_confidence`, `predictor_trust`,
+  `predictor_samples`, `predictor_forecast_deg10` (null until the model is
+  ready), `bandit_arm`,
+  `bandit_context`, `bandit_active`, `bandit_shielded`, `bandit_arm_pulls`,
+  `bandit_arm_mean_reward`, `blended_intensity`, `actuator_mode`.
+  Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
+  milliseconds and epoch seconds. Logging failures disable only the logger
+  and never block control.
+* **Predictor & persistence**: direct-horizon (45 s) physics-inspired
+  Huber-SGD model predicts the 45 s temperature delta directly from
+  averaged recent features over `PREDICT_FORECAST_AVG_SAMPLES` samples (CPU
+  load, `(T_ref - T)/100` RC cooling term, charging, `|current|/10`, applied
+  mitigation intensity — no free drift bias term). Each forecast is queued
+  in `pending_forecasts`; when it matures 45 s later, both the online trust
+  gate (vs persistence) and strided Huber-SGD updates
+  (`PREDICT_TRAIN_STRIDE_SECS` = 15 s, L2 weight decay, bounded physical
+  weights) run on the true 45 s delta. Raw SoC thermal zone readings are
+  slew-clamped (`SOC_TEMP_MAX_STEP_DEG10`) and EWMA-smoothed before blending
+  into `control_temp`, and charging/screen state prefers `API/system_status`
+  with `battery/status` and backlight sysfs fallbacks. Predictive bias
+  requires confidence at least `PREDICT_MIN_BIAS_CONFIDENCE` (0.60) and
+  positive online `forecast_trust` (beats persistence). Its snapshot
+  (`schema_version = 2`, `weights`, `bias`, `samples_trained`, `mae_ema`) is
+  stored in `learning.dat` and restored on boot; older v1 snapshots and
+  corrupt profiles cleanly fall back to a fresh model.
+* **Adaptive policy**: the deterministic PID remains the baseline. A bounded
+  feedback layer uses mitigation outcomes (thermal gain vs CPU-load loss,
+  measured on `control_temp`) to adjust three knobs with hysteresis and a
+  minimum dwell: a target offset of at most ±2°C inside
+  `[TARGET_TEMP_IDLE, TARGET_TEMP_CRITICAL]` (disabled in Idle/Critical), a
+  discrete PID gain scale clamped to `ADAPTIVE_GAIN_MIN..MAX`, and the
+  predictor bias weight clamped to `ADAPTIVE_BIAS_MIN..MAX`. Mode changes
+  between Boost/Sustained also require `MODE_DWELL_TICKS`; Critical and
+  screen-off Idle transitions are immediate. Missing/non-finite effectiveness
+  data leaves the layer neutral.
+* **Residual bandit**: a discretized-context UCB1 bandit selects one of three
+  residual arms (`Conservative`, `Neutral`, `Assertive`) that only nudge the
+  adaptive knobs by small bounded deltas. It starts with a neutral warmup
+  (`BANDIT_MIN_OUTCOMES` reward windows) before exploring. Reward combines
+  target overshoot safety, throttle perf cost and intensity oscillation over
+  `BANDIT_REWARD_WINDOW_TICKS`. At `TARGET_TEMP_CRITICAL` (or an implausible
+  reading) the safety shield forces `Conservative`, cancels the pending
+  attribution window and disables exploration. State is persisted separately
+  in `<DEFAULT_DATA_PATH>/bandit.dat` with a schema version; corrupt or
+  unsupported state falls back to a fresh, neutral policy.
+* **Simulator** (`--thermal-simulate FILE`): input is a JSON array of
+  trace entries `{ "timestamp": <seconds>, "temperature": <deci-°C>,
+  "cpu_load": <0..1> }` plus optional `load_variance`, `is_charging`,
+  `current_now_abs`, `screen_on` (default `true`). Each entry replays the
+  full pipeline — EWMA filter, target/mode selection, PID, predictive
+  model observe/bias, mitigation effectiveness tracker and event history —
+  then logs a summary (`samples`, max filtered temp, time over
+  sustained/critical targets, mean/max intensity, intensity changes,
+  effectiveness samples, plus one-step `pred_mae`/`persistence_mae` and
+  45 s `forecast45_mae`/`persistence45_mae` in deci-°C, adaptive
+  `adaptive_level_changes`, `adaptive_target_changes`,
+  `mean_bias_weight`, and bandit `bandit_updates`, `bandit_mean_reward`,
+  `bandit_arms`, `bandit_active_ticks`, `bandit_shielded_ticks`). Legacy
+  traces with only the three required fields remain valid.
+* **Offline decision replay** (`--thermal-replay FILE`): read-only evaluator
+  for `thermal-decisions.jsonl`. It splits logs into contiguous monotonic
+  sessions across reboots (preventing cross-reboot duration resets, forecast
+  pairs, or bandit windows), accepts both pre-bandit and current
+  schemas, skips malformed/incomplete lines, reports session count,
+  duration, control/target ranges, mode/adaptive-level distribution, time
+  over sustained/critical targets, oscillation count, and residual-bandit
+  arm/window reward means. It also evaluates the logged 45 s forecast
+  against the nearest actual future control temperature within the same
+  session and compares it with the persistence baseline. It never writes
+  `bandit.dat` and never changes the live policy.
+* **Offline bandit prior** (`--thermal-train-bandit FILE OUT`): rebuilds
+  contiguous bandit reward windows from the decision log, aggregates them per
+  `(context, arm)`, and atomically writes a versioned `bandit.dat` to the
+  explicit `OUT` path. It requires at least twice `BANDIT_MIN_OUTCOMES` valid
+  windows and refuses to write when the prior is too small. It never touches
+  the live `bandit.dat` unless that exact path is passed by the user.
 
 ### 8.3 Legacy property migration (`validateprop` in `src/startup.rs`)
 
@@ -325,9 +491,9 @@ At startup, `validateprop()` calls `migrate_props_to_json_once()`:
 
 ### 9.1 Profile delegation
 
-`run_profiler(mode)` writes `API/current_profile` (+ app mirror) and
-delegates actual CPU/GPU/I/O/chipset sysfs tuning to
-`sys.azenith-profilesettings <0|1|2|3>` (`binprofiles`). `archdaemon`
+`run_profiler(mode)` writes `API/current_profile` and delegates actual
+CPU/GPU/I/O/chipset sysfs tuning to the in-binary
+`profiles_bin` submodule (exec-self `--profiles-run <0|1|2|3>`). `archdaemon`
 itself owns game detection, per-app overrides (lite mode, DND, refresh
 rate, renderer, Android 12–16 `cmd game` resolution/FPS downscale, PID
 `nice -20` + RT I/O priority, sidepanel broadcast), and state restoration.
@@ -338,9 +504,13 @@ rate, renderer, Android 12–16 `cmd game` resolution/FPS downscale, PID
   * Active game in foreground & screen on → **Performance (`1`)**
   * Battery saver on → **Eco (`3`)**
   * Everything else → **Balanced (`2`)**
-  * Screen-off grace: **10 s**. App Timeout: **30 s** away from
-    foreground clears the active app (only when `drop_foreground = true`,
-    in both Auto and Manual modes). PID retries: **5 × 200 ms**.
+  * Screen-off grace: **10 s**. Session expiry is owned by sysdaemon:
+    with `drop_foreground = true` the session (and `gameinfo`) clears
+    after **30 s** out of the foreground; with it `false` the session
+    is held until the session pid dies (in practice: user clears the
+    game from recents). Either way this daemon drops to Balanced on
+    the resulting `gameinfo`/`system_status` checkup. PID retries:
+    **5 × 200 ms**.
 * **Manual mode** (`auto_mode = false` / `current_modes = 0`):
   * Applies Balanced once after init, then never auto-switches profiles
     except screen-off protection: if Performance (`1`) is active when the
@@ -353,7 +523,7 @@ rate, renderer, Android 12–16 `cmd game` resolution/FPS downscale, PID
   and overrides before `am start` with a **12 s** grace window so the
   game is not force-stopped or restarted mid-launch.
 * **`freq_offset` transitions**: runs
-  `sys.azenith-profilesettings applyfreqbalance` only when
+  `profiles_bin` applyfreqbalance (exec-self) only when
   `(freq_offset, screen_state, cur_mode)` changes in Balanced/Eco.
 
 ### 9.3 In-process game preloading (`src/preload/`)
@@ -370,7 +540,7 @@ warms the page cache using SIGBUS-safe 64 KiB `pread`
 ## 10. FPS Recorder (`src/recorder/`)
 
 Triggered via `API/record_cmd` (`start`/`stop`, 500 ms debounce); writes
-`API/record_state` (`idle` / `recording <file>`, mirrored to app API).
+`API/record_state` (`idle` / `recording <file>`).
 Auto-stops on `GameClosed`, `PkgChanged`, or `DaemonStop`.
 
 * **Files**: `frameratedata/<pkg>_<yyyyMMdd_HHmmss>.{csv,json}`.
@@ -389,9 +559,27 @@ Auto-stops on `GameClosed`, `PkgChanged`, or `DaemonStop`.
   `recover()` rebuilds incomplete JSON from leftover CSVs; retention caps
   storage at **30 sessions / 20 MB** and cleans orphan `.json`/`.tmp`.
 
+### 10.1 Screen recorder & touch recorder (`src/screenrec.rs`, `src/touchrec.rs`)
+
+* **Screen recorder**: embedded `libazenith_screenrec_arm{64,32}.so` +
+  `azenith_screenrec.dex` are extracted lazily to
+  `/data/local/tmp/azenith_screenrec/` and launched via embedded
+  `app_process64`/`app_process32`. `API/screenrec_cmd` accepts
+  `start <width> <height> <bitrate> <fps> [audio_mode] <outPath>` and
+  `stop` (250 ms debounce); state is written to `API/screenrec_state`
+  (`idle`, `recording <pid> <start_ms> <path>`, `saved …`, `error …`),
+  child output to `API/screenrec.log`, and finished files are sent to
+  MediaStore via `/system/bin/content … scan_file`. `recover()` cleans
+  up stale sessions; `shutdown()` stops on daemon exit.
+* **Touch recorder**: `--touchrec record <out.json> [status] [stop_flag]`
+  reads the touchscreen evdev device and trims the trailing stop tap;
+  `--touchrec play <json> [speed] [loops] [stop_flag]` replays via a
+  uinput virtual touchscreen (speed clamped to 0.25–4.0, loop 0 = until
+  signal/flag).
+
 ---
 
-## 11. Standby Charge (`src/bypass.rs`)
+## 11. Standby Charge (`src/bypass/`)
 
 78 nodes (`BYPASS_LIST`) across common / MediaTek / Oplus / QCOM /
 Transsion battery/charger sysfs paths.
@@ -445,7 +633,6 @@ Transsion battery/charger sysfs paths.
 |---|---|
 | `../README.md` | Project overview & installation |
 | `../sysdaemon/README.md` | App monitor + FPS supervisor (`sys.azenith-appmonitoring`) |
-| `../thermalcore/README.md` | Thermal telemetry collector (`sys.azenith-rianixiathermalcore`) |
 | `../DAEMONWORKFLOWS.md` | Cross-daemon interaction & IPC flows |
 | `../.github/workflows/build.yml` | CI build (Cargo NDK for all Rust binaries) |
 | `../.github/scripts/verify.sh` | Build-time version injection |

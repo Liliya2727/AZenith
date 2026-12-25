@@ -22,6 +22,11 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import zx.azenith.ui.mainscreens.isLauncherIconEnabled
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,14 +47,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddHome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeveloperBoardOff
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Warning
@@ -80,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.topjohnwu.superuser.Shell
@@ -130,7 +136,6 @@ internal fun SettingsGeneralPane(
     var isSavingLog by remember { mutableStateOf(false) }
     var saveLogBadge by remember { mutableStateOf<String?>(null) }
     var saveLogSummary by remember { mutableStateOf<String?>(null) }
-    var pendingDisableTweakValue by remember { mutableStateOf<Boolean?>(null) }
 
     // Backup & Restore state (mirrors Main Manager TweakScreen)
     var showBackupOptionsDialog by remember { mutableStateOf(false) }
@@ -199,8 +204,19 @@ internal fun SettingsGeneralPane(
     var isGameSpaceLauncherVisible by remember { mutableStateOf(isGameSpaceLauncherEnabled(context)) }
     val scheme = MaterialTheme.colorScheme
 
+    val revertVersion by RebootManager.revertVersion.collectAsState()
+    LaunchedEffect(revertVersion) {
+        if (revertVersion > 0) {
+            val latest = withContext(Dispatchers.IO) { ConfigUtils.load().disableTweak }
+            if (latest != uiState.disableTweak) {
+                settingsViewModel.setDisableTweak(latest)
+            }
+        }
+    }
+
     LaunchedEffect(uiState.isLoaded) {
         if (uiState.isLoaded) {
+            RebootManager.refreshModuleFlag()
             RebootManager.captureBaselineOnce("disable_tweak", uiState.disableTweak)
         }
     }
@@ -257,7 +273,7 @@ internal fun SettingsGeneralPane(
             },
             {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Memory,
+                    icon = Icons.Rounded.PauseCircle,
                     title = stringResource(R.string.disable_auto_mode),
                     summary = stringResource(R.string.gamespace_settings_auto_mode_desc),
                     checked = uiState.autoMode,
@@ -275,16 +291,13 @@ internal fun SettingsGeneralPane(
             },
             {
                 SettingsSwitchCard(
-                    icon = Icons.Rounded.Security,
+                    icon = Icons.Rounded.DeveloperBoardOff,
                     title = stringResource(R.string.disable_tweak),
                     summary = stringResource(R.string.disable_tweak_desc),
                     checked = uiState.disableTweak,
                     onCheckedChange = { isChecked ->
-                        if (RebootManager.wouldRequireReboot("disable_tweak", isChecked)) {
-                            pendingDisableTweakValue = isChecked
-                        } else {
-                            settingsViewModel.setDisableTweak(isChecked)
-                        }
+                        settingsViewModel.setDisableTweak(isChecked)
+                        RebootManager.checkAgainstBaseline("disable_tweak", isChecked)
                     }
                 )
             },
@@ -301,7 +314,7 @@ internal fun SettingsGeneralPane(
                 SettingsSwitchCard(
                     icon = Icons.Rounded.HourglassEmpty,
                     title = stringResource(R.string.profile_timeout),
-                    summary = stringResource(R.string.profile_timeout_desc),
+                    summary = "Clear active app 30s after leaving foreground",
                     checked = uiState.profileTimeout,
                     onCheckedChange = { settingsViewModel.setProfileTimeout(it) }
                 )
@@ -347,6 +360,37 @@ internal fun SettingsGeneralPane(
                 )
             }
         )
+
+        val motionScheme = MaterialTheme.motionScheme
+        AnimatedVisibility(
+            visible = uiState.disableTweak,
+            enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+            exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(motionScheme.defaultEffectsSpec())
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.errorContainer.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Profile tweaks, governor, and I/O scheduler overrides are currently paused.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurface
+                    )
+                }
+            }
+        }
 
         AdaptiveSettingsGrid(
             items = cards,
@@ -463,93 +507,6 @@ internal fun SettingsGeneralPane(
             minColumnWidth = 340.dp,
             spacing = 10.dp
         )
-    }
-
-    var lastDisableTweakValue by remember { mutableStateOf(false) }
-    pendingDisableTweakValue?.let { lastDisableTweakValue = it }
-    val confirmRequester = remember { FocusRequester() }
-    val confirmAction = {
-        AudioUtil.playOk(context)
-        settingsViewModel.setDisableTweak(lastDisableTweakValue)
-        pendingDisableTweakValue = null
-    }
-    val dismissDisableTweak = {
-        AudioUtil.playCancel(context)
-        pendingDisableTweakValue = null
-    }
-
-    GameSpaceDialog(
-        visible = pendingDisableTweakValue != null,
-        overlayTag = "DisableTweakRebootDialog",
-        onDismiss = { pendingDisableTweakValue = null },
-        spec = DialogSpec(
-            minWidth = 360.dp,
-            maxWidth = 480.dp,
-            cornerRadius = 24.dp,
-            contentPadding = 20.dp
-        )
-    ) {
-        LaunchedEffect(pendingDisableTweakValue) {
-            if (pendingDisableTweakValue != null && GameSpaceInputSource.isGamepadLast) {
-                for (attempt in 1..12) {
-                    withFrameNanos { }
-                    if (runCatching { confirmRequester.requestFocus() }.getOrDefault(false)) break
-                }
-            }
-        }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = stringResource(R.string.dialog_reboot_required_title),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = scheme.onSurface
-                )
-            }
-            Text(
-                text = stringResource(R.string.reboot_required_content),
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = dismissDisableTweak,
-                    colors = ButtonDefaults.textButtonColors(),
-                    modifier = Modifier.gamepadFocusOutline(
-                        shape = CircleShape,
-                        onActivate = dismissDisableTweak
-                    )
-                ) {
-                    Text(stringResource(R.string.no), color = scheme.outline)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = confirmAction,
-                    modifier = Modifier
-                        .focusRequester(confirmRequester)
-                        .gamepadFocusOutline(
-                            shape = CircleShape,
-                            onActivate = confirmAction
-                        )
-                ) {
-                    Text(stringResource(R.string.yes))
-                }
-            }
-        }
     }
 
     // Backup Options Dialog

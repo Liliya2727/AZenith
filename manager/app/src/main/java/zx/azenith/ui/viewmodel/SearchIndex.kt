@@ -302,10 +302,10 @@ object SearchIndex {
         SearchEntry(
             id = "tweaks.thermalcore",
             titleRes = R.string.thermalcore_service,
-            summaryRes = R.string.thermalcore_service_desc,
+            summaryRes = R.string.thermalcore_service_merged_desc,
             icon = Icons.Filled.ThermostatAuto,
             group = SearchGroup.Tweaks,
-            target = SearchTarget.Pager("tweaks")
+            target = SearchTarget.Route("thermalcore")
         ),
         SearchEntry(
             id = "tweaks.section_addons",
@@ -660,14 +660,6 @@ object SearchIndex {
             target = SearchTarget.Route("preferenced"),
             keywordsRes = listOf(R.string.str_unavailable_mediatek),
             requires = listOf(SearchRequirement.MediaTek)
-        ),
-        SearchEntry(
-            id = "prefs.thermals",
-            titleRes = R.string.disable_thermals,
-            summaryRes = R.string.disable_thermals_desc,
-            icon = Icons.Rounded.Thermostat,
-            group = SearchGroup.Prefs,
-            target = SearchTarget.Route("preferenced")
         ),
 
         // --- Color scheme -------------------------------------------------

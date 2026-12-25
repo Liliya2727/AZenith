@@ -28,19 +28,21 @@ done
 # Reset anti bootloop
 echo "BOOTCOUNT=0" > "$MODDIR/count.sh"
 
-# Clear Old Logs
-"$BIN_SVC" --clearlogs
-
-# Remove reboot flag
-if [ -f "$MODDIR/reboot" ]; then
+# Clear Old Logs and reboot flag (skip when restarted via --rerun so crash logs & pending reboot stay intact)
+if [ "${AZENITH_KEEP_LOGS:-0}" != "1" ]; then
+    "$BIN_SVC" --clearlogs
     rm -f "$MODDIR/reboot"
 fi
 
-# Create Cleanup Files
-if [ ! -f /data/adb/service.d/.azenith_cleanup.sh ]; then
-  mkdir -p /data/adb/service.d
-  cat "$MODDIR/cleanup.sh" > /data/adb/service.d/.azenith_cleanup.sh
-  chmod +x /data/adb/service.d/.azenith_cleanup.sh
+# Create/update Cleanup Script atomically
+CLEANUP_DEST="/data/adb/service.d/.azenith_cleanup.sh"
+if [ -f "$MODDIR/cleanup.sh" ]; then
+    if [ ! -f "$CLEANUP_DEST" ] || ! cmp -s "$MODDIR/cleanup.sh" "$CLEANUP_DEST" 2>/dev/null; then
+        mkdir -p /data/adb/service.d
+        cp -f "$MODDIR/cleanup.sh" "$CLEANUP_DEST.tmp" && \
+            chmod +x "$CLEANUP_DEST.tmp" && \
+            mv -f "$CLEANUP_DEST.tmp" "$CLEANUP_DEST"
+    fi
 fi
 
 # Refresh AZenith daemon state

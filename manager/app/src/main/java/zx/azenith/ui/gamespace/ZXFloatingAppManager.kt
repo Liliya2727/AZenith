@@ -47,8 +47,15 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,17 +72,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -86,13 +97,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,6 +124,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntOffset
@@ -169,6 +186,7 @@ class ZXFloatingAppSession(
     var hasLaunchedApp = false
     var lastActiveTimestampMs by mutableLongStateOf(System.currentTimeMillis())
     var isClosing: Boolean = false
+    var isAnimatedVisible by mutableStateOf(true)
 
     // The app declared a landscape-only orientation in its manifest, so its virtual display is
     // created landscape and the portrait lock is skipped for it.
@@ -204,9 +222,10 @@ class ZXFloatingAppManager(
         private const val MAX_FLOATING_WINDOWS = 2
         private const val MAX_MINIMIZED_ICONS = 2
         const val VIRTUAL_PORTRAIT_WIDTH = 720
-        const val VIRTUAL_PORTRAIT_HEIGHT = 1280
+        const val VIRTUAL_PORTRAIT_HEIGHT = 1080
         const val VIRTUAL_PORTRAIT_DPI = 320
-        const val PORTRAIT_ASPECT_RATIO = 9f / 16f
+        const val PORTRAIT_ASPECT_RATIO = VIRTUAL_PORTRAIT_WIDTH.toFloat() / VIRTUAL_PORTRAIT_HEIGHT.toFloat()
+        const val LANDSCAPE_ASPECT_RATIO = 16f / 9f
 
         const val VIRTUAL_LANDSCAPE_WIDTH = 1280
         const val VIRTUAL_LANDSCAPE_HEIGHT = 720
@@ -258,6 +277,30 @@ class ZXFloatingAppManager(
     private var minimizedStackHostView: FrameLayout? = null
     private var minimizedStackParams: WindowManager.LayoutParams? = null
     private var snapAnimator: ValueAnimator? = null
+    private var overlaysHidden = false
+
+    fun isOverlaysHidden(): Boolean = overlaysHidden
+
+    /**
+     * Temporarily hides/shows floating window overlays and the minimized dock without
+     * destroying their VirtualDisplay sessions, so they resume when returning to the game.
+     */
+    fun setOverlaysHidden(hidden: Boolean) {
+        if (overlaysHidden == hidden) return
+        overlaysHidden = hidden
+        val visibility = if (hidden) View.GONE else View.VISIBLE
+        sessions.forEach { session ->
+            if (hidden) {
+                rootClient?.hideIme(session.virtualDisplayId)
+            }
+            session.hostView?.let { view ->
+                view.visibility = visibility
+            }
+        }
+        minimizedStackHostView?.let { view ->
+            view.visibility = visibility
+        }
+    }
 
     private val rootConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -302,28 +345,13 @@ class ZXFloatingAppManager(
     }
 
     /**
-     * True when the package declares a landscape-only orientation, i.e. it cannot render itself
-     * upright. Deliberately ignores sensor/user/full-sensor, which only *allow* landscape.
+     * True when the package's launcher activity declares a landscape-only orientation.
+     * Deliberately avoids scanning secondary activities (video players, camera, ads) so
+     * responsive portrait apps open upright and rotate dynamically via startOrientationWatch.
      */
     fun appNeedsLandscape(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
-        return try {
-            val pm = context.packageManager
-            val info = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
-            val activities = info.activities ?: return false
-            val launchClass = pm.getLaunchIntentForPackage(pkg)?.component?.className
-            val launcher = activities.firstOrNull { it.name == launchClass }
-                ?: activities.firstOrNull { it.enabled }
-            val launcherOrientation = launcher?.screenOrientation
-                ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            launcherOrientation in LANDSCAPE_ORIENTATIONS ||
-                // unspecified/behind inherit from elsewhere in the app, so scan the whole manifest
-                (launcherOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED ||
-                    launcherOrientation == ActivityInfo.SCREEN_ORIENTATION_BEHIND) &&
-                activities.any { it.screenOrientation in LANDSCAPE_ORIENTATIONS }
-        } catch (_: Exception) {
-            false
-        }
+        val orientation = launcherOrientationOf(pkg) ?: return false
+        return orientation in LANDSCAPE_ORIENTATIONS
     }
 
     fun prebindRootServiceIfPossible() {
@@ -365,7 +393,9 @@ class ZXFloatingAppManager(
 
             enforceWindowCapacityBeforeAdding()
 
-            val (normW, normH) = computeDimensionsForState(FloatingSizeState.NORMAL)
+            val prefersLandscape = appNeedsLandscape(pkg)
+            val lockPortrait = !prefersLandscape && appDeclaresPortrait(pkg)
+            val (normW, normH) = computeDimensionsForState(FloatingSizeState.NORMAL, landscape = prefersLandscape)
             val dm = context.resources.displayMetrics
             val openWindowsCount = sessions.count { it.sizeState != FloatingSizeState.MINIMIZED }
             val cascadeOffset = (openWindowsCount * (26 * dm.density)).roundToInt()
@@ -383,9 +413,12 @@ class ZXFloatingAppManager(
                 initialY = startY,
                 initialWidthPx = normW,
                 initialHeightPx = normH
-            )
-            session.prefersLandscape = appNeedsLandscape(pkg)
-            session.lockPortrait = !session.prefersLandscape && appDeclaresPortrait(pkg)
+            ).apply {
+                this.prefersLandscape = prefersLandscape
+                this.lockPortrait = lockPortrait
+                this.virtualWidth = if (prefersLandscape) VIRTUAL_LANDSCAPE_WIDTH else VIRTUAL_PORTRAIT_WIDTH
+                this.virtualHeight = if (prefersLandscape) VIRTUAL_LANDSCAPE_HEIGHT else VIRTUAL_PORTRAIT_HEIGHT
+            }
             sessions.add(session)
             attachSessionWindow(session)
             syncMinimizedStackWindow()
@@ -426,10 +459,25 @@ class ZXFloatingAppManager(
         }
 
         isStackExpanded = false
-        session.sizeState = FloatingSizeState.MINIMIZED
-        session.lastActiveTimestampMs = System.currentTimeMillis()
-        updateSessionWindowLayout(session)
-        syncMinimizedStackWindow()
+        rootClient?.hideIme(session.virtualDisplayId)
+        val wasVisible = session.sizeState != FloatingSizeState.MINIMIZED
+        session.isAnimatedVisible = false
+        val commitMinimize = {
+            if (!session.isClosing && sessions.contains(session)) {
+                session.sizeState = FloatingSizeState.MINIMIZED
+                session.lastActiveTimestampMs = System.currentTimeMillis()
+                updateSessionWindowLayout(session)
+                syncMinimizedStackWindow()
+            }
+        }
+        if (wasVisible) {
+            scope.launch(Dispatchers.Main) {
+                delay(145L)
+                commitMinimize()
+            }
+        } else {
+            commitMinimize()
+        }
     }
 
     fun restoreSessionFromIcon(
@@ -443,15 +491,24 @@ class ZXFloatingAppManager(
         // Maintain max 2 floating windows by swapping oldest open window into the icon stack
         if (otherActiveWindows.size >= MAX_FLOATING_WINDOWS) {
             val oldestOpen = otherActiveWindows.first()
+            rootClient?.hideIme(oldestOpen.virtualDisplayId)
             oldestOpen.sizeState = FloatingSizeState.MINIMIZED
             oldestOpen.lastActiveTimestampMs = System.currentTimeMillis()
             updateSessionWindowLayout(oldestOpen)
         }
 
         isStackExpanded = false
-        val (targetW, targetH) = computeDimensionsForState(targetSize)
         val dm = context.resources.displayMetrics
+        val (targetW, targetH) = if (session.isFreeform && session.widthPx > 100 && session.heightPx > 100) {
+            Pair(
+                session.widthPx.coerceIn(140, (dm.widthPixels - 12).coerceAtLeast(140)),
+                session.heightPx.coerceIn(140, (dm.heightPixels - 12).coerceAtLeast(140))
+            )
+        } else {
+            computeDimensionsForState(targetSize, landscape = session.prefersLandscape)
+        }
         session.sizeState = targetSize
+        session.isAnimatedVisible = true
         session.widthPx = targetW
         session.heightPx = targetH
         session.windowX = session.windowX.coerceIn(8, (dm.widthPixels - targetW - 8).coerceAtLeast(8))
@@ -488,22 +545,39 @@ class ZXFloatingAppManager(
     }
 
     fun closeSession(session: ZXFloatingAppSession) {
+        if (session.isClosing) return
         session.isClosing = true
+        val wasVisible = session.sizeState != FloatingSizeState.MINIMIZED && session.hostView != null
+        session.isAnimatedVisible = false
         orientationWatchJobs.remove(session.sessionId)?.cancel()
-        sessions.remove(session)
-        releaseSessionDisplay(session)
-        session.hostView?.let { view ->
-            runCatching { windowManager.removeView(view) }
+        rootClient?.hideIme(session.virtualDisplayId)
+
+        val finishClose = {
+            sessions.remove(session)
+            releaseSessionDisplay(session)
+            session.hostView?.let { view ->
+                runCatching { windowManager.removeView(view) }
+            }
+            session.hostView = null
+            session.layoutParams = null
+            if (sessions.count { it.sizeState == FloatingSizeState.MINIMIZED } <= 1) {
+                isStackExpanded = false
+            }
+            syncMinimizedStackWindow()
         }
-        session.hostView = null
-        session.layoutParams = null
-        if (sessions.count { it.sizeState == FloatingSizeState.MINIMIZED } <= 1) {
-            isStackExpanded = false
+
+        if (wasVisible) {
+            scope.launch(Dispatchers.Main) {
+                delay(145L)
+                finishClose()
+            }
+        } else {
+            finishClose()
         }
-        syncMinimizedStackWindow()
     }
 
     fun destroyAllSessions() {
+        overlaysHidden = false
         snapAnimator?.cancel()
         orientationWatchJobs.values.forEach { it.cancel() }
         orientationWatchJobs.clear()
@@ -527,12 +601,16 @@ class ZXFloatingAppManager(
         unbindRootService()
     }
 
-    /// Unbind from ZXFloatingAppRootService so the root process can be reclaimed.
+    /// Unbind and stop ZXFloatingAppRootService so the root process (zx.azenith:root:0) terminates.
     fun unbindRootService() {
         rootBindingInFlight = false
         rootClient = null
         runCatching {
-            context.unbindService(rootConnection)
+            RootService.unbind(rootConnection)
+        }
+        runCatching {
+            val intent = Intent(context, ZXFloatingAppRootService::class.java)
+            RootService.stop(intent)
         }
     }
 
@@ -551,7 +629,10 @@ class ZXFloatingAppManager(
         snapMinimizedStackToEdge(animate = false)
     }
 
-    fun computeDimensionsForState(state: FloatingSizeState): Pair<Int, Int> {
+    fun computeDimensionsForState(
+        state: FloatingSizeState,
+        landscape: Boolean = false
+    ): Pair<Int, Int> {
         val dm = context.resources.displayMetrics
         val density = dm.density
         val screenW = dm.widthPixels
@@ -561,36 +642,62 @@ class ZXFloatingAppManager(
         val availW = (screenW - (24 * density)).coerceAtLeast(200 * density)
         val availH = (screenH - (24 * density)).coerceAtLeast(200 * density)
 
-        val borderPx = (4f * density).roundToInt()
-        val topBarPx = if (state == FloatingSizeState.MINI) 0 else (34f * density).roundToInt()
+        val isMini = state == FloatingSizeState.MINI
+        val borderPx = if (isMini) (4f * density).roundToInt() else (16f * density).roundToInt()
+        val bottomGutterPx = if (isMini) 0 else (10f * density).roundToInt()
+        val topBarPx = when {
+            isMini -> 0
+            landscape -> (28f * density).roundToInt()
+            else -> (22f * density).roundToInt()
+        }
+
+        if (state == FloatingSizeState.MINIMIZED) return Pair(1, 1)
+
+        if (landscape) {
+            val widthFraction = when (state) {
+                FloatingSizeState.MINI -> if (isLandscapeScreen) 0.34f else 0.48f
+                FloatingSizeState.SMALL -> if (isLandscapeScreen) 0.48f else 0.68f
+                FloatingSizeState.NORMAL -> if (isLandscapeScreen) 0.64f else 0.84f
+                FloatingSizeState.LARGE -> if (isLandscapeScreen) 0.82f else 0.94f
+                FloatingSizeState.MINIMIZED -> 0f
+            }
+            val maxContentH = (availH - bottomGutterPx - topBarPx).coerceAtLeast(100 * density)
+            var contentW = (availW * widthFraction).coerceIn(160 * density, availW - borderPx)
+            var contentH = contentW / LANDSCAPE_ASPECT_RATIO
+            if (contentH > maxContentH) {
+                contentH = maxContentH
+                contentW = (contentH * LANDSCAPE_ASPECT_RATIO).coerceAtMost(availW - borderPx)
+            }
+            return Pair(contentW.roundToInt() + borderPx, contentH.roundToInt() + bottomGutterPx + topBarPx)
+        }
 
         val contentH = when (state) {
             FloatingSizeState.MINI -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.36f).coerceIn(140 * density, 220 * density)
+                    (availH * 0.34f).coerceIn(130 * density, 200 * density)
                 } else {
-                    ((availW * 0.36f) / PORTRAIT_ASPECT_RATIO).coerceIn(140 * density, 220 * density)
+                    ((availW * 0.34f) / PORTRAIT_ASPECT_RATIO).coerceIn(130 * density, 200 * density)
                 }
             }
             FloatingSizeState.SMALL -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.52f).coerceIn(200 * density, 340 * density)
+                    (availH * 0.48f).coerceIn(190 * density, 310 * density)
                 } else {
-                    ((availW * 0.52f) / PORTRAIT_ASPECT_RATIO).coerceIn(200 * density, 350 * density)
+                    ((availW * 0.48f) / PORTRAIT_ASPECT_RATIO).coerceIn(190 * density, 310 * density)
                 }
             }
             FloatingSizeState.NORMAL -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.72f).coerceIn(280 * density, 450 * density)
+                    (availH * 0.64f).coerceIn(260 * density, 410 * density)
                 } else {
-                    ((availW * 0.70f) / PORTRAIT_ASPECT_RATIO).coerceIn(280 * density, 470 * density)
+                    ((availW * 0.64f) / PORTRAIT_ASPECT_RATIO).coerceIn(260 * density, 410 * density)
                 }
             }
             FloatingSizeState.LARGE -> {
                 if (isLandscapeScreen) {
-                    (availH * 0.88f).coerceIn(340 * density, 550 * density)
+                    (availH * 0.78f).coerceIn(310 * density, 490 * density)
                 } else {
-                    ((availW * 0.85f) / PORTRAIT_ASPECT_RATIO).coerceIn(340 * density, 570 * density)
+                    ((availW * 0.78f) / PORTRAIT_ASPECT_RATIO).coerceIn(310 * density, 490 * density)
                 }
             }
             FloatingSizeState.MINIMIZED -> return Pair(1, 1)
@@ -598,7 +705,7 @@ class ZXFloatingAppManager(
 
         val contentW = (contentH * PORTRAIT_ASPECT_RATIO).roundToInt()
         val totalW = contentW + borderPx
-        val totalH = contentH.roundToInt() + borderPx + topBarPx
+        val totalH = contentH.roundToInt() + bottomGutterPx + topBarPx
 
         return Pair(totalW, totalH)
     }
@@ -609,7 +716,7 @@ class ZXFloatingAppManager(
             return
         }
         val dm = context.resources.displayMetrics
-        val (newW, newH) = computeDimensionsForState(targetState)
+        val (newW, newH) = computeDimensionsForState(targetState, landscape = session.prefersLandscape)
         val centerX = session.windowX + session.widthPx / 2
         session.sizeState = targetState
         session.widthPx = newW
@@ -621,6 +728,9 @@ class ZXFloatingAppManager(
 
     fun bringSessionToFront(session: ZXFloatingAppSession) {
         session.lastActiveTimestampMs = System.currentTimeMillis()
+        // Avoid redundant list mutation & WindowManager relayout when already front-most
+        // (doing so on every ACTION_DOWN causes Compose recomposition and scroll stalls).
+        if (sessions.lastOrNull() === session) return
         if (sessions.contains(session)) {
             sessions.remove(session)
             sessions.add(session)
@@ -699,13 +809,22 @@ class ZXFloatingAppManager(
         }
     }
 
+    private fun WindowManager.LayoutParams.disableWindowMoveAnimation() {
+        windowAnimations = 0
+        runCatching {
+            val field = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            val current = field.getInt(this)
+            field.setInt(this, current or 0x00000040) // PRIVATE_FLAG_NO_MOVE_ANIMATION
+        }
+    }
+
     private fun attachSessionWindow(session: ZXFloatingAppSession) {
         val lp = WindowManager.LayoutParams(
             session.widthPx,
             session.heightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -714,12 +833,10 @@ class ZXFloatingAppManager(
             gravity = Gravity.TOP or Gravity.START
             x = session.windowX
             y = session.windowY
-            @Suppress("DEPRECATION")
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
+            disableWindowMoveAnimation()
         }
 
         val composeView = ComposeView(context).apply {
@@ -751,10 +868,28 @@ class ZXFloatingAppManager(
                 if (session.sizeState == FloatingSizeState.MINIMIZED) {
                     return false
                 }
-                val cornerZonePx = 30f * density
-                val topBarHeightPx = 34f * density
+                val isPortraitOverlayBar = !session.prefersLandscape
+                val topBarHeightPx = 28f * density
+                val topPillHitHeightPx = 26f * density
+                val outerCornerThickPx = 14f * density
+                val outerCornerSpanPx = 36f * density
+                val miniCornerZonePx = 24f * density
 
                 when (ev.actionMasked) {
+                    MotionEvent.ACTION_OUTSIDE -> {
+                        // With DISPLAY_IME_POLICY_FALLBACK_DISPLAY the full keyboard sits on the
+                        // main display (bottom ~44% of screen). Ignore taps inside that band and on
+                        // screen gesture edges so typing or swipe-back never triggers a duplicate hide.
+                        val metrics = context.resources.displayMetrics
+                        val screenW = metrics.widthPixels
+                        val screenH = metrics.heightPixels
+                        val edgePx = 32f * metrics.density
+                        val inGestureEdge = ev.rawX < edgePx || ev.rawX > (screenW - edgePx)
+                        if (!inGestureEdge && ev.rawY < screenH * 0.56f) {
+                            rootClient?.hideIme(session.virtualDisplayId)
+                        }
+                        return false
+                    }
                     MotionEvent.ACTION_DOWN -> {
                         session.lastActiveTimestampMs = System.currentTimeMillis()
                         bringSessionToFront(session)
@@ -770,11 +905,29 @@ class ZXFloatingAppManager(
                         val w = width.toFloat().coerceAtLeast(1f)
                         val h = height.toFloat().coerceAtLeast(1f)
 
-                        if (ly >= h - cornerZonePx && lx <= cornerZonePx) {
+                        val inBottomLeftHandle = if (session.sizeState == FloatingSizeState.MINI) {
+                            ly >= h - miniCornerZonePx && lx <= miniCornerZonePx
+                        } else {
+                            (ly >= h - outerCornerThickPx && lx <= outerCornerSpanPx) ||
+                                (lx <= outerCornerThickPx && ly >= h - outerCornerSpanPx)
+                        }
+                        val inBottomRightHandle = if (session.sizeState == FloatingSizeState.MINI) {
+                            ly >= h - miniCornerZonePx && lx >= w - miniCornerZonePx
+                        } else {
+                            (ly >= h - outerCornerThickPx && lx >= w - outerCornerSpanPx) ||
+                                (lx >= w - outerCornerThickPx && ly >= h - outerCornerSpanPx)
+                        }
+                        val inTopDragHandle = if (isPortraitOverlayBar) {
+                            ly <= topPillHitHeightPx
+                        } else {
+                            ly <= topBarHeightPx
+                        }
+
+                        if (inBottomLeftHandle) {
                             gestureMode = GESTURE_RESIZE_LEFT
                             session.isResizing = true
                             return true
-                        } else if (ly >= h - cornerZonePx && lx >= w - cornerZonePx) {
+                        } else if (inBottomRightHandle) {
                             gestureMode = GESTURE_RESIZE_RIGHT
                             session.isResizing = true
                             return true
@@ -782,7 +935,7 @@ class ZXFloatingAppManager(
                             // MINI mode contents are non-tappable; dragging anywhere moves the square box
                             gestureMode = GESTURE_MINI_MOVE
                             return true
-                        } else if (ly <= topBarHeightPx) {
+                        } else if (inTopDragHandle) {
                             gestureMode = GESTURE_TOPBAR_PENDING
                             super.dispatchTouchEvent(ev)
                             return true
@@ -938,13 +1091,12 @@ class ZXFloatingAppManager(
             lp.x = session.windowX
             lp.y = session.windowY
             lp.alpha = 1f
-            lp.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-            @Suppress("DEPRECATION")
-            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+            lp.disableWindowMoveAnimation()
         }
         runCatching {
             windowManager.updateViewLayout(host, lp)
@@ -981,16 +1133,15 @@ class ZXFloatingAppManager(
         if (session.isFreeform) {
             val rawTargetW = startW + signedDx
             val rawTargetH = startH + dyPx
-            val minW = (140 * density).roundToInt()
-            val minH = (140 * density).roundToInt()
+            val iconThresholdPx = (115 * density).roundToInt()
+            val isShrunkToIcon = rawTargetW < iconThresholdPx || rawTargetH < iconThresholdPx
+            val minW = (if (isShrunkToIcon) 96 * density else 140 * density).roundToInt()
+            val minH = (if (isShrunkToIcon) 96 * density else 140 * density).roundToInt()
             val maxW = (dm.widthPixels - 12).coerceAtLeast(minW)
             val maxH = (dm.heightPixels - 12).coerceAtLeast(minH)
 
             val targetW = rawTargetW.roundToInt().coerceIn(minW, maxW)
             val targetH = rawTargetH.roundToInt().coerceIn(minH, maxH)
-
-            val iconThresholdPx = (100 * density).roundToInt()
-            val isShrunkToIcon = targetW < iconThresholdPx && targetH < iconThresholdPx
             session.isPendingMinimizeToIcon = isShrunkToIcon
 
             val currentModeKey = if (isShrunkToIcon) "ICON" else "FREEFORM"
@@ -1016,10 +1167,11 @@ class ZXFloatingAppManager(
             return
         }
 
-        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI)
-        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL)
-        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL)
-        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE)
+        val landscape = session.prefersLandscape
+        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI, landscape = landscape)
+        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL, landscape = landscape)
+        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL, landscape = landscape)
+        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE, landscape = landscape)
 
         val deltaH = (signedDx * 0.45f + dyPx * 0.85f).roundToInt()
         val rawTargetH = startH + deltaH
@@ -1034,33 +1186,30 @@ class ZXFloatingAppManager(
         val isShrunkToIcon = targetH < iconThresholdH
         session.isPendingMinimizeToIcon = isShrunkToIcon
 
-        // Smooth continuous scaling during drag (discrete magnetic snap commits on release)
+        // Smooth continuous scaling during drag; no preset snapping on release.
         val effectiveH = targetH
-        val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else resolveNearestSizeTier(effectiveH)
+        val targetTier = if (isShrunkToIcon) FloatingSizeState.MINI else FloatingSizeState.NORMAL
 
-        // Haptic tick feedback when snapping between mode boundaries
-        val currentModeKey = if (isShrunkToIcon) "ICON" else targetTier.name
+        // Haptic tick only when crossing the minimize-to-icon threshold
+        val currentModeKey = if (isShrunkToIcon) "ICON" else "RESIZE"
         if (session.lastResizeModeKey != currentModeKey) {
             session.lastResizeModeKey = currentModeKey
             session.hostView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
-        session.resizeModeHint = if (isShrunkToIcon) {
-            "Release to minimize"
-        } else {
-            when (targetTier) {
-                FloatingSizeState.MINI -> "Mini window"
-                FloatingSizeState.SMALL -> "Small window"
-                FloatingSizeState.NORMAL -> "Standard window"
-                FloatingSizeState.LARGE -> "Expanded window"
-                else -> "Floating window"
-            }
-        }
+        session.resizeModeHint = if (isShrunkToIcon) "Release to minimize" else null
 
-        val borderPx = (4f * density).roundToInt()
-        val topBarPx = if (targetTier == FloatingSizeState.MINI || isShrunkToIcon) 0 else (34f * density).roundToInt()
-        val contentH = (effectiveH - borderPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
-        val contentW = (contentH * PORTRAIT_ASPECT_RATIO).roundToInt()
-        val targetW = contentW + borderPx
+        val isMini = targetTier == FloatingSizeState.MINI
+        val borderPx = if (isMini) (4f * density).roundToInt() else (16f * density).roundToInt()
+        val bottomGutterPx = if (isMini) 0 else (10f * density).roundToInt()
+        val topBarPx = when {
+            isMini || isShrunkToIcon -> 0
+            landscape -> (28f * density).roundToInt()
+            else -> (22f * density).roundToInt()
+        }
+        val contentH = (effectiveH - bottomGutterPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
+        val aspect = if (landscape) LANDSCAPE_ASPECT_RATIO else PORTRAIT_ASPECT_RATIO
+        val maxTargetW = (dm.widthPixels - 12).coerceAtLeast((120 * density).roundToInt())
+        val targetW = ((contentH * aspect).roundToInt() + borderPx).coerceAtMost(maxTargetW)
 
         session.widthPx = targetW
         session.heightPx = effectiveH
@@ -1103,19 +1252,11 @@ class ZXFloatingAppManager(
             showModeToast("Minimized to icon")
             minimizeSessionToIcon(session)
         } else if (session.isFreeform) {
-            showModeToast("Freeform window")
             commitFreeformDimensions(session)
         } else {
-            val settledTier = resolveNearestSizeTier(session.heightPx)
-            applySizePreset(session, settledTier)
-            val label = when (settledTier) {
-                FloatingSizeState.MINI -> "Mini window"
-                FloatingSizeState.SMALL -> "Small window"
-                FloatingSizeState.NORMAL -> "Standard window"
-                FloatingSizeState.LARGE -> "Expanded window"
-                else -> "Floating window"
-            }
-            showModeToast(label)
+            // Keep the exact user-resized dimensions without snapping to small/standard/expanded presets
+            session.sizeState = FloatingSizeState.NORMAL
+            updateSessionWindowLayout(session)
         }
     }
 
@@ -1126,23 +1267,30 @@ class ZXFloatingAppManager(
         val contentW = (session.widthPx - borderPx).coerceAtLeast((72 * density).roundToInt())
         val contentH = (session.heightPx - borderPx - topBarPx).coerceAtLeast((72 * density).roundToInt())
 
-        val ratio = contentW.toFloat() / contentH.toFloat()
+        val ratio = (contentW.toFloat() / contentH.toFloat()).coerceIn(0.35f, 2.6f)
         val base = VIRTUAL_PORTRAIT_WIDTH
-        val virtW: Int
-        val virtH: Int
+        val rawVirtW: Int
+        val rawVirtH: Int
         if (ratio <= 1f) {
-            virtW = base
-            virtH = (base / ratio).roundToInt().coerceIn(base, 2560)
+            rawVirtW = base
+            rawVirtH = (base / ratio).roundToInt().coerceIn(base, 2048)
         } else {
-            virtH = base
-            virtW = (base * ratio).roundToInt().coerceIn(base, 2560)
+            rawVirtH = base
+            rawVirtW = (base * ratio).roundToInt().coerceIn(base, 2048)
         }
+        // Align to 8px multiples for GPU/SurfaceFlinger compatibility
+        val virtW = (rawVirtW / 8) * 8
+        val virtH = (rawVirtH / 8) * 8
+        val dynamicDpi = (density * 160f * (virtW.toFloat() / contentW.toFloat()))
+            .roundToInt()
+            .coerceIn(220, 420)
         session.virtualWidth = virtW
         session.virtualHeight = virtH
 
         val client = rootClient
         if (client != null && client.isBinderAlive) {
-            client.resizeVirtualDisplay(session.virtualDisplayId, virtW, virtH, VIRTUAL_PORTRAIT_DPI)
+            client.enforcePortrait(session.virtualDisplayId, locked = false)
+            client.resizeVirtualDisplay(session.virtualDisplayId, virtW, virtH, dynamicDpi)
         }
         session.renderTextureView?.surfaceTexture?.setDefaultBufferSize(virtW, virtH)
         updateSessionWindowLayout(session)
@@ -1197,11 +1345,11 @@ class ZXFloatingAppManager(
         }
     }
 
-    private fun resolveNearestSizeTier(currentHeightPx: Int): FloatingSizeState {
-        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI)
-        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL)
-        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL)
-        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE)
+    private fun resolveNearestSizeTier(currentHeightPx: Int, landscape: Boolean = false): FloatingSizeState {
+        val (_, miniH) = computeDimensionsForState(FloatingSizeState.MINI, landscape = landscape)
+        val (_, smallH) = computeDimensionsForState(FloatingSizeState.SMALL, landscape = landscape)
+        val (_, normalH) = computeDimensionsForState(FloatingSizeState.NORMAL, landscape = landscape)
+        val (_, largeH) = computeDimensionsForState(FloatingSizeState.LARGE, landscape = landscape)
 
         val midMiniSmall = (miniH + smallH) / 2
         val midSmallNormal = (smallH + normalH) / 2
@@ -1362,85 +1510,71 @@ class ZXFloatingAppManager(
         val client = rootClient
         if (displayId <= 0 || client == null || !client.isBinderAlive) return
 
-        val bufferW = if (session.isFreeform && session.virtualWidth > 0) {
-            session.virtualWidth.toFloat()
-        } else {
-            VIRTUAL_PORTRAIT_WIDTH.toFloat()
+        val bufferW = when {
+            session.virtualWidth > 0 -> session.virtualWidth.toFloat()
+            session.prefersLandscape -> VIRTUAL_LANDSCAPE_WIDTH.toFloat()
+            else -> VIRTUAL_PORTRAIT_WIDTH.toFloat()
         }
-        val bufferH = if (session.isFreeform && session.virtualHeight > 0) {
-            session.virtualHeight.toFloat()
-        } else {
-            VIRTUAL_PORTRAIT_HEIGHT.toFloat()
+        val bufferH = when {
+            session.virtualHeight > 0 -> session.virtualHeight.toFloat()
+            session.prefersLandscape -> VIRTUAL_LANDSCAPE_HEIGHT.toFloat()
+            else -> VIRTUAL_PORTRAIT_HEIGHT.toFloat()
         }
 
-        val scaleX = viewWidth.toFloat() / bufferW
-        val scaleY = viewHeight.toFloat() / bufferH
-        val scale = minOf(scaleX, scaleY).coerceAtLeast(0.001f)
-
-        val contentW = bufferW * scale
-        val contentH = bufferH * scale
-        val offsetX = (viewWidth - contentW) / 2f
-        val offsetY = (viewHeight - contentH) / 2f
+        val safeViewW = viewWidth.coerceAtLeast(1).toFloat()
+        val safeViewH = viewHeight.coerceAtLeast(1).toFloat()
+        val scaleX = bufferW / safeViewW
+        val scaleY = bufferH / safeViewH
 
         val pointerCount = rawEvent.pointerCount
         val props = Array(pointerCount) { idx ->
             MotionEvent.PointerProperties().also { rawEvent.getPointerProperties(idx, it) }
         }
-        val coords = Array(pointerCount) { idx ->
-            MotionEvent.PointerCoords().also {
-                rawEvent.getPointerCoords(idx, it)
-                val mappedX = ((rawEvent.getX(idx) - offsetX) / scale).coerceIn(0f, bufferW - 1f)
-                val mappedY = ((rawEvent.getY(idx) - offsetY) / scale).coerceIn(0f, bufferH - 1f)
-                it.x = mappedX
-                it.y = mappedY
+        val historySize = rawEvent.historySize
+
+        fun mapCoordsAt(histIdx: Int): Array<MotionEvent.PointerCoords> {
+            return Array(pointerCount) { idx ->
+                MotionEvent.PointerCoords().also { pc ->
+                    if (histIdx >= 0) {
+                        rawEvent.getHistoricalPointerCoords(idx, histIdx, pc)
+                        pc.x = (rawEvent.getHistoricalX(idx, histIdx) * scaleX).coerceIn(0f, bufferW - 1f)
+                        pc.y = (rawEvent.getHistoricalY(idx, histIdx) * scaleY).coerceIn(0f, bufferH - 1f)
+                    } else {
+                        rawEvent.getPointerCoords(idx, pc)
+                        pc.x = (rawEvent.getX(idx) * scaleX).coerceIn(0f, bufferW - 1f)
+                        pc.y = (rawEvent.getY(idx) * scaleY).coerceIn(0f, bufferH - 1f)
+                    }
+                }
             }
         }
 
+        val firstTime = if (historySize > 0) rawEvent.getHistoricalEventTime(0) else rawEvent.eventTime
+        val firstCoords = if (historySize > 0) mapCoordsAt(0) else mapCoordsAt(-1)
+
         val mapped = MotionEvent.obtain(
             rawEvent.downTime,
-            rawEvent.eventTime,
+            firstTime,
             rawEvent.action,
             pointerCount,
             props,
-            coords,
+            firstCoords,
             rawEvent.metaState,
             rawEvent.buttonState,
             rawEvent.xPrecision,
             rawEvent.yPrecision,
             0,
-            rawEvent.edgeFlags,
+            0,
             InputDevice.SOURCE_TOUCHSCREEN,
-            rawEvent.flags
+            0
         )
-        try {
-            if (client.isBinderAlive) {
-                client.injectMotionEvent(displayId, mapped)
-            } else {
-                val actionStr = when (rawEvent.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> "DOWN"
-                    MotionEvent.ACTION_MOVE -> "MOVE"
-                    MotionEvent.ACTION_UP -> "UP"
-                    MotionEvent.ACTION_CANCEL -> "CANCEL"
-                    else -> null
-                }
-                if (actionStr != null) {
-                    // Binder is unavailable, so each event costs a root shell fork.
-                    // Coalesce MOVE to ~20 Hz; DOWN/UP/CANCEL are always sent so
-                    // gesture start/end are never lost.
-                    val nowInjectMs = System.currentTimeMillis()
-                    val isMove = actionStr == "MOVE"
-                    if (!isMove || nowInjectMs - lastFallbackInjectMs >= 50L) {
-                        lastFallbackInjectMs = nowInjectMs
-                        val mappedX = coords[0].x.toInt()
-                        val mappedY = coords[0].y.toInt()
-                        scope.launch(Dispatchers.IO) {
-                            runCatching {
-                                Shell.cmd("input -d $displayId motionevent $actionStr $mappedX $mappedY").exec()
-                            }
-                        }
-                    }
-                }
+        if (historySize > 0) {
+            for (h in 1 until historySize) {
+                mapped.addBatch(rawEvent.getHistoricalEventTime(h), mapCoordsAt(h), rawEvent.metaState)
             }
+            mapped.addBatch(rawEvent.eventTime, mapCoordsAt(-1), rawEvent.metaState)
+        }
+        try {
+            client.injectMotionEvent(displayId, mapped)
         } finally {
             runCatching { mapped.recycle() }
         }
@@ -1638,7 +1772,7 @@ class ZXFloatingAppManager(
         if (animate && abs(params.x - targetX) > 2) {
             val startX = params.x
             snapAnimator = ValueAnimator.ofInt(startX, targetX).apply {
-                duration = 180L
+                duration = zx.azenith.ui.util.FixedMotion.fixedAnimDuration(context, 180L)
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { anim ->
                     params.x = anim.animatedValue as Int
@@ -1653,6 +1787,10 @@ class ZXFloatingAppManager(
     }
 }
 
+private object FixedFloatingMotionScale : MotionDurationScale {
+    override val scaleFactor: Float = 1f
+}
+
 @SuppressLint("ClickableViewAccessibility")
 @Composable
 private fun FloatingAppWindowContent(
@@ -1662,6 +1800,14 @@ private fun FloatingAppWindowContent(
     val scheme = MaterialTheme.colorScheme
     val isMini = session.sizeState == FloatingSizeState.MINI
     val isPendingIcon = session.isPendingMinimizeToIcon
+    var menuExpanded by remember(session.packageName) { mutableStateOf(false) }
+
+    LaunchedEffect(isMini, isPendingIcon, session.isDragging, session.isResizing) {
+        if (isMini || isPendingIcon || session.isDragging || session.isResizing) {
+            menuExpanded = false
+        }
+    }
+
     val cornerRadius by animateDpAsState(
         targetValue = if (isPendingIcon) 26.dp else if (isMini) 18.dp else 22.dp,
         label = "cornerRadius"
@@ -1669,34 +1815,94 @@ private fun FloatingAppWindowContent(
     val borderColor by animateColorAsState(
         targetValue = when {
             isPendingIcon -> scheme.primary
-            session.isResizing || session.isDragging -> scheme.primary.copy(alpha = 0.85f)
-            else -> scheme.outlineVariant.copy(alpha = 0.50f)
+            session.isResizing || session.isDragging -> scheme.primary.copy(alpha = 0.88f)
+            else -> scheme.outlineVariant.copy(alpha = 0.35f)
         },
         animationSpec = tween(150),
         label = "floatingBorderColor"
     )
     val borderThickness by animateDpAsState(
-        targetValue = if (isPendingIcon) 2.5.dp else 2.dp,
+        targetValue = when {
+            isPendingIcon -> 2.5.dp
+            session.isResizing || session.isDragging -> 2.dp
+            else -> 1.dp
+        },
         label = "floatingBorderThickness"
     )
+    val isShown = session.isAnimatedVisible && session.sizeState != FloatingSizeState.MINIMIZED
+    val windowProgress = remember { Animatable(0f) }
+    LaunchedEffect(isShown) {
+        withContext(FixedFloatingMotionScale) {
+            if (isShown) {
+                windowProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            } else {
+                windowProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 140,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
+        }
+    }
+    val animP = windowProgress.value.coerceIn(0f, 1.04f)
+    val resizeArcColor by animateColorAsState(
+        targetValue = if (session.isResizing) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.42f),
+        animationSpec = tween(150),
+        label = "resizeArcColor"
+    )
+    val resizeArcStroke by animateDpAsState(
+        targetValue = if (session.isResizing) 3.2.dp else 2.2.dp,
+        animationSpec = tween(150),
+        label = "resizeArcStroke"
+    )
+
+    val useOverlayPill = !session.prefersLandscape
+    val useOuterHandles = !isMini && !isPendingIcon
+    val sideGutter = if (useOuterHandles) 8.dp else 0.dp
+    val bottomGutter = if (useOuterHandles) 10.dp else 0.dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(scheme.surfaceContainerLowest)
-            .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar (shown in SMALL, NORMAL, and LARGE; hidden in MINI square box mode or pending icon)
-            if (!isMini && !isPendingIcon) {
-                FloatingWindowTopBar(
-                    session = session,
-                    manager = manager,
-                    onFullScreen = { manager.expandSessionToFullscreen(session) },
-                    onClose = { manager.closeSession(session) }
-                )
+            .graphicsLayer {
+                val s = 0.90f + 0.10f * animP
+                scaleX = s
+                scaleY = s
+                alpha = animP.coerceIn(0f, 1f)
             }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = sideGutter, end = sideGutter, bottom = bottomGutter)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(scheme.surfaceContainerLowest)
+                .border(borderThickness, borderColor, RoundedCornerShape(cornerRadius))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Portrait: slim consistent top safe strip inside the card so Chrome/other apps never collide with 3-dot icon.
+                // Landscape: dedicated top bar outside the app.
+                if (!isMini && !isPendingIcon) {
+                    if (useOverlayPill) {
+                        FloatingOverlayOptionsPill(
+                            menuExpanded = menuExpanded,
+                            onToggleMenu = { menuExpanded = !menuExpanded }
+                        )
+                    } else {
+                        FloatingWindowTopBar(
+                            menuExpanded = menuExpanded,
+                            onToggleMenu = { menuExpanded = !menuExpanded }
+                        )
+                    }
+                }
 
             // Hosted App Portrait VirtualDisplay Surface
             Box(
@@ -1722,8 +1928,16 @@ private fun FloatingAppWindowContent(
                                     width: Int,
                                     height: Int
                                 ) {
-                                    val virtW = if (session.isFreeform && session.virtualWidth > 0) session.virtualWidth else ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
-                                    val virtH = if (session.isFreeform && session.virtualHeight > 0) session.virtualHeight else ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    val virtW = when {
+                                        session.virtualWidth > 0 -> session.virtualWidth
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_WIDTH
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
+                                    }
+                                    val virtH = when {
+                                        session.virtualHeight > 0 -> session.virtualHeight
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_HEIGHT
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    }
                                     surface.setDefaultBufferSize(virtW, virtH)
                                     manager.bindSessionSurface(session, surface)
                                 }
@@ -1733,8 +1947,16 @@ private fun FloatingAppWindowContent(
                                     width: Int,
                                     height: Int
                                 ) {
-                                    val virtW = if (session.isFreeform && session.virtualWidth > 0) session.virtualWidth else ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
-                                    val virtH = if (session.isFreeform && session.virtualHeight > 0) session.virtualHeight else ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    val virtW = when {
+                                        session.virtualWidth > 0 -> session.virtualWidth
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_WIDTH
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH
+                                    }
+                                    val virtH = when {
+                                        session.virtualHeight > 0 -> session.virtualHeight
+                                        session.prefersLandscape -> ZXFloatingAppManager.VIRTUAL_LANDSCAPE_HEIGHT
+                                        else -> ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
+                                    }
                                     surface.setDefaultBufferSize(virtW, virtH)
                                 }
 
@@ -1758,6 +1980,9 @@ private fun FloatingAppWindowContent(
                                 if (session.sizeState == FloatingSizeState.MINI || session.isPendingMinimizeToIcon) {
                                     false
                                 } else {
+                                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    }
                                     manager.dispatchTouchToVirtualDisplay(
                                         session = session,
                                         viewWidth = v.width,
@@ -1768,12 +1993,6 @@ private fun FloatingAppWindowContent(
                                 }
                             }
                         }
-                    },
-                    update = { tv ->
-                        tv.surfaceTexture?.setDefaultBufferSize(
-                            ZXFloatingAppManager.VIRTUAL_PORTRAIT_WIDTH,
-                            ZXFloatingAppManager.VIRTUAL_PORTRAIT_HEIGHT
-                        )
                     }
                 )
 
@@ -1785,23 +2004,187 @@ private fun FloatingAppWindowContent(
                             .background(scheme.surfaceContainerLowest),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (session.iconBitmap != null) {
-                            Image(
-                                bitmap = session.iconBitmap,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.Crop
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(64.dp),
+                                color = scheme.primary,
+                                trackColor = scheme.surfaceContainerHigh,
+                                strokeWidth = 2.dp
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Apps,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(36.dp)
+                            if (session.iconBitmap != null) {
+                                Image(
+                                    bitmap = session.iconBitmap,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Apps,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ColorOS-inspired in-window action sheet overlay (Material 3 colors, responsive for small windows)
+        AnimatedVisibility(
+            visible = menuExpanded && !isMini && !isPendingIcon,
+            enter = fadeIn(animationSpec = tween(150)),
+            exit = fadeOut(animationSpec = tween(120))
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { menuExpanded = false }
+                    )
+            ) {
+                val isCompact = maxHeight < 250.dp || maxWidth < 185.dp
+                val useTwoColumns = maxHeight < 195.dp && maxWidth >= 220.dp
+                val outerHPad = if (isCompact) 10.dp else 18.dp
+                val outerVPad = if (isCompact) 8.dp else 12.dp
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = maxHeight)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = outerHPad, vertical = outerVPad),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 4.dp, Alignment.CenterVertically)
+                ) {
+                    if (useTwoColumns) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FloatingMenuActionRow(
+                                icon = Icons.Rounded.OpenInFull,
+                                label = "Full screen",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.expandSessionToFullscreen(session)
+                                }
+                            )
+                            FloatingMenuActionRow(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                label = "Back",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.dispatchBackToSession(session)
+                                }
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FloatingMenuActionRow(
+                                icon = Icons.Rounded.AspectRatio,
+                                label = if (session.isFreeform) "Lock ratio" else "Freeform",
+                                trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
+                                accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.toggleFreeformMode(session)
+                                }
+                            )
+                            FloatingMenuActionRow(
+                                icon = Icons.Rounded.Remove,
+                                label = "Minimize",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    menuExpanded = false
+                                    manager.minimizeSessionToIcon(session)
+                                }
+                            )
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 2.dp),
+                            thickness = 0.5.dp,
+                            color = scheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.Close,
+                            label = "Close",
+                            accentColor = scheme.error,
+                            compact = true,
+                            onClick = {
+                                menuExpanded = false
+                                manager.closeSession(session)
+                            }
+                        )
+                    } else {
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.OpenInFull,
+                            label = "Full screen",
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.expandSessionToFullscreen(session)
+                            }
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            label = "Back",
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.dispatchBackToSession(session)
+                            }
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.AspectRatio,
+                            label = if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
+                            trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
+                            accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.toggleFreeformMode(session)
+                            }
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.Remove,
+                            label = "Minimize",
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.minimizeSessionToIcon(session)
+                            }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = if (isCompact) 2.dp else 4.dp),
+                            thickness = 0.5.dp,
+                            color = scheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        FloatingMenuActionRow(
+                            icon = Icons.Rounded.Close,
+                            label = "Close",
+                            accentColor = scheme.error,
+                            compact = isCompact,
+                            onClick = {
+                                menuExpanded = false
+                                manager.closeSession(session)
+                            }
+                        )
                     }
                 }
             }
@@ -1871,6 +2254,39 @@ private fun FloatingAppWindowContent(
                 )
             }
         }
+        }
+
+        // Outer corner resize arcs drawn outside the app card so app bottom corners stay fully tappable
+        if (useOuterHandles) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = resizeArcStroke.toPx()
+                val inset = strokePx / 2f + 1.dp.toPx()
+                val arcDiameter = (cornerRadius * 2f + 12.dp).toPx().coerceAtMost(size.minDimension * 0.42f)
+                val arcSize = Size(arcDiameter, arcDiameter)
+                val style = Stroke(width = strokePx, cap = StrokeCap.Round)
+
+                // Outer bottom-left arc
+                drawArc(
+                    color = resizeArcColor,
+                    startAngle = 110f,
+                    sweepAngle = 50f,
+                    useCenter = false,
+                    topLeft = Offset(inset, size.height - arcDiameter - inset),
+                    size = arcSize,
+                    style = style
+                )
+                // Outer bottom-right arc
+                drawArc(
+                    color = resizeArcColor,
+                    startAngle = 20f,
+                    sweepAngle = 50f,
+                    useCenter = false,
+                    topLeft = Offset(size.width - arcDiameter - inset, size.height - arcDiameter - inset),
+                    size = arcSize,
+                    style = style
+                )
+            }
+        }
     }
 }
 
@@ -1883,122 +2299,137 @@ private fun applyPortraitTransform(textureView: TextureView, viewW: Int, viewH: 
 }
 
 @Composable
-private fun FloatingWindowTopBar(
-    session: ZXFloatingAppSession,
-    manager: ZXFloatingAppManager,
-    onFullScreen: () -> Unit,
-    onClose: () -> Unit
+private fun FloatingOverlayOptionsPill(
+    menuExpanded: Boolean,
+    onToggleMenu: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    var menuExpanded by remember { mutableStateOf(false) }
-
+    val dotTint by animateColorAsState(
+        targetValue = if (menuExpanded) scheme.primary else scheme.onSurfaceVariant,
+        animationSpec = tween(140),
+        label = "floatingOverlayDotTint"
+    )
     Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .background(scheme.surfaceContainerLowest),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 22.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleMenu
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = "Window options",
+                tint = dotTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingWindowTopBar(
+    menuExpanded: Boolean,
+    onToggleMenu: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dotTint by animateColorAsState(
+        targetValue = if (menuExpanded) scheme.primary else scheme.onSurfaceVariant,
+        animationSpec = tween(140),
+        label = "floatingTopBarDotTint"
+    )
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp)
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.90f))
-            .padding(horizontal = 8.dp)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.92f))
     ) {
-        // Left control: Fullscreen
-        Row(
-            modifier = Modifier.align(Alignment.CenterStart),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TopBarIconButton(onClick = onFullScreen) {
-                Icon(
-                    imageVector = Icons.Rounded.OpenInFull,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
-
-        // Center control: 3-dots button with DropdownMenu
         Box(
-            modifier = Modifier.align(Alignment.Center)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .width(38.dp)
-                    .height(22.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surfaceContainerHighest.copy(alpha = 0.85f))
-                    .clickable { menuExpanded = true },
+                    .size(width = 42.dp, height = 26.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onToggleMenu
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = scheme.surfaceContainerHigh
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Back", style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        manager.dispatchBackToSession(session)
-                    }
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.AspectRatio,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = if (session.isFreeform) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else null,
-                    onClick = {
-                        menuExpanded = false
-                        manager.toggleFreeformMode(session)
-                    }
+                    contentDescription = "Window options",
+                    tint = dotTint,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = scheme.outlineVariant.copy(alpha = 0.28f)
+        )
+    }
+}
 
-        // Right control: Close (minimize is triggered by resizing smaller into icon mode)
-        Box(
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-            TopBarIconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    tint = scheme.error,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
+@Composable
+private fun FloatingMenuActionRow(
+    icon: ImageVector,
+    label: String,
+    trailingIcon: ImageVector? = null,
+    accentColor: Color = MaterialTheme.colorScheme.onSurface,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp))
+            .clickable(onClick = onClick)
+            .padding(
+                horizontal = if (compact) 8.dp else 12.dp,
+                vertical = if (compact) 6.dp else 10.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(if (compact) 15.dp else 18.dp)
+        )
+        Text(
+            text = label,
+            style = (if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium)
+                .copy(fontWeight = FontWeight.Medium),
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(if (compact) 15.dp else 18.dp)
+            )
         }
     }
 }

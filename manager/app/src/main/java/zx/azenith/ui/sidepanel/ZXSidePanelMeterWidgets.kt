@@ -1,0 +1,765 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package zx.azenith.ui.sidepanel
+
+import zx.azenith.ui.gamespace.BentoSliderCard
+import zx.azenith.ui.livemonitor.LiveMonitorWidget
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BrightnessLow
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import zx.azenith.R
+import zx.azenith.ui.component.MediaBannerRenderer
+import zx.azenith.ui.util.KEY_SIDEPANEL_BANNER_IMAGE
+import zx.azenith.ui.util.getBannerGradientAlpha
+import zx.azenith.ui.util.getSidepanelBannerImage
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import zx.azenith.ui.component.ZenithSlider
+
+
+@Composable
+internal fun FpsMeterWidget(
+    state: ZXSidePanelStateHolder,
+    isMerged: Boolean
+) {
+    val scheme = MaterialTheme.colorScheme
+    val fpsText = heldFpsText(state)
+    val isRecording = state.recordState.startsWith("recording")
+    val finished = !isRecording &&
+        state.recordFinishedOutcome != null &&
+        android.os.SystemClock.elapsedRealtime() < state.recordFinishedUntilMs
+
+    val recordingFile = if (isRecording) state.recordState.removePrefix("recording ").trim() else ""
+    val sessionStartMs = remember(recordingFile) { parseFpsSessionStartMs(recordingFile) }
+    var elapsedSec by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(sessionStartMs, isRecording) {
+        if (isRecording && sessionStartMs != null) {
+            while (isActive) {
+                elapsedSec = ((System.currentTimeMillis() - sessionStartMs) / 1000L).coerceAtLeast(0L)
+                delay(1000L)
+            }
+        } else {
+            elapsedSec = 0L
+        }
+    }
+    val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
+    val lastTap = if (isRecording) "Stop recording" else "Start recording"
+    val triggerFpsRecord: () -> Unit = {
+        if (!state.recordGameActive && !isRecording) {
+            state.showToast("No active game")
+        } else {
+            state.onToggleRecord?.invoke()
+        }
+    }
+
+    val inner: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AnimatedContent(
+                targetState = finished,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(200)) togetherWith
+                        fadeOut(animationSpec = tween(200))
+                },
+                label = "FrameRateRow"
+            ) { isFinishedState ->
+                if (isFinishedState) {
+                    val outcome = state.recordFinishedOutcome
+                    val (container, content, label) = when (outcome) {
+                        "too_short" -> Triple(
+                            scheme.surfaceContainerHighest,
+                            scheme.onSurfaceVariant,
+                            "Too short, not saved"
+                        )
+                        "incomplete" -> Triple(
+                            scheme.tertiaryContainer,
+                            scheme.onTertiaryContainer,
+                            "Saved (incomplete)"
+                        )
+                        else -> Triple(
+                            scheme.primaryContainer,
+                            scheme.onPrimaryContainer,
+                            "Saved"
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isMerged) Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)
+                                else Modifier
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Recording finished",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("check"),
+                                contentDescription = null,
+                                tint = content,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = content,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                } else {
+                    val recAccent = scheme.error
+                    val isDisabled = !state.recordGameActive && !isRecording
+                    val badgeBg = if (isRecording) recAccent.copy(alpha = 0.16f) else scheme.primaryContainer
+                    val badgeFg = if (isRecording) recAccent else scheme.onPrimaryContainer
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = badgeBg,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("videocam"),
+                                        contentDescription = null,
+                                        tint = badgeFg,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "FPS Record",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isRecording) "Recording • $elapsedText" else "Record gameplay data",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isRecording) recAccent else scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isRecording) recAccent else scheme.primaryContainer,
+                            contentColor = if (isRecording) scheme.onError else scheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .alpha(if (isDisabled) 0.5f else 1f)
+                                .clip(CircleShape)
+                                .clickable(onClick = triggerFpsRecord)
+                                .semantics { contentDescription = lastTap }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isRecording) scheme.onError else recAccent)
+                                )
+                                Text(
+                                    text = if (isRecording) "Stop" else "Start",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isMerged) {
+        inner()
+    } else {
+        M3WidgetCard(
+            onClick = if (!finished) triggerFpsRecord else null
+        ) {
+            inner()
+        }
+    }
+}
+
+@Composable
+private fun FpsRecordPill(
+    isRecording: Boolean,
+    isDisabled: Boolean,
+    elapsedText: String,
+    contentDescription: String,
+    onTap: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val container: Color
+    val content: Color
+    if (isRecording) {
+        container = scheme.error
+        content = scheme.onError
+    } else if (isDisabled) {
+        container = scheme.surfaceContainerHighest
+        content = scheme.onSurfaceVariant
+    } else {
+        container = scheme.errorContainer
+        content = scheme.onErrorContainer
+    }
+    val containerAnim by animateColorAsState(
+        targetValue = container,
+        animationSpec = tween(200),
+        label = "RecordPillContainer"
+    )
+    val contentAnim by animateColorAsState(
+        targetValue = content,
+        animationSpec = tween(200),
+        label = "RecordPillContent"
+    )
+
+    val pulse = rememberInfiniteTransition(label = "RecordPulse")
+    val pulseAlpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "RecordDotAlpha"
+    )
+
+    // Clickable lives on the Surface itself so the ripple is clipped to the
+    // pill shape instead of drawing a rectangle around a 48dp Box.
+    Surface(
+        shape = CircleShape,
+        color = containerAnim,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .alpha(if (isDisabled) 0.55f else 1f)
+            .clip(CircleShape)
+            .semantics {
+                this.contentDescription = contentDescription
+            }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = LocalIndication.current
+            ) { onTap() }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            if (isRecording) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .alpha(pulseAlpha)
+                        .clip(CircleShape)
+                        .background(contentAnim)
+                )
+                Text(
+                    text = elapsedText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = contentAnim,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            } else {
+                val ringWidth = 1.5.dp
+                Canvas(modifier = Modifier.size(10.dp)) {
+                    drawCircle(
+                        color = contentAnim,
+                        style = Stroke(width = ringWidth.toPx())
+                    )
+                    drawCircle(
+                        color = contentAnim,
+                        radius = 2.5.dp.toPx()
+                    )
+                }
+                Text(
+                    text = "Record",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = contentAnim,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+private fun parseFpsSessionStartMs(recordingValue: String): Long? {
+    val fileName = recordingValue.removePrefix("recording ").trim().removeSuffix(".csv")
+    val suffixMatch = Regex("_([0-9]{8}_[0-9]{6})$").find(fileName) ?: return null
+    val stamp = suffixMatch.groupValues[1]
+    return try {
+        val sdf = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+        sdf.parse(stamp)?.time
+    } catch (_: Exception) {
+        null
+    }
+}
+
+@Composable
+internal fun SpeedometersWidget(
+    state: ZXSidePanelStateHolder,
+    isMerged: Boolean
+) {
+    val scheme = MaterialTheme.colorScheme
+    val inner: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                M3ExpressiveRadialGauge(
+                    percent = state.cpuLoad,
+                    label = "CPU",
+                    activeColor = scheme.primary,
+                    badgeContainerColor = scheme.primaryContainer,
+                    badgeContentColor = scheme.onPrimaryContainer,
+                    onClick = { state.nudgeGaugeLoad("cpu") },
+                    modifier = Modifier.weight(1f)
+                )
+
+                M3ExpressiveRadialGauge(
+                    percent = state.gpuLoad,
+                    label = "GPU",
+                    activeColor = scheme.tertiary,
+                    badgeContainerColor = scheme.tertiaryContainer,
+                    badgeContentColor = scheme.onTertiaryContainer,
+                    onClick = { state.nudgeGaugeLoad("gpu") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    if (isMerged) {
+        inner()
+    } else {
+        M3WidgetCard {
+            inner()
+        }
+    }
+}
+
+@Composable
+internal fun NetworkPingWidget(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    M3WidgetCard(
+        contentPadding = PaddingValues(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = scheme.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("wifi_tethering"),
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Network acceleration",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface
+                )
+            }
+
+            Text(
+                text = "${state.pingMs} ms",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = scheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ThermalBatteryWidget(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isActive = state.isBypassChargingActive
+
+    M3WidgetCard(
+        contentPadding = PaddingValues(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = scheme.tertiaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("thermostat"),
+                            contentDescription = null,
+                            tint = scheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.section_power_thermal),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "${state.tempCelsius}°C • Battery ${state.batteryLevel}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text(
+                text = if (isActive) "Active" else "${state.tempCelsius}°C",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (isActive) scheme.primary else scheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+fun NetworkClockWidget(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    var clockText by remember { mutableStateOf("00:00") }
+
+    LaunchedEffect(Unit) {
+        val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (isActive) {
+            val next = formatter.format(Date())
+            // HH:mm only changes once a minute; assigning every second forces
+            // 60 identical recompositions per minute.
+            if (next != clockText) clockText = next
+            delay(1000L)
+        }
+    }
+
+    val networkIcon = if (state.isWifiNetwork) "wifi" else "signal_cellular_alt"
+    val networkLabel = if (state.isWifiNetwork) "Wi-Fi" else if (state.isCellularNetwork) "Cellular" else "Offline"
+    val pingColor = when {
+        state.pingMs < 50 -> scheme.primary
+        state.pingMs < 100 -> Color(0xFFFFB300)
+        else -> scheme.error
+    }
+
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    }
+    var bannerUri by remember { mutableStateOf(context.getSidepanelBannerImage()) }
+    val gradientAlpha = remember { context.getBannerGradientAlpha() }
+    val fpsText = heldFpsText(state)
+
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_SIDEPANEL_BANNER_IMAGE) {
+                bannerUri = context.getSidepanelBannerImage()
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    M3WidgetCard(
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(3f)
+        ) {
+            Crossfade(
+                targetState = bannerUri,
+                animationSpec = tween(durationMillis = 380),
+                label = "SidepanelLiveBannerFade"
+            ) { currentUri ->
+                MediaBannerRenderer(
+                    uriString = currentUri,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                scheme.surfaceContainerLow.copy(alpha = gradientAlpha.coerceAtLeast(0.78f))
+                            )
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.primaryContainer.copy(alpha = 0.9f),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get(networkIcon),
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    val pingContentColor = when {
+                        state.pingMs < 50 -> scheme.onPrimary
+                        state.pingMs < 100 -> Color.Black
+                        else -> scheme.onError
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = clockText,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onSurface
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = pingColor.copy(alpha = 0.85f)
+                        ) {
+                            Text(
+                                text = "${state.pingMs} ms",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = pingContentColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$networkLabel • Battery ${state.batteryLevel}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.semantics { contentDescription = "Frame rate $fpsText" }
+                ) {
+                    Text(
+                        text = fpsText,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.primary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "FPS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}

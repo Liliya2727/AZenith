@@ -78,6 +78,7 @@ import zx.azenith.ui.component.GamepadDirectionRepeat
 import zx.azenith.ui.component.GamepadStickScroll
 import zx.azenith.ui.util.AudioUtil
 import zx.azenith.ui.util.BgmManager
+import zx.azenith.ui.util.FixedMotionDurationScale
 
 private const val TAG = "GameLaunch"
 
@@ -467,10 +468,6 @@ class GameLaunchController {
     @Volatile
     var isActivityPaused: Boolean = false
 
-    private fun animatorDurationScale(context: Context): Float = runCatching {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    }.getOrDefault(1f)
-
     private fun wallpaperEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
         return prefs.getBoolean(WALLPAPER_ENABLED_PREF, prefs.getBoolean(LEGACY_WALLPAPER_ENABLED_PREF, true))
@@ -531,7 +528,7 @@ class GameLaunchController {
     ) {
         if (isRunning) return
 
-        val skipVisuals = !isGameLaunchTransitionEnabled(context) || animatorDurationScale(context) <= 0f
+        val skipVisuals = !isGameLaunchTransitionEnabled(context)
         lockInput(true)
         isActivityPaused = false
         activeJob?.cancel()
@@ -572,7 +569,10 @@ class GameLaunchController {
         }
         val shapesTotalMs = SHAPES_FLYOUT_DURATION_MS + SHAPES_MAX_STAGGER_MS
 
-        activeJob = scope.launch {
+        // FixedMotionDurationScale keeps every tween below at 1x regardless of the system
+        // "Animator duration scale" (0.5x/1.5x/2x/off), matching the unscaled delay()s that
+        // gate the phases; the caller's rememberCoroutineScope would otherwise scale them.
+        activeJob = scope.launch(FixedMotionDurationScale) {
             try {
                 resetChannels()
                 coroutineScope {
@@ -654,7 +654,7 @@ class GameLaunchController {
         BgmManager.restoreFromLaunch(RECOVERY_FADE_MS.toLong())
 
         if (recoveryJob?.isActive == true) return
-        recoveryJob = scope.launch {
+        recoveryJob = scope.launch(FixedMotionDurationScale) {
             val spec = tween<Float>(RECOVERY_FADE_MS, easing = FastOutSlowInEasing)
             launch { contentFadeAnim.animateTo(0f, spec) }
             launch { shapesElapsedMsAnim.animateTo(0f, spec) }

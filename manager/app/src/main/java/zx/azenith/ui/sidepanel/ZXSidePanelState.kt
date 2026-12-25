@@ -17,10 +17,13 @@
 package zx.azenith.ui.sidepanel
 
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
-import zx.azenith.ui.livemonitor.loadLiveMonitorState
+import zx.azenith.ui.livemonitor.GLOBAL_LM_PREFIX
+import zx.azenith.ui.livemonitor.loadGlobalLiveMonitorState
+import zx.azenith.ui.livemonitor.normalizeLiveMonitorLayoutStyle
 import zx.azenith.ui.livemonitor.saveLiveMonitorState
 
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -111,6 +114,42 @@ sealed interface SidePanelFeedBlock {
 }
 
 /** What the shared reset-confirmation modal should ask before running [onConfirm]. */
+data class SidePanelNowPlayingState(
+    val hasMedia: Boolean = false,
+    val title: String = "",
+    val artist: String = "",
+    val isPlaying: Boolean = false,
+    val artwork: ImageBitmap? = null,
+    val packageName: String = "",
+    val listenerEnabled: Boolean = true,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val positionUpdateTimeMs: Long = 0L,
+    val playbackSpeed: Float = 1f
+)
+
+enum class TouchRecPhase {
+    IDLE,
+    STANDBY,
+    RECORDING,
+    REVIEW
+}
+
+data class SidePanelTouchRecordItem(
+    val id: String,
+    val name: String,
+    val filePath: String,
+    val durationMs: Long = 0L,
+    val overlayVisible: Boolean = true,
+    val overlayX: Float = 0.82f,
+    val overlayY: Float = 0.45f,
+    val sizeDp: Int = 44,
+    val opacity: Int = 85,
+    val label: String = "R1",
+    val speed: Float = 1.0f,
+    val loopMode: Boolean = false
+)
+
 data class ResetConfirmSpec(
     val title: String,
     val message: String,
@@ -118,28 +157,34 @@ data class ResetConfirmSpec(
     val onConfirm: () -> Unit
 )
 
+/**
+ * Edge-bar length is a 3-option setting now (Compact 30 / Balance 50 / Long 80).
+ * Legacy free-slider values snap to the nearest preset using the thresholds
+ * the old preset pills used for their selected state.
+ */
+internal fun snapSidePanelLength(value: Int): Int = when {
+    value <= 38 -> 30
+    value >= 68 -> 80
+    else -> 50
+}
+
 @Stable
 class ZXSidePanelStateHolder {
     companion object {
-        val DEFAULT_ACTIVE_WIDGETS = listOf(
-            "networkClock",
-            "fpsHeader",
-            "speedometers",
-            "profileSwitch",
-            "brightnessSlider",
-            "volumeSlider",
-            "quickTools",
-            "antiInterference",
-            "liveMonitor",
-            "crosshair",
-            "displayTouch"
-        )
+        val isScreenRecordSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-        val DEFAULT_LIBRARY_WIDGETS = listOf(
-            "networkPing",
-            "thermalBattery",
-            "customImage"
-        )
+        val DEFAULT_ACTIVE_WIDGETS = buildList {
+            add("networkClock")
+            add("speedometers")
+            add("fpsHeader")
+            add("profileSwitch")
+            add("refreshRate")
+            add("nowPlaying")
+            if (isScreenRecordSupported) add("screenRecord")
+            add("sliders")
+        }
+
+        val DEFAULT_LIBRARY_WIDGETS = emptyList<String>()
     }
 
     private var boundPrefs: SharedPreferences? = null
@@ -153,11 +198,10 @@ class ZXSidePanelStateHolder {
     var resetConfirm by mutableStateOf<ResetConfirmSpec?>(null)
     var activeScrollCategory by mutableStateOf("overview")
     var panelSide by mutableStateOf("left")
-    var panelSensitivity by mutableIntStateOf(65)
     var panelBarLength by mutableIntStateOf(50)
-    var panelBarThickness by mutableIntStateOf(5)
-    var panelOpacity by mutableIntStateOf(96)
-    var panelBlur by mutableIntStateOf(24)
+    var panelBarThickness by mutableIntStateOf(3)
+    var panelOpacity by mutableIntStateOf(100)
+    var panelBlur by mutableIntStateOf(0)
     var panelStyle by mutableIntStateOf(0)
     var blurSupported by mutableStateOf(false)
     var colorMode by mutableIntStateOf(3)
@@ -168,6 +212,7 @@ class ZXSidePanelStateHolder {
         get() = liveMonitor.enabled
 
     var brightness by mutableIntStateOf(82)
+    var autoBrightness by mutableStateOf(false)
     var volume by mutableIntStateOf(68)
     var muted by mutableStateOf(false)
 
@@ -206,6 +251,57 @@ class ZXSidePanelStateHolder {
     // the Dashboard FPS recorder button.
     var onToggleRecord: (() -> Unit)? = null
 
+    // Video screen recorder state (archdaemon-owned via API/screenrec_cmd & screenrec_state).
+    var isScreenRecording by mutableStateOf(false)
+    var screenRecordStartMs by mutableLongStateOf(0L)
+    var screenRecSavedFeedback by mutableStateOf(false)
+    var screenRecResolution by mutableStateOf("720p")
+    var screenRecFps by mutableIntStateOf(60)
+    var screenRecBitrateMbps by mutableIntStateOf(6)
+    var screenRecAudio by mutableStateOf(true)
+    var screenRecAudioMode by mutableStateOf("internal")
+    var screenRecFloatingIndicator by mutableStateOf(true)
+    var onToggleScreenRecord: (() -> Unit)? = null
+
+    fun toggleScreenRecord() {
+        if (!isScreenRecordSupported) return
+        onToggleScreenRecord?.invoke()
+    }
+
+    fun updateScreenRecResolution(res: String) {
+        screenRecResolution = res
+        boundPrefs?.edit()?.putString("gs_rec_resolution", res)?.apply()
+    }
+
+    fun updateScreenRecFps(fps: Int) {
+        screenRecFps = fps.coerceIn(30, 120)
+        boundPrefs?.edit()?.putInt("gs_rec_fps", screenRecFps)?.apply()
+    }
+
+    fun updateScreenRecBitrateMbps(mbps: Int) {
+        screenRecBitrateMbps = mbps.coerceIn(4, 24)
+        boundPrefs?.edit()?.putInt("gs_rec_bitrate_mbps", screenRecBitrateMbps)?.apply()
+    }
+
+    fun updateScreenRecAudio(enabled: Boolean) {
+        updateScreenRecAudioMode(if (enabled) "internal" else "none")
+    }
+
+    fun updateScreenRecAudioMode(mode: String) {
+        val normalized = normalizeScreenRecAudioMode(mode)
+        screenRecAudioMode = normalized
+        screenRecAudio = normalized != "none"
+        boundPrefs?.edit()
+            ?.putString("gs_rec_audio_mode", normalized)
+            ?.putBoolean("gs_rec_audio", screenRecAudio)
+            ?.apply()
+    }
+
+    fun updateScreenRecFloatingIndicator(enabled: Boolean) {
+        screenRecFloatingIndicator = enabled
+        boundPrefs?.edit()?.putBoolean("gs_rec_floating_indicator", enabled)?.apply()
+    }
+
     val currentProfileDisplayName: String
         get() = when (currentProfileCode) {
             "0" -> "Initializing"
@@ -219,19 +315,22 @@ class ZXSidePanelStateHolder {
             }
         }
 
-    var visualFilter by mutableStateOf("standard")
+    var visualFilter by mutableStateOf("default")
     var rgbRed by mutableIntStateOf(100)
     var rgbGreen by mutableIntStateOf(100)
     var rgbBlue by mutableIntStateOf(100)
     var saturation by mutableIntStateOf(100)
-    var contrast by mutableIntStateOf(100)
+    val isDisplayFilterModified: Boolean
+        get() = normalizeColorFilterId(visualFilter) != "default" ||
+            rgbRed != 100 || rgbGreen != 100 || rgbBlue != 100 ||
+            saturation != 100
     var sharpness by mutableIntStateOf(35)
     var shadowBoost by mutableIntStateOf(20)
     var touchSampling by mutableIntStateOf(720)
     var touchSensitivity by mutableIntStateOf(7)
 
-    var hudOffsetX by mutableFloatStateOf(0f)
-    var hudOffsetY by mutableFloatStateOf(0f)
+    var hudOffsetX by mutableFloatStateOf(-1f)
+    var hudOffsetY by mutableFloatStateOf(-1f)
 
     // Widget Drag-and-Drop State (Edit Mode)
     var draggingWidgetId by mutableStateOf<String?>(null)
@@ -246,61 +345,30 @@ class ZXSidePanelStateHolder {
     var droppingWidgetId by mutableStateOf<String?>(null)
     var droppingWidgetOffset by mutableStateOf(Offset.Zero)
 
-    // Dynamic 3-Column Grid Spans (1..3)
-    val widgetSpans = mutableStateMapOf<String, Int>()
-
-    // Dynamic Downward Height Tiers (1 = Standard, 2 = Tall, 3 = Huge)
-    val widgetHeightTiers = mutableStateMapOf<String, Int>()
-
-    fun getWidgetSpan(widgetId: String): Int {
-        return widgetSpans[widgetId] ?: 3
+    val quickTools = mutableStateListOf<SidePanelQuickTool>().apply {
+        add(SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false))
+        if (isScreenRecordSupported) {
+            add(SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = false))
+        }
+        add(SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false))
+        add(SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false))
     }
-
-    fun setWidgetSpan(widgetId: String, span: Int) {
-        val clamped = span.coerceIn(1, 3)
-        widgetSpans[widgetId] = clamped
-        saveWidgetLayoutPreferences()
-    }
-
-    fun cycleWidgetSpan(widgetId: String): Int {
-        val current = getWidgetSpan(widgetId)
-        val next = if (current >= 3) 1 else current + 1
-        setWidgetSpan(widgetId, next)
-        return next
-    }
-
-    fun getWidgetHeightTier(widgetId: String): Int {
-        return widgetHeightTiers[widgetId] ?: 1
-    }
-
-    fun setWidgetHeightTier(widgetId: String, tier: Int) {
-        val clamped = tier.coerceIn(1, 3)
-        widgetHeightTiers[widgetId] = clamped
-        saveWidgetLayoutPreferences()
-    }
-
-    fun cycleWidgetHeightTier(widgetId: String): Int {
-        val current = getWidgetHeightTier(widgetId)
-        val next = if (current >= 3) 1 else current + 1
-        setWidgetHeightTier(widgetId, next)
-        return next
-    }
-
-    val quickTools = mutableStateListOf(
-        SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false),
-        SidePanelQuickTool(id = "record", name = "Screen record", icon = "videocam", active = false),
-        SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false),
-        SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false)
-    )
 
     val antiInterference = mutableStateListOf(
-        SidePanelAntiInterferenceItem(id = "dnd", name = "Mute notifications", icon = "notifications_off", active = true),
-        SidePanelAntiInterferenceItem(id = "calls", name = "Reject calls", icon = "phone_disabled", active = false),
-        SidePanelAntiInterferenceItem(id = "gestures", name = "Lock gestures", icon = "swipe_vertical", active = true),
-        SidePanelAntiInterferenceItem(id = "autobright", name = "Lock brightness", icon = "brightness_lock", active = true)
+        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "notifications_off", active = false)
     )
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
+    var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
+    var currentRefreshRate by mutableIntStateOf(60)
+    val supportedRefreshRates = mutableStateListOf<Int>()
+    val touchRecords = mutableStateListOf<SidePanelTouchRecordItem>()
+    var touchRecPhase by mutableStateOf(TouchRecPhase.IDLE)
+    var touchRecStartMs by mutableLongStateOf(0L)
+    var pendingTouchRecDurationMs by mutableLongStateOf(0L)
+    var playingTouchRecordId by mutableStateOf<String?>(null)
+    var playingTouchRecordStartMs by mutableLongStateOf(0L)
+    var editingTouchRecordId by mutableStateOf<String?>(null)
 
     val installedApps = mutableStateListOf<SidePanelAppItem>()
     val quickApps = mutableStateListOf<String>()
@@ -312,8 +380,24 @@ class ZXSidePanelStateHolder {
     var onToggleAutoModeRequest: ((Boolean) -> Unit)? = null
     var onBrightnessChangedRequest: ((Int) -> Unit)? = null
     var onBrightnessCommittedRequest: ((Int) -> Unit)? = null
+    var onAutoBrightnessChangedRequest: ((Boolean) -> Unit)? = null
     var onVolumeChangedRequest: ((Int, Boolean) -> Unit)? = null
     var onVolumeCommittedRequest: ((Int, Boolean) -> Unit)? = null
+    var onQuickToolActionRequest: ((String, Boolean) -> Unit)? = null
+    var onAntiInterferenceChangedRequest: ((String, Boolean) -> Unit)? = null
+    var onDisplayFilterChangedRequest: (() -> Unit)? = null
+    var onMediaActionRequest: ((String) -> Unit)? = null
+    var onMediaSeekRequest: ((Long) -> Unit)? = null
+    var onRefreshRateSelectedRequest: ((Int) -> Unit)? = null
+    var onShowToastRequest: ((String) -> Unit)? = null
+    var onStartTouchRecordRequest: (() -> Unit)? = null
+    var onStopTouchRecordRequest: ((Boolean) -> Unit)? = null
+    var onConfirmSaveTouchRecordRequest: (() -> Unit)? = null
+    var onDiscardTouchRecordRequest: (() -> Unit)? = null
+    var onRetryTouchRecordRequest: (() -> Unit)? = null
+    var onTogglePlayTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
+    var onTouchRecordsChanged: (() -> Unit)? = null
+    var onDeleteTouchRecordRequest: ((SidePanelTouchRecordItem) -> Unit)? = null
 
     val activeWidgets = mutableStateListOf<String>().apply {
         addAll(DEFAULT_ACTIVE_WIDGETS)
@@ -326,55 +410,64 @@ class ZXSidePanelStateHolder {
     val widgetCatalog: Map<String, SidePanelWidgetMeta> = mapOf(
         "fpsHeader" to SidePanelWidgetMeta(
             id = "fpsHeader",
-            title = "FPS counter",
-            subtitle = "Real-time frame rate readout",
-            icon = "speed",
-            category = "overview",
-            mergeGroup = "telemetry"
+            title = "FPS Record",
+            subtitle = "Record gameplay FPS data",
+            icon = "videocam",
+            category = "overview"
         ),
         "speedometers" to SidePanelWidgetMeta(
             id = "speedometers",
-            title = "CPU & GPU speedometers",
-            subtitle = "Dual radial load gauges",
+            title = "CPU & GPU Load",
+            subtitle = "Live usage gauges",
             icon = "donut_large",
-            category = "overview",
-            mergeGroup = "telemetry"
+            category = "overview"
         ),
         "profileSwitch" to SidePanelWidgetMeta(
             id = "profileSwitch",
-            title = "Performance mode",
-            subtitle = "Power saving, Balanced, Performance",
+            title = "Profile Switch",
+            subtitle = "Switch power profile",
             icon = "bolt",
-            category = "overview",
-            mergeGroup = "telemetry"
+            category = "overview"
         ),
-        "brightnessSlider" to SidePanelWidgetMeta(
-            id = "brightnessSlider",
-            title = "Brightness slider",
-            subtitle = "Quick screen brightness control",
-            icon = "light_mode",
-            category = "overview",
-            mergeGroup = "sliders"
+        "refreshRate" to SidePanelWidgetMeta(
+            id = "refreshRate",
+            title = "Refresh Rate",
+            subtitle = "Quick Hz switcher",
+            icon = "speed",
+            category = "overview"
         ),
-        "volumeSlider" to SidePanelWidgetMeta(
-            id = "volumeSlider",
-            title = "Volume slider",
-            subtitle = "Game audio level & mute toggle",
-            icon = "volume_up",
-            category = "overview",
-            mergeGroup = "sliders"
+        "nowPlaying" to SidePanelWidgetMeta(
+            id = "nowPlaying",
+            title = "Now Playing",
+            subtitle = "Media info & playback",
+            icon = "music_note",
+            category = "overview"
+        ),
+        "screenRecord" to SidePanelWidgetMeta(
+            id = "screenRecord",
+            title = "Screen Record",
+            subtitle = "Record screen to MP4",
+            icon = "videocam",
+            category = "overview"
+        ),
+        "sliders" to SidePanelWidgetMeta(
+            id = "sliders",
+            title = "Brightness & Volume",
+            subtitle = "Display & audio sliders",
+            icon = "tune",
+            category = "overview"
         ),
         "quickTools" to SidePanelWidgetMeta(
             id = "quickTools",
-            title = "Quick access tools",
-            subtitle = "Screenshot, record, bypass, cleanup",
+            title = "Quick Tools",
+            subtitle = "Screenshot, record, bypass, clean",
             icon = "grid_view",
             category = "quickTools"
         ),
         "antiInterference" to SidePanelWidgetMeta(
             id = "antiInterference",
-            title = "Anti-interference",
-            subtitle = "Block calls, notifications & mistouch",
+            title = "Do Not Disturb",
+            subtitle = "Block calls, notifs & mistouch",
             icon = "do_not_disturb_on",
             category = "antiInterference"
         ),
@@ -401,39 +494,26 @@ class ZXSidePanelStateHolder {
         ),
         "networkPing" to SidePanelWidgetMeta(
             id = "networkPing",
-            title = "Network & ping stabilizer",
-            subtitle = "Dual Wi-Fi acceleration & live latency",
+            title = "Network",
+            subtitle = "Latency & Wi-Fi booster",
             icon = "wifi_tethering",
             category = "addons"
         ),
         "thermalBattery" to SidePanelWidgetMeta(
             id = "thermalBattery",
-            title = "Thermal & bypass charging",
-            subtitle = "Direct power delivery & core temp",
+            title = "Thermal & Battery",
+            subtitle = "Temperature & bypass charge",
             icon = "thermostat",
             category = "addons"
         ),
         "networkClock" to SidePanelWidgetMeta(
             id = "networkClock",
-            title = "Network & Clock",
-            subtitle = "Wi-Fi, cellular, latency & system time",
+            title = "Status Banner",
+            subtitle = "Clock, FPS, ping & battery",
             icon = "schedule",
-            category = "overview",
-            mergeGroup = "telemetry"
-        ),
-        "customImage" to SidePanelWidgetMeta(
-            id = "customImage",
-            title = "Image Widget",
-            subtitle = "Display customizable artwork or photo",
-            icon = "image",
-            category = "addons"
+            category = "overview"
         )
-    )
-
-    var toastMessage by mutableStateOf("Updated")
-    var toastIcon by mutableStateOf("check_circle")
-    var toastVisible by mutableStateOf(false)
-    var toastSequence by mutableIntStateOf(0)
+    ).filterKeys { it != "screenRecord" || isScreenRecordSupported }
 
     var customImageUri by mutableStateOf<String?>(null)
     var customImageScaleType by mutableIntStateOf(0)
@@ -441,12 +521,17 @@ class ZXSidePanelStateHolder {
     fun bindPreferences(prefs: SharedPreferences) {
         boundPrefs = prefs
         panelSide = prefs.getString("gamespace_sidepanel_side", "left") ?: "left"
-        panelSensitivity = prefs.getInt("gamespace_sidepanel_sensitivity", 65).coerceIn(20, 100)
-        panelBarLength = prefs.getInt("gamespace_sidepanel_length", 50).coerceIn(20, 100)
-        panelBarThickness = prefs.getInt("gamespace_sidepanel_thickness", 5).coerceIn(3, 10)
-        panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 96).coerceIn(55, 100)
-        panelBlur = prefs.getInt("gamespace_sidepanel_blur", 24).coerceIn(0, 60)
+        panelBarLength = snapSidePanelLength(prefs.getInt("gamespace_sidepanel_length", 50))
+        panelBarThickness = prefs.getInt("gamespace_sidepanel_thickness", 3).coerceIn(3, 10)
+        panelOpacity = prefs.getInt("gamespace_sidepanel_opacity", 100).coerceIn(55, 100)
+        panelBlur = prefs.getInt("gamespace_sidepanel_blur", 0).coerceIn(0, 60)
         panelStyle = prefs.getInt("gamespace_sidepanel_style", 0).coerceIn(0, 1)
+        screenRecResolution = prefs.getString("gs_rec_resolution", "720p") ?: "720p"
+        screenRecFps = prefs.getInt("gs_rec_fps", 60).coerceIn(30, 120)
+        screenRecBitrateMbps = prefs.getInt("gs_rec_bitrate_mbps", 6).coerceIn(4, 24)
+        screenRecAudioMode = loadScreenRecAudioMode(prefs)
+        screenRecAudio = screenRecAudioMode != "none"
+        screenRecFloatingIndicator = prefs.getBoolean("gs_rec_floating_indicator", true)
         colorMode = prefs.getInt("color_mode", 3)
         keyColor = prefs.getInt("key_color", 0)
         customImageUri = prefs.getString("gamespace_sidepanel_image_uri", null)
@@ -468,8 +553,7 @@ class ZXSidePanelStateHolder {
     fun updatePanelPreference(key: String, value: Int) {
         val prefs = boundPrefs ?: return
         when (key) {
-            "gamespace_sidepanel_sensitivity" -> panelSensitivity = value.coerceIn(20, 100)
-            "gamespace_sidepanel_length" -> panelBarLength = value.coerceIn(20, 100)
+            "gamespace_sidepanel_length" -> panelBarLength = snapSidePanelLength(value)
             "gamespace_sidepanel_thickness" -> panelBarThickness = value.coerceIn(3, 10)
             "gamespace_sidepanel_opacity" -> panelOpacity = value.coerceIn(55, 100)
             "gamespace_sidepanel_blur" -> panelBlur = value.coerceIn(0, 60)
@@ -487,20 +571,20 @@ class ZXSidePanelStateHolder {
 
     fun loadWidgetLayoutPreferences() {
         val prefs = boundPrefs ?: return
-        hudOffsetX = prefs.getFloat("gs_global_hud_offset_x", 0f)
-        hudOffsetY = prefs.getFloat("gs_global_hud_offset_y", 0f)
+        hudOffsetX = prefs.getFloat("gs_global_hud_offset_x", -1f)
+        hudOffsetY = prefs.getFloat("gs_global_hud_offset_y", -1f)
 
         val savedActive = prefs.getString("gs_global_active_widgets", null)
         val savedLib = prefs.getString("gs_global_library_widgets", null)
         if (savedActive != null && savedLib != null) {
             val activeList = savedActive.split(",")
                 .map { it.trim() }
-                .filter { it.isNotEmpty() && widgetCatalog.containsKey(it) }
+                .filter { it.isNotEmpty() && widgetCatalog[it]?.category == "overview" }
                 .distinct()
                 .toMutableList()
             val libList = savedLib.split(",")
                 .map { it.trim() }
-                .filter { it.isNotEmpty() && widgetCatalog.containsKey(it) && !activeList.contains(it) }
+                .filter { it.isNotEmpty() && widgetCatalog[it]?.category == "overview" && !activeList.contains(it) }
                 .distinct()
                 .toMutableList()
 
@@ -522,51 +606,19 @@ class ZXSidePanelStateHolder {
             libraryWidgets.clear()
             libraryWidgets.addAll(libList)
         }
-
-        val savedSpans = prefs.getString("gs_global_widget_spans", null)
-        widgetSpans.clear()
-        if (savedSpans != null) {
-            savedSpans.split(";").forEach { pair ->
-                val parts = pair.split(":")
-                if (parts.size == 2) {
-                    val span = parts[1].toIntOrNull()
-                    if (span != null && parts[0].isNotEmpty()) {
-                        widgetSpans[parts[0]] = span.coerceIn(1, 3)
-                    }
-                }
-            }
-        }
-
-        val savedHeights = prefs.getString("gs_global_widget_height_tiers", null)
-        widgetHeightTiers.clear()
-        if (savedHeights != null) {
-            savedHeights.split(";").forEach { pair ->
-                val parts = pair.split(":")
-                if (parts.size == 2) {
-                    val tier = parts[1].toIntOrNull()
-                    if (tier != null && parts[0].isNotEmpty()) {
-                        widgetHeightTiers[parts[0]] = tier.coerceIn(1, 3)
-                    }
-                }
-            }
-        }
     }
 
     fun saveWidgetLayoutPreferences() {
         val prefs = boundPrefs ?: return
-        val spansString = widgetSpans.entries.joinToString(";") { (k, v) -> "$k:$v" }
-        val heightsString = widgetHeightTiers.entries.joinToString(";") { (k, v) -> "$k:$v" }
         prefs.edit()
             .putString("gs_global_active_widgets", activeWidgets.joinToString(","))
             .putString("gs_global_library_widgets", libraryWidgets.joinToString(","))
-            .putString("gs_global_widget_spans", spansString)
-            .putString("gs_global_widget_height_tiers", heightsString)
             .putFloat("gs_global_hud_offset_x", hudOffsetX)
             .putFloat("gs_global_hud_offset_y", hudOffsetY)
             .apply()
     }
 
-    fun loadForApp(packageName: String) {
+    fun loadForApp(packageName: String, applyDisplay: Boolean = true) {
         val pkgKey = packageName.trim().ifEmpty { "default" }
         currentAppPackage = pkgKey
         val prefs = boundPrefs ?: return
@@ -586,18 +638,17 @@ class ZXSidePanelStateHolder {
             gap = prefs.getFloat("${p}ch_gap", 6f).coerceIn(0f, 28f)
         )
 
-        liveMonitor = loadLiveMonitorState(prefs, p)
+        liveMonitor = loadGlobalLiveMonitorState(prefs)
 
-        visualFilter = prefs.getString("${p}disp_filter", "standard") ?: "standard"
-        rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(50, 150)
-        rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(50, 150)
-        rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(50, 150)
+        visualFilter = normalizeColorFilterId(prefs.getString("${p}disp_filter", "default"))
+        rgbRed = prefs.getInt("${p}disp_r", 100).coerceIn(0, 200)
+        rgbGreen = prefs.getInt("${p}disp_g", 100).coerceIn(0, 200)
+        rgbBlue = prefs.getInt("${p}disp_b", 100).coerceIn(0, 200)
         saturation = prefs.getInt("${p}disp_sat", 100).coerceIn(0, 200)
-        contrast = prefs.getInt("${p}disp_con", 100).coerceIn(50, 150)
 
         for (i in antiInterference.indices) {
             val item = antiInterference[i]
-            val defaultActive = item.id != "calls"
+            val defaultActive = false
             val savedActive = prefs.getBoolean("${p}anti_${item.id}", defaultActive)
             antiInterference[i] = item.copy(active = savedActive)
         }
@@ -608,6 +659,9 @@ class ZXSidePanelStateHolder {
                 val savedActive = prefs.getBoolean("${p}tool_${tool.id}", false)
                 quickTools[i] = tool.copy(active = savedActive)
             }
+        }
+        if (applyDisplay) {
+            onDisplayFilterChangedRequest?.invoke()
         }
     }
 
@@ -629,14 +683,14 @@ class ZXSidePanelStateHolder {
         editor.putFloat("${p}ch_thick", crosshair.thickness)
         editor.putFloat("${p}ch_gap", crosshair.gap)
 
-        saveLiveMonitorState(editor, p, liveMonitor)
+        saveLiveMonitorState(editor, GLOBAL_LM_PREFIX, liveMonitor)
 
-        editor.putString("${p}disp_filter", visualFilter)
+        editor.putString("${p}disp_filter", normalizeColorFilterId(visualFilter))
         editor.putInt("${p}disp_r", rgbRed)
         editor.putInt("${p}disp_g", rgbGreen)
         editor.putInt("${p}disp_b", rgbBlue)
         editor.putInt("${p}disp_sat", saturation)
-        editor.putInt("${p}disp_con", contrast)
+        editor.remove("${p}disp_con")
 
         for (item in antiInterference) {
             editor.putBoolean("${p}anti_${item.id}", item.active)
@@ -650,10 +704,7 @@ class ZXSidePanelStateHolder {
     }
 
     fun showToast(message: String, iconName: String = "check_circle") {
-        toastMessage = message
-        toastIcon = iconName
-        toastVisible = true
-        toastSequence++
+        onShowToastRequest?.invoke(message)
     }
 
     fun buildFeedBlocks(): List<SidePanelFeedBlock> {
@@ -667,17 +718,13 @@ class ZXSidePanelStateHolder {
                 continue
             }
             val mg = meta.mergeGroup
-            val span = getWidgetSpan(wId)
             if (mg != null) {
                 val groupIds = mutableListOf(wId)
                 var j = i + 1
                 while (j < activeWidgets.size) {
                     val nextId = activeWidgets[j]
                     val nextMeta = widgetCatalog[nextId]
-                    if (nextMeta != null &&
-                        nextMeta.mergeGroup == mg &&
-                        getWidgetSpan(nextId) == span
-                    ) {
+                    if (nextMeta != null && nextMeta.mergeGroup == mg) {
                         groupIds.add(nextId)
                         j++
                     } else {
@@ -764,17 +811,17 @@ class ZXSidePanelStateHolder {
                 showToast("Live Monitor settings reset", "restart_alt")
             }
             "display" -> {
-                visualFilter = "standard"
+                visualFilter = "default"
                 rgbRed = 100
                 rgbGreen = 100
                 rgbBlue = 100
                 saturation = 100
-                contrast = 100
                 sharpness = 35
                 shadowBoost = 20
                 touchSampling = 720
                 touchSensitivity = 7
                 saveCurrentAppPreferences()
+                onDisplayFilterChangedRequest?.invoke()
                 showToast("Display & RGB balance reset", "restart_alt")
             }
             "appsManager" -> {
@@ -840,7 +887,6 @@ class ZXSidePanelStateHolder {
                     saveWidgetLayoutPreferences()
                     droppingWidgetId = wId
                     droppingWidgetOffset = finalOffset
-                    showToast("Placed $title", "add_circle")
                 }
             }
         } else {
@@ -850,7 +896,6 @@ class ZXSidePanelStateHolder {
                 if (srcIdx != dstIdx) {
                     moveActiveWidget(srcIdx, dstIdx)
                     saveWidgetLayoutPreferences()
-                    showToast("Moved $title", "drag_indicator")
                 }
                 droppingWidgetId = wId
                 droppingWidgetOffset = finalOffset
@@ -872,8 +917,6 @@ class ZXSidePanelStateHolder {
                 libraryWidgets.add(0, widgetId)
             }
             saveWidgetLayoutPreferences()
-            val title = widgetCatalog[widgetId]?.title ?: widgetId
-            showToast("Moved $title to library", "inventory_2")
         }
     }
 
@@ -884,8 +927,6 @@ class ZXSidePanelStateHolder {
                 activeWidgets.add(idx, widgetId)
             }
             saveWidgetLayoutPreferences()
-            val title = widgetCatalog[widgetId]?.title ?: widgetId
-            showToast("Added $title", "add_circle")
         }
     }
 
@@ -902,20 +943,36 @@ class ZXSidePanelStateHolder {
         activeWidgets.addAll(DEFAULT_ACTIVE_WIDGETS)
         libraryWidgets.clear()
         libraryWidgets.addAll(DEFAULT_LIBRARY_WIDGETS)
-        widgetSpans.clear()
         saveWidgetLayoutPreferences()
-        showToast("Restored default widget order", "restart_alt")
     }
 
     fun toggleAutoMode() {
         val nextAuto = !isAutoMode
         isAutoMode = nextAuto
         onToggleAutoModeRequest?.invoke(nextAuto)
-        if (nextAuto) {
-            showToast("Auto Mode enabled — dynamic game profile active", "auto_fix_high")
-        } else {
-            showToast("Manual Mode enabled — select profile below", "tune")
+    }
+
+    fun updateTouchRecord(updated: SidePanelTouchRecordItem) {
+        val idx = touchRecords.indexOfFirst { it.id == updated.id }
+        if (idx != -1) {
+            touchRecords[idx] = updated
+            onTouchRecordsChanged?.invoke()
         }
+    }
+
+    fun deleteTouchRecord(id: String) {
+        val idx = touchRecords.indexOfFirst { it.id == id }
+        if (idx != -1) {
+            val removed = touchRecords.removeAt(idx)
+            if (editingTouchRecordId == id) editingTouchRecordId = null
+            onDeleteTouchRecordRequest?.invoke(removed)
+            onTouchRecordsChanged?.invoke()
+        }
+    }
+
+    fun selectRefreshRate(hz: Int) {
+        currentRefreshRate = hz
+        onRefreshRateSelectedRequest?.invoke(hz)
     }
 
     fun selectPerformanceProfile(profileId: String) {
@@ -933,20 +990,10 @@ class ZXSidePanelStateHolder {
         profileSessionStartMs = System.currentTimeMillis()
         profileDurationText = "00:00:00"
         onSelectProfileRequest?.invoke(code)
-        val label = when (profileId) {
-            "saving" -> "ECO Mode"
-            "balanced" -> "Balanced"
-            else -> if (isLiteMode) "Performance Lite" else "Performance"
-        }
-        showToast("Applying $label profile", "bolt")
     }
 
     fun nudgeGaugeLoad(target: String) {
-        if (target == "cpu") {
-            showToast("CPU Load: $cpuLoad% • Temp: ${tempCelsius}°C", "donut_large")
-        } else {
-            showToast("GPU Load: $gpuLoad% • ${currentFps} FPS", "donut_large")
-        }
+        // No-op: live load is already visible on the gauge.
     }
 
     private var unmutedVolumeCache = 40
@@ -954,6 +1001,10 @@ class ZXSidePanelStateHolder {
     fun updateHorizontalBrightness(value: Int) {
         val clamped = value.coerceIn(5, 100)
         brightness = clamped
+        if (autoBrightness) {
+            autoBrightness = false
+            onAutoBrightnessChangedRequest?.invoke(false)
+        }
         onBrightnessChangedRequest?.invoke(clamped)
     }
 
@@ -961,6 +1012,12 @@ class ZXSidePanelStateHolder {
         val clamped = value.coerceIn(5, 100)
         brightness = clamped
         onBrightnessCommittedRequest?.invoke(clamped)
+    }
+
+    fun toggleAutoBrightness() {
+        val next = !autoBrightness
+        autoBrightness = next
+        onAutoBrightnessChangedRequest?.invoke(next)
     }
 
     fun updateHorizontalVolume(value: Int) {
@@ -993,32 +1050,52 @@ class ZXSidePanelStateHolder {
         }
     }
 
+    fun setQuickToolActive(toolId: String, active: Boolean) {
+        val idx = quickTools.indexOfFirst { it.id == toolId }
+        if (idx != -1 && quickTools[idx].active != active) {
+            quickTools[idx] = quickTools[idx].copy(active = active)
+        }
+    }
+
     fun triggerQuickTool(toolId: String) {
         val idx = quickTools.indexOfFirst { it.id == toolId }
         if (idx == -1) return
         val tool = quickTools[idx]
-        if (toolId == "cleanup") {
-            cpuLoad = (cpuLoad - 15).coerceAtLeast(18)
-            gpuLoad = (gpuLoad - 12).coerceAtLeast(15)
-            showToast("Memory cleaned — freed 1.4 GB RAM", "cleaning_services")
-            return
+        when (toolId) {
+            "cleanup", "screenshot" -> {
+                onQuickToolActionRequest?.invoke(toolId, true)
+                return
+            }
+            "record" -> {
+                onQuickToolActionRequest?.invoke(toolId, !tool.active)
+                return
+            }
+            else -> {
+                val updated = tool.copy(active = !tool.active)
+                quickTools[idx] = updated
+                saveCurrentAppPreferences()
+                onQuickToolActionRequest?.invoke(toolId, updated.active)
+            }
         }
-        val updated = tool.copy(active = !tool.active)
-        quickTools[idx] = updated
-        saveCurrentAppPreferences()
-        showToast("${updated.name} ${if (updated.active) "started" else "stopped"}", updated.icon)
     }
 
     fun toggleAntiInterference(id: String) {
         val idx = antiInterference.indexOfFirst { it.id == id }
         if (idx == -1) return
         val item = antiInterference[idx]
-        antiInterference[idx] = item.copy(active = !item.active)
+        val updated = item.copy(active = !item.active)
+        antiInterference[idx] = updated
         saveCurrentAppPreferences()
+        onAntiInterferenceChangedRequest?.invoke(id, updated.active)
     }
 
     fun toggleCrosshairQuick() {
         crosshair = crosshair.copy(enabled = !crosshair.enabled)
+        saveCurrentAppPreferences()
+    }
+
+    fun toggleCrosshairOutline() {
+        crosshair = crosshair.copy(outline = !crosshair.outline)
         saveCurrentAppPreferences()
     }
 
@@ -1094,19 +1171,21 @@ class ZXSidePanelStateHolder {
     }
 
     fun toggleFloatingHud() {
-        liveMonitor = liveMonitor.copy(enabled = !liveMonitor.enabled)
+        liveMonitor = liveMonitor.copy(enabled = !liveMonitor.enabled, showFps = true)
         saveCurrentAppPreferences()
     }
 
     fun setLiveMonitorLayoutStyle(styleName: String) {
-        liveMonitor = liveMonitor.copy(layoutStyle = styleName, enabled = true)
+        liveMonitor = liveMonitor.copy(
+            layoutStyle = normalizeLiveMonitorLayoutStyle(styleName),
+            showFps = true
+        )
         saveCurrentAppPreferences()
     }
 
     fun toggleLiveMonitorMetric(metricKey: String) {
         val cur = liveMonitor
         val updated = when (metricKey) {
-            "fps" -> cur.copy(showFps = !cur.showFps)
             "cpu" -> cur.copy(showCpu = !cur.showCpu)
             "gpu" -> cur.copy(showGpu = !cur.showGpu)
             "temp" -> cur.copy(showTemp = !cur.showTemp)
@@ -1114,59 +1193,95 @@ class ZXSidePanelStateHolder {
             "battery" -> cur.copy(showBattery = !cur.showBattery)
             "profile" -> cur.copy(showProfile = !cur.showProfile)
             else -> cur
-        }
-        // Keep at least one metric enabled
-        val anyEnabled = updated.showFps || updated.showCpu || updated.showGpu ||
-            updated.showTemp || updated.showPing || updated.showBattery || updated.showProfile
-        if (anyEnabled) {
-            liveMonitor = updated
-            saveCurrentAppPreferences()
-        }
-    }
-
-    fun updateLiveMonitorOpacity(opacityPct: Int) {
-        liveMonitor = liveMonitor.copy(opacity = opacityPct.coerceIn(40, 100))
+        }.copy(showFps = true)
+        liveMonitor = updated
         saveCurrentAppPreferences()
     }
 
-    fun updateLiveMonitorScale(scalePct: Int) {
+    fun updateLiveMonitorOpacity(opacityPct: Int, persist: Boolean = true) {
+        liveMonitor = liveMonitor.copy(opacity = opacityPct.coerceIn(40, 100))
+        if (persist) saveCurrentAppPreferences()
+    }
+
+    fun updateLiveMonitorScale(scalePct: Int, persist: Boolean = true) {
         liveMonitor = liveMonitor.copy(scalePercent = scalePct.coerceIn(75, 140))
+        if (persist) saveCurrentAppPreferences()
+    }
+
+    fun persistLiveMonitorPreferences() {
         saveCurrentAppPreferences()
     }
 
     fun updateLiveMonitorTempSource(source: String) {
-        liveMonitor = liveMonitor.copy(tempSource = source)
+        liveMonitor = if (source == "off") {
+            liveMonitor.copy(showTemp = false, showFps = true)
+        } else {
+            liveMonitor.copy(tempSource = source, showTemp = true, showFps = true)
+        }
         saveCurrentAppPreferences()
     }
 
     fun selectVisualFilter(filterId: String) {
-        visualFilter = filterId
+        val normalized = normalizeColorFilterId(filterId)
+        visualFilter = normalized
+        when (normalized) {
+            "default" -> {
+                rgbRed = 100; rgbGreen = 100; rgbBlue = 100; saturation = 100
+            }
+            "vivid" -> {
+                rgbRed = 100; rgbGreen = 100; rgbBlue = 100; saturation = 125
+            }
+            "warm" -> {
+                rgbRed = 105; rgbGreen = 100; rgbBlue = 95; saturation = 110
+            }
+            "cool" -> {
+                rgbRed = 95; rgbGreen = 95; rgbBlue = 105; saturation = 100
+            }
+            "amoled" -> {
+                rgbRed = 102; rgbGreen = 102; rgbBlue = 102; saturation = 115
+            }
+        }
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
+    }
+
+    private fun syncVisualFilterFromSliders() {
+        visualFilter = when {
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 100 -> "default"
+            rgbRed == 100 && rgbGreen == 100 && rgbBlue == 100 && saturation == 125 -> "vivid"
+            rgbRed == 105 && rgbGreen == 100 && rgbBlue == 95 && saturation == 110 -> "warm"
+            rgbRed == 95 && rgbGreen == 95 && rgbBlue == 105 && saturation == 100 -> "cool"
+            rgbRed == 102 && rgbGreen == 102 && rgbBlue == 102 && saturation == 115 -> "amoled"
+            else -> "custom"
+        }
     }
 
     fun updateRgbRedChannel(value: Int) {
-        rgbRed = value.coerceIn(50, 150)
+        rgbRed = value.coerceIn(0, 200)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbGreenChannel(value: Int) {
-        rgbGreen = value.coerceIn(50, 150)
+        rgbGreen = value.coerceIn(0, 200)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateRgbBlueChannel(value: Int) {
-        rgbBlue = value.coerceIn(50, 150)
+        rgbBlue = value.coerceIn(0, 200)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun updateDisplaySaturation(value: Int) {
         saturation = value.coerceIn(0, 200)
+        syncVisualFilterFromSliders()
         saveCurrentAppPreferences()
-    }
-
-    fun updateDisplayContrast(value: Int) {
-        contrast = value.coerceIn(50, 150)
-        saveCurrentAppPreferences()
+        onDisplayFilterChangedRequest?.invoke()
     }
 
     fun launchQuickApp(packageName: String) {
@@ -1181,4 +1296,19 @@ class ZXSidePanelStateHolder {
         }
         onQuickAppsChanged?.invoke(quickApps.toList())
     }
+}
+
+fun normalizeScreenRecAudioMode(raw: String?): String = when (raw?.lowercase()) {
+    "none", "off", "0" -> "none"
+    "mic", "2" -> "mic"
+    "both", "internal_mic", "3" -> "both"
+    else -> "internal"
+}
+
+fun loadScreenRecAudioMode(prefs: SharedPreferences): String {
+    val stored = prefs.getString("gs_rec_audio_mode", null)
+    if (!stored.isNullOrBlank()) {
+        return normalizeScreenRecAudioMode(stored)
+    }
+    return if (prefs.getBoolean("gs_rec_audio", true)) "internal" else "none"
 }

@@ -12,15 +12,14 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
-// ---------------- instance lock (java.lock) ----------------
+// ---------------- instance lock (binder_companion.lock) ----------------
 //
-// The lock file is the same one the Java companion daemon used, so the C daemon
-// (is_java_lock_held) keeps detecting "a java companion is alive".
+// Shared with archdaemon, which probes this lock (F_GETLK) to detect that
+// the binder companion is alive — and stops itself when it dies.
 //
-// fcntl(F_SETLK) is used on purpose: it is the very same lock type as
-// FileChannel.tryLock() in Java, so a still running java companion is detected
-// as well. flock() would NOT be detected by Java (and Java locks are not
-// detected by flock()).
+// fcntl(F_SETLK) is used on purpose: it is the lock type archdaemon's
+// probe sees. flock() would NOT be detected by an F_GETLK probe (and
+// fcntl locks are not detected by flock() either).
 //
 // POSIX record locks are not inherited over fork(), that is why the lock is
 // taken after daemon() - see main().

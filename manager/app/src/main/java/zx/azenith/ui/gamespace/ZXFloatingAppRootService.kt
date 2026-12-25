@@ -32,6 +32,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyCharacterMap
@@ -59,6 +60,12 @@ class ZXFloatingAppRootService : RootService() {
         const val TRANSACTION_ENFORCE_PORTRAIT = IBinder.FIRST_CALL_TRANSACTION + 7
         const val TRANSACTION_HAS_TASKS = IBinder.FIRST_CALL_TRANSACTION + 8
         const val TRANSACTION_RESIZE_DISPLAY = IBinder.FIRST_CALL_TRANSACTION + 9
+        const val TRANSACTION_HIDE_IME = IBinder.FIRST_CALL_TRANSACTION + 10
+        const val TRANSACTION_SET_IME_POLICY = IBinder.FIRST_CALL_TRANSACTION + 11
+
+        const val DISPLAY_IME_POLICY_LOCAL = 0
+        const val DISPLAY_IME_POLICY_FALLBACK_DISPLAY = 1
+        const val DISPLAY_IME_POLICY_HIDE = 2
 
         private const val SYSTEM_UID = 1000
         private const val FLAG_PUBLIC = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
@@ -80,6 +87,8 @@ class ZXFloatingAppRootService : RootService() {
     private val displayCallbacks = ConcurrentHashMap<Int, Any>()
 
     private var iDisplayManagerInstance: Any? = null
+    private var iWindowManagerInstance: Any? = null
+    private var iInputMethodManagerInstance: Any? = null
     private var sysContext: Context? = null
     private var inputManagerInstance: Any? = null
     private var injectInputMethod: java.lang.reflect.Method? = null
@@ -210,6 +219,26 @@ class ZXFloatingAppRootService : RootService() {
                         val height = data.readInt()
                         val dpi = data.readInt()
                         resizeVirtualDisplay(displayId, width, height, dpi)
+                        reply?.writeNoException()
+                        return true
+                    }
+                    TRANSACTION_HIDE_IME -> {
+                        data.enforceInterface(DESCRIPTOR)
+                        val displayId = data.readInt()
+                        hideImeIfShownOnDisplay(displayId)
+                        return true
+                    }
+                    TRANSACTION_SET_IME_POLICY -> {
+                        data.enforceInterface(DESCRIPTOR)
+                        val displayId = data.readInt()
+                        val policy = data.readInt()
+                        // Apply synchronously on the binder thread so policy switches are ordered
+                        // strictly before the following injectMotionEvent(ACTION_UP).
+                        if (displayId > 0) {
+                            getIWindowManager()?.let { wm ->
+                                setDisplayImePolicyOnBinder(wm, displayId, policy)
+                            }
+                        }
                         reply?.writeNoException()
                         return true
                     }
@@ -389,10 +418,11 @@ class ZXFloatingAppRootService : RootService() {
         )
 
         // 1. Direct IDisplayManager IPC passing "android" to match UID 1000
+        val shouldLockPortrait = height >= width
         for (flags in flagCandidates) {
             val id = createDisplayViaBinder(name, width, height, dpi, surface, flags)
             if (id > 0) {
-                enforcePortraitOnDisplay(id)
+                configureVirtualDisplayPolicy(id, lockPortrait = shouldLockPortrait)
                 return id
             }
         }
@@ -411,7 +441,7 @@ class ZXFloatingAppRootService : RootService() {
                     val id = vd.display.displayId
                     Log.i("ZXFloatRoot", "VirtualDisplay created: id=$id flags=0x${flags.toString(16)}")
                     virtualDisplays[id] = vd
-                    enforcePortraitOnDisplay(id)
+                    configureVirtualDisplayPolicy(id, lockPortrait = shouldLockPortrait)
                     return id
                 }
             }
@@ -516,6 +546,115 @@ class ZXFloatingAppRootService : RootService() {
         }
     }
 
+    private fun getIWindowManager(): Any? {
+        iWindowManagerInstance?.let { return it }
+        return runCatching {
+            val smClass = Class.forName("android.os.ServiceManager")
+            val getService = smClass.getDeclaredMethod("getService", String::class.java)
+            val binder = getService.invoke(null, "window") as? IBinder ?: return null
+            val stubClass = Class.forName("android.view.IWindowManager\$Stub")
+            val asInterface = stubClass.getDeclaredMethod("asInterface", IBinder::class.java)
+            asInterface.invoke(null, binder).also { iWindowManagerInstance = it }
+        }.getOrNull()
+    }
+
+    private fun getIInputMethodManager(): Any? {
+        iInputMethodManagerInstance?.let { return it }
+        return runCatching {
+            val smClass = Class.forName("android.os.ServiceManager")
+            val getService = smClass.getDeclaredMethod("getService", String::class.java)
+            val binder = getService.invoke(null, "input_method") as? IBinder ?: return null
+            val stubClass = Class.forName("com.android.internal.view.IInputMethodManager\$Stub")
+            val asInterface = stubClass.getDeclaredMethod("asInterface", IBinder::class.java)
+            asInterface.invoke(null, binder).also { iInputMethodManagerInstance = it }
+        }.getOrNull()
+    }
+
+    /**
+     * Configure display policy directly via IWindowManager Binder:
+     * - Disable system decorations (status bar / nav bar insets = 0) so apps render edge-to-edge fullscreen.
+     * - Set DISPLAY_IME_POLICY_FALLBACK_DISPLAY (1) so typing opens the full normal keyboard on the main display.
+     */
+    private fun configureVirtualDisplayPolicy(displayId: Int, lockPortrait: Boolean) {
+        if (displayId <= 0) return
+        ioExecutor.execute {
+            val wm = getIWindowManager()
+            if (wm != null) {
+                // 1. Disable system decors (no status bar / nav bar inset padding inside floating apps)
+                runCatching {
+                    wm.javaClass.getMethod(
+                        "setShouldShowSystemDecors",
+                        Int::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType
+                    ).invoke(wm, displayId, false)
+                }
+                // 2. Use the main display's full normal keyboard instead of cramming it inside the floating window
+                setDisplayImePolicyOnBinder(wm, displayId, DISPLAY_IME_POLICY_FALLBACK_DISPLAY)
+                // 3. Allow showing above insecure keyguard
+                runCatching {
+                    wm.javaClass.getMethod(
+                        "setShouldShowWithInsecureKeyguard",
+                        Int::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType
+                    ).invoke(wm, displayId, true)
+                }
+                // 4. Orientation policy via Binder where supported
+                runCatching {
+                    wm.javaClass.getMethod(
+                        "setIgnoreOrientationRequest",
+                        Int::class.javaPrimitiveType,
+                        Boolean::class.javaPrimitiveType
+                    ).invoke(wm, displayId, lockPortrait)
+                }
+            }
+            enforcePortraitOnDisplay(displayId, locked = lockPortrait)
+        }
+    }
+
+    private fun setDisplayImePolicyOnBinder(wm: Any, displayId: Int, policy: Int) {
+        runCatching {
+            wm.javaClass.getMethod(
+                "setDisplayImePolicy",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            ).invoke(wm, displayId, policy)
+        }
+    }
+
+    private fun setDisplayImePolicy(displayId: Int, policy: Int) {
+        if (displayId <= 0) return
+        ioExecutor.execute {
+            val wm = getIWindowManager() ?: return@execute
+            setDisplayImePolicyOnBinder(wm, displayId, policy)
+        }
+    }
+
+    private fun hideImeIfShownOnDisplay(displayId: Int) {
+        if (displayId <= 0) return
+        ioExecutor.execute {
+            val imm = getIInputMethodManager() ?: return@execute
+            // Dismiss the active IME directly through InputMethodManagerService binder:
+            // - Never injects KEYCODE_BACK (so it cannot pop the floating app or exit the game on display 0).
+            // - Never switches DISPLAY_IME_POLICY_HIDE (so tapping an input field reopens the IME cleanly).
+            val hidden = runCatching {
+                imm.javaClass.getMethod("hideSoftInputFromServerForTest").invoke(imm)
+                true
+            }.getOrDefault(false)
+            if (!hidden) {
+                val removed = runCatching {
+                    imm.javaClass.getMethod("removeImeSurface", Int::class.javaPrimitiveType)
+                        .invoke(imm, Display.DEFAULT_DISPLAY)
+                    true
+                }.getOrDefault(false)
+                if (!removed) {
+                    runCatching {
+                        imm.javaClass.getMethod("removeImeSurface").invoke(imm)
+                    }
+                }
+            }
+        }
+    }
+
     private fun enforcePortraitOnDisplay(displayId: Int, locked: Boolean = true) {
         if (displayId <= 0) return
         ioExecutor.execute {
@@ -554,51 +693,37 @@ class ZXFloatingAppRootService : RootService() {
                     }
                 }
 
-                // 1. Portrait is only forced on apps that promise portrait in their manifest;
-                //    orientation-agnostic apps keep their own requests so we can watch for them
-                if (!allowLandscape) {
-                    val lockCmd = "cmd window set-ignore-orientation-request -d $displayId true; " +
-                        "cmd window fixed-to-user-rotation -d $displayId enabled; " +
-                        "cmd window user-rotation -d $displayId lock 0; "
-                    runCatching {
-                        Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", lockCmd))
-                            .waitFor(1000, TimeUnit.MILLISECONDS)
-                    }
-                } else {
-                    val releaseCmd = "cmd window set-ignore-orientation-request -d $displayId false; " +
-                        "cmd window fixed-to-user-rotation -d $displayId disabled; " +
-                        "cmd window user-rotation -d $displayId lock 0; "
-                    runCatching {
-                        Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", releaseCmd))
-                            .waitFor(1000, TimeUnit.MILLISECONDS)
-                    }
-                }
-                val windowingCmd = "cmd window set-display-windowing-mode -d $displayId 1; " +
-                    "cmd window dismiss-keyguard"
-                runCatching {
-                    Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", windowingCmd))
-                        .waitFor(1000, TimeUnit.MILLISECONDS)
-                }
+                // 1. Configure virtual display policy (no system decors, local IME, orientation)
+                configureVirtualDisplayPolicy(displayId, lockPortrait = !allowLandscape)
 
-                // 2. Direct root launch via cmd activity ensures reliable placement on virtual display
-                var launched = false
-                if (component != null) {
-                    val startCmd = "cmd activity start-activity --user 0 --display $displayId --windowingMode 1 " +
+                // 2. Single combined shell call for windowing mode + launch (avoids 3 sequential forks)
+                val orientationSetup = if (!allowLandscape) {
+                    "cmd window set-ignore-orientation-request -d $displayId true >/dev/null 2>&1; " +
+                        "cmd window fixed-to-user-rotation -d $displayId enabled >/dev/null 2>&1; " +
+                        "cmd window user-rotation -d $displayId lock 0 >/dev/null 2>&1; "
+                } else {
+                    "cmd window set-ignore-orientation-request -d $displayId false >/dev/null 2>&1; " +
+                        "cmd window fixed-to-user-rotation -d $displayId disabled >/dev/null 2>&1; " +
+                        "cmd window user-rotation -d $displayId lock 0 >/dev/null 2>&1; "
+                }
+                val launchSegment = if (component != null) {
+                    "cmd activity start-activity --user 0 --display $displayId --windowingMode 1 " +
                         "--activity-reorder-to-front -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
                         "-f 0x10000000 -n $component"
-                    Log.i("ZXFloatRoot", "Executing startCmd on display $displayId: $startCmd")
-                    val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", startCmd))
-                    val finished = proc.waitFor(1200, TimeUnit.MILLISECONDS)
-                    if (finished && proc.exitValue() == 0) {
-                        launched = true
-                    }
                 } else {
-                    val amPkgCmd = "am start --user 0 --display $displayId --windowingMode 1 --activity-reorder-to-front -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p $pkg"
-                    val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", amPkgCmd))
-                    val finished = proc.waitFor(1200, TimeUnit.MILLISECONDS)
-                    if (finished && proc.exitValue() == 0) {
-                        launched = true
-                    }
+                    "am start --user 0 --display $displayId --windowingMode 1 --activity-reorder-to-front " +
+                        "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p $pkg"
+                }
+                val fullCmd = orientationSetup +
+                    "cmd window set-display-windowing-mode -d $displayId 1 >/dev/null 2>&1; " +
+                    launchSegment
+
+                var launched = false
+                Log.i("ZXFloatRoot", "Executing launch on display $displayId: $launchSegment")
+                val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/sh", "-c", fullCmd))
+                val finished = proc.waitFor(1400, TimeUnit.MILLISECONDS)
+                if (finished && proc.exitValue() == 0) {
+                    launched = true
                 }
 
                 // 3. Fallback launch via sysContext only if cmd activity failed
@@ -827,6 +952,46 @@ class ZXFloatingDisplayRootClient(private val remote: IBinder) {
         } finally {
             data.recycle()
             reply.recycle()
+        }
+    }
+
+    fun hideIme(displayId: Int) {
+        if (displayId <= 0) return
+        val data = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(DESCRIPTOR)
+            data.writeInt(displayId)
+            remote.transact(
+                ZXFloatingAppRootService.TRANSACTION_HIDE_IME,
+                data,
+                null,
+                IBinder.FLAG_ONEWAY
+            )
+        } catch (_: Exception) {
+        } finally {
+            data.recycle()
+        }
+    }
+
+    fun setImePolicy(displayId: Int, policy: Int) {
+        if (displayId <= 0) return
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(DESCRIPTOR)
+            data.writeInt(displayId)
+            data.writeInt(policy)
+            remote.transact(
+                ZXFloatingAppRootService.TRANSACTION_SET_IME_POLICY,
+                data,
+                reply,
+                0
+            )
+            reply.readException()
+        } catch (_: Exception) {
+        } finally {
+            reply.recycle()
+            data.recycle()
         }
     }
 }

@@ -22,23 +22,23 @@ use crate::config::resolution::{
 use crate::config::rendering::apply_smart_renderer;
 use crate::core::{
     DaemonContext, ProfileMode,
-    DAEMON_MODES, JAVA_LOCK_PIPE_WRITE, JAVA_LOCK_PIPE_READ,
+    DAEMON_MODES, BINDER_COMPANION_LOCK_PIPE_WRITE, BINDER_COMPANION_LOCK_PIPE_READ,
 };
 use crate::ipc::{process_inotify_events, setup_inotify_watchers};
 use crate::{log_debug, log_error, log_fatal, log_info, log_warn};
-use crate::module::{check_module_version, is_kanged, runthermalcore, update_module_description};
-use crate::monitor::{read_app_status, reload_gamelist_cache};
+use crate::module::{
+    check_module_version, is_kanged, restore_module_prop, runthermalcore, update_module_description,
+};
+use crate::monitor::{read_system_status, reload_gamelist_cache};
 use crate::config::state::{restore_daemon_state, save_daemon_state};
 use crate::profile::{
     apply_balanced_profile, apply_eco_profile, apply_performance_profile_inner,
     apply_per_app_overrides, get_low_power_state, get_screenstate,
     profile_mode_name, restore_per_app_overrides, run_profiler, show_sidepanel,
-    update_game_info,
 };
-use crate::proc::{get_pids_of, set_priority, setspid};
-use crate::shell::systemv;
+use crate::proc::{set_priority, setspid};
 use crate::startup::{
-    init_daemon_context, load_initial_config_files, validateprop, wait_for_java_companion,
+    init_daemon_context, load_initial_config_files, validateprop, wait_for_binder_companion,
 };
 use crate::util::{checkstate, notify, sighandler};
 use crate::{IS_DEFAULT, IS_FALSE, IS_TRUE};
@@ -63,6 +63,15 @@ pub fn main_daemon() -> c_int {
         }
     }
 
+    // daemon(3) forks and POSIX record locks are not inherited by the child.
+    // Take ownership of LOCK_FILE again before starting any threads or helpers.
+    if !crate::io::reacquire_running_state_lock() {
+        log_fatal!("daemon", "failed to reacquire daemon lock after daemonize");
+        set("sys.azenith.service", "");
+        set("sys.azenith.state", "stopped");
+        return 1;
+    }
+
     // Signal handlers
     unsafe {
         libc::signal(libc::SIGINT, sighandler as *const () as usize);
@@ -80,41 +89,40 @@ pub fn main_daemon() -> c_int {
 
     let mut recorder = crate::recorder::Recorder::new();
     recorder.recover(&ctx);
-    wait_for_java_companion(&mut ctx);
+    crate::screenrec::recover();
+    wait_for_binder_companion(&mut ctx);
 
-    // Java lock pipe
-    let mut java_lock_pipe: [i32; 2] = [-1, -1];
+    // Binder companion lock pipe
+    let mut binder_companion_lock_pipe: [i32; 2] = [-1, -1];
     unsafe {
-        if libc::pipe(java_lock_pipe.as_mut_ptr()) != 0 {
-            log_error!("daemon", "java lock pipe create failed errno={}", std::io::Error::last_os_error());
+        if libc::pipe(binder_companion_lock_pipe.as_mut_ptr()) != 0 {
+            log_error!("daemon", "binder companion lock pipe create failed errno={}", std::io::Error::last_os_error());
         } else {
-            JAVA_LOCK_PIPE_WRITE
+            BINDER_COMPANION_LOCK_PIPE_WRITE
                 .get()
                 .unwrap()
-                .store(java_lock_pipe[1], std::sync::atomic::Ordering::Relaxed);
-            JAVA_LOCK_PIPE_READ
+                .store(binder_companion_lock_pipe[1], std::sync::atomic::Ordering::Relaxed);
+            BINDER_COMPANION_LOCK_PIPE_READ
                 .get()
                 .unwrap()
-                .store(java_lock_pipe[0], std::sync::atomic::Ordering::Relaxed);
+                .store(binder_companion_lock_pipe[0], std::sync::atomic::Ordering::Relaxed);
 
-            let lock_path = ctx.java_lock_path.clone();
-            let pipe_write = java_lock_pipe[1];
+            let lock_path = ctx.binder_companion_lock_path.clone();
+            let pipe_write = binder_companion_lock_pipe[1];
             thread::spawn(move || {
-                java_lock_watcher(lock_path, pipe_write);
+                binder_companion_lock_watcher(lock_path, pipe_write);
             });
         }
     }
 
     // Read initial app status cache
     log_debug!("apploader", "reading initial app status cache");
-    read_app_status(&mut ctx.current_system_cache);
+    read_system_status(&mut ctx.current_system_cache);
     reload_gamelist_cache(&mut ctx);
     log_info!("apploader", "gamelist cache primed count={}", crate::core::game_cache_count());
 
     // Initiate PID
     log_info!("daemon", "daemon started pid={}", std::process::id());
-    set("persist.sys.rynx.learning_enabled", "true");
-    set("persist.sys.rynx.thermalcore-bigdata.path", "/data/adb/.config/AZenith/debug");
     set("sys.azenith.state", "running");
     notify("Initializing...", "Starting AZenith service...", false, 0, None);
     setspid();
@@ -152,6 +160,7 @@ pub fn main_daemon() -> c_int {
 
     // Setup inotify watchers
     let inotify_fd = setup_inotify_watchers();
+    crate::binder_ipc::start();
 
     checkstate();
     is_kanged();
@@ -165,7 +174,6 @@ pub fn main_daemon() -> c_int {
     let mut need_loop = true;
     runthermalcore();
     run_profiler(0, &ctx); // PERFCOMMON
-    update_game_info(&ctx);
     update_module_description(std::process::id() as i32);
     fileops::remove_file_best_effort("/dev/.azenithSingleInstance");
 
@@ -185,22 +193,19 @@ pub fn main_daemon() -> c_int {
             } else {
                 poll_timeout = 0;
             }
-        } else if ctx.power.fg_away_active && ctx.game.gamestart.is_some() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64();
-            let elapsed = now - ctx.power.fg_away_timer as f64;
-            if elapsed < 30.0 {
-                poll_timeout = ((30.0 - elapsed) * 1000.0) as i32;
-            } else {
-                poll_timeout = 0;
-            }
-        } else if ctx.power.fg_away_active && ctx.game.gamestart.is_none() {
-            ctx.power.fg_away_active = false;
-            ctx.power.fg_away_timer = 0;
         }
-
+        // Prelaunch grace deadline: wake when the 12s grace window expires so
+        // an unlaunched or non-gamelist prelaunch does not linger in Performance.
+        if !need_loop && ctx.game.prelaunch_until_ms > 0 {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let rem = ctx.game.prelaunch_until_ms.saturating_sub(now_ms).min(i32::MAX as u64) as i32;
+            if poll_timeout < 0 || poll_timeout > rem {
+                poll_timeout = rem;
+            }
+        }
         // Recorder sampling: wake exactly at the next sample deadline. A
         // fixed 1000 ms poll plus loop work drifts ~10 ms/tick and every
         // ~95 ticks tick() has to write two rows from one snapshot.
@@ -228,10 +233,10 @@ pub fn main_daemon() -> c_int {
             poll_timeout
         );
 
-        if crate::core::java_daemon_died() {
-            log_fatal!("daemon", "java companion lock released, stopping daemon");
+        if crate::core::binder_companion_died() {
+            log_fatal!("daemon", "binder companion lock released, stopping daemon");
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
-            notify("Daemon Error", "Java companion daemon crashed. Stopping AZenith.", false, 0, None);
+            notify("Daemon Error", "Binder companion daemon crashed. Stopping AZenith.", false, 0, None);
             set("sys.azenith.service", "");
             set("sys.azenith.state", "stopped");
             break;
@@ -245,6 +250,9 @@ pub fn main_daemon() -> c_int {
         if crate::util::exit_signal() {
             log_info!("daemon", "shutdown signal received, finalizing recorder");
             recorder.finalize(&mut ctx, crate::recorder::StopReason::DaemonStop);
+            crate::screenrec::shutdown();
+            set("sys.azenith.service", "");
+            set("sys.azenith.state", "stopped");
             break;
         }
 
@@ -252,6 +260,7 @@ pub fn main_daemon() -> c_int {
         // profile logic can never starve it. Flushes/stops are driven from
         // here; sampling cadence comes from the 1s poll cap while active.
         recorder.tick(&mut ctx);
+        crate::screenrec::tick();
 
         let real_screen_state = get_screenstate(&ctx.current_system_cache);
 
@@ -282,7 +291,7 @@ pub fn main_daemon() -> c_int {
                 in_balance_or_eco
             };
             if should_apply {
-                systemv("sys.azenith-profilesettings applyfreqbalance");
+                crate::profiles_bin::run_detached(&["applyfreqbalance"]);
             }
             ctx.last_balance_sig = balance_sig;
         }
@@ -298,6 +307,18 @@ pub fn main_daemon() -> c_int {
         // current, but skip automatic profile application below.
         let is_manual_mode = ctx.prev_ai_state_str() == "0";
 
+        if ctx.game.prelaunch_until_ms > 0 {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            if now_ms >= ctx.game.prelaunch_until_ms {
+                ctx.game.prelaunch_until_ms = 0;
+                ctx.game.prelaunched_pkg = None;
+                ctx.need_profile_checkup = true;
+            }
+        }
+
         if ctx.need_profile_checkup {
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -305,16 +326,38 @@ pub fn main_daemon() -> c_int {
                 .unwrap_or(0);
             let in_prelaunch_grace = now_ms < ctx.game.prelaunch_until_ms;
             let prelaunched_pkg = ctx.game.prelaunched_pkg.clone();
-            let opts = &mut ctx.opts;
-            let cache = &ctx.current_system_cache;
-            if let Some(current_focused_game) = crate::profile::get_gamestart_with_prelaunch(
-                opts,
-                cache,
-                prelaunched_pkg.as_deref(),
-            ) {
+            // The session is owned by sysdaemon (single active pid,
+            // Encore-style): gameinfo names it, we only consume it.
+            // Prelaunch stays the local fallback until the game window
+            // focuses and sysdaemon latches the session.
+            let session = crate::profile::read_gameinfo_session();
+            let current_game: Option<(String, i32)> = match &session {
+                Some((pkg, pid, _uid)) => {
+                    crate::profile::load_game_config_for_pkg(pkg, &mut ctx.opts);
+                    Some((pkg.clone(), *pid))
+                }
+                None if in_prelaunch_grace => prelaunched_pkg.clone().map(|p| (p, 0)),
+                None => None,
+            };
+            if let Some((current_focused_game, session_pid)) = current_game {
                 if ctx.game.gamestart.as_deref() == Some(&current_focused_game) {
-                    if !ctx.current_system_cache.app_name_str().is_empty() {
-                        ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
+                    ctx.game.active_app_name = Some(crate::label::label_of(&current_focused_game));
+                    if session_pid > 0 && ctx.game.session_pid != session_pid {
+                        // Foreground switched to another process of the same game
+                        // (e.g. prelaunch -> wrapper -> Unity): follow the new pid
+                        // and apply per-pid priority without re-applying the whole
+                        // package profile or renderer/downscale.
+                        ctx.game.session_pid = session_pid;
+                        ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
+                        ctx.game.game_pids[0] = session_pid;
+                        ctx.game.game_pid_count = 1;
+                        ctx.game.prelaunch_until_ms = 0;
+                        ctx.game.prelaunched_pkg = None;
+                        if IS_TRUE!(ctx.opts_app_priority())
+                            || (!IS_FALSE!(ctx.opts_app_priority()) && ctx.config.app_priority)
+                        {
+                            set_priority(session_pid);
+                        }
                     }
                     ctx.need_profile_checkup = false;
                 } else {
@@ -325,7 +368,8 @@ pub fn main_daemon() -> c_int {
                         }
                     }
                     ctx.game.gamestart = Some(current_focused_game.clone());
-                    ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
+                    ctx.game.session_pid = session_pid;
+                    ctx.game.active_app_name = Some(crate::label::label_of(&current_focused_game));
                     ctx.game.prelaunch_until_ms = 0;
                     log_info!("profile", "game detected pkg={} name={}",
                         ctx.game.gamestart.as_deref().unwrap_or(""),
@@ -337,12 +381,34 @@ pub fn main_daemon() -> c_int {
                     ctx.render.has_applied_renderer = false;
                     ctx.render.manual_sidepanel_shown = false;
                     ctx.need_profile_checkup = true;
-                    update_game_info(&ctx);
                 }
             } else if in_prelaunch_grace {
                 // GameSpace prelaunch is still transitioning into `am start`; keep
-                // the pre-applied game state intact until the game window focuses.
+                // the pre-applied game state intact until the game focuses.
                 ctx.need_profile_checkup = false;
+            } else if ctx.game.gamestart.is_some() {
+                // Session ended in sysdaemon (its pid died, or the
+                // drop_foreground timeout expired there): close locally
+                // and let the idle branch below re-apply the profile.
+                let gs = ctx.game.gamestart.clone().unwrap();
+                log_info!("profile", "game session ended pkg={} action={}",
+                    gs,
+                    if is_manual_mode { "manual_close" } else { "exit_performance" });
+                if ctx.render.resolution_applied {
+                    restore_resolution_target(&mut ctx, &gs);
+                }
+                if is_manual_mode {
+                    restore_per_app_overrides(&mut ctx);
+                }
+                ctx.game.gamestart = None;
+                ctx.game.active_app_name = None;
+                ctx.game.session_pid = 0;
+                ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
+                ctx.game.game_pid_count = 0;
+                ctx.power.fg_away_active = false;
+                ctx.power.fg_away_timer = 0;
+                ctx.render.manual_sidepanel_shown = false;
+                ctx.need_profile_checkup = true;
             } else if is_manual_mode || (ctx.profile.cur_mode != ProfileMode::BalancedProfile && ctx.profile.cur_mode != ProfileMode::EcoMode) {
                 ctx.need_profile_checkup = false;
             }
@@ -419,51 +485,6 @@ pub fn main_daemon() -> c_int {
         }
         ctx.power.effective_screen_on = effective_screen_state != 0;
 
-        let gs_clone = ctx.game.gamestart.clone();
-        if let Some(gs) = gs_clone.as_deref() {
-            let dropforeground_enabled = ctx.config.drop_foreground;
-
-            if dropforeground_enabled {
-                let is_focused = ctx.current_system_cache.focused_app_str() == gs;
-                if !is_focused {
-                    if !ctx.power.fg_away_active {
-                        ctx.power.fg_away_timer = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs() as i64;
-                        ctx.power.fg_away_active = true;
-                        log_debug!("profile", "game left foreground pkg={} action=app_timeout_start timeout=30s", gs);
-                    } else {
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs() as i64;
-                        if now - ctx.power.fg_away_timer >= 30 {
-                            log_info!("profile", "app timeout expired pkg={} action={}",
-                                ctx.game.active_app_name.as_deref().unwrap_or(gs),
-                                if is_manual_mode { "clear_active_app" } else { "clear_active_app_drop_to_balanced" });
-                            ctx.power.fg_away_active = false;
-                            ctx.power.fg_away_timer = 0;
-                            ctx.render.manual_sidepanel_shown = false;
-                            restore_resolution_target(&mut ctx, gs);
-                            ctx.game.gamestart = None;
-                            ctx.game.active_app_name = None;
-                            ctx.game.prelaunched_pkg = None;
-                            ctx.game.prelaunch_until_ms = 0;
-                            ctx.need_profile_checkup = true;
-                            update_game_info(&ctx);
-                        }
-                    }
-                } else if ctx.power.fg_away_active {
-                    ctx.power.fg_away_active = false;
-                    ctx.power.fg_away_timer = 0;
-                }
-            } else if ctx.power.fg_away_active {
-                ctx.power.fg_away_active = false;
-                ctx.power.fg_away_timer = 0;
-            }
-        }
-
         handle_dynamic_bypass(&mut ctx);
 
         if ctx.is_initialize_complete
@@ -505,9 +526,6 @@ pub fn main_daemon() -> c_int {
                         &mut ctx.profile.saved_renderer,
                         &mut ctx.profile.saved_sys_renderer,
                     );
-                    if renderer_changed {
-                        ctx.config.renderer = renderer;
-                    }
                 }
 
                 let mut reso_changed = false;
@@ -526,6 +544,7 @@ pub fn main_daemon() -> c_int {
                     ctx.render.is_restarting_renderer = true;
                     restart_target_app_inner(&gs);
                     ctx.render.is_restarting_renderer = false;
+                    ctx.game.session_pid = 0;
                     ctx.game.game_pids = [0; crate::core::MAX_GAME_PIDS];
                     ctx.game.game_pid_count = 0;
                     ctx.pid_retries = 0;
@@ -535,22 +554,34 @@ pub fn main_daemon() -> c_int {
             }
 
             if ctx.game.game_pid_count == 0 {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0);
-                if ctx.current_system_cache.focused_app_str() == &gs {
+                // The tracked pid is the session pid from gameinfo
+                // (single-pid Encore model); during prelaunch there is
+                // no session yet, so fall back to the focused pid.
+                let pid = if ctx.game.session_pid > 0 {
+                    ctx.game.session_pid
+                } else if ctx.current_system_cache.focused_app_str() == &gs {
                     ctx.game.prelaunch_until_ms = 0;
-                    if !ctx.current_system_cache.app_name_str().is_empty() {
-                        ctx.game.active_app_name = Some(ctx.current_system_cache.app_name_str().to_string());
+                    if ctx.game.active_app_name.is_none() {
+                        ctx.game.active_app_name = Some(crate::label::label_of(&gs));
                     }
-                    ctx.game.game_pid_count = get_pids_of(&gs, &mut ctx.game.game_pids, crate::core::MAX_GAME_PIDS as i32);
-                } else if now_ms < ctx.game.prelaunch_until_ms {
-                    // Still waiting for GameSpace `am start` to bring the prelaunched
-                    // game into focus; do not consume pid_retries yet.
-                    continue;
+                    ctx.current_system_cache.focused_pid
+                } else {
+                    0
+                };
+                if pid > 0 {
+                    ctx.game.game_pids[0] = pid;
+                    ctx.game.game_pid_count = 1;
                 }
                 if ctx.game.game_pid_count == 0 {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    if now_ms < ctx.game.prelaunch_until_ms {
+                        // Still waiting for GameSpace `am start` to bring the prelaunched
+                        // game into focus; do not consume pid_retries yet.
+                        continue;
+                    }
                     if ctx.pid_retries < 5 {
                         ctx.pid_retries += 1;
                         log_warn!("profile", "game app={} not spawned yet retry={}/5",
@@ -563,17 +594,16 @@ pub fn main_daemon() -> c_int {
                             ctx.game.active_app_name.as_deref().unwrap_or(&gs));
                         ctx.game.gamestart = None;
                         ctx.game.active_app_name = None;
+                        ctx.game.session_pid = 0;
                         ctx.game.prelaunched_pkg = None;
                         ctx.game.prelaunch_until_ms = 0;
                         ctx.pid_retries = 0;
                         ctx.render.manual_sidepanel_shown = false;
                         ctx.need_profile_checkup = true;
-                        update_game_info(&ctx);
                         continue;
                     }
                 }
                 ctx.pid_retries = 0;
-                update_game_info(&ctx);
                 for i in 0..ctx.game.game_pid_count {
                     if IS_TRUE!(ctx.opts_app_priority()) {
                         set_priority(ctx.game.game_pids[i as usize]);
@@ -613,6 +643,7 @@ pub fn main_daemon() -> c_int {
         }
     }
 
+    restore_module_prop();
     if inotify_fd >= 0 {
         unsafe { libc::close(inotify_fd) };
     }
@@ -624,7 +655,7 @@ fn restart_target_app_inner(pkg: &str) {
     // Note: util::restart_target_app already sleeps 700ms, no additional sleep needed
 }
 
-fn java_lock_watcher(lock_path: String, pipe_write: i32) {
+fn binder_companion_lock_watcher(lock_path: String, pipe_write: i32) {
     let c_path = match std::ffi::CString::new(lock_path.as_str()) {
         Ok(p) => p,
         Err(_) => return,

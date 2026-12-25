@@ -47,6 +47,20 @@ pub(crate) fn codes() -> &'static Codes { CODES.get().unwrap() }
 pub(crate) fn codes_opt() -> Option<&'static Codes> { CODES.get() }
 pub(crate) fn set_codes(c: Codes) { let _ = CODES.set(c); }
 
+impl Codes {
+    /// All-zero table used when resolution fails at startup: every caller
+    /// treats code 0 as unavailable, so the daemon can degrade instead of
+    /// exiting when binder features cannot be resolved on a ROM.
+    pub(crate) fn empty() -> Self {
+        Self {
+            reg: 0, fg_act: 0, fg_svc: 0, died: 0, pm_name: 0,
+            is_interactive: 0, is_saver: 0, get_zen: 0, disp_reg: 0, bat_prop: 0,
+            get_display_info: 0, proc_started: 0, app_label: 0, recent_tasks: 0,
+            tasks: 0, focused_task: 0, wm_reg_fps: 0, wm_unreg_fps: 0, fps_cb_reported: 0,
+        }
+    }
+}
+
 const Q: [&str; 18] = [
     "android.app.IActivityManager.Stub::TRANSACTION_registerProcessObserver",
     "android.app.IProcessObserver.Stub::TRANSACTION_onForegroundActivitiesChanged",

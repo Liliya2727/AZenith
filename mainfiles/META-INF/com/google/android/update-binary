@@ -38,7 +38,7 @@ is_legacy_script() {
 
 # Display module installation message
 print_modname() {
-  ui_print "- Installing Antares Performance Module..."
+  ui_print "- Installing AZenith..."
 }
 
 ###############################
@@ -78,9 +78,6 @@ MODULEROOT=$NVBASE/$MODDIRNAME
 MODID=$(grep_prop id $TMPDIR/module.prop)
 MODPATH=$MODULEROOT/$MODID
 MODNAME=$(grep_prop name $TMPDIR/module.prop)
-
-# Install additional APK (if applicable)
-pm install $MODPATH/vest.apk 2>/dev/null
 
 # Clean up old installation and create new module directory
 rm -rf $MODPATH 2>/dev/null

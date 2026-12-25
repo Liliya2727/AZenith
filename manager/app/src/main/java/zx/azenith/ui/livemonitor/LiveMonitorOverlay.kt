@@ -64,7 +64,7 @@ fun FloatingMonitorPill(
 ) {
     val scheme = MaterialTheme.colorScheme
     val cfg = state.liveMonitor
-    val alphaVal = (cfg.opacity / 100f).coerceIn(0.2f, 1f)
+    val alphaVal = (cfg.opacity / 100f).coerceIn(0.4f, 1f)
     val scaleFactor = (cfg.scalePercent / 100f).coerceIn(0.75f, 1.4f)
 
     val fpsText = heldFpsText(state)
@@ -73,20 +73,9 @@ fun FloatingMonitorPill(
     val scaledDensity = remember(currentDensity, scaleFactor) {
         Density(
             density = currentDensity.density * scaleFactor,
-            fontScale = currentDensity.fontScale * scaleFactor
+            fontScale = currentDensity.fontScale
         )
     }
-
-    val animatedCpu by animateFloatAsState(
-        targetValue = (state.cpuLoad / 100f).coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 120),
-        label = "HudCpuBar"
-    )
-    val animatedGpu by animateFloatAsState(
-        targetValue = (state.gpuLoad / 100f).coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 120),
-        label = "HudGpuBar"
-    )
 
     val dragMod = if (onDragDelta != null) {
         Modifier.pointerInput(Unit) {
@@ -110,16 +99,16 @@ fun FloatingMonitorPill(
         .then(alphaMod)
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        when (cfg.layoutStyle) {
+        when (normalizeLiveMonitorLayoutStyle(cfg.layoutStyle)) {
             "stacked" -> {
                 val metrics = buildList<Triple<String, String, Color>> {
                     if (cfg.showFps) add(Triple("FPS", fpsText, scheme.primary))
                     if (cfg.showCpu) add(Triple("CPU", "${state.cpuLoad}%", scheme.primary))
                     if (cfg.showGpu) add(Triple("GPU", "${state.gpuLoad}%", scheme.tertiary))
                     val tempLabel = when (cfg.tempSource) {
-                        "battery" -> "BAT"
-                        "cpu" -> "CPU"
-                        "gpu" -> "GPU"
+                        "battery" -> if (cfg.showBattery) "BAT°" else "BAT"
+                        "cpu" -> if (cfg.showCpu) "CPU°" else "CPU"
+                        "gpu" -> if (cfg.showGpu) "GPU°" else "GPU"
                         "skin" -> "SKIN"
                         else -> "TEMP"
                     }
@@ -136,25 +125,19 @@ fun FloatingMonitorPill(
                     tonalElevation = 0.dp,
                     modifier = baseModifier
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        metrics.chunked(2).forEach { rowMetrics ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        metrics.chunked(4).forEach { colMetrics ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                rowMetrics.forEach { (label, value, accentColor) ->
-                                    val cellMod = if (rowMetrics.size == 1) {
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    } else {
-                                        Modifier
-                                            .widthIn(min = 68.dp)
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    }
+                                colMetrics.forEach { (label, value, accentColor) ->
+                                    val cellMod = Modifier
+                                        .widthIn(min = 68.dp)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
                                     Row(
                                         modifier = cellMod,
                                         verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +165,7 @@ fun FloatingMonitorPill(
                     }
                 }
             }
-            "minimal" -> {
+            "default" -> {
                 val segments = buildList<Pair<String, Color>> {
                     if (cfg.showFps) add("$fpsText FPS" to scheme.primary)
                     if (cfg.showCpu) add("CPU ${state.cpuLoad}%" to scheme.onSurface)
@@ -241,7 +224,7 @@ fun FloatingMonitorPill(
                     }
                 }
             }
-            else -> {
+            else -> { // "minimal" - compact icons without bullet separators
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHigh,
@@ -265,6 +248,11 @@ fun FloatingMonitorPill(
                         }
 
                         if (cfg.showCpu) {
+                            val animatedCpu by animateFloatAsState(
+                                targetValue = (state.cpuLoad / 100f).coerceIn(0f, 1f),
+                                animationSpec = tween(durationMillis = 120),
+                                label = "HudCpuBar"
+                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -302,6 +290,11 @@ fun FloatingMonitorPill(
                         }
 
                         if (cfg.showGpu) {
+                            val animatedGpu by animateFloatAsState(
+                                targetValue = (state.gpuLoad / 100f).coerceIn(0f, 1f),
+                                animationSpec = tween(durationMillis = 120),
+                                label = "HudGpuBar"
+                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)

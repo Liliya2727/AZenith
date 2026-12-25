@@ -1,0 +1,477 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package zx.azenith.ui.subscreens
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import java.util.Locale
+import kotlin.math.roundToInt
+import zx.azenith.ui.component.AZenithDialog
+import zx.azenith.ui.component.AZenithSheet
+import zx.azenith.ui.component.DialogSpec
+import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.ExpressiveListItem
+import zx.azenith.ui.component.LeadingIcon
+import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.RootAppDialog
+import zx.azenith.ui.component.ScaffoldContainerColor
+import zx.azenith.ui.component.ScaffoldContentColor
+import zx.azenith.ui.component.SheetItem
+import zx.azenith.ui.component.SheetRowStyle
+import zx.azenith.ui.component.ZenithSlider
+import zx.azenith.ui.component.gamepadScreenEntry
+import zx.azenith.ui.component.hazePageSource
+import zx.azenith.ui.sidepanel.TouchMacroDetailHeroIllustration
+import zx.azenith.ui.sidepanel.ZXSidePanelConfigStore
+import zx.azenith.ui.navigation.safePopBackStack
+
+@Composable
+fun SidepanelTouchMacroDetailScreen(
+    navController: NavController,
+    macroId: String
+) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    val rightListState = rememberLazyListState()
+    val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    var macro by remember(macroId) {
+        mutableStateOf(ZXSidePanelConfigStore.loadTouchMacros(context).firstOrNull { it.id == macroId })
+    }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf("") }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var requestHideExportSheet by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    DisposableEffect(prefs, macroId) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV) {
+                macro = ZXSidePanelConfigStore.loadTouchMacros(context).firstOrNull { it.id == macroId }
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    LaunchedEffect(macro) {
+        if (macro == null) {
+            navController.safePopBackStack()
+        }
+    }
+
+    val current = macro ?: return
+
+    val saveToFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            ZXSidePanelConfigStore.exportTouchMacroToUri(context, current, uri)
+                .onSuccess {
+                    Toast.makeText(context, "Saved ${current.name}", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                }
+        }
+    }
+
+    RegisterGamepadActions(
+        enabled = !showRenameDialog && !showExportSheet && !showDeleteDialog,
+        onBack = { navController.safePopBackStack(); true },
+        scrollState = if (isLandscape) rightListState else listState
+    )
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            AboutTopAppBar(
+                title = current.name,
+                onBack = { navController.safePopBackStack() },
+                scrollBehavior = scrollBehavior
+            )
+        },
+        contentColor = ScaffoldContentColor(),
+        containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
+    ) { innerPadding ->
+        val bottomPad = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val detailItems: LazyListScope.() -> Unit = {
+            item {
+                val sec = current.durationMs / 1000.0
+                val mode = if (current.loopMode) "Loop" else "Once"
+                ExpressiveList(
+                    title = "Macro Configuration",
+                    content = listOf(
+                        {
+                            ExpressiveListItem(
+                                onClick = {
+                                    renameDraft = current.name
+                                    showRenameDialog = true
+                                },
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.Edit,
+                                        contentDescription = "Rename",
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                headlineContent = { Text("Rename Macro") },
+                                supportingContent = {
+                                    Text(
+                                        String.format(
+                                            Locale.US,
+                                            "%s • %.1fs • %.2gx • %s",
+                                            current.name,
+                                            sec,
+                                            current.speed,
+                                            mode
+                                        )
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                        },
+                        {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Overlay Size", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${current.sizeDp}dp",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                ZenithSlider(
+                                    value = current.sizeDp.toFloat(),
+                                    onValueChange = { v ->
+                                        val snapped = v.roundToInt().coerceIn(34, 64)
+                                        macro = current.copy(sizeDp = snapped)
+                                    },
+                                    onValueChangeFinished = {
+                                        val latest = macro ?: return@ZenithSlider
+                                        val updated = ZXSidePanelConfigStore.updateTouchMacroSize(context, latest.id, latest.sizeDp)
+                                        macro = updated.firstOrNull { it.id == macroId }
+                                    },
+                                    valueRange = 34f..64f
+                                )
+                            }
+                        }
+                    )
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = "Export & Manage",
+                    content = listOf(
+                        {
+                            ExpressiveListItem(
+                                onClick = { showExportSheet = true },
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.Share,
+                                        contentDescription = "Export Macro",
+                                        contentColor = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                headlineContent = { Text("Export Macro") },
+                                supportingContent = { Text("Save to folder or share config file") },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                        },
+                        {
+                            ExpressiveListItem(
+                                onClick = { showDeleteDialog = true },
+                                leadingContent = {
+                                    LeadingIcon(
+                                        icon = Icons.Rounded.Delete,
+                                        contentDescription = "Delete Macro",
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = "Delete Macro",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                supportingContent = { Text("Permanently remove this touch macro") }
+                            )
+                        }
+                    )
+                )
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight()
+                        .hazePageSource(),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = bottomPad
+                    ),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    item { TouchMacroDetailHeroIllustration(item = current) }
+                }
+
+                LazyColumn(
+                    state = rightListState,
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .fillMaxHeight()
+                        .hazePageSource()
+                        .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_touch_macro_detail"),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = bottomPad
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    detailItems()
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazePageSource()
+                    .gamepadScreenEntry(scopeKey = "subscreen:sidepanel_touch_macro_detail"),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = bottomPad
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item { TouchMacroDetailHeroIllustration(item = current) }
+                detailItems()
+            }
+        }
+    }
+
+    RootAppDialog {
+        AZenithSheet(
+            show = showExportSheet,
+            onDismiss = {
+                showExportSheet = false
+                requestHideExportSheet = false
+            },
+            title = "Export Macro",
+            subtitle = current.name,
+            style = SheetRowStyle.Action,
+            items = listOf(
+                SheetItem(
+                    label = "Save to folder",
+                    summary = "Save ${ZXSidePanelConfigStore.suggestedTouchMacroFileName(current)} to device storage",
+                    icon = Icons.Rounded.FolderSpecial
+                ),
+                SheetItem(
+                    label = "Share macro",
+                    summary = "Share touch macro config to other apps",
+                    icon = Icons.Rounded.Share
+                )
+            ),
+            onItemClick = { index ->
+                if (index == 0) {
+                    saveToFolderLauncher.launch(ZXSidePanelConfigStore.suggestedTouchMacroFileName(current))
+                } else {
+                    ZXSidePanelConfigStore.shareTouchMacro(context, current)
+                        .onFailure { err ->
+                            Toast.makeText(context, err.message ?: "Share failed", Toast.LENGTH_SHORT).show()
+                        }
+                }
+            },
+            externalHideRequest = requestHideExportSheet,
+            onExternalHideConsumed = { requestHideExportSheet = false }
+        )
+    }
+
+    RootAppDialog {
+        AZenithDialog(
+            visible = showRenameDialog,
+            onDismiss = { showRenameDialog = false },
+            spec = DialogSpec.Confirm
+        ) {
+            Text(
+                text = "Rename Macro",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = renameDraft,
+                onValueChange = { renameDraft = it.replace("\n", "").take(24) },
+                singleLine = true,
+                label = { Text("Macro Name") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = { showRenameDialog = false },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        val updated = ZXSidePanelConfigStore.renameTouchMacro(context, current.id, renameDraft)
+                        macro = updated.firstOrNull { it.id == macroId }
+                        showRenameDialog = false
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save")
+                }
+            }
+        }
+    }
+
+    RootAppDialog {
+        AZenithDialog(
+            visible = showDeleteDialog,
+            onDismiss = { showDeleteDialog = false },
+            spec = DialogSpec.Confirm
+        ) {
+            Text(
+                text = "Delete Macro?",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Delete \"${current.name}\"? This action cannot be undone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    onClick = { showDeleteDialog = false },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        showDeleteDialog = false
+                        ZXSidePanelConfigStore.deleteTouchMacro(context, current.id)
+                        navController.safePopBackStack()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Delete")
+                }
+            }
+        }
+    }
+}

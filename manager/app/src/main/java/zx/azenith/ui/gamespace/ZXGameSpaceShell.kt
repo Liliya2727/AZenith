@@ -48,8 +48,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.component.LocalAppHazeState
 import zx.azenith.ui.component.ZenithSnackbarHost
 import zx.azenith.ui.util.RootUtils
@@ -155,13 +157,9 @@ fun ZXGameSpaceShell(
         onExit()
     }
 
-    // Back skips the intro, then hub handles back navigation and confirmation dialogue.
+    // Absorb Back while the boot intro runs so gesture Back or gamepad Circle cannot skip it.
     BackHandler(enabled = introActive) {
-        introActive = false
-        scope.launch {
-            introReveal.snapCompleted()
-        }
-        onIntroFinished()
+        // Intentionally consumed.
     }
 
     CompositionLocalProvider(LocalIntroRevealState provides introReveal) {
@@ -181,9 +179,14 @@ fun ZXGameSpaceShell(
                     games = games,
                     allApps = userApps,
                     onApplyProfile = { id ->
-                        com.topjohnwu.superuser.Shell.cmd(
-                            "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
-                        ).submit()
+                        scope.launch(Dispatchers.IO) {
+                            val modeInt = id.toIntOrNull()
+                            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
+                                com.topjohnwu.superuser.Shell.cmd(
+                                    "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
+                                ).submit()
+                            }
+                        }
                     },
                     onLaunch = { app -> GameLauncher.launchAsync(scope, context, app.packageName, app.label) },
                     onExit = { leaving = true },

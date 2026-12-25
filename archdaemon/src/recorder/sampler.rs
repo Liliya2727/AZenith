@@ -94,11 +94,11 @@ fn read_fps() -> Option<i64> {
     Some(fps)
 }
 
-/// Active display refresh rate from app_status `refresh_rate <hz>`
+/// Active display refresh rate from system_status `refresh_rate <hz>`
 /// (the same file the daemon's system-state cache is updated from).
 /// Plain file read, no forks.
 fn read_refresh_hz() -> Option<i64> {
-    let content = std::fs::read_to_string("/data/adb/.config/AZenith/app_status").ok()?;
+    let content = std::fs::read_to_string("/data/adb/.config/AZenith/API/system_status").ok()?;
     for line in content.lines() {
         if let Some(rest) = line.strip_prefix("refresh_rate ") {
             return rest.trim().parse::<i64>().ok();
@@ -154,9 +154,6 @@ pub enum FreqUnit {
     Hz,
     /// MTK GED `current_freqency` (kHz, e.g. 886000).
     KHz,
-    /// Some vendor GPU nodes report MHz; not used by a detected node today.
-    #[allow(dead_code)]
-    MHz,
 }
 
 /// Convert a raw GPU frequency to the recorder's kHz unit. Kept explicit per
@@ -166,7 +163,6 @@ pub fn freq_to_khz(raw: i64, unit: FreqUnit) -> i64 {
     match unit {
         FreqUnit::Hz => raw / 1000,
         FreqUnit::KHz => raw,
-        FreqUnit::MHz => raw * 1000,
     }
 }
 
@@ -390,26 +386,6 @@ pub fn choose_cpu_zone(zones: &[(PathBuf, String)]) -> Option<CpuZone> {
     sorted.iter().find(|(_, tz)| tz.contains("cpu")).map(|(p, t)| CpuZone { path: p.clone(), type_name: t.clone() })
 }
 
-fn detect_gpu_devfreq() -> Option<PathBuf> {
-    // Mali (MediaTek): /sys/class/devfreq/*mali*; Adreno (Qualcomm):
-    // /sys/class/kgsl/kgsl-3d0/devfreq.
-    let base = Path::new("/sys/class/devfreq");
-    if let Ok(entries) = std::fs::read_dir(base) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if name.contains("mali") {
-                return Some(path);
-            }
-        }
-    }
-    let kgsl = Path::new("/sys/class/kgsl/kgsl-3d0/devfreq");
-    if kgsl.exists() {
-        return Some(kgsl.to_path_buf());
-    }
-    None
-}
-
 fn detect_cpu_policies() -> Vec<PathBuf> {
     let base = Path::new("/sys/devices/system/cpu/cpufreq");
     let mut out = Vec::new();
@@ -462,11 +438,6 @@ mod tests {
     #[test]
     fn freq_hz_to_khz() {
         assert_eq!(freq_to_khz(886_000_000, FreqUnit::Hz), 886_000);
-    }
-
-    #[test]
-    fn freq_mhz_to_khz() {
-        assert_eq!(freq_to_khz(886, FreqUnit::MHz), 886_000);
     }
 
     #[test]

@@ -222,8 +222,13 @@ where
         let mut warned = false;
 
         loop {
-            if let Some(dir) = Path::new(path).parent() {
-                let _ = fs::create_dir_all(dir);
+            // Never create directories under /data/data/ as root: doing so before
+            // the app installs or initializes its shared_prefs would leave
+            // root-owned dirs that break PackageManager / SharedPreferences.
+            if !path.starts_with("/data/data/") {
+                if let Some(dir) = Path::new(path).parent() {
+                    let _ = fs::create_dir_all(dir);
+                }
             }
 
             match Watcher::new(path) {

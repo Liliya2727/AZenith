@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
             splashScreen.setOnExitAnimationListener { splashView ->
                 splashView.animate()
                     .alpha(0f)
-                    .setDuration(180L)
+                    .setDuration(zx.azenith.ui.util.FixedMotion.fixedAnimDuration(this, 180L))
                     .setInterpolator(android.view.animation.DecelerateInterpolator())
                     .withEndAction { splashView.remove() }
                     .start()
@@ -575,6 +575,10 @@ fun MainScreen(fromTileType: String? = null) {
     val navItems = remember { AZENITH_NAV_ITEMS }
     
     val pendingReboot by RebootManager.pendingReboot.collectAsState()
+
+    LaunchedEffect(Unit) {
+        RebootManager.refreshModuleFlag()
+    }
 
     // Requesting root spawns a shell, and isModuleInstalled() stats a path
     // through su, so probing either one blocks for as long as a su prompt
@@ -939,6 +943,11 @@ fun MainScreen(fromTileType: String? = null) {
                             BypassChargeCheckScreen(navController)
                         }
                     }
+                    composable("thermalcore") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            ThermalCoreScreen(navController)
+                        }
+                    }
                     composable("preferenced") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             PreferenceTweakScreen(navController)
@@ -957,6 +966,63 @@ fun MainScreen(fromTileType: String? = null) {
                     composable("sidepanelscreen") {
                         zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
                             SidepanelScreen(navController)
+                        }
+                    }
+                    composable("sidepanelwidgets") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelWidgetsScreen(navController)
+                        }
+                    }
+                    composable("screenrecordscreen") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            ScreenRecordScreen(navController)
+                        }
+                    }
+                    composable("sidepanellivemonitor") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelLiveMonitorScreen(navController)
+                        }
+                    }
+                    composable("sidepanelcolorapps") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelColorSchemeAppsScreen(navController)
+                        }
+                    }
+                    composable(
+                        route = "sidepanelcolorapp/{pkg}",
+                        arguments = listOf(navArgument("pkg") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val pkg = android.net.Uri.decode(backStackEntry.arguments?.getString("pkg").orEmpty())
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelColorSchemeAppDetailScreen(navController, pkg)
+                        }
+                    }
+                    composable("sidepanelcrosshairapps") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelCrosshairAppsScreen(navController)
+                        }
+                    }
+                    composable(
+                        route = "sidepanelcrosshairapp/{pkg}",
+                        arguments = listOf(navArgument("pkg") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val pkg = android.net.Uri.decode(backStackEntry.arguments?.getString("pkg").orEmpty())
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelCrosshairAppDetailScreen(navController, pkg)
+                        }
+                    }
+                    composable("sidepaneltouchmacros") {
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelTouchMacrosScreen(navController)
+                        }
+                    }
+                    composable(
+                        route = "sidepaneltouchmacro/{macroId}",
+                        arguments = listOf(navArgument("macroId") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val macroId = android.net.Uri.decode(backStackEntry.arguments?.getString("macroId").orEmpty())
+                        zx.azenith.ui.component.ScreenWrapper(navController = navController, animatedVisibilityScope = this) {
+                            SidepanelTouchMacroDetailScreen(navController, macroId)
                         }
                     }
                     composable("fpstelemetryscreen") {
@@ -1305,37 +1371,6 @@ fun MainScreen(fromTileType: String? = null) {
                             .height(navBarHeight + 12.dp)
                             .align(Alignment.BottomCenter)
                             .background(bottomScrimGradient)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = rootStatus && moduleInstalled && pendingReboot && rawRoute in bottomBarRoutes && isFabVisible.value,
-                    enter = scaleIn(animationSpec = tween(300, easing = FastOutSlowInEasing)) + fadeIn(),
-                    exit = scaleOut(animationSpec = tween(200, easing = FastOutLinearInEasing)) + fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            // Clear of the dock in landscape; there is no bar under it
-                            // there, so it can sit down near the corner instead.
-                            end = 24.dp + (if (isLandscape) NAV_DOCK_CLEARANCE else 0.dp),
-                            bottom = (if (isLandscape) 32.dp else 116.dp) +
-                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        )
-                ) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            rebootDialog.showConfirm(
-                                title = context.getString(R.string.dialog_reboot_required_title),
-                                content = context.getString(R.string.dialog_reboot_required_content),
-                                confirm = context.getString(R.string.reboot),
-                                dismiss = context.getString(R.string.dialog_update_available_dismiss)
-                            )
-                        },
-                        icon = { Icon(Icons.Rounded.RestartAlt, contentDescription = stringResource(R.string.reboot)) },
-                        text = { Text(stringResource(R.string.reboot), fontWeight = FontWeight.Bold) },
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp)
                     )
                 }
             }

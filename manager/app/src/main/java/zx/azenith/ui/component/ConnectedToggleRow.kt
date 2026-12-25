@@ -36,6 +36,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -71,25 +72,33 @@ internal fun <T> ConnectedToggleRow(
     onSelect: (T) -> Unit,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     focusKeyPrefix: String? = null,
+    enabled: Boolean = true,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
         options.forEachIndexed { index, option ->
             ToggleButton(
                 checked = selected == option,
-                onCheckedChange = { checked -> if (checked) onSelect(option) },
+                onCheckedChange = { checked -> if (enabled && checked) onSelect(option) },
+                enabled = enabled,
                 // Plain ToggleButtons never publish activation, so Cross did
                 // nothing on the personalization option rows. The outline is
                 // applied before the button's own clickable/focusable node.
                 modifier = Modifier
                     .weight(1f)
                     .semantics { role = Role.RadioButton }
-                    .gamepadFocusOutline(
-                        shape = RoundedCornerShape(percent = 50),
-                        focusKey = focusKeyPrefix?.let { "$it.$option" },
-                        onActivate = { onSelect(option) }
+                    .then(
+                        if (enabled) {
+                            Modifier.gamepadFocusOutline(
+                                shape = RoundedCornerShape(percent = 50),
+                                focusKey = focusKeyPrefix?.let { "$it.$option" },
+                                onActivate = { onSelect(option) }
+                            )
+                        } else Modifier
                     ),
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

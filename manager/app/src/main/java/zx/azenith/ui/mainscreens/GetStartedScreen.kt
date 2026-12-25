@@ -74,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.component.ExpressiveList
 import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.HorizontalNav
@@ -701,10 +702,15 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         autoMode = isChecked
                                                         val state = if (isChecked) "0" else "1"
-                                                        ConfigUtils.setBool("auto_mode", !isChecked)
-                                                        Shell.cmd(
-                                                            "su -c \"echo $state > /data/adb/.config/AZenith/API/current_modes\""
-                                                        ).submit()
+                                                        coroutineScope.launch(Dispatchers.IO) {
+                                                            ConfigUtils.setBool("auto_mode", !isChecked)
+                                                            if (!AZenithIpcClient.setAutoMode(if (isChecked) 0 else 1)) {
+                                                                RootUtils.writeRootFile(
+                                                                    "/data/adb/.config/AZenith/API/current_modes",
+                                                                    "$state\n"
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 )
                                             }

@@ -20,7 +20,6 @@ readonly CARGO_TOMLS=(
 	"archconfig/Cargo.toml"
 	"archdaemon/Cargo.toml"
 	"sysdaemon/Cargo.toml"
-	"binprofiles/Cargo.toml"
 )
 
 [ -f "version" ] || { echo "❌ Error: 'version' file not found!"; exit 1; }

@@ -120,4 +120,12 @@ class AppSettingsViewModel : ViewModel() {
         newMap[packageName] = updated
         saveAndRefresh(newMap)
     }
+
+    fun resetOverrides(packageName: String) {
+        val newMap = fullConfig.toMutableMap()
+        if (newMap.containsKey(packageName)) {
+            newMap[packageName] = AppConfig()
+            saveAndRefresh(newMap)
+        }
+    }
 }

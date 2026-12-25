@@ -40,6 +40,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import zx.azenith.ui.util.FixedMotionDurationScale
 
 /**
  * Remembers a [BounceOverscrollFactory] modelled on iOS / Flutter
@@ -180,25 +182,30 @@ private class BounceOverscrollEffect(
         if (hadPullX || hadPullY) {
             // Released from an active overscroll pull: spring back to 0 while
             // preserving release velocity for seamless continuity.
-            coroutineScope {
-                if (hadPullX) {
-                    val vX = releaseVelocity(velocity.x, curX, viewportWidth)
-                    launch {
-                        overscrollX.animateTo(
-                            targetValue = 0f,
-                            initialVelocity = vX,
-                            animationSpec = bounceSpring
-                        )
+            // FixedMotionDurationScale keeps the spring at 1x under any system animator
+            // scale; applyToFling inherits the scrollable's context, which carries the
+            // system MotionDurationScale and would stretch/skip the bounce.
+            withContext(FixedMotionDurationScale) {
+                coroutineScope {
+                    if (hadPullX) {
+                        val vX = releaseVelocity(velocity.x, curX, viewportWidth)
+                        launch {
+                            overscrollX.animateTo(
+                                targetValue = 0f,
+                                initialVelocity = vX,
+                                animationSpec = bounceSpring
+                            )
+                        }
                     }
-                }
-                if (hadPullY) {
-                    val vY = releaseVelocity(velocity.y, curY, viewportHeight)
-                    launch {
-                        overscrollY.animateTo(
-                            targetValue = 0f,
-                            initialVelocity = vY,
-                            animationSpec = bounceSpring
-                        )
+                    if (hadPullY) {
+                        val vY = releaseVelocity(velocity.y, curY, viewportHeight)
+                        launch {
+                            overscrollY.animateTo(
+                                targetValue = 0f,
+                                initialVelocity = vY,
+                                animationSpec = bounceSpring
+                            )
+                        }
                     }
                 }
             }
@@ -214,27 +221,29 @@ private class BounceOverscrollEffect(
         val bounceY = abs(remaining.y) > FLING_VELOCITY_THRESHOLD
         if (!bounceX && !bounceY) return
 
-        coroutineScope {
-            if (bounceX) {
-                val vX = (remaining.x * FLING_VELOCITY_SCALE)
-                    .coerceIn(-viewportWidth * MAX_FLING_VELOCITY_FACTOR, viewportWidth * MAX_FLING_VELOCITY_FACTOR)
-                launch {
-                    overscrollX.animateTo(
-                        targetValue = 0f,
-                        initialVelocity = vX,
-                        animationSpec = bounceSpring
-                    )
+        withContext(FixedMotionDurationScale) {
+            coroutineScope {
+                if (bounceX) {
+                    val vX = (remaining.x * FLING_VELOCITY_SCALE)
+                        .coerceIn(-viewportWidth * MAX_FLING_VELOCITY_FACTOR, viewportWidth * MAX_FLING_VELOCITY_FACTOR)
+                    launch {
+                        overscrollX.animateTo(
+                            targetValue = 0f,
+                            initialVelocity = vX,
+                            animationSpec = bounceSpring
+                        )
+                    }
                 }
-            }
-            if (bounceY) {
-                val vY = (remaining.y * FLING_VELOCITY_SCALE)
-                    .coerceIn(-viewportHeight * MAX_FLING_VELOCITY_FACTOR, viewportHeight * MAX_FLING_VELOCITY_FACTOR)
-                launch {
-                    overscrollY.animateTo(
-                        targetValue = 0f,
-                        initialVelocity = vY,
-                        animationSpec = bounceSpring
-                    )
+                if (bounceY) {
+                    val vY = (remaining.y * FLING_VELOCITY_SCALE)
+                        .coerceIn(-viewportHeight * MAX_FLING_VELOCITY_FACTOR, viewportHeight * MAX_FLING_VELOCITY_FACTOR)
+                    launch {
+                        overscrollY.animateTo(
+                            targetValue = 0f,
+                            initialVelocity = vY,
+                            animationSpec = bounceSpring
+                        )
+                    }
                 }
             }
         }

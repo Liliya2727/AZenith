@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import zx.azenith.ui.theme.currentPersonalization
+import zx.azenith.ui.util.FixedMotion
 
 private const val SPACE_SHOOTER_SHARED_KEY = "banner_easter_egg_space_shooter"
 
@@ -100,8 +101,8 @@ fun BannerWithEasterEgg(
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = !showGame,
-            enter = fadeIn(animationSpec = tween(200)),
-            exit = fadeOut(animationSpec = tween(120)),
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
             modifier = Modifier.fillMaxSize()
         ) {
             val sharedBannerModifier = if (sharedScope != null) {
@@ -109,8 +110,9 @@ fun BannerWithEasterEgg(
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = SPACE_SHOOTER_SHARED_KEY),
                         animatedVisibilityScope = this@AnimatedVisibility,
-                        enter = fadeIn(animationSpec = tween(200)),
-                        exit = fadeOut(animationSpec = tween(120)),
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 120))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
                         resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                         clipInOverlayDuringTransition = OverlayClip(bannerShape),
                         zIndexInOverlay = if (showGame) 0f else 2f
@@ -164,8 +166,8 @@ fun BannerWithEasterEgg(
     RootAppDialog {
         AnimatedVisibility(
             visible = showGame,
-            enter = fadeIn(animationSpec = tween(220)),
-            exit = fadeOut(animationSpec = tween(200)),
+            enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 220))),
+            exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
             modifier = Modifier.fillMaxSize()
         ) {
             val sharedGameModifier = if (sharedScope != null) {
@@ -173,8 +175,9 @@ fun BannerWithEasterEgg(
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = SPACE_SHOOTER_SHARED_KEY),
                         animatedVisibilityScope = this@AnimatedVisibility,
-                        enter = fadeIn(animationSpec = tween(220)),
-                        exit = fadeOut(animationSpec = tween(200)),
+                        enter = fadeIn(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 220))),
+                        exit = fadeOut(animationSpec = tween(FixedMotion.fixedTweenDurationMs(context, 200))),
+                        boundsTransform = FixedMotion.fixedBoundsTransform(context),
                         resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                         clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(0.dp)),
                         zIndexInOverlay = if (showGame) 2f else 0f

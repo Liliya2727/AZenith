@@ -37,6 +37,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -108,6 +109,8 @@ import coil.compose.AsyncImage
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import zx.azenith.ui.util.FixedMotionDurationScale
 import zx.azenith.AZENITH_NAV_ITEMS
 import zx.azenith.BottomNavBar
 import zx.azenith.R
@@ -1317,15 +1320,25 @@ private fun PinnedPreviewHeader(
         // aspect ratio for the whole transition, including the spring
         // overshoot. Animating height and width with separate springs changed
         // the ratio mid-flight and made the fit scale in MockScreen wobble.
-        val progress by animateFloatAsState(
-            targetValue = if (expanded) 1f else 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-                visibilityThreshold = 0.0005f
-            ),
-            label = "previewProgress"
-        )
+        // Imperative Animatable under FixedMotionDurationScale (same spring) so the
+        // expand/collapse bounce keeps its timing at any system animator scale;
+        // animateFloatAsState would inherit the system MotionDurationScale and at
+        // scale 0 jump straight to the target. Initial value mirrors the first target,
+        // like animateFloatAsState, so entry does not animate.
+        val progressAnim = remember { Animatable(if (expanded) 1f else 0f) }
+        LaunchedEffect(expanded) {
+            withContext(FixedMotionDurationScale) {
+                progressAnim.animateTo(
+                    targetValue = if (expanded) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                        visibilityThreshold = 0.0005f
+                    )
+                )
+            }
+        }
+        val progress = progressAnim.value
         val height = lerp(collapsedH, expandedH, progress)
         val frameWidth = (height / mockAspect).coerceIn(70.dp, maxWidth * 0.88f)
 

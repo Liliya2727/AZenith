@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NetworkWifi1Bar
 import androidx.compose.material.icons.rounded.NetworkWifi2Bar
@@ -99,6 +100,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import zx.azenith.R
 import zx.azenith.ui.component.DialogSpec
+import zx.azenith.ui.component.HorizontalNav
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.util.AudioUtil
 
@@ -624,16 +626,24 @@ internal fun QuickSettingsWifiDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isWifiOn) {
+                        val refreshAction: () -> Unit = {
+                            AudioUtil.playOk(context)
+                            scope.launch(Dispatchers.IO) {
+                                Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                                delay(900L)
+                                refreshTick++
+                            }
+                        }
                         IconButton(
-                            onClick = {
-                                AudioUtil.playOk(context)
-                                scope.launch(Dispatchers.IO) {
-                                    Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
-                                    delay(900L)
-                                    refreshTick++
-                                }
-                            },
-                            modifier = Modifier.size(34.dp)
+                            onClick = refreshAction,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    register = true,
+                                    horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    onActivate = refreshAction
+                                )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -645,7 +655,13 @@ internal fun QuickSettingsWifiDialog(
                     }
                     GameSpaceSwitch(
                         checked = isWifiOn,
-                        onCheckedChange = { onToggleWifi(it) }
+                        onCheckedChange = { onToggleWifi(it) },
+                        modifier = Modifier.gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            horizontalNav = if (isWifiOn) HorizontalNav.BLOCK_RIGHT else HorizontalNav.BLOCK_BOTH,
+                            onActivate = { onToggleWifi(!isWifiOn) }
+                        )
                     )
                 }
             }
@@ -759,25 +775,39 @@ internal fun QuickSettingsWifiDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = {
-                        AudioUtil.playOk(context)
-                        onDismiss()
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
+                val openWifiSystemSettings: () -> Unit = {
+                    AudioUtil.playOk(context)
+                    onDismiss()
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
                     }
+                }
+                TextButton(
+                    onClick = openWifiSystemSettings,
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_LEFT,
+                        onActivate = openWifiSystemSettings
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_more_settings))
                 }
+                val doneAction: () -> Unit = {
+                    AudioUtil.playCancel(context)
+                    onDismiss()
+                }
                 Button(
-                    onClick = {
-                        AudioUtil.playCancel(context)
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors()
+                    onClick = doneAction,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                        onActivate = doneAction
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_done))
                 }
@@ -994,12 +1024,20 @@ internal fun QuickSettingsBluetoothDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isBtOn) {
+                        val refreshAction: () -> Unit = {
+                            AudioUtil.playOk(context)
+                            refreshTick++
+                        }
                         IconButton(
-                            onClick = {
-                                AudioUtil.playOk(context)
-                                refreshTick++
-                            },
-                            modifier = Modifier.size(34.dp)
+                            onClick = refreshAction,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .gamepadFocusOutline(
+                                    shape = CircleShape,
+                                    register = true,
+                                    horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                    onActivate = refreshAction
+                                )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -1011,7 +1049,13 @@ internal fun QuickSettingsBluetoothDialog(
                     }
                     GameSpaceSwitch(
                         checked = isBtOn,
-                        onCheckedChange = { onToggleBluetooth(it) }
+                        onCheckedChange = { onToggleBluetooth(it) },
+                        modifier = Modifier.gamepadFocusOutline(
+                            shape = CircleShape,
+                            register = true,
+                            horizontalNav = if (isBtOn) HorizontalNav.BLOCK_RIGHT else HorizontalNav.BLOCK_BOTH,
+                            onActivate = { onToggleBluetooth(!isBtOn) }
+                        )
                     )
                 }
             }
@@ -1157,25 +1201,181 @@ internal fun QuickSettingsBluetoothDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = {
-                        AudioUtil.playOk(context)
-                        onDismiss()
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
+                val openBtSystemSettings: () -> Unit = {
+                    AudioUtil.playOk(context)
+                    onDismiss()
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
                     }
+                }
+                TextButton(
+                    onClick = openBtSystemSettings,
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_LEFT,
+                        onActivate = openBtSystemSettings
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_more_settings))
                 }
+                val doneAction: () -> Unit = {
+                    AudioUtil.playCancel(context)
+                    onDismiss()
+                }
                 Button(
-                    onClick = {
-                        AudioUtil.playCancel(context)
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors()
+                    onClick = doneAction,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                        onActivate = doneAction
+                    )
+                ) {
+                    Text(stringResource(R.string.quick_settings_done))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickSettingsRefreshRateDialog(
+    visible: Boolean,
+    rates: List<Int>,
+    currentHz: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    sharedKey: String
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+
+    GameSpaceDialog(
+        visible = visible,
+        overlayTag = "QuickSettingsRefreshRateDialog",
+        onDismiss = onDismiss,
+        sharedKey = sharedKey,
+        spec = DialogSpec(
+            minWidth = 380.dp,
+            maxWidth = 480.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 20.dp
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = scheme.primaryContainer,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.DisplaySettings,
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.refreshrates),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rates.forEach { hz ->
+                    val isSelected = hz == currentHz
+                    val shape = RoundedCornerShape(16.dp)
+                    val selectAction: () -> Unit = {
+                        if (isSelected) {
+                            AudioUtil.playCancel(context)
+                            onDismiss()
+                        } else {
+                            onSelect(hz)
+                        }
+                    }
+                    Surface(
+                        shape = shape,
+                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                        contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .gamepadFocusOutline(
+                                shape = shape,
+                                register = true,
+                                onActivate = selectAction
+                            )
+                            .clip(shape)
+                            .focusProperties { canFocus = false }
+                            .clickable(onClick = selectAction)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.refresh_rate_format, hz.toString()),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val doneAction: () -> Unit = {
+                    AudioUtil.playCancel(context)
+                    onDismiss()
+                }
+                Button(
+                    onClick = doneAction,
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier.gamepadFocusOutline(
+                        shape = CircleShape,
+                        register = true,
+                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                        onActivate = doneAction
+                    )
                 ) {
                     Text(stringResource(R.string.quick_settings_done))
                 }

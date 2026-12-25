@@ -20,30 +20,107 @@ package zx.azenith.ui.util
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
-import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.GZIPInputStream
 
+private val OEM_MARKET_NAME_PROPS = listOf(
+    "ro.product.marketname",
+    "ro.product.odm.marketname",
+    "ro.product.vendor.marketname",
+    "ro.product.system.marketname",
+    "ro.vendor.oplus.market.name",
+    "ro.oppo.market.name",
+    "ro.vivo.market.name",
+    "ro.config.marketing_name",
+    "ro.product.vendor.tran.device.name.default",
+    "ro.product.odm.tran.device.name.default"
+)
 
-fun getRealDeviceName(context: Context): String {
-    val mfg = Build.MANUFACTURER
-    val model = Build.MODEL
-    val device = Build.DEVICE
+private val DEVICE_MULTI_SPACE_REGEX = Regex("\\s+")
 
+@Volatile
+private var cachedDeviceName: String? = null
 
-    val defaultName = if (model.contains(mfg, ignoreCase = true)) {
-        model
+fun getCachedDeviceName(): String? = cachedDeviceName
+
+private fun formatManufacturer(mfg: String): String {
+    val trimmed = mfg.trim()
+    if (trimmed.isEmpty() || trimmed.equals(Build.UNKNOWN, ignoreCase = true)) return ""
+    return if (trimmed == trimmed.lowercase()) {
+        trimmed.replaceFirstChar { it.uppercase() }
     } else {
-        "$mfg $model"
+        trimmed
+    }
+}
+
+private fun readOemMarketName(): String {
+    for (prop in OEM_MARKET_NAME_PROPS) {
+        val value = PropertyUtils.get(prop).trim()
+        if (value.isNotEmpty() && !value.equals(Build.UNKNOWN, ignoreCase = true)) {
+            return value
+        }
+    }
+    return ""
+}
+
+private fun attachManufacturerIfNeeded(rawName: String, displayMfg: String, brand: String): String {
+    val cleaned = rawName.replace(DEVICE_MULTI_SPACE_REGEX, " ").trim()
+    if (cleaned.isEmpty()) return ""
+    val hasMfg = displayMfg.isNotEmpty() && cleaned.contains(displayMfg, ignoreCase = true)
+    val hasBrand = brand.isNotEmpty() &&
+        !brand.equals(Build.UNKNOWN, ignoreCase = true) &&
+        cleaned.contains(brand, ignoreCase = true)
+
+    return if (hasMfg || hasBrand || displayMfg.isEmpty()) {
+        cleaned
+    } else {
+        "$displayMfg $cleaned"
+    }
+}
+
+private fun formatWithCodename(baseName: String, device: String): String {
+    var cleanFinal = baseName.replace(DEVICE_MULTI_SPACE_REGEX, " ").trim()
+    if (device.isEmpty() || device.equals(Build.UNKNOWN, ignoreCase = true)) {
+        return cleanFinal
     }
 
+    cleanFinal = cleanFinal.replace("($device)", "", ignoreCase = true).trim()
+    cleanFinal = cleanFinal.replace("$device $device", device, ignoreCase = true).trim()
+    cleanFinal = cleanFinal.replace(DEVICE_MULTI_SPACE_REGEX, " ").trim()
 
-    val cleanModel = model.replace(mfg, "", ignoreCase = true).trim(' ', '-', '_')
-    val cleanDevice = device.replace(mfg, "", ignoreCase = true).trim(' ', '-', '_')
+    return if (cleanFinal.contains(device, ignoreCase = true)) {
+        cleanFinal
+    } else {
+        "$cleanFinal ($device)"
+    }
+}
+
+fun getRealDeviceName(context: Context): String {
+    cachedDeviceName?.let { return it }
+
+    val mfg = Build.MANUFACTURER.trim()
+    val brand = Build.BRAND.trim()
+    val model = Build.MODEL.trim()
+    val device = Build.DEVICE.trim()
+    val displayMfg = formatManufacturer(mfg)
+
+    val defaultName = attachManufacturerIfNeeded(model, displayMfg, brand).ifEmpty {
+        displayMfg.ifEmpty { Build.UNKNOWN }
+    }
+
+    val cleanModel = if (mfg.isNotEmpty()) {
+        model.replace(mfg, "", ignoreCase = true).trim(' ', '-', '_')
+    } else {
+        model
+    }
+    val cleanDevice = if (mfg.isNotEmpty()) {
+        device.replace(mfg, "", ignoreCase = true).trim(' ', '-', '_')
+    } else {
+        device
+    }
 
     val dbName = "devices.db"
     val dbFile = context.getDatabasePath(dbName)
-
 
     if (!dbFile.exists()) {
         try {
@@ -55,40 +132,50 @@ fun getRealDeviceName(context: Context): String {
             }
         } catch (e: Exception) {
             e.printStackTrace()
-
-            return if (defaultName.contains(device, ignoreCase = true)) defaultName else "$defaultName ($device)"
         }
     }
 
     var marketingName = ""
-    var db: SQLiteDatabase? = null
-    
     if (dbFile.exists()) {
+        var db: SQLiteDatabase? = null
         try {
             db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-            
 
             val query = """
-                SELECT name 
-                FROM devices 
-                WHERE model LIKE ? OR model LIKE ? 
-                   OR device LIKE ? OR device LIKE ? 
+                SELECT name
+                FROM devices
+                WHERE name IS NOT NULL AND TRIM(name) != ''
+                  AND (
+                    (model = ? COLLATE NOCASE AND device = ? COLLATE NOCASE)
+                    OR model = ? COLLATE NOCASE
+                    OR model = ? COLLATE NOCASE
+                    OR device = ? COLLATE NOCASE
+                    OR device = ? COLLATE NOCASE
+                  )
+                ORDER BY CASE
+                  WHEN model = ? COLLATE NOCASE AND device = ? COLLATE NOCASE THEN 1
+                  WHEN model = ? COLLATE NOCASE THEN 2
+                  WHEN model = ? COLLATE NOCASE THEN 3
+                  WHEN device = ? COLLATE NOCASE THEN 4
+                  ELSE 5
+                END
                 LIMIT 1
             """.trimIndent()
-            
-            db.rawQuery(query, arrayOf(model, cleanModel, device, cleanDevice)).use { cursor ->
+
+            val args = arrayOf(
+                model, device,
+                model, cleanModel,
+                device, cleanDevice,
+                model, device,
+                model, cleanModel,
+                device
+            )
+
+            db.rawQuery(query, args).use { cursor ->
                 if (cursor.moveToFirst()) {
-
-                    val nameFromDb = cursor.getString(0)
-                    
-
-                    if (!nameFromDb.isNullOrBlank()) {
-
-                        marketingName = if (nameFromDb.contains(mfg, ignoreCase = true)) {
-                            nameFromDb.trim()
-                        } else {
-                            "$mfg $nameFromDb".trim()
-                        }
+                    val nameFromDb = cursor.getString(0)?.trim().orEmpty()
+                    if (nameFromDb.isNotEmpty()) {
+                        marketingName = attachManufacturerIfNeeded(nameFromDb, displayMfg, brand)
                     }
                 }
             }
@@ -99,15 +186,14 @@ fun getRealDeviceName(context: Context): String {
         }
     }
 
-
-    val finalName = marketingName.ifEmpty { defaultName }
-    
-    var cleanFinal = finalName.replace("($device)", "", ignoreCase = true).trim()
-    cleanFinal = cleanFinal.replace("$device $device", device, ignoreCase = true).trim()
-    
-    return if (cleanFinal.contains(device, ignoreCase = true)) {
-        cleanFinal
-    } else {
-        "$cleanFinal ($device)"
+    if (marketingName.isEmpty()) {
+        val oemMarketName = readOemMarketName()
+        if (oemMarketName.isNotEmpty()) {
+            marketingName = attachManufacturerIfNeeded(oemMarketName, displayMfg, brand)
+        }
     }
+
+    val finalName = formatWithCodename(marketingName.ifEmpty { defaultName }, device)
+    cachedDeviceName = finalName
+    return finalName
 }

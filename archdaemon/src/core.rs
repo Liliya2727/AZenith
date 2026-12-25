@@ -17,19 +17,12 @@
 use archconfig::AZenithConfig;
 use std::os::raw::c_int;
 
-pub const MAX_DATA_LENGTH: usize = 2048;
-pub const MAX_COMMAND_LENGTH: usize = 600;
-pub const MAX_OUTPUT_LENGTH: usize = 256;
-pub const MAX_PATH_LENGTH: usize = 256;
-pub const MAX_LINE: usize = 512;
-pub const MAX_PACKAGE: usize = 128;
 pub const MAX_GAME_PIDS: usize = 8;
 
-pub const NOTIFY_TITLE: &str = "AZenith";
 pub const LOG_TAG: &str = "AZenith";
 pub const LOG_TAG_PROFILE: &str = "AZenith_Profiles";
 
-pub const LOCK_FILE: &str = "/data/adb/.config/AZenith/API/.lock";
+pub const LOCK_FILE: &str = "/data/adb/.config/AZenith/.lock";
 pub const LOG_FILE: &str = "/data/adb/.config/AZenith/debug/AZenith.log";
 pub const LOG_VFILE: &str = "/data/adb/.config/AZenith/debug/AZenithVerbose.log";
 pub const LOG_FILE_PRELOAD: &str = "/data/adb/.config/AZenith/preload/AZenithPR.log";
@@ -38,26 +31,19 @@ pub const LOG_MAX_BYTES: usize = 512 * 1024;
 pub const LOG_KEEP_FILES: i32 = 2;
 
 pub const PROFILE_MODE: &str = "/data/adb/.config/AZenith/API/current_profile";
-pub const PROFILE_MODE_APP: &str = "/data/data/zx.azenith/API/current_profile";
 pub const GAME_INFO: &str = "/data/adb/.config/AZenith/API/gameinfo";
-pub const GAME_INFO_APP: &str = "/data/data/zx.azenith/API/gameinfo";
 pub const GAMELIST: &str = "/data/adb/.config/AZenith/gamelist/azenithApplist.json";
 pub const GAMELIST_APP: &str = "/data/data/zx.azenith/API/azenithApplist.json";
 pub const DAEMON_MODES: &str = "/data/adb/.config/AZenith/API/current_modes";
-pub const DAEMON_MODES_APP: &str = "/data/data/zx.azenith/API/current_modes";
 pub const MODULE_PROP: &str = "/data/adb/modules/AZenith/module.prop";
-pub const MODULE_UPDATE: &str = "/data/adb/modules/AZenith/update";
-pub const MODULE_REMOVE: &str = "/data/adb/modules/AZenith/remove";
 pub const BYPASSCHG_CONFIG: &str = "/data/adb/.config/AZenith/bypasschgconfig";
-pub const APP_MONITOR_FILE: &str = "/data/adb/.config/AZenith/app_status";
+pub const SYSTEM_STATUS_FILE: &str = "/data/adb/.config/AZenith/API/system_status";
 pub const DAEMON_STATE_FILE: &str = "/data/adb/.config/AZenith/daemon_state";
-pub const JAVA_LOCK_PATH: &str = "/data/adb/.config/AZenith/java.lock";
+pub const BINDER_COMPANION_LOCK_PATH: &str = "/data/adb/.config/AZenith/binder_companion.lock";
 pub const PRELAUNCH_FILE: &str = "/data/adb/.config/AZenith/prelaunch";
 
-pub const AZENITH_PROPERTIES: &str = "persist.sys.azenith";
-
 pub const MY_PATH: &str =
-    "PATH=/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
+    "/system/bin:/system/xbin:/data/adb/ap/bin:/data/adb/ksu/bin:/data/adb/magisk:/debug_ramdisk:/sbin:/sbin/su:/su/bin:/su/xbin:/data/data/com.termux/files/usr/bin";
 
 // ---------------------------------------------------------------------------
 // Helper macros (operate on &str)
@@ -229,6 +215,7 @@ impl SystemStateCache {
         unsafe { std::str::from_utf8_unchecked(&self.focused_app[..len]) }
     }
 
+    #[cfg(test)]
     pub fn app_name_str(&self) -> &str {
         let len = self.app_name.iter().position(|&b| b == 0).unwrap_or(self.app_name.len());
         unsafe { std::str::from_utf8_unchecked(&self.app_name[..len]) }
@@ -244,14 +231,6 @@ pub struct BypassNode {
     pub path: &'static str,
     pub on_val: &'static str,
     pub off_val: &'static str,
-}
-
-// ---------------------------------------------------------------------------
-// PreloadArgs
-// ---------------------------------------------------------------------------
-#[derive(Debug)]
-pub struct PreloadArgs {
-    pub package: [u8; 256],
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +297,9 @@ pub struct GameState {
     pub active_app_name: Option<String>,
     pub game_pids: [i32; MAX_GAME_PIDS],
     pub game_pid_count: i32,
+    /// pid of the sysdaemon-owned session (the pid that triggered
+    /// gameinfo); 0 when no session / prelaunch only.
+    pub session_pid: i32,
     pub prelaunch_until_ms: u64,
     pub prelaunched_pkg: Option<String>,
 }
@@ -386,7 +368,7 @@ pub struct DaemonContext {
     pub dnd_enabled: bool,
     pub need_profile_checkup: bool,
     pub pid_retries: i32,
-    pub java_lock_path: String,
+    pub binder_companion_lock_path: String,
     pub config: AZenithConfig,
     pub last_freqoffset: [u8; crate::android_ffi::PROP_VALUE_MAX],
     /// Signature of the inputs that dictate whether `applyfreqbalance` must be
@@ -413,7 +395,7 @@ impl DaemonContext {
             dnd_enabled: false,
             need_profile_checkup: false,
             pid_retries: 0,
-            java_lock_path: JAVA_LOCK_PATH.to_string(),
+            binder_companion_lock_path: BINDER_COMPANION_LOCK_PATH.to_string(),
             config: AZenithConfig::default(),
             last_freqoffset: [0; crate::android_ffi::PROP_VALUE_MAX],
             last_balance_sig: String::new(),
@@ -492,10 +474,6 @@ impl DaemonContext {
     pub fn opts_bypass_charging(&self) -> &str {
         self.opts.field_as_str(&self.opts.bypass_charging)
     }
-
-    pub fn set_opts_field(&mut self, field: &mut [u8], value: &str) {
-        GameConfig::set_field(field, value);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -506,23 +484,19 @@ use std::sync::OnceLock;
 pub static G_GAME_CACHE: OnceLock<std::sync::RwLock<Vec<GameConfig>>> = OnceLock::new();
 pub static G_GAME_CACHE_COUNT: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
 pub static CACHE_MUTEX: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
-pub static JAVA_LOCK_PIPE_WRITE: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
-pub static JAVA_LOCK_PIPE_READ: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
-pub static JAVA_DAEMON_DIED: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
+pub static BINDER_COMPANION_LOCK_PIPE_WRITE: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
+pub static BINDER_COMPANION_LOCK_PIPE_READ: OnceLock<std::sync::atomic::AtomicI32> = OnceLock::new();
+pub static BINDER_COMPANION_DIED: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
 pub static CUSTOM_LOG_TAG: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
 
 pub fn init_globals() {
     let _ = G_GAME_CACHE.set(std::sync::RwLock::new(Vec::new()));
     let _ = G_GAME_CACHE_COUNT.set(std::sync::atomic::AtomicI32::new(0));
     let _ = CACHE_MUTEX.set(std::sync::Mutex::new(()));
-    let _ = JAVA_LOCK_PIPE_WRITE.set(std::sync::atomic::AtomicI32::new(-1));
-    let _ = JAVA_LOCK_PIPE_READ.set(std::sync::atomic::AtomicI32::new(-1));
-    let _ = JAVA_DAEMON_DIED.set(std::sync::atomic::AtomicBool::new(false));
+    let _ = BINDER_COMPANION_LOCK_PIPE_WRITE.set(std::sync::atomic::AtomicI32::new(-1));
+    let _ = BINDER_COMPANION_LOCK_PIPE_READ.set(std::sync::atomic::AtomicI32::new(-1));
+    let _ = BINDER_COMPANION_DIED.set(std::sync::atomic::AtomicBool::new(false));
     let _ = CUSTOM_LOG_TAG.set(std::sync::Mutex::new(None));
-}
-
-pub fn game_cache() -> Option<&'static std::sync::RwLock<Vec<GameConfig>>> {
-    G_GAME_CACHE.get()
 }
 
 pub fn game_cache_count() -> i32 {
@@ -538,15 +512,15 @@ pub fn set_game_cache_count(v: i32) {
     }
 }
 
-pub fn java_daemon_died() -> bool {
-    JAVA_DAEMON_DIED
+pub fn binder_companion_died() -> bool {
+    BINDER_COMPANION_DIED
         .get()
         .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(false)
 }
 
-pub fn set_java_daemon_died(v: bool) {
-    if let Some(c) = JAVA_DAEMON_DIED.get() {
+pub fn set_binder_companion_died(v: bool) {
+    if let Some(c) = BINDER_COMPANION_DIED.get() {
         c.store(v, std::sync::atomic::Ordering::Relaxed);
     }
 }

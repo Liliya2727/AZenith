@@ -14,11 +14,14 @@
  * limitations under the License.
  */
 
+@file:OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+
 package zx.azenith.ui.gamespace
 
 import zx.azenith.ui.sidepanel.ZXSidePanelService
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -29,17 +32,22 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -53,7 +61,33 @@ import zx.azenith.ui.component.LocalAppHazeState
 import zx.azenith.ui.component.RootDialogsProvider
 import zx.azenith.ui.theme.AZenithTheme
 import zx.azenith.ui.util.BgmManager
+import zx.azenith.ui.util.FixedMotionDurationScale
 import zx.azenith.ui.util.TapHapticState
+
+private tailrec fun Context.findGameSpaceActivity(): ZXGameSpaceActivity? = when (this) {
+    is ZXGameSpaceActivity -> this
+    is ContextWrapper -> baseContext.findGameSpaceActivity()
+    else -> null
+}
+
+/**
+ * Window recomposer factory installed process-wide from [ZXGameSpaceActivity.onCreate]
+ * (window recomposers are only created on attach, so this precedes them). For windows
+ * hosted by GameSpace — its activity window, its dialogs, and floating-app ComposeViews
+ * created with the activity context — the base context already carries
+ * [FixedMotionDurationScale], so Compose never installs its system animator-scale
+ * element: every animation in those windows (declarative `animate*AsState`/`sharedBounds`
+ * included) runs at 1x at any system scale, 0 included. All other windows (manager,
+ * sidepanel service) get the stock lifecycle-aware recomposer unchanged.
+ */
+private object GameSpaceWindowRecomposerFactory : WindowRecomposerFactory {
+    override fun createRecomposer(windowRootView: View): Recomposer =
+        if (windowRootView.context.findGameSpaceActivity() != null) {
+            windowRootView.createLifecycleAwareWindowRecomposer(FixedMotionDurationScale)
+        } else {
+            WindowRecomposerFactory.LifecycleAware.createRecomposer(windowRootView)
+        }
+}
 
 /**
  * Hosts Game Space. Separate from [zx.azenith.MainActivity] because the shell needs a landscape,
@@ -88,6 +122,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!introCompleted) {
+            return true
+        }
         GameSpaceInputSource.onTouchEvent(event)
         return super.dispatchTouchEvent(event)
     }
@@ -108,8 +145,10 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (GameLaunchInputLock.isLocked && !isSystemKey(event.keyCode)) {
+        if ((!introCompleted || GameLaunchInputLock.isLocked) && !isSystemKey(event.keyCode)) {
             GamepadDirectionRepeat.release()
+            l2Held = false
+            r2Held = false
             return true
         }
         GameSpaceInputSource.onKeyEvent(event)
@@ -162,8 +201,10 @@ class ZXGameSpaceActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (GameLaunchInputLock.isLocked) {
+        if (!introCompleted || GameLaunchInputLock.isLocked) {
             GamepadDirectionRepeat.release()
+            l2Held = false
+            r2Held = false
             return true
         }
         val source = event.source
@@ -202,6 +243,9 @@ class ZXGameSpaceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before setContent/attach: pin every GameSpace window's animations to 1x
+        // regardless of the system animator duration scale (see factory above).
+        WindowRecomposerPolicy.setFactory(GameSpaceWindowRecomposerFactory)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         } else {

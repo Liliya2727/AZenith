@@ -28,12 +28,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 
 
 object RootUtils {
@@ -83,6 +88,10 @@ object RootUtils {
         var lastProfile: String? = null
         var lastModes: String? = null
         while (true) {
+            if (AZenithIpcClient.daemonConnected.value) {
+                AZenithIpcClient.daemonConnected.first { !it }
+                continue
+            }
             val profile = (readMirror()?.trim()?.takeIf { it.isNotEmpty() }
                 ?: readRootFile(DAEMON_PROFILE_PATH)?.trim())
             if (profile != null && profile != lastProfile) {
@@ -171,20 +180,59 @@ object RootUtils {
         }
     }
 
-    private fun syncProfileState() {
-        val apiDir = SuFile(API_DIR_PATH)
-        if (!apiDir.exists()) {
-            apiDir.mkdirs()
-        }
+    private val appDataRepairDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        val daemonFile = SuFile(DAEMON_PROFILE_PATH)
-        if (daemonFile.exists()) {
-            val content = daemonFile.newInputStream().bufferedReader().use { it.readText() }
-            // The mirror is written into the very directory FileObserver watches, so an
-            // unconditional write re-fires the observer that called us -- ~20 root shells a
-            // second, forever. Only write when the value actually moved.
-            if (content == readMirror()) return
-            writeRootFile(PROFILE_PATH, content)
+    /**
+     * The module daemons run as root before the APK is installed, and
+     * used to create /data/data/zx.azenith as root in that window. On
+     * Android 11 (MIUI) installd does not fix the ownership of a
+     * pre-existing data dir, so the app starts with a root-owned home:
+     * cacheDir is unwritable, libsu cannot create its temp fifo, and
+     * the process dies on every launch. Detect that once (owner uid
+     * differs from ours) and hand the dir back to the app via root.
+     * No-op on healthy installs where the owner is already our uid.
+     */
+    private fun repairAppDataDirIfNeeded() {
+        if (!appDataRepairDone.compareAndSet(false, true)) return
+        try {
+            val myUid = android.os.Process.myUid()
+            val out = Shell.cmd("ls -ldn /data/data/zx.azenith").exec().out.firstOrNull()
+                ?: return
+            val ownerUid = out.trim().split(Regex("\\s+")).getOrNull(2)?.toIntOrNull()
+                ?: return
+            if (ownerUid == myUid) return
+            Shell.cmd(
+                "chown -R $myUid:$myUid /data/data/zx.azenith",
+                "chmod 700 /data/data/zx.azenith",
+                "mkdir -p /data/data/zx.azenith/cache /data/data/zx.azenith/code_cache /data/data/zx.azenith/files /data/data/zx.azenith/shared_prefs",
+                "chown -R $myUid:$myUid /data/data/zx.azenith/cache /data/data/zx.azenith/code_cache /data/data/zx.azenith/files /data/data/zx.azenith/shared_prefs",
+            ).exec()
+        } catch (e: Exception) {
+            // Best effort: the guarded caller below still runs.
+        }
+    }
+
+    private fun syncProfileState() {
+        try {
+            repairAppDataDirIfNeeded()
+            val apiDir = SuFile(API_DIR_PATH)
+            if (!apiDir.exists()) {
+                apiDir.mkdirs()
+            }
+
+            val daemonFile = SuFile(DAEMON_PROFILE_PATH)
+            if (daemonFile.exists()) {
+                val content = daemonFile.newInputStream().bufferedReader().use { it.readText() }
+                // The mirror is written into the very directory FileObserver watches, so an
+                // unconditional write re-fires the observer that called us -- ~20 root shells a
+                // second, forever. Only write when the value actually moved.
+                if (content == readMirror()) return
+                writeRootFile(PROFILE_PATH, content)
+            }
+        } catch (e: Exception) {
+            // A broken data dir must never take the process down: the
+            // libsu temp-fifo creation throws FileNotFoundException
+            // (Cannot open fifo) when cacheDir is unwritable.
         }
     }
 
@@ -207,48 +255,84 @@ object RootUtils {
 
     data class GameInfo(val pkg: String?, val startTime: String?)
 
-    fun observeGameInfo(): Flow<GameInfo> = flow {
-        var lastInfo: GameInfo? = null
-        while (true) {
-            val raw = readDirectOrRoot("/data/data/zx.azenith/API/gameinfo")
-            var currentInfo = GameInfo(null, null)
+    private fun readGameInfoFromDisk(): GameInfo {
+        val raw = readDirectOrRoot("/data/data/zx.azenith/API/gameinfo")
+            ?.takeIf { it.isNotBlank() }
+            ?: readRootFile("$DAEMON_API_DIR_PATH/gameinfo")
+        if (raw.isNullOrBlank()) return GameInfo(null, null)
+        val lines = raw.lines()
+        val firstLine = lines[0].split(" ")
+        val pkg = firstLine.getOrNull(0)?.takeIf { it != "NULL" && it.isNotBlank() }
+        val time = lines.find { it.startsWith("Time:") }?.substringAfter("Time:")?.trim()
+        return GameInfo(pkg, time)
+    }
 
-            if (!raw.isNullOrBlank()) {
-                val lines = raw.lines()
-                val firstLine = lines[0].split(" ")
+    fun observeGameInfo(): Flow<GameInfo> = callbackFlow {
+        AZenithIpcClient.ensureConnected()
 
-                val pkg = firstLine.getOrNull(0)?.takeIf { it != "NULL" && it.isNotBlank() }
-                val time = lines.find { it.startsWith("Time:") }?.substringAfter("Time:")?.trim()
-
-                currentInfo = GameInfo(pkg, time)
+        val ipcJob = launch {
+            combine(AZenithIpcClient.sysDaemonConnected, AZenithIpcClient.gameInfo) { connected, info ->
+                connected to info
+            }.collect { (connected, info) ->
+                if (!connected) return@collect
+                if (info.isActive) {
+                    val startTime = readGameInfoFromDisk().takeIf { it.pkg == info.packageName }?.startTime
+                    trySend(GameInfo(info.packageName, startTime))
+                } else {
+                    trySend(GameInfo(null, null))
+                }
             }
-
-            if (currentInfo != lastInfo) {
-                emit(currentInfo)
-                lastInfo = currentInfo
-            }
-            delay(2000)
         }
-    }.flowOn(Dispatchers.IO)
+
+        val pollJob = launch {
+            while (true) {
+                if (AZenithIpcClient.sysDaemonConnected.value) {
+                    AZenithIpcClient.sysDaemonConnected.first { !it }
+                    continue
+                }
+                trySend(readGameInfoFromDisk())
+                delay(2000)
+            }
+        }
+
+        awaitClose {
+            ipcJob.cancel()
+            pollJob.cancel()
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     // Raw "0".."3" alongside the resolved label: "1" maps to two different strings depending on
     // litemode, so the dialog cannot match on the label to highlight the active row.
     fun observeProfileValue(): Flow<String> = callbackFlow {
-        syncProfileState()
+        AZenithIpcClient.ensureConnected()
+        if (!AZenithIpcClient.daemonConnected.value) {
+            syncProfileState()
+        }
 
         trySend(getCurrentProfileValue())
 
-        val job = launch {
+        val ipcJob = launch {
+            combine(AZenithIpcClient.daemonConnected, AZenithIpcClient.profileMode) { connected, mode ->
+                connected to mode
+            }.collect { (connected, mode) ->
+                if (connected) trySend(mode.toString())
+            }
+        }
+
+        val fileJob = launch {
             daemonFileEvents.collect { file ->
-                if (file == PROFILE_FILE_NAME) {
+                if (file == PROFILE_FILE_NAME && !AZenithIpcClient.daemonConnected.value) {
                     syncProfileState()
                     trySend(getCurrentProfileValue())
                 }
             }
         }
 
-        awaitClose { job.cancel() }
-    }.flowOn(Dispatchers.IO)
+        awaitClose {
+            ipcJob.cancel()
+            fileJob.cancel()
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     /**
      * Auto mode lives in AIenabled but is mirrored to current_modes by whoever
@@ -257,26 +341,47 @@ object RootUtils {
      * tile both reach the home screen immediately.
      */
     fun observeAutoMode(): Flow<String> = callbackFlow {
+        AZenithIpcClient.ensureConnected()
         trySend(getAutoModeValue())
 
-        val job = launch {
-            daemonFileEvents.collect { file ->
-                if (file == MODES_FILE_NAME) trySend(getAutoModeValue())
+        val ipcJob = launch {
+            combine(AZenithIpcClient.daemonConnected, AZenithIpcClient.autoMode) { connected, mode ->
+                connected to mode
+            }.collect { (connected, mode) ->
+                if (connected) trySend(mode.toString())
             }
         }
 
-        awaitClose { job.cancel() }
-    }.flowOn(Dispatchers.IO)
+        val fileJob = launch {
+            daemonFileEvents.collect { file ->
+                if (file == MODES_FILE_NAME && !AZenithIpcClient.daemonConnected.value) {
+                    trySend(getAutoModeValue())
+                }
+            }
+        }
 
-    private fun getAutoModeValue(): String =
-        try {
+        awaitClose {
+            ipcJob.cancel()
+            fileJob.cancel()
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    private fun getAutoModeValue(): String {
+        if (AZenithIpcClient.daemonConnected.value) {
+            return AZenithIpcClient.autoMode.value.toString()
+        }
+        return try {
             File(MODES_PATH).takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
         } catch (_: Exception) {
             null
         } ?: readRootFile(DAEMON_MODES_PATH)?.trim()
             ?: if (ConfigUtils.load().autoMode) "1" else "0"
+    }
 
     fun getCurrentProfileValue(): String {
+        if (AZenithIpcClient.daemonConnected.value) {
+            return AZenithIpcClient.profileMode.value.toString()
+        }
         // The mirror is the app's own file; a plain read costs nothing, a SuFile read
         // spawns a root shell command every time a profile event lands.
         val appMirror = readMirror()?.trim()
@@ -284,31 +389,11 @@ object RootUtils {
         return readRootFile(DAEMON_PROFILE_PATH)?.trim().orEmpty()
     }
 
-    fun observeProfileRes(): Flow<Int> = callbackFlow {
-        syncProfileState()
-
-        trySend(getCurrentProfileRes())
-
-        val job = launch {
-            daemonFileEvents.collect { file ->
-                if (file == PROFILE_FILE_NAME) {
-                    syncProfileState()
-                    trySend(getCurrentProfileRes())
-                }
-            }
-        }
-
-        awaitClose { job.cancel() }
-    }.flowOn(Dispatchers.IO)
-
-    fun getCurrentProfileRes(): Int {
-        val content = readDirectOrRoot(PROFILE_PATH)?.trim()
-
-        if (content.isNullOrBlank()) {
+    private fun profileCodeToRes(code: String): Int {
+        if (code.isBlank()) {
             return R.string.status_unknown
         }
-
-        return when (content) {
+        return when (code) {
             "0" -> R.string.status_initializing
             "1" -> {
                 val isLite = PropertyUtils.get("sys.azenith.litemode", "0") == "1"
@@ -319,6 +404,11 @@ object RootUtils {
             else -> R.string.status_unknown
         }
     }
+
+    fun observeProfileRes(): Flow<Int> =
+        observeProfileValue().map { profileCodeToRes(it) }.distinctUntilChanged()
+
+    fun getCurrentProfileRes(): Int = profileCodeToRes(getCurrentProfileValue())
 
     fun requestRootAccess(): Boolean {
         val currentShell = Shell.getCachedShell()
@@ -361,14 +451,24 @@ object RootUtils {
     }
 
     fun getServiceStatusRes(): Pair<Int, String> {
-        // Stays a shell call. The obvious alternative -- scanning /proc for the
-        // daemon -- is much worse: libsu implements a SuFile read by running
-        // `dd` (ShellBlockIO), so a scan would fork one process per /proc entry
-        // on a device that runs a few hundred, every two seconds. One `pidof`
-        // fork per poll is the cheaper shape.
-        val result = Shell.cmd("pidof sys.azenith-service").exec()
-        return if (result.isSuccess) {
-            val pid = result.out.firstOrNull() ?: ""
+        // Filter `pidof sys.azenith-service` by `/proc/$p/cmdline` in one shell call so
+        // child workers (`--thermal-run`, `--profiles-run`) or short-lived CLI invocations
+        // never produce a false-positive "Alive" status or double PID when archdaemon dies.
+        val result = Shell.cmd(
+            "for p in \$(pidof sys.azenith-service 2>/dev/null); do " +
+                "cmd=\$(tr '\\0' ' ' < \"/proc/\$p/cmdline\" 2>/dev/null); " +
+                "case \" \$cmd \" in " +
+                "*\" --thermal-run \"*|*\" --profiles-run \"*) ;; " +
+                "*\" --run \"*|*\" -r \"*) echo \"\$p\"; break ;; " +
+                "esac; " +
+                "done"
+        ).exec()
+        val pid = if (result.isSuccess) {
+            result.out.firstOrNull()?.trim()?.takeIf { it.all(Char::isDigit) && it.isNotEmpty() }.orEmpty()
+        } else {
+            ""
+        }
+        return if (pid.isNotEmpty()) {
             R.string.status_alive to pid
         } else {
             R.string.status_suspended to ""

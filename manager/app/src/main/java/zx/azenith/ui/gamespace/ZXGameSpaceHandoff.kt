@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import zx.azenith.ui.util.FixedMotionDurationScale
 
 /** The `settings` preferences file the manager's own switches live in. */
 private const val GAME_SPACE_PREFS = "settings"
@@ -155,12 +157,18 @@ private fun GameSpaceFade(
             if (handoffDone) return@LaunchedEffect
             handoffDone = true
         }
-        fade.animateTo(1f, motion.defaultEffectsSpec())
+        // Hosted in the manager window, whose recomposer is not GameSpace's fixed-scale
+        // one, so pin both fades at 1x here; delay(320) is unscaled either way.
+        withContext(FixedMotionDurationScale) {
+            fade.animateTo(1f, motion.defaultEffectsSpec())
+        }
         launchGameSpaceSeamless(context)
         // Slower than the launch itself, so a late shell leaves the manager fading back in rather
         // than cutting to it behind the transition.
         delay(320)
-        fade.animateTo(0f, motion.defaultEffectsSpec())
+        withContext(FixedMotionDurationScale) {
+            fade.animateTo(0f, motion.defaultEffectsSpec())
+        }
         onLifted()
     }
 

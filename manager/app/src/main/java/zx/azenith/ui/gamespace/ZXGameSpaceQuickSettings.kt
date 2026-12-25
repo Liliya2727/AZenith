@@ -24,18 +24,30 @@
 package zx.azenith.ui.gamespace
 
 import android.app.Activity
+import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.view.Display
 import android.media.AudioManager
 import android.net.ConnectivityManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,9 +61,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,14 +89,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoNotDisturbOff
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.TouchApp
@@ -96,6 +117,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -106,12 +128,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -119,6 +144,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topjohnwu.superuser.Shell
@@ -127,10 +153,13 @@ import kotlinx.coroutines.delay
 import zx.azenith.R
 import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
+import zx.azenith.ui.component.GamepadShortcuts
+import zx.azenith.ui.component.HorizontalNav
 import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.RegisterGamepadActions
-import zx.azenith.ui.component.ZenithSlider
 import zx.azenith.ui.component.gamepadFocusOutline
+import zx.azenith.RefreshRateReceiver
+import zx.azenith.ui.util.getSupportedRefreshRates
 
 /**
  * Material 3 Expressive Quick Settings panel anchored to the right edge.
@@ -141,7 +170,8 @@ import zx.azenith.ui.component.gamepadFocusOutline
 @Composable
 internal fun ZXGameSpaceQuickSettingsOverlay(
     visible: Boolean,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    bottomInset: Dp = 0.dp
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -150,26 +180,217 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val connectivityManager = remember(context) { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
     val inputManager = remember(context) { context.getSystemService(Context.INPUT_SERVICE) as? InputManager }
     val bluetoothManager = remember(context) { context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager }
+    val notificationManager = remember(context) { context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
+    val haptic = LocalHapticFeedback.current
 
     // Volume control state (0f..1f fraction matching ZenithSlider)
     val maxVol = remember(audioManager) { audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15 }
-    var volFraction by remember(audioManager) {
+    val readVolFraction: () -> Float = {
         val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
-        mutableFloatStateOf((curVol.toFloat() / maxVol.coerceAtLeast(1)).coerceIn(0f, 1f))
+        (curVol.toFloat() / maxVol.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
+    var volFraction by remember(audioManager) { mutableFloatStateOf(readVolFraction()) }
+    var lastNonZeroVol by remember {
+        mutableFloatStateOf(if (volFraction > 0.01f) volFraction else 0.5f)
+    }
+    val isMuted = volFraction <= 0.005f
 
     // Display brightness control state (0.01f..1f fraction matching ZenithSlider)
     val activity = context as? Activity
+    val readAutoBrightness: () -> Boolean = {
+        val mode = runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
+        }.getOrDefault(Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        mode == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+    }
+    val readSystemBrightnessFraction: () -> Float = {
+        runCatching {
+            Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+        }.getOrDefault(0.5f).coerceIn(0.01f, 1f)
+    }
+    var autoBrightness by remember(context, visible) { mutableStateOf(readAutoBrightness()) }
     var brightnessFraction by remember(activity) {
         val windowAttr = activity?.window?.attributes?.screenBrightness ?: -1f
-        val currentBrightness = if (windowAttr >= 0f) {
-            windowAttr
-        } else {
-            runCatching {
-                Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
-            }.getOrDefault(0.5f)
-        }
+        val currentBrightness = if (windowAttr >= 0f) windowAttr else readSystemBrightnessFraction()
         mutableFloatStateOf(currentBrightness.coerceIn(0.01f, 1f))
+    }
+
+    // DND state (reads NotificationManager filter + live broadcast + optimistic override)
+    val readSystemDndOn: () -> Boolean = {
+        runCatching {
+            val filter = notificationManager?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL
+        }.getOrDefault(false)
+    }
+    var dndOverride by remember { mutableStateOf<Boolean?>(null) }
+    var systemDndOn by remember(notificationManager) { mutableStateOf(readSystemDndOn()) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            val v = readVolFraction()
+            volFraction = v
+            if (v > 0.01f) lastNonZeroVol = v
+            autoBrightness = readAutoBrightness()
+            brightnessFraction = readSystemBrightnessFraction()
+            systemDndOn = readSystemDndOn()
+        }
+    }
+    LaunchedEffect(systemDndOn) {
+        if (dndOverride == systemDndOn) dndOverride = null
+    }
+    LaunchedEffect(dndOverride) {
+        if (dndOverride != null) {
+            delay(2000L)
+            systemDndOn = readSystemDndOn()
+            dndOverride = null
+        }
+    }
+    val isDndOn = dndOverride ?: systemDndOn
+    val setDndEnabled: (Boolean) -> Unit = { next ->
+        dndOverride = next
+        playGameSpaceToggleSfx(context, next)
+        Shell.cmd("cmd notification set_dnd ${if (next) "priority" else "off"}").submit {
+            systemDndOn = readSystemDndOn()
+            if (dndOverride == systemDndOn) dndOverride = null
+        }
+    }
+
+    // Live observers: volume, brightness/auto-brightness, and DND changes from the system.
+    DisposableEffect(context, visible) {
+        if (!visible) return@DisposableEffect onDispose {}
+
+        val sysReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    "android.media.VOLUME_CHANGED_ACTION" -> {
+                        val stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                        if (stream == -1 || stream == AudioManager.STREAM_MUSIC) {
+                            val v = readVolFraction()
+                            volFraction = v
+                            if (v > 0.01f) lastNonZeroVol = v
+                        }
+                    }
+                    NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                        val dnd = readSystemDndOn()
+                        systemDndOn = dnd
+                        if (dndOverride == dnd) dndOverride = null
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction("android.media.VOLUME_CHANGED_ACTION")
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, sysReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+
+        val mainHandler = Handler(Looper.getMainLooper())
+        val brightnessObserver = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                val auto = readAutoBrightness()
+                val sysFrac = readSystemBrightnessFraction()
+                autoBrightness = auto
+                brightnessFraction = sysFrac
+                if (auto) {
+                    activity?.window?.let { window ->
+                        val attrs = window.attributes
+                        if (attrs.screenBrightness >= 0f) {
+                            attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            window.attributes = attrs
+                        }
+                    }
+                }
+            }
+        }
+        val cr = context.contentResolver
+        cr.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+            false,
+            brightnessObserver
+        )
+        cr.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+            false,
+            brightnessObserver
+        )
+
+        onDispose {
+            runCatching { context.unregisterReceiver(sysReceiver) }
+            runCatching { cr.unregisterContentObserver(brightnessObserver) }
+        }
+    }
+
+    // Refresh Rate quick cycle state
+    val supportedHz = remember(context) {
+        getSupportedRefreshRates(context)
+            .mapNotNull { it.trim().toIntOrNull() }
+            .distinct()
+            .sorted()
+    }
+    val canChangeRefreshRate = supportedHz.size > 1
+    // The panel's *actual* active mode, read from DisplayManager's default display. The old
+    // code preferred Settings.System "peak_refresh_rate", which is only a policy cap (it stays
+    // at 120 while AZenith locks the panel to 60/90 through SurfaceFlinger), and the activity
+    // window's display, which can carry per-window overrides. Neither is the live mode.
+    val displayManager = remember(context) {
+        context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    }
+    val readActiveHz: () -> Int = {
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        val raw = display?.mode?.refreshRate ?: display?.refreshRate ?: 0f
+        if (raw > 0f) {
+            val rounded = raw.roundToInt()
+            supportedHz.minByOrNull { kotlin.math.abs(it - rounded) } ?: rounded
+        } else {
+            supportedHz.firstOrNull() ?: 60
+        }
+    }
+    var activeHz by remember(context) { mutableIntStateOf(readActiveHz()) }
+    var hzOverride by remember { mutableStateOf<Int?>(null) }
+
+    // Display mode changes arrive as callbacks; the poll below covers SurfaceFlinger mode
+    // switches that do not always raise one (AZenith locks the mode with a direct SF call).
+    DisposableEffect(displayManager, visible) {
+        if (!visible || displayManager == null) return@DisposableEffect onDispose {}
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) activeHz = readActiveHz()
+            }
+        }
+        displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { runCatching { displayManager.unregisterDisplayListener(listener) } }
+    }
+    LaunchedEffect(visible) {
+        while (visible) {
+            activeHz = readActiveHz()
+            delay(1500L)
+        }
+    }
+    LaunchedEffect(activeHz) {
+        if (hzOverride == activeHz) hzOverride = null
+    }
+    LaunchedEffect(hzOverride) {
+        if (hzOverride != null) {
+            // Hold the optimistic value while the mode switch lands, then trust the panel.
+            delay(3000L)
+            activeHz = readActiveHz()
+            hzOverride = null
+        }
+    }
+    val currentHz = hzOverride ?: activeHz
+
+    var showRefreshRateDialog by remember { mutableStateOf(false) }
+    val applyRefreshRate: (Int) -> Unit = { nextHz ->
+        hzOverride = nextHz
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        AudioUtil.playOk(context)
+        val intent = Intent(context, RefreshRateReceiver::class.java).apply {
+            action = "zx.azenith.SET_FPS"
+            putExtra("fps", nextHz)
+        }
+        context.sendBroadcast(intent)
+        showRefreshRateDialog = false
     }
 
     // Hardware status monitoring
@@ -228,9 +449,9 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     )
 
     val sharedScope = LocalSharedTransitionScope.current
-    val haptic = LocalHapticFeedback.current
     val wifiDialogSharedKey = "qs_wifi_dialog"
     val btDialogSharedKey = "qs_bluetooth_dialog"
+    val refreshRateDialogSharedKey = "qs_refresh_rate_dialog"
     var showWifiDialog by remember { mutableStateOf(false) }
     var showBluetoothDialog by remember { mutableStateOf(false) }
 
@@ -238,6 +459,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         if (!visible) {
             showWifiDialog = false
             showBluetoothDialog = false
+            showRefreshRateDialog = false
         }
     }
 
@@ -305,7 +527,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(end = endSafePad, top = 16.dp, bottom = 16.dp),
+                    .padding(end = endSafePad, top = 16.dp, bottom = 16.dp + bottomInset),
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Surface(
@@ -442,6 +664,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                         headline = netHeadline,
                                         active = isWifiOn,
                                         activeContainerColor = scheme.primaryContainer.copy(alpha = 0.28f),
+                                        horizontalNav = HorizontalNav.BLOCK_LEFT,
                                         onClick = toggleWifi,
                                         onLongClick = openWifiDialog,
                                         modifier = Modifier.fillMaxWidth().then(sharedWifiMod)
@@ -502,6 +725,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                         headline = btHeadline,
                                         active = isBtOn,
                                         activeContainerColor = scheme.secondaryContainer.copy(alpha = 0.32f),
+                                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
                                         onClick = toggleBluetooth,
                                         onLongClick = openBluetoothDialog,
                                         modifier = Modifier.fillMaxWidth().then(sharedBtMod)
@@ -510,7 +734,65 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             }
                         }
 
-                        // Bento Row 2: Input Mode Hero Bento Card
+                        // Bento Row 2: DND & Refresh Rate quick toggles
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            BentoStatCard(
+                                icon = if (isDndOn) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.DoNotDisturbOff,
+                                iconContainerColor = if (isDndOn) scheme.tertiaryContainer else scheme.surfaceContainerHigh,
+                                iconTint = if (isDndOn) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                                category = "Do Not Disturb",
+                                headline = if (isDndOn) "Active" else "Off",
+                                active = isDndOn,
+                                activeContainerColor = scheme.tertiaryContainer.copy(alpha = 0.28f),
+                                horizontalNav = HorizontalNav.BLOCK_LEFT,
+                                onClick = { setDndEnabled(!isDndOn) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !showRefreshRateDialog,
+                                    enter = fadeIn(animationSpec = tween(180)),
+                                    exit = fadeOut(animationSpec = tween(120))
+                                ) {
+                                    val tileAnimScope = this
+                                    val tileShape = RoundedCornerShape(20.dp)
+                                    val sharedRefreshMod = if (sharedScope != null) {
+                                        with(sharedScope) {
+                                            Modifier.sharedBounds(
+                                                sharedContentState = rememberSharedContentState(key = refreshRateDialogSharedKey),
+                                                animatedVisibilityScope = tileAnimScope,
+                                                enter = fadeIn(animationSpec = tween(180)),
+                                                exit = fadeOut(animationSpec = tween(120)),
+                                                zIndexInOverlay = if (showRefreshRateDialog) 2f else 0f,
+                                                clipInOverlayDuringTransition = OverlayClip(tileShape)
+                                            )
+                                        }
+                                    } else Modifier
+
+                                    val openRefreshRateDialog = {
+                                        AudioUtil.playOk(context)
+                                        showRefreshRateDialog = true
+                                    }
+                                    BentoStatCard(
+                                        icon = Icons.Rounded.DisplaySettings,
+                                        iconContainerColor = if (canChangeRefreshRate) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                                        iconTint = if (canChangeRefreshRate) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                        category = "Refresh Rate",
+                                        headline = "$currentHz Hz",
+                                        active = canChangeRefreshRate,
+                                        activeContainerColor = scheme.primaryContainer.copy(alpha = 0.22f),
+                                        horizontalNav = HorizontalNav.BLOCK_RIGHT,
+                                        onClick = if (canChangeRefreshRate) openRefreshRateDialog else null,
+                                        modifier = Modifier.fillMaxWidth().then(sharedRefreshMod)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Bento Row 3: Input Mode Hero Bento Card
                         val connectedGamepad = inputDevices.firstOrNull {
                             it.kind == QuickInputKind.Controller
                         }
@@ -521,49 +803,137 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // Bento Row 3: Media Volume Slider Bento Card
-                        BentoSliderCard(
-                            icon = when {
-                                volFraction <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeMute
-                                volFraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
-                                else -> Icons.AutoMirrored.Rounded.VolumeUp
-                            },
-                            title = stringResource(R.string.quick_settings_volume),
-                            valuePercent = (volFraction * 100).roundToInt(),
-                            accent = scheme.primary,
-                            value = volFraction,
-                            onValueChange = { newFraction ->
-                                volFraction = newFraction
+                        // Bento Row 4: Media Volume Slider + Mute Toggle
+                        val toggleMute: () -> Unit = {
+                            if (isMuted) {
+                                val restore = lastNonZeroVol.coerceIn(0.1f, 1f)
+                                volFraction = restore
                                 audioManager?.setStreamVolume(
                                     AudioManager.STREAM_MUSIC,
-                                    (newFraction * maxVol).roundToInt(),
+                                    (restore * maxVol).roundToInt(),
                                     0
                                 )
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Bento Row 4: Display Brightness Slider Bento Card
-                        BentoSliderCard(
-                            icon = when {
-                                brightnessFraction < 0.33f -> Icons.Rounded.BrightnessLow
-                                brightnessFraction < 0.66f -> Icons.Rounded.BrightnessMedium
-                                else -> Icons.Rounded.BrightnessHigh
-                            },
-                            title = stringResource(R.string.quick_settings_brightness),
-                            valuePercent = (brightnessFraction * 100).roundToInt(),
-                            accent = scheme.tertiary,
-                            value = brightnessFraction,
-                            onValueChange = { newFraction ->
-                                brightnessFraction = newFraction
-                                activity?.window?.let { window ->
-                                    val attributes = window.attributes
-                                    attributes.screenBrightness = newFraction.coerceIn(0.01f, 1f)
-                                    window.attributes = attributes
+                                playGameSpaceToggleSfx(context, true)
+                            } else {
+                                lastNonZeroVol = volFraction
+                                volFraction = 0f
+                                audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                                playGameSpaceToggleSfx(context, false)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BentoSliderCard(
+                                icon = when {
+                                    isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+                                    volFraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                    else -> Icons.AutoMirrored.Rounded.VolumeUp
+                                },
+                                title = stringResource(R.string.quick_settings_volume),
+                                valuePercent = (volFraction * 100).roundToInt(),
+                                accent = if (isMuted) scheme.onSurfaceVariant else scheme.primary,
+                                onAccent = if (isMuted) scheme.surface else scheme.onPrimary,
+                                value = volFraction,
+                                onValueChange = { newFraction ->
+                                    volFraction = newFraction
+                                    if (newFraction > 0.01f) lastNonZeroVol = newFraction
+                                    audioManager?.setStreamVolume(
+                                        AudioManager.STREAM_MUSIC,
+                                        (newFraction * maxVol).roundToInt(),
+                                        0
+                                    )
+                                },
+                                onActivate = toggleMute,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isMuted) scheme.errorContainer else scheme.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = toggleMute)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                        contentDescription = if (isMuted) "Unmute" else "Mute",
+                                        tint = if (isMuted) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            }
+                        }
+
+                        // Bento Row 5: Display Brightness Slider + Auto-Brightness Toggle
+                        val setAutoBrightnessEnabled: (Boolean) -> Unit = { next ->
+                            autoBrightness = next
+                            playGameSpaceToggleSfx(context, next)
+                            Shell.cmd("settings put system screen_brightness_mode ${if (next) 1 else 0}").submit()
+                            activity?.window?.let { window ->
+                                val attrs = window.attributes
+                                attrs.screenBrightness = if (next) {
+                                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                                } else {
+                                    brightnessFraction.coerceIn(0.01f, 1f)
+                                }
+                                window.attributes = attrs
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BentoSliderCard(
+                                icon = when {
+                                    autoBrightness -> Icons.Rounded.BrightnessAuto
+                                    brightnessFraction < 0.33f -> Icons.Rounded.BrightnessLow
+                                    brightnessFraction < 0.66f -> Icons.Rounded.BrightnessMedium
+                                    else -> Icons.Rounded.BrightnessHigh
+                                },
+                                title = if (autoBrightness) "Auto Brightness" else stringResource(R.string.quick_settings_brightness),
+                                valuePercent = (brightnessFraction * 100).roundToInt(),
+                                accent = scheme.tertiary,
+                                onAccent = scheme.onTertiary,
+                                value = brightnessFraction,
+                                minFraction = 0.01f,
+                                onValueChange = { newFraction ->
+                                    if (autoBrightness) {
+                                        autoBrightness = false
+                                        Shell.cmd("settings put system screen_brightness_mode 0").submit()
+                                    }
+                                    brightnessFraction = newFraction
+                                    activity?.window?.let { window ->
+                                        val attributes = window.attributes
+                                        attributes.screenBrightness = newFraction.coerceIn(0.01f, 1f)
+                                        window.attributes = attributes
+                                    }
+                                },
+                                onActivate = { setAutoBrightnessEnabled(!autoBrightness) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (autoBrightness) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { setAutoBrightnessEnabled(!autoBrightness) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.BrightnessAuto,
+                                        contentDescription = "Auto Brightness",
+                                        tint = if (autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -593,6 +963,15 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         onDismiss = { showBluetoothDialog = false },
         sharedKey = btDialogSharedKey
     )
+
+    QuickSettingsRefreshRateDialog(
+        visible = showRefreshRateDialog,
+        rates = supportedHz,
+        currentHz = currentHz,
+        onSelect = applyRefreshRate,
+        onDismiss = { showRefreshRateDialog = false },
+        sharedKey = refreshRateDialogSharedKey
+    )
     }
 }
 
@@ -610,11 +989,20 @@ internal fun BentoStatCard(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+    horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val cardShape = RoundedCornerShape(20.dp)
+    var isFocused by remember { mutableStateOf(false) }
+    val isGamepadHolding = isFocused && onLongClick != null && GamepadShortcuts.isConfirmHolding
+    val holdPress by animateFloatAsState(
+        targetValue = if (isGamepadHolding) 1f else 0f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "BentoStatHoldPress"
+    )
     val animatedCardColor by animateColorAsState(
         targetValue = if (active) activeContainerColor else scheme.surfaceContainerHighest,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -632,7 +1020,13 @@ internal fun BentoStatCard(
     )
     val interactiveModifier = if (onClick != null || onLongClick != null) {
         modifier
+            .graphicsLayer {
+                val s = 1f - 0.045f * holdPress
+                scaleX = s
+                scaleY = s
+            }
             .springPressBounce(pressedScale = 0.96f)
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .then(
                 if (onLongClick != null) {
                     Modifier.onPreviewKeyEvent { event ->
@@ -651,7 +1045,9 @@ internal fun BentoStatCard(
             .gamepadFocusOutline(
                 shape = cardShape,
                 register = true,
-                onActivate = onClick ?: onLongClick
+                horizontalNav = horizontalNav,
+                onActivate = onClick ?: onLongClick,
+                onHoldActivate = onLongClick
             )
             .clip(cardShape)
             .focusProperties { canFocus = false }
@@ -812,8 +1208,7 @@ internal fun BentoInputHeroCard(
 }
 
 /**
- * Pure Material 3 Slider Bento Card.
- * Borderless filled container with real-time value percentage and haptic ZenithSlider.
+ * Connected filled pill slider card with real-time value percentage, haptics, and D-pad support.
  */
 @Composable
 internal fun BentoSliderCard(
@@ -824,63 +1219,149 @@ internal fun BentoSliderCard(
     value: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onAccent: Color = MaterialTheme.colorScheme.onPrimary,
+    minFraction: Float = 0f,
     onValueChangeFinished: () -> Unit = {},
+    onActivate: (() -> Unit)? = null,
     onHeaderClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.surfaceContainerHighest,
+    val haptic = LocalHapticFeedback.current
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+    val clamped = value.coerceIn(0f, 1f)
+
+    val iconTint by animateColorAsState(
+        targetValue = if (clamped >= 0.14f) onAccent else accent,
+        animationSpec = tween(150),
+        label = "BentoSliderIconTint"
+    )
+    val labelTint by animateColorAsState(
+        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
+        animationSpec = tween(150),
+        label = "BentoSliderLabelTint"
+    )
+    val valueTint by animateColorAsState(
+        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
+        animationSpec = tween(150),
+        label = "BentoSliderValueTint"
+    )
+
+    fun emitFromX(x: Float, widthPx: Float) {
+        if (widthPx <= 0f) return
+        val next = (x / widthPx).coerceIn(minFraction, 1f)
+        val bucket = (next * 20f).roundToInt()
+        if (bucket != lastHapticBucket) {
+            lastHapticBucket = bucket
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onValueChange(next)
+    }
+
+    BoxWithConstraints(
         modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        val next = (clamped - 0.05f).coerceIn(minFraction, 1f)
+                        if (next != clamped) {
+                            onValueChange(next)
+                            onValueChangeFinished()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val next = (clamped + 0.05f).coerceIn(minFraction, 1f)
+                        if (next != clamped) {
+                            onValueChange(next)
+                            onValueChangeFinished()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .gamepadFocusOutline(
+                shape = CircleShape,
+                register = true,
+                slider = true,
+                onActivate = onActivate
+            )
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHighest)
+            .pointerInput(minFraction) {
+                detectTapGestures { offset ->
+                    emitFromX(offset.x, size.width.toFloat())
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(minFraction) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        emitFromX(offset.x, size.width.toFloat())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitFromX(change.position.x, size.width.toFloat())
+                    },
+                    onDragEnd = { onValueChangeFinished() },
+                    onDragCancel = { onValueChangeFinished() }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
     ) {
-        Column(
+        val fillWidth = maxWidth * clamped
+        if (fillWidth > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .width(fillWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = if (onHeaderClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onHeaderClick
+                    )
+                } else Modifier
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = if (onHeaderClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onHeaderClick
-                        )
-                    } else Modifier
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
                 Text(
-                    text = "$valuePercent%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = accent
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = labelTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(Modifier.height(4.dp))
-
-            ZenithSlider(
-                value = value,
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
-                accent = accent,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                text = "$valuePercent%",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = valueTint,
+                maxLines = 1
             )
         }
     }

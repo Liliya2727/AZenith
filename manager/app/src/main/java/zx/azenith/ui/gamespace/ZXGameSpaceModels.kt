@@ -268,7 +268,7 @@ internal val SETTINGS_SEARCH_ITEMS = listOf(
     // Sidepanel
     SettingsSearchItem(
         titleRes = R.string.sidepanels_title,
-        summaryText = "Customize Side Panel dock position, swipe sensitivity, and edge bar length",
+        summaryText = "Customize Side Panel dock position and edge bar length",
         tab = SettingsSidebarTab.Sidepanel,
         icon = Icons.AutoMirrored.Rounded.ViewSidebar
     ),

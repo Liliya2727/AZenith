@@ -28,8 +28,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -72,6 +75,8 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Cable
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Image
@@ -81,6 +86,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -97,6 +103,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -120,6 +127,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -136,6 +144,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import kotlin.math.roundToInt
 import zx.azenith.ui.component.AppIconImage
+import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.ExpressiveDropdownItem
 import zx.azenith.ui.component.ExpressiveInfoCard
 import zx.azenith.ui.component.ExpressiveList
@@ -179,6 +188,7 @@ import zx.azenith.ui.util.getHomeWallpaperBlur
 import zx.azenith.ui.util.getSupportedDownscaleFactors
 import zx.azenith.ui.util.getSupportedFpsTargets
 import zx.azenith.ui.util.getSupportedRefreshRates
+import zx.azenith.ui.util.isMultiRefreshRateSupported
 import zx.azenith.ui.util.isGameWallpaperEnabled
 import zx.azenith.ui.util.isHomeWallpaperEnabled
 import zx.azenith.ui.util.saveGameSpaceHomeWallpaper
@@ -206,6 +216,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
     onLaunch: (ApplistViewmodel.AppInfo) -> Unit,
     onLaunchPackage: ((String) -> Unit)? = null,
     onClose: () -> Unit,
+    bottomInset: Dp = 0.dp,
     viewModel: AppSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -362,7 +373,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
         val startPad = maxOf(24.dp, insets.calculateStartPadding(layoutDirection))
         val endPad = maxOf(24.dp, insets.calculateEndPadding(layoutDirection))
         val topPad = maxOf(18.dp, insets.calculateTopPadding())
-        val bottomPad = 14.dp
+        val bottomPad = 14.dp + bottomInset
 
         val doLaunch = {
             android.util.Log.d("PAD", "gs appsettings launch pkg=$pkg")
@@ -573,6 +584,51 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                             }
                                         }
 
+                                        val currentAppCfg = viewModel.fullConfig[pkg]
+                                        val overrideCount = remember(currentAppCfg, isGameApp, bypassSupported, isFullModeEnabled) {
+                                            val cfg = currentAppCfg ?: return@remember 0
+                                            var c = 0
+                                            if (!cfg.perf_lite_mode.equals("default", ignoreCase = true)) c++
+                                            if (bypassSupported && !cfg.bypass_charging.equals("default", ignoreCase = true)) c++
+                                            if (!cfg.game_preload.equals("default", ignoreCase = true)) c++
+                                            if (isFullModeEnabled && !cfg.app_priority.equals("default", ignoreCase = true)) c++
+                                            if (!cfg.dnd_on_gaming.equals("default", ignoreCase = true)) c++
+                                            if (!cfg.refresh_rate.equals("default", ignoreCase = true)) c++
+                                            if (!cfg.renderer.equals("default", ignoreCase = true)) c++
+                                            if (isGameApp && !cfg.resolution_downscale.equals("default", ignoreCase = true)) {
+                                                c++
+                                                if (!cfg.resolution_fps.equals("60", ignoreCase = true) && !cfg.resolution_fps.equals("default", ignoreCase = true)) c++
+                                            }
+                                            c
+                                        }
+                                        val badgeStateKey = when {
+                                            !localMasterOn -> 0
+                                            overrideCount > 0 -> 2
+                                            else -> 1
+                                        }
+                                        val badgeTransition = updateTransition(
+                                            targetState = badgeStateKey,
+                                            label = "gsAppSettingsOverrideBadge"
+                                        )
+                                        val statusBadgeBg by badgeTransition.animateColor(
+                                            transitionSpec = { motion.defaultEffectsSpec() },
+                                            label = "gsStatusBadgeBg"
+                                        ) { st ->
+                                            when (st) {
+                                                2 -> scheme.primaryContainer
+                                                1 -> scheme.surfaceContainerHighest
+                                                else -> scheme.surfaceContainerHighest
+                                            }
+                                        }
+                                        val statusBadgeFg by badgeTransition.animateColor(
+                                            transitionSpec = { motion.defaultEffectsSpec() },
+                                            label = "gsStatusBadgeFg"
+                                        ) { st ->
+                                            when (st) {
+                                                2 -> scheme.onPrimaryContainer
+                                                else -> scheme.onSurfaceVariant
+                                            }
+                                        }
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -580,31 +636,60 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                             Surface(
                                                 shape = CircleShape,
                                                 color = scheme.secondaryContainer,
-                                                contentColor = scheme.onSecondaryContainer
+                                                contentColor = scheme.onSecondaryContainer,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             ) {
                                                 Text(
                                                     text = "v${appDetails.third}",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.Bold
                                                     ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                                 )
                                             }
                                             Surface(
                                                 shape = CircleShape,
-                                                color = if (localMasterOn) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                                contentColor = if (localMasterOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                                                color = statusBadgeBg,
+                                                contentColor = statusBadgeFg
                                             ) {
-                                                Text(
-                                                    text = if (localMasterOn) {
-                                                        stringResource(R.string.gamespace_tuned)
-                                                    } else {
-                                                        stringResource(R.string.gamespace_untuned)
+                                                BlurCrossfadeText(
+                                                    text = when {
+                                                        !localMasterOn -> stringResource(R.string.gamespace_untuned)
+                                                        overrideCount == 0 -> "Using global"
+                                                        overrideCount == 1 -> "1 override"
+                                                        else -> "$overrideCount overrides"
                                                     },
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.Bold
                                                     ),
+                                                    color = statusBadgeFg,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                        AnimatedVisibility(
+                                            visible = localMasterOn && overrideCount > 0,
+                                            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                                            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
+                                        ) {
+                                            TextButton(
+                                                onClick = { viewModel.resetOverrides(pkg) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.RestartAlt,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(
+                                                    text = "Reset overrides",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
                                                 )
                                             }
                                         }
@@ -862,6 +947,12 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                 )
 
                                 Box(modifier = Modifier.fillMaxSize()) {
+                                    val gsAppPrefs = remember(context) {
+                                        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                                    }
+                                    var infoBannerDismissed by remember {
+                                        mutableStateOf(gsAppPrefs.getBoolean("gs_app_settings_info_dismissed", false))
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -869,30 +960,53 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                             .padding(18.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        ExpressiveList(
-                                            content = listOf {
-                                                ExpressiveInfoCard(
-                                                    supportingContent = {
-                                                        Text(
-                                                            text = stringResource(R.string.str_app_specific_settings_will_ove)
-                                                        )
-                                                    },
-                                                    leadingContent = {
-                                                        LeadingIcon(icon = Icons.Rounded.Info)
-                                                    },
-                                                    containerColor = scheme.surfaceContainerLow,
-                                                    onClick = {},
-                                                    modifier = Modifier.focusProperties { canFocus = false }
-                                                )
-                                            }
-                                        )
+                                        AnimatedVisibility(
+                                            visible = !infoBannerDismissed,
+                                            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                                            exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
+                                        ) {
+                                            ExpressiveList(
+                                                content = listOf {
+                                                    ExpressiveInfoCard(
+                                                        supportingContent = {
+                                                            Text(
+                                                                text = stringResource(R.string.str_app_specific_settings_will_ove)
+                                                            )
+                                                        },
+                                                        leadingContent = {
+                                                            LeadingIcon(icon = Icons.Rounded.Info)
+                                                        },
+                                                        trailingContent = {
+                                                            androidx.compose.material3.IconButton(
+                                                                onClick = {
+                                                                    infoBannerDismissed = true
+                                                                    gsAppPrefs.edit().putBoolean("gs_app_settings_info_dismissed", true).apply()
+                                                                },
+                                                                modifier = Modifier.size(34.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.Close,
+                                                                    contentDescription = "Dismiss",
+                                                                    modifier = Modifier.size(18.dp),
+                                                                    tint = scheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                        },
+                                                        containerColor = scheme.surfaceContainerLow,
+                                                        onClick = null,
+                                                        modifier = Modifier.focusProperties { canFocus = false }
+                                                    )
+                                                }
+                                            )
+                                        }
                                         Text(
                                             text = stringResource(R.string.section_performance).uppercase(),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 letterSpacing = 1.2.sp
                                             ),
-                                            color = scheme.primary
+                                            color = scheme.primary,
+                                            modifier = Modifier.padding(start = 6.dp)
                                         )
                                         androidx.compose.runtime.DisposableEffect(Unit) {
                                             onDispose { isRightPaneFirstAttached = false }
@@ -903,7 +1017,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                 .onGloballyPositioned { isRightPaneFirstAttached = true },
                                             content = listOf {
                                                 ExpressiveDropdownItem(
-                                                    icon = Icons.Rounded.Speed,
+                                                    icon = Icons.Rounded.Bolt,
                                                     title = stringResource(R.string.perf_lite_mode),
                                                     summary = stringResource(R.string.perf_lite_mode_desc_short),
                                                     items = booleanModes,
@@ -926,7 +1040,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                 letterSpacing = 1.2.sp
                                             ),
                                             color = scheme.primary,
-                                            modifier = Modifier.padding(top = 4.dp)
+                                            modifier = Modifier.padding(start = 6.dp, top = 4.dp)
                                         )
                                         ExpressiveList(
                                             content = buildList {
@@ -1008,16 +1122,25 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                 letterSpacing = 1.2.sp
                                             ),
                                             color = scheme.primary,
-                                            modifier = Modifier.padding(top = 4.dp)
+                                            modifier = Modifier.padding(start = 6.dp, top = 4.dp)
                                         )
                                         ExpressiveList(
                                             content = buildList {
                                                 add {
+                                                    val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
+                                                    val singleHz = rawRefreshModes.firstOrNull { !it.equals("default", ignoreCase = true) }
+                                                    val rrSummary = if (isMultiRefreshRate) {
+                                                        stringResource(R.string.refreshrates_desc)
+                                                    } else {
+                                                        if (singleHz != null) "Only $singleHz Hz supported on this display"
+                                                        else "Single refresh rate display"
+                                                    }
                                                     ExpressiveDropdownItem(
                                                         icon = Icons.Rounded.WebStories,
                                                         title = stringResource(R.string.refreshrates),
-                                                        summary = stringResource(R.string.refreshrates_desc),
+                                                        summary = rrSummary,
                                                         items = dynamicRefreshDisplayModes,
+                                                        enabled = isMultiRefreshRate,
                                                         selectedIndex = rawRefreshModes.indexOfFirst {
                                                             it.equals(displayConfig.refresh_rate, ignoreCase = true)
                                                         }.coerceAtLeast(0),
@@ -1059,7 +1182,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                     letterSpacing = 1.2.sp
                                                 ),
                                                 color = scheme.primary,
-                                                modifier = Modifier.padding(top = 4.dp)
+                                                modifier = Modifier.padding(start = 6.dp, top = 4.dp)
                                             )
                                             ExpressiveList(
                                                 content = buildList {
@@ -1214,7 +1337,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
     hazeState: HazeState,
     onLaunch: (ApplistViewmodel.AppInfo) -> Unit,
     onLaunchPackage: ((String) -> Unit)? = null,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    bottomInset: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1362,7 +1486,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
         val startPad = maxOf(24.dp, insets.calculateStartPadding(layoutDirection))
         val endPad = maxOf(24.dp, insets.calculateEndPadding(layoutDirection))
         val topPad = maxOf(18.dp, insets.calculateTopPadding())
-        val bottomPad = 14.dp
+        val bottomPad = 14.dp + bottomInset
 
         val isOverrideActive = selectedMode != "default"
         val modeBadgeText = when (selectedMode) {
@@ -1613,13 +1737,16 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 Surface(
                                                     shape = CircleShape,
                                                     color = scheme.secondaryContainer,
-                                                    contentColor = scheme.onSecondaryContainer
+                                                    contentColor = scheme.onSecondaryContainer,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 ) {
                                                     Text(
                                                         text = "v${appDetails.third}",
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontWeight = FontWeight.Bold
                                                         ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                                     )
                                                 }
@@ -1910,7 +2037,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
                                 ),
-                                color = scheme.primary
+                                color = scheme.primary,
+                                modifier = Modifier.padding(start = 6.dp)
                             )
 
                             ExpressiveList(
@@ -1951,18 +2079,23 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 }
                                             }
 
+                                            val animatedPreviewBlur by animateDpAsState(
+                                                targetValue = wallpaperBlur.dp,
+                                                animationSpec = motion.defaultSpatialSpec(),
+                                                label = "wpPreviewBlur"
+                                            )
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                // Visual Preview Box (118.dp height)
+                                                // Visual Preview Box (dominant 16:9-ish proportion)
                                                 Surface(
                                                     shape = RoundedCornerShape(16.dp),
                                                     color = scheme.surfaceContainerLowest,
                                                     modifier = Modifier
-                                                        .weight(0.48f)
-                                                        .height(118.dp)
+                                                        .weight(0.62f)
+                                                        .height(124.dp)
                                                         .clip(RoundedCornerShape(16.dp))
                                                 ) {
                                                     Box(modifier = Modifier.fillMaxSize()) {
@@ -1977,7 +2110,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                     uriString = effectivePreviewUri,
                                                                     modifier = Modifier
                                                                         .fillMaxSize()
-                                                                        .then(if (wallpaperBlur > 0) Modifier.blur(wallpaperBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                                                        .then(if (animatedPreviewBlur > 0.dp) Modifier.blur(animatedPreviewBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
                                                                 )
                                                             } else if (isHome || selectedMode == "follow_home") {
                                                                 Image(
@@ -1986,7 +2119,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                     contentScale = ContentScale.Crop,
                                                                     modifier = Modifier
                                                                         .fillMaxSize()
-                                                                        .then(if (wallpaperBlur > 0) Modifier.blur(wallpaperBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                                                                        .then(if (animatedPreviewBlur > 0.dp) Modifier.blur(animatedPreviewBlur, BlurredEdgeTreatment.Unbounded) else Modifier)
                                                                 )
                                                             } else {
                                                                 Box(
@@ -2006,7 +2139,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                         Box(
                                                                             modifier = Modifier
                                                                                 .size(54.dp)
-                                                                                .then(if (wallpaperBlur > 0) Modifier.blur(wallpaperBlur.dp, BlurredEdgeTreatment.Unbounded) else Modifier),
+                                                                                .then(if (animatedPreviewBlur > 0.dp) Modifier.blur(animatedPreviewBlur, BlurredEdgeTreatment.Unbounded) else Modifier),
                                                                             contentAlignment = Alignment.Center
                                                                         ) {
                                                                             AppIconImage(
@@ -2043,8 +2176,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 // Symmetrical Action Buttons Column
                                                 Column(
                                                     modifier = Modifier
-                                                        .weight(0.52f)
-                                                        .height(118.dp),
+                                                        .weight(0.38f)
+                                                        .height(124.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     val chooseShape = RoundedCornerShape(16.dp)
@@ -2185,6 +2318,22 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                     ) {
                                                         if (!isHome) {
                                                             val followShape = RoundedCornerShape(10.dp)
+                                                            val followTransition = updateTransition(
+                                                                targetState = isFollowSystem,
+                                                                label = "wpFollowSystemChip"
+                                                            )
+                                                            val followBg by followTransition.animateColor(
+                                                                transitionSpec = { motion.defaultEffectsSpec() },
+                                                                label = "wpFollowBg"
+                                                            ) { follow ->
+                                                                if (follow) scheme.primaryContainer else scheme.surfaceContainerHighest
+                                                            }
+                                                            val followFg by followTransition.animateColor(
+                                                                transitionSpec = { motion.defaultEffectsSpec() },
+                                                                label = "wpFollowFg"
+                                                            ) { follow ->
+                                                                if (follow) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                                                            }
                                                             val toggleFollow = {
                                                                 val next = if (isFollowSystem) 75 else -1
                                                                 wallpaperDim = next
@@ -2192,8 +2341,8 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                             }
                                                             Surface(
                                                                 shape = followShape,
-                                                                color = if (isFollowSystem) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                                                                contentColor = if (isFollowSystem) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                                                color = followBg,
+                                                                contentColor = followFg,
                                                                 modifier = Modifier
                                                                     .gamepadFocusOutline(
                                                                         shape = followShape,
@@ -2211,17 +2360,25 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                                 )
                                                             }
                                                         }
-                                                        if (!isFollowSystem) {
-                                                            Text(
-                                                                text = "${if (isHome) wallpaperDim else wallpaperDim}%",
-                                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        AnimatedVisibility(
+                                                            visible = !isFollowSystem,
+                                                            enter = fadeIn(motion.defaultEffectsSpec()),
+                                                            exit = fadeOut(motion.defaultEffectsSpec())
+                                                        ) {
+                                                            BlurCrossfadeText(
+                                                                text = "$wallpaperDim%",
+                                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                                 color = scheme.primary
                                                             )
                                                         }
                                                     }
                                                 }
 
-                                                if (!isFollowSystem) {
+                                                AnimatedVisibility(
+                                                    visible = !isFollowSystem,
+                                                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                                                    exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
+                                                ) {
                                                     ZenithSlider(
                                                         value = wallpaperDim.toFloat(),
                                                         onValueChange = { raw ->
@@ -2271,9 +2428,9 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                             color = scheme.onSurfaceVariant
                                                         )
                                                     }
-                                                    Text(
+                                                    BlurCrossfadeText(
                                                         text = if (wallpaperBlur == 0) "Sharp (0 dp)" else "$wallpaperBlur dp",
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                                         color = scheme.primary
                                                     )
                                                 }
@@ -2294,7 +2451,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                         }
                                                     },
                                                     valueRange = 0f..25f,
-                                                    steps = 24,
+                                                    steps = 0,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(28.dp)

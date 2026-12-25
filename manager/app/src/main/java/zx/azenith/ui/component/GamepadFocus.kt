@@ -449,17 +449,59 @@ object GamepadShortcuts {
 
     private const val HOLD_MS = 350L
     private var confirmDownAt = 0L
+    private var confirmDeferred = false
+    private var confirmHoldFired = false
     private var holdActivation: (() -> Unit)? = null
 
-    fun noteConfirmDown() {
+    val hasHoldActivation: Boolean
+        get() = holdActivation != null
+
+    /** True while Cross is held down on a control with a hold action (drives press visual). */
+    var isConfirmHolding by mutableStateOf(false)
+        private set
+
+    fun noteConfirmDown(deferShortClick: Boolean = false) {
         confirmDownAt = SystemClock.uptimeMillis()
+        confirmDeferred = deferShortClick
+        confirmHoldFired = false
+        if (deferShortClick) isConfirmHolding = true
     }
 
-    /** True when the just-released Cross had been held past [HOLD_MS]. */
-    fun consumeConfirmHeld(): Boolean {
+    /** True when the focused control deferred its short click to wait for a possible hold. */
+    val isConfirmDeferred: Boolean
+        get() = confirmDeferred
+
+    /**
+     * Fires the hold action as soon as [HOLD_MS] elapses during key repeat so the
+     * user gets immediate haptic and visual feedback without guessing when to release.
+     */
+    fun tryFireConfirmHoldOnRepeat(): Boolean {
+        if (!confirmDeferred || confirmHoldFired || confirmDownAt == 0L) return false
+        if (SystemClock.uptimeMillis() - confirmDownAt < HOLD_MS) return false
+        confirmHoldFired = true
+        isConfirmHolding = false
+        return activateHeld()
+    }
+
+    /**
+     * Resolves Cross KeyUp: runs the hold action if held past [HOLD_MS], or the
+     * deferred short click on a quick tap. Returns false when nothing was deferred.
+     */
+    fun finishConfirmUp(): Boolean {
+        val wasDeferred = confirmDeferred
+        val alreadyFired = confirmHoldFired
         val held = confirmDownAt != 0L && SystemClock.uptimeMillis() - confirmDownAt >= HOLD_MS
         confirmDownAt = 0L
-        return held
+        confirmDeferred = false
+        confirmHoldFired = false
+        isConfirmHolding = false
+
+        if (!wasDeferred) {
+            if (held && !alreadyFired) return activateHeld()
+            return false
+        }
+        if (alreadyFired) return true
+        return if (held) activateHeld() else activateFocused()
     }
 
     fun publishHoldActivation(token: Any, callback: (() -> Unit)?) {
@@ -467,13 +509,20 @@ object GamepadShortcuts {
     }
 
     fun clearHoldActivation(token: Any) {
-        if (activationToken === token) holdActivation = null
+        if (activationToken === token) {
+            holdActivation = null
+            if (confirmDeferred) {
+                confirmDeferred = false
+                confirmDownAt = 0L
+                confirmHoldFired = false
+                isConfirmHolding = false
+            }
+        }
     }
 
-    /** Invoke the focused row's held action, if it has one. */
+    /** Invoke the focused row's held action, if it has one. Kept registered for repeated holds. */
     fun activateHeld(): Boolean {
         val callback = holdActivation ?: return false
-        holdActivation = null
         callback()
         return true
     }
@@ -1066,17 +1115,20 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
             )
             return@onPreviewKeyEvent consumed
         }
-        // Held Cross: a long press runs the focused row's hold action instead of
-        // doing nothing extra. A short Cross fires on KeyDown (below) as before.
-        if (action == GamepadAction.CONFIRM && GamepadShortcuts.consumeConfirmHeld()) {
-            val result = GamepadShortcuts.activateHeld()
-            Log.d("PAD", "CONFIRM hold result=$result dialog=$dialogOpen")
+        // Held Cross: resolve deferred short-click vs long-press on release.
+        if (action == GamepadAction.CONFIRM) {
+            val result = GamepadShortcuts.finishConfirmUp()
+            Log.d("PAD", "CONFIRM up result=$result dialog=$dialogOpen")
             if (result) return@onPreviewKeyEvent true
         }
         return@onPreviewKeyEvent GamepadKeymap.consumesKeyUp(action)
     }
     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
     if (event.nativeKeyEvent.repeatCount != 0) {
+        if (action == GamepadAction.CONFIRM && GamepadShortcuts.isConfirmDeferred) {
+            GamepadShortcuts.tryFireConfirmHoldOnRepeat()
+            return@onPreviewKeyEvent true
+        }
         if (isLeftRight) {
             val consumed = if (dialogOpen) {
                 false
@@ -1193,10 +1245,14 @@ fun Modifier.gamepadKeyWatch(): Modifier = this.onPreviewKeyEvent { event ->
         }
 
         GamepadAction.CONFIRM -> {
-            // Cross: click/toggle whatever content row currently holds focus.
-            // Falls through when there is no activation, so a focused text
-            // field can still receive Enter / D-pad centre itself.
-            GamepadShortcuts.noteConfirmDown()
+            // Cross: if the focused control also has a hold action, defer short
+            // activation to KeyUp so holding doesn't open a dialog on KeyDown.
+            val defer = GamepadShortcuts.hasHoldActivation
+            GamepadShortcuts.noteConfirmDown(deferShortClick = defer)
+            if (defer) {
+                Log.d("PAD", "CONFIRM deferred for hold dialog=$dialogOpen hasRowFocus=${GamepadShortcuts.hasRowFocus}")
+                return@onPreviewKeyEvent true
+            }
             val result = GamepadShortcuts.activateFocused()
             Log.d("PAD", "CONFIRM activate result=$result dialog=$dialogOpen hasRowFocus=${GamepadShortcuts.hasRowFocus}")
             return@onPreviewKeyEvent result

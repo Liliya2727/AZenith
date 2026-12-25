@@ -1,0 +1,895 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package zx.azenith.ui.sidepanel
+
+import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
+
+@Composable
+fun TouchRecordSubscreen(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isBusy = state.touchRecPhase != TouchRecPhase.IDLE
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Record action card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "New Touch Macro",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = when (state.touchRecPhase) {
+                                TouchRecPhase.STANDBY -> "Standby — waiting for first touch"
+                                TouchRecPhase.RECORDING -> "Recording gameplay touches..."
+                                TouchRecPhase.REVIEW -> "Review pending recording on screen"
+                                TouchRecPhase.IDLE -> "Starts automatically on your first touch"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                    val pillShape = RoundedCornerShape(14.dp)
+                    val btnBg by animateColorAsState(
+                        targetValue = if (isBusy) scheme.error else scheme.primary,
+                        animationSpec = tween(180),
+                        label = "touchRecBtnBg"
+                    )
+                    val btnFg by animateColorAsState(
+                        targetValue = if (isBusy) scheme.onError else scheme.onPrimary,
+                        animationSpec = tween(180),
+                        label = "touchRecBtnFg"
+                    )
+                    Surface(
+                        shape = pillShape,
+                        color = btnBg,
+                        contentColor = btnFg,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(pillShape)
+                            .clickable {
+                                if (state.touchRecPhase == TouchRecPhase.IDLE) {
+                                    state.onStartTouchRecordRequest?.invoke()
+                                } else if (state.touchRecPhase == TouchRecPhase.REVIEW) {
+                                    state.onDiscardTouchRecordRequest?.invoke()
+                                } else {
+                                    state.onStopTouchRecordRequest?.invoke(false)
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get(
+                                    if (isBusy) "stop" else "radio_button_checked"
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = when (state.touchRecPhase) {
+                                    TouchRecPhase.IDLE -> "Record"
+                                    TouchRecPhase.REVIEW -> "Cancel"
+                                    else -> "Stop"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "For single-player & utility use. Avoid in competitive online games with anti-cheat.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    lineHeight = 14.sp
+                )
+            }
+        }
+
+        // Saved macros list
+        if (state.touchRecords.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("touch_app"),
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = "No touch macros yet",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface
+                    )
+                    Text(
+                        text = "Tap Record, perform your touches, then tap Save on the top bar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            state.touchRecords.forEach { rec ->
+                val isPlaying = state.playingTouchRecordId == rec.id
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = scheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isPlaying) scheme.errorContainer else scheme.primaryContainer,
+                                    contentColor = if (isPlaying) scheme.onErrorContainer else scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = rec.label.take(3),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val durText = formatTouchDuration(rec.durationMs)
+                                    val modeText = if (rec.loopMode) "Loop" else "Once"
+                                    Text(
+                                        text = rec.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$durText • ${String.format(Locale.US, "%.2gx", rec.speed)} • $modeText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            M3ExpressiveSwitch(
+                                checked = rec.overlayVisible,
+                                onCheckedChange = {
+                                    state.updateTouchRecord(rec.copy(overlayVisible = !rec.overlayVisible))
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val btnShape = RoundedCornerShape(10.dp)
+                            Surface(
+                                shape = btnShape,
+                                color = if (isPlaying) scheme.error else scheme.primaryContainer,
+                                contentColor = if (isPlaying) scheme.onError else scheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(btnShape)
+                                    .clickable { state.onTogglePlayTouchRecordRequest?.invoke(rec) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get(if (isPlaying) "stop" else "play_arrow"),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.size(4.dp))
+                                    Text(
+                                        text = if (isPlaying) "Stop" else "Play",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = btnShape,
+                                color = scheme.surfaceContainerHighest,
+                                contentColor = scheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(btnShape)
+                                    .clickable {
+                                        state.editingTouchRecordId = rec.id
+                                        state.openSubscreen("touchMacroEdit")
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("edit"),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.size(4.dp))
+                                    Text(
+                                        text = "Edit",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = btnShape,
+                                color = scheme.errorContainer.copy(alpha = 0.7f),
+                                contentColor = scheme.onErrorContainer,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(btnShape)
+                                    .clickable { state.deleteTouchRecord(rec.id) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("delete"),
+                                        contentDescription = "Delete",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TouchMacroEditSubscreen(
+    state: ZXSidePanelStateHolder
+) {
+    val scheme = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    val record = state.touchRecords.firstOrNull { it.id == state.editingTouchRecordId }
+
+    if (record == null) {
+        LaunchedEffect(Unit) {
+            state.editingTouchRecordId = null
+            state.openSubscreen("touchRecord")
+        }
+        return
+    }
+
+    var nameInput by remember(record.id) { mutableStateOf(record.name) }
+    val badgePresets = listOf("R1", "R2", "A", "B", "1", "2", "★", "⚡")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Preview + Overlay visibility card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    TouchRecordTriggerBubble(
+                        record = record.copy(sizeDp = 44, opacity = 100),
+                        isPlaying = false,
+                        playbackStartMs = 0L
+                    )
+                    Column {
+                        Text(
+                            text = "Floating Trigger",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = "Drag button on screen to reposition",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+                M3ExpressiveSwitch(
+                    checked = record.overlayVisible,
+                    onCheckedChange = {
+                        state.updateTouchRecord(record.copy(overlayVisible = !record.overlayVisible))
+                    }
+                )
+            }
+        }
+
+        // Custom Name & Badge card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Macro Name",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface
+                )
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { raw ->
+                        val cleaned = raw.replace("\n", "").take(24)
+                        nameInput = cleaned
+                        val trimmed = cleaned.trim()
+                        if (trimmed.isNotEmpty()) {
+                            state.updateTouchRecord(record.copy(name = trimmed))
+                        }
+                    },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Enter macro name",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = scheme.surfaceContainerHighest,
+                        unfocusedContainerColor = scheme.surfaceContainerHighest,
+                        focusedBorderColor = scheme.primary,
+                        unfocusedBorderColor = scheme.outlineVariant.copy(alpha = 0.5f)
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { focusManager.clearFocus() }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = "Overlay Badge",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    badgePresets.forEach { preset ->
+                        val selected = record.label == preset
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
+                            contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    state.updateTouchRecord(record.copy(label = preset))
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = preset,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Playback mode & speed card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Playback Mode",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(false to "Once", true to "Loop").forEach { (loop, title) ->
+                        val selected = record.loopMode == loop
+                        val shape = RoundedCornerShape(12.dp)
+                        Surface(
+                            shape = shape,
+                            color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
+                            contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(shape)
+                                .clickable { state.updateTouchRecord(record.copy(loopMode = loop)) }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SidePanelFilledSlider(
+                    label = "Playback Speed",
+                    valueText = String.format(Locale.US, "%.2fx", record.speed),
+                    value = record.speed,
+                    min = 0.5f,
+                    max = 2.0f,
+                    step = 0.05f,
+                    onValueChange = { v ->
+                        val snapped = (v * 20f).roundToInt() / 20f
+                        state.updateTouchRecord(record.copy(speed = snapped.coerceIn(0.5f, 2.0f)))
+                    }
+                )
+            }
+        }
+
+        // Overlay appearance card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SidePanelFilledSlider(
+                    label = "Button Size",
+                    valueText = "${record.sizeDp}dp",
+                    value = record.sizeDp.toFloat(),
+                    min = 34f,
+                    max = 64f,
+                    onValueChange = { v ->
+                        state.updateTouchRecord(record.copy(sizeDp = v.roundToInt().coerceIn(34, 64)))
+                    }
+                )
+
+                SidePanelFilledSlider(
+                    label = "Opacity",
+                    valueText = "${record.opacity}%",
+                    value = record.opacity.toFloat(),
+                    min = 35f,
+                    max = 100f,
+                    onValueChange = { v ->
+                        state.updateTouchRecord(record.copy(opacity = v.roundToInt().coerceIn(35, 100)))
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TouchRecordFloatingPill(
+    state: ZXSidePanelStateHolder,
+    onStop: () -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val phase = state.touchRecPhase
+    var elapsedSec by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(phase, state.touchRecStartMs) {
+        if (phase == TouchRecPhase.RECORDING && state.touchRecStartMs > 0L) {
+            while (isActive) {
+                elapsedSec = ((SystemClock.elapsedRealtime() - state.touchRecStartMs) / 1000L).coerceAtLeast(0L)
+                delay(250L)
+            }
+        } else {
+            elapsedSec = 0L
+        }
+    }
+    val timerText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
+
+    Surface(
+        shape = CircleShape,
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
+        contentColor = scheme.onSurface,
+        shadowElevation = 8.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val dotColor = when (phase) {
+                TouchRecPhase.RECORDING -> scheme.error
+                TouchRecPhase.REVIEW -> scheme.primary
+                else -> scheme.tertiary
+            }
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+
+            when (phase) {
+                TouchRecPhase.STANDBY -> {
+                    Text(
+                        text = "Standby • Touch screen",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        contentColor = scheme.onSurface,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onCancel)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+
+                TouchRecPhase.RECORDING -> {
+                    Text(
+                        text = "REC $timerText",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.error,
+                        contentColor = scheme.onError,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onStop)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("stop"),
+                                contentDescription = "Stop",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Stop",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+
+                TouchRecPhase.REVIEW -> {
+                    Text(
+                        text = formatTouchDuration(state.pendingTouchRecDurationMs),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        contentColor = scheme.onSurface,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onCancel)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.secondaryContainer,
+                        contentColor = scheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRetry)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Retry",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.primary,
+                        contentColor = scheme.onPrimary,
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSave)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Save",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+
+                TouchRecPhase.IDLE -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+fun TouchRecordTriggerBubble(
+    record: SidePanelTouchRecordItem,
+    isPlaying: Boolean,
+    playbackStartMs: Long = 0L
+) {
+    val scheme = MaterialTheme.colorScheme
+    val alphaFactor = (record.opacity / 100f).coerceIn(0.35f, 1f)
+    val bg by animateColorAsState(
+        targetValue = if (isPlaying) scheme.error else scheme.surfaceContainerHigh,
+        animationSpec = tween(160),
+        label = "triggerBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (isPlaying) scheme.onError else scheme.primary,
+        animationSpec = tween(160),
+        label = "triggerFg"
+    )
+
+    var progress by remember(record.id, isPlaying) { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPlaying, playbackStartMs, record.durationMs, record.speed, record.loopMode) {
+        if (isPlaying && playbackStartMs > 0L) {
+            val effectiveDurationMs = (
+                record.durationMs.coerceAtLeast(250L).toDouble() /
+                    record.speed.coerceIn(0.5f, 2.0f).toDouble()
+                ).toLong().coerceAtLeast(250L)
+            val cycleMs = effectiveDurationMs + 80L
+            while (isActive) {
+                val elapsed = (SystemClock.elapsedRealtime() - playbackStartMs).coerceAtLeast(0L)
+                progress = if (record.loopMode) {
+                    ((elapsed % cycleMs).toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    (elapsed.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+                }
+                delay(32L)
+            }
+        } else {
+            progress = 0f
+        }
+    }
+
+    val outerSize = (record.sizeDp + 10).dp
+    Box(
+        modifier = Modifier
+            .size(outerSize)
+            .alpha(if (isPlaying) 0.96f else alphaFactor),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isPlaying) {
+            CircularWavyProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxSize(),
+                color = scheme.primary,
+                trackColor = scheme.surfaceContainerHighest.copy(alpha = 0.55f)
+            )
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = bg,
+            contentColor = fg,
+            shadowElevation = 6.dp,
+            border = if (!isPlaying) {
+                BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.55f))
+            } else {
+                null
+            },
+            modifier = Modifier.size(record.sizeDp.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (isPlaying) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("stop"),
+                        contentDescription = "Stop",
+                        modifier = Modifier.size((record.sizeDp * 0.44f).dp)
+                    )
+                } else {
+                    Text(
+                        text = record.label.take(3),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = (record.sizeDp * 0.27f).coerceIn(10f, 16f).sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatTouchDuration(durationMs: Long): String {
+    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
+    val tenths = ((durationMs % 1000L) / 100L).coerceIn(0L, 9L)
+    return if (totalSec < 60L) {
+        "${totalSec}.${tenths}s"
+    } else {
+        String.format(Locale.US, "%d:%02d", totalSec / 60L, totalSec % 60L)
+    }
+}

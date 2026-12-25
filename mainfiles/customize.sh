@@ -96,7 +96,7 @@ install_manager() {
         if [ "$i" -ge "$MAX_TIMEOUT" ]; then
             echo "[!] Installation took too long. Stopping..."
             kill -9 "$pid" 2>/dev/null
-            echo "Timeout: Installation exceeded 10 seconds" > "$tmp_log"
+            echo "Timeout: Installation exceeded 30 seconds" > "$tmp_log"
             break
         fi
     done
@@ -209,8 +209,6 @@ esac
 
 echo "- Extracting binaries for $ARCH_TMP..."
 extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-service" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-profilesettings" "$TMPDIR"
-extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-rianixiathermalcore" "$TMPDIR"
 extract "$ZIPFILE" "libs/$ARCH_TMP/sys.azenith-appmonitoring" "$TMPDIR"
 cp "$TMPDIR/libs/$ARCH_TMP/"* "$MODPATH/system/bin/"
 rm -rf "$TMPDIR/libs"
@@ -230,9 +228,18 @@ extract "$ZIPFILE" module.prop "$MODPATH"
 cp "$MODPATH/module.prop" "$MODPATH/module.prop.orig"
 echo "- Extracting uninstall.sh..."
 extract "$ZIPFILE" uninstall.sh "$MODPATH"
+echo "- Extracting sepolicy.rule..."
+extract "$ZIPFILE" sepolicy.rule "$MODPATH"
 if [ ! -f "$MODULE_CONFIG/gamelist/azenithApplist.json" ]; then
-    echo "- Extracting Applist.json..."
-    extract "$ZIPFILE" azenithApplist.json "$MODULE_CONFIG/gamelist"
+    echo "- Generating Applist.json from installed games..."
+    BIN_STAGE="$TMP_DIR/sys.azenith-service"
+    if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
+        cp "$MODPATH/system/bin/sys.azenith-service" "$BIN_STAGE" && {
+            chmod 0755 "$BIN_STAGE"
+            "$BIN_STAGE" --generate-game-list >/dev/null 2>&1 || true
+            rm -f "$BIN_STAGE"
+        }
+    fi
 fi
 echo "- Extracting module banner..."
 extract "$ZIPFILE" module.banner.jpg "$MODPATH"
@@ -285,9 +292,7 @@ if [ "$KSU" = "true" ] || [ "$APATCH" = "true" ]; then
 			echo "- Creating symlink in $dir"
 			ln -sf "$BIN_PATH/sys.azenith-service" "$dir/sys.azenith-service"
 			ln -sf "$BIN_PATH/sys.azenith-service" "$dir/zx" # Binary calls for CLI
-			ln -sf "$BIN_PATH/sys.azenith-profilesettings" "$dir/sys.azenith-profilesettings"
 			ln -sf "$BIN_PATH/sys.azenith-appmonitoring" "$dir/sys.azenith-appmonitoring"
-            ln -sf "$BIN_PATH/sys.azenith-rianixiathermalcore" "$dir/sys.azenith-rianixiathermalcore"
 		}
 	done
 fi
@@ -343,12 +348,14 @@ if [ ! -f "$MODULE_CONFIG/API/current_modes" ]; then
 fi
 
 echo "- Setting up config.json..."
+CONFIG_EXISTED=false
+[ -f "$MODULE_CONFIG/config.json" ] && CONFIG_EXISTED=true
 BIN_STAGE="$TMP_DIR/sys.azenith-service"
 if [ -f "$MODPATH/system/bin/sys.azenith-service" ]; then
     cp "$MODPATH/system/bin/sys.azenith-service" "$BIN_STAGE" && {
         chmod 0755 "$BIN_STAGE"
         "$BIN_STAGE" --config-set soc_type "$soctype"
-        "$BIN_STAGE" --config-set debug_mode false
+        [ "$CONFIG_EXISTED" = "false" ] && "$BIN_STAGE" --config-set debug_mode false
         rm -f "$BIN_STAGE"
     }
 fi
