@@ -744,6 +744,7 @@
     <string name="trim_filesystem">Filesystem Trim</string>
     <string name="trim_filesystem_desc">Reclaim unused flash blocks on system partitions to improve I/O performance</string>
     <string name="uninstall">Uninstall</string>
+    <string name="uninstall_desc">Remove AZenith module and its files from this device</string>
     <string name="uninstall_confirm_content">Uninstalling the module will delete all AZenith-related files. It requires a reboot to take effect. Continue?</string>
     <string name="unknown_app">Unknown App</string>
     <string name="unknown_package">Unknown Package</string>
