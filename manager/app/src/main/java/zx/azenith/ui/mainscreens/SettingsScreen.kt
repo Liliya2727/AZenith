@@ -27,6 +27,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -93,7 +100,7 @@ fun isLauncherIconEnabled(context: Context): Boolean {
 private val SETTINGS_ROW_ITEMS: Map<String, Int> = mapOf(
     "settings.about" to 6,
     "settings.disable_auto_mode" to 2,
-    "settings.experimental" to 3,
+    "settings.experimental" to 4,
     "settings.gamespace_mode" to 4,
     "settings.profile_notifications" to 2,
     "settings.profile_timeout" to 2,
@@ -140,6 +147,8 @@ fun SettingsScreen(
     var showChangelogSheet by remember { mutableStateOf(false) }
     var requestHideChangelogSheet by remember { mutableStateOf(false) }
     var changelogText by remember { mutableStateOf("") }
+    var isRestarting by remember { mutableStateOf(false) }
+    val motionScheme = MaterialTheme.motionScheme
     
     LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -300,7 +309,7 @@ fun SettingsScreen(
                                     onClick = { navController.navigate("color_palette") },
                                     headlineContent = { Text(stringResource(R.string.personalization_title)) },
                                     supportingContent = { Text(stringResource(R.string.personalization_desc)) },
-                                    leadingContent = { LeadingIcon(icon = Icons.Filled.Palette) },
+                                    leadingContent = { LeadingIcon(icon = Icons.Rounded.Palette) },
                                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
                                 )
                             }
@@ -311,205 +320,265 @@ fun SettingsScreen(
                 item { JumpRow(activeId = jumpPulse, entryId = "settings.section_features", highlightShape = azShape(14.dp)) { SettingsSectionTitle(stringResource(R.string.section_features)) } }
 
                 item {
-                    if (uiState.isLoaded) {
-                        ExpressiveList(
-                            content = listOf(
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.tap_haptic") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.Vibration,
-                                                                                title = stringResource(R.string.tap_haptic_feedback),
-                                                                                checked = uiState.tapHaptic,
-                                                                                onCheckedChange = settingsViewModel::onTapHapticToggle,
-                                                                                focusKey = "settings.tap_haptic",
-                                                                                focusIndex = 2
-                                                                            )
+                    AnimatedContent(
+                        targetState = uiState.isLoaded,
+                        transitionSpec = {
+                            fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                                fadeOut(motionScheme.defaultEffectsSpec())
+                        },
+                        label = "settingsFeaturesLoaded"
+                    ) { loaded ->
+                        if (loaded) {
+                            ExpressiveList(
+                                content = listOf(
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.tap_haptic") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.Vibration,
+                                                title = stringResource(R.string.tap_haptic_feedback),
+                                                checked = uiState.tapHaptic,
+                                                onCheckedChange = settingsViewModel::onTapHapticToggle,
+                                                focusKey = "settings.tap_haptic",
+                                                focusIndex = 2
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.show_toast") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.Notifications,
+                                                title = stringResource(R.string.show_toast),
+                                                checked = uiState.stateToast,
+                                                onCheckedChange = settingsViewModel::setShowToast,
+                                                focusKey = "settings.show_toast",
+                                                focusIndex = 2
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.profile_notifications") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.NotificationsActive,
+                                                title = stringResource(R.string.show_notifications),
+                                                checked = uiState.profileNotifications,
+                                                onCheckedChange = settingsViewModel::setProfileNotifications,
+                                                focusKey = "settings.profile_notifications",
+                                                focusIndex = 2
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.disable_auto_mode") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.Assistant,
+                                                title = stringResource(R.string.disable_auto_mode),
+                                                summary = stringResource(R.string.disable_auto_mode_desc),
+                                                checked = uiState.autoMode,
+                                                onCheckedChange = settingsViewModel::setAutoMode,
+                                                focusKey = "settings.disable_auto_mode",
+                                                focusIndex = 2
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.profile_timeout") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.Timer,
+                                                title = stringResource(R.string.profile_timeout),
+                                                summary = stringResource(R.string.profile_timeout_desc),
+                                                checked = uiState.profileTimeout,
+                                                onCheckedChange = settingsViewModel::setProfileTimeout,
+                                                focusKey = "settings.profile_timeout",
+                                                focusIndex = 2
+                                            )
+                                        }
                                     }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.show_toast") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.Notifications,
-                                                                                title = stringResource(R.string.show_toast),
-                                                                                checked = uiState.stateToast,
-                                                                                onCheckedChange = settingsViewModel::setShowToast,
-                                                                                focusKey = "settings.show_toast",
-                                                                                focusIndex = 2
-                                                                            )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.profile_notifications") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.NotificationsActive,
-                                                                                title = stringResource(R.string.show_notifications),
-                                                                                checked = uiState.profileNotifications,
-                                                                                onCheckedChange = settingsViewModel::setProfileNotifications,
-                                                                                focusKey = "settings.profile_notifications",
-                                                                                focusIndex = 2
-                                                                            )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.disable_auto_mode") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.Assistant,
-                                                                                title = stringResource(R.string.disable_auto_mode),
-                                                                                summary = stringResource(R.string.disable_auto_mode_desc),
-                                                                                checked = uiState.autoMode,
-                                                                                onCheckedChange = settingsViewModel::setAutoMode,
-                                                                                focusKey = "settings.disable_auto_mode",
-                                                                                focusIndex = 2
-                                                                            )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.profile_timeout") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.Timer,
-                                                                                title = stringResource(R.string.profile_timeout),
-                                                                                summary = stringResource(R.string.profile_timeout_desc),
-                                                                                checked = uiState.profileTimeout,
-                                                                                onCheckedChange = settingsViewModel::setProfileTimeout,
-                                                                                focusKey = "settings.profile_timeout",
-                                                                                focusIndex = 2
-                                                                            )
-                                    }
-                                }
+                                )
                             )
-                        )
-                    } else {
-                        SkeletonSettingsList(rowCount = 3)
+                        } else {
+                            SkeletonSettingsList(rowCount = 5)
+                        }
                     }
                 }
 
                 item { JumpRow(activeId = jumpPulse, entryId = "settings.section_others", highlightShape = azShape(14.dp)) { SettingsSectionTitle(stringResource(R.string.section_others)) } }
                 item {
-                    if (uiState.isLoaded) {
-                        ExpressiveList(
-                            content = listOf(
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.show_icon") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Rounded.AddHome,
-                                                                                title = stringResource(R.string.show_icon),
-                                                                                checked = isLauncherVisible,
-                                                                                onCheckedChange = { isChecked ->
-                                                                                    isLauncherVisible = isChecked
-                                                                                    val pkg = context.packageManager
-                                                                                    val componentName = ComponentName(context.packageName, "${context.packageName}.Launcher")
-                                        
-                                                                                    val newState = if (isChecked) {
-                                                                                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                                                                                    } else {
-                                                                                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                                                                                    }
-                                        
-                                                                                    pkg.setComponentEnabledSetting(componentName, newState, PackageManager.DONT_KILL_APP)
-                                                                                },
-                                                                                focusKey = "settings.show_icon",
-                                                                                focusIndex = 4
-                                                                            )
+                    AnimatedContent(
+                        targetState = uiState.isLoaded,
+                        transitionSpec = {
+                            fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                                fadeOut(motionScheme.defaultEffectsSpec())
+                        },
+                        label = "settingsOtherLoaded"
+                    ) { loaded ->
+                        if (loaded) {
+                            ExpressiveList(
+                                content = listOf(
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.show_icon") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.AddHome,
+                                                title = stringResource(R.string.show_icon),
+                                                checked = isLauncherVisible,
+                                                onCheckedChange = { isChecked ->
+                                                    isLauncherVisible = isChecked
+                                                    val pkg = context.packageManager
+                                                    val componentName = ComponentName(context.packageName, "${context.packageName}.Launcher")
+
+                                                    val newState = if (isChecked) {
+                                                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                                    } else {
+                                                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                                                    }
+
+                                                    pkg.setComponentEnabledSetting(componentName, newState, PackageManager.DONT_KILL_APP)
+                                                },
+                                                focusKey = "settings.show_icon",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.gamespace_mode") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.SportsEsports,
+                                                title = stringResource(R.string.gamespace_enable),
+                                                summary = stringResource(R.string.gamespace_enable_desc),
+                                                checked = isGameSpaceLauncherVisible,
+                                                onCheckedChange = { isChecked ->
+                                                    isGameSpaceLauncherVisible = isChecked
+                                                    setGameSpaceLauncherEnabled(context, isChecked)
+                                                },
+                                                focusKey = "settings.gamespace_mode",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.restart_service") {
+                                            ExpressiveListItem(
+                                                enabled = !isRestarting,
+                                                onClick = {
+                                                    if (!isRestarting) {
+                                                        isRestarting = true
+                                                        Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --rerun").submit { result ->
+                                                            coroutineScope.launch {
+                                                                isRestarting = false
+                                                                if (result.isSuccess) {
+                                                                    snackbarHostState.showSnackbar(restartToastText)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                headlineContent = { Text(stringResource(R.string.restart_service)) },
+                                                supportingContent = { Text(stringResource(R.string.restart_service_desc)) },
+                                                leadingContent = { LeadingIcon(icon = Icons.Rounded.RestartAlt) },
+                                                trailingContent = {
+                                                    AnimatedContent(
+                                                        targetState = isRestarting,
+                                                        transitionSpec = {
+                                                            (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.8f)) togetherWith
+                                                                (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f))
+                                                        },
+                                                        label = "restartServiceTrailing"
+                                                    ) { restarting ->
+                                                        if (restarting) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(20.dp),
+                                                                strokeWidth = 2.dp
+                                                            )
+                                                        } else {
+                                                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                                                        }
+                                                    }
+                                                },
+                                                focusKey = "settings.restart_service",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.save_log") {
+                                            ExpressiveListItem(
+                                                onClick = { showLogBottomSheet = true },
+                                                headlineContent = { Text(stringResource(R.string.save_log)) },
+                                                supportingContent = { Text(stringResource(R.string.save_log_desc)) },
+                                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Save) },
+                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                                focusKey = "settings.save_log",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.verbose_log") {
+                                            ExpressiveSwitchItem(
+                                                icon = Icons.Rounded.BugReport,
+                                                title = stringResource(R.string.allow_verbose_log),
+                                                checked = uiState.debugMode,
+                                                onCheckedChange = settingsViewModel::setDebugMode,
+                                                focusKey = "settings.verbose_log",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.experimental") {
+                                            ExpressiveListItem(
+                                                onClick = { navController.navigate("experimentalscreen") },
+                                                headlineContent = { Text(stringResource(R.string.section_experimental)) },
+                                                supportingContent = { Text(stringResource(R.string.experimental_menu_desc)) },
+                                                leadingContent = { LeadingIcon(icon = Icons.Rounded.Science) },
+                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                                focusKey = "settings.experimental",
+                                                focusIndex = 4
+                                            )
+                                        }
+                                    },
+                                    {
+                                        JumpRow(activeId = jumpPulse, entryId = "settings.uninstall") {
+                                            val errorColor = MaterialTheme.colorScheme.error
+                                            ExpressiveListItem(
+                                                onClick = {
+                                                    uninstallDialog.showConfirm(
+                                                        title = context.getString(R.string.uninstall),
+                                                        content = context.getString(R.string.uninstall_confirm_content),
+                                                        confirm = context.getString(R.string.yes),
+                                                        dismiss = context.getString(R.string.no)
+                                                    )
+                                                },
+                                                headlineContent = {
+                                                    Text(
+                                                        text = stringResource(R.string.uninstall),
+                                                        color = errorColor
+                                                    )
+                                                },
+                                                supportingContent = { Text(stringResource(R.string.uninstall_desc)) },
+                                                leadingContent = {
+                                                    LeadingIcon(
+                                                        icon = Icons.Rounded.DeleteOutline,
+                                                        containerColor = errorColor.copy(alpha = 0.14f),
+                                                        contentColor = errorColor
+                                                    )
+                                                },
+                                                trailingContent = {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = errorColor
+                                                    )
+                                                },
+                                                focusKey = "settings.uninstall",
+                                                focusIndex = 4
+                                            )
+                                        }
                                     }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.gamespace_mode") {
-                                        ExpressiveSwitchItem(
-                                            icon = Icons.Rounded.SportsEsports,
-                                            title = stringResource(R.string.gamespace_enable),
-                                            summary = stringResource(R.string.gamespace_enable_desc),
-                                            checked = isGameSpaceLauncherVisible,
-                                            onCheckedChange = { isChecked ->
-                                                isGameSpaceLauncherVisible = isChecked
-                                                setGameSpaceLauncherEnabled(context, isChecked)
-                                            },
-                                            focusKey = "settings.gamespace_mode",
-                                            focusIndex = 4
-                                        )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.restart_service") {
-                                        ExpressiveListItem(
-                                                                                onClick = {
-                                                                                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --rerun").submit { result ->
-                                                                                        if (result.isSuccess) {
-                                                                                            coroutineScope.launch {
-                                                                                                snackbarHostState.showSnackbar(restartToastText)
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                },
-                                                                                headlineContent = { Text(stringResource(R.string.restart_service)) },
-                                                                                supportingContent = { Text(stringResource(R.string.restart_service_desc)) },
-                                                                                leadingContent = { LeadingIcon(icon = Icons.Filled.RestartAlt) },
-                                                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                                                                focusKey = "settings.restart_service",
-                                                                                focusIndex = 4
-                                                                            )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.save_log") {
-                                        ExpressiveListItem(
-                                                                                onClick = { showLogBottomSheet = true },
-                                                                                headlineContent = { Text(stringResource(R.string.save_log)) },
-                                                                                supportingContent = { Text(stringResource(R.string.save_log_desc)) },
-                                                                                leadingContent = { LeadingIcon(icon = Icons.Filled.Save) },
-                                                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                                                                focusKey = "settings.save_log",
-                                                                                focusIndex = 4
-                                                                            )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.verbose_log") {
-                                        ExpressiveSwitchItem(
-                                                                                icon = Icons.Filled.BugReport,
-                                                                                title = stringResource(R.string.allow_verbose_log),
-                                                                                checked = uiState.debugMode,
-                                                                                onCheckedChange = settingsViewModel::setDebugMode,
-                                                                                focusKey = "settings.verbose_log",
-                                                                                focusIndex = 4
-                                                                            )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.experimental") {
-                                        ExpressiveListItem(
-                                            onClick = { navController.navigate("experimentalscreen") },
-                                            headlineContent = { Text(stringResource(R.string.section_experimental)) },
-                                            supportingContent = { Text(stringResource(R.string.experimental_menu_desc)) },
-                                            leadingContent = { LeadingIcon(icon = Icons.Rounded.Science) },
-                                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                            focusKey = "settings.experimental",
-                                            focusIndex = 4
-                                        )
-                                    }
-                                },
-                                {
-                                    JumpRow(activeId = jumpPulse, entryId = "settings.uninstall") {
-                                        ExpressiveListItem(
-                                                                                onClick = {
-                                                                                    uninstallDialog.showConfirm(
-                                                                                        title = context.getString(R.string.uninstall),
-                                                                                        content = context.getString(R.string.uninstall_confirm_content),
-                                                                                        confirm = context.getString(R.string.yes),
-                                                                                        dismiss = context.getString(R.string.no)
-                                                                                    )
-                                                                                },
-                                                                                headlineContent = { Text(stringResource(R.string.uninstall)) },
-                                                                                leadingContent = { LeadingIcon(icon = Icons.Filled.Delete) },
-                                                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                                                                focusKey = "settings.uninstall",
-                                                                                focusIndex = 4
-                                                                            )
-                                    }
-                                }
+                                )
                             )
-                        )
-                    } else {
-                        SkeletonSettingsList(rowCount = 3)
+                        } else {
+                            SkeletonSettingsList(rowCount = 7)
+                        }
                     }
                 }
 
@@ -519,16 +588,16 @@ fun SettingsScreen(
                         content = listOf {
                             JumpRow(activeId = jumpPulse, entryId = "settings.about") {
                                 ExpressiveListItem(
-                                                                onClick = { navController.navigate("aboutscreen") }, 
-                                                                headlineContent = { Text(stringResource(R.string.about_azenith)) },
-                                                                supportingContent = {
-                                                                    Text(stringResource(R.string.version_format, BuildConfig.VERSION_NAME))
-                                                                },
-                                                                leadingContent = { LeadingIcon(icon = Icons.Filled.ContactPage) },
-                                                                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                                                                focusKey = "settings.about",
-                                                                focusIndex = 6
-                                                            )
+                                    onClick = { navController.navigate("aboutscreen") },
+                                    headlineContent = { Text(stringResource(R.string.about_azenith)) },
+                                    supportingContent = {
+                                        Text(stringResource(R.string.version_format, BuildConfig.VERSION_NAME))
+                                    },
+                                    leadingContent = { LeadingIcon(icon = Icons.Rounded.ContactPage) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                                    focusKey = "settings.about",
+                                    focusIndex = 6
+                                )
                             }
                         }
                     )
