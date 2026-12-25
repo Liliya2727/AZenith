@@ -62,12 +62,19 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.animation.expandHorizontally
@@ -1000,7 +1007,7 @@ private fun DetachedLeftRail(
     val scheme = MaterialTheme.colorScheme
     val navItems = remember {
         listOf(
-            Triple("dashboard", "Dashboard", "space_dashboard"),
+            Triple("dashboard", "Home", "space_dashboard"),
             Triple("quickSettings", "Quick", "grid_view"),
             Triple("settings", "Settings", "tune")
         )
@@ -1028,7 +1035,7 @@ private fun DetachedLeftRail(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(railScrollState)
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                    .padding(top = 8.dp, bottom = 14.dp, start = 4.dp, end = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Top: Section Scroll Shortcuts
@@ -1039,26 +1046,23 @@ private fun DetachedLeftRail(
                 ) {
                     navItems.forEach { (destination, label, iconName) ->
                         val isActive = state.activeDestination == destination
-                        val pillScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.08f else 1f,
-                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                        val navTransition = updateTransition(targetState = isActive, label = "NavRailItem")
+                        val pillScale by navTransition.animateFloat(
+                            transitionSpec = { spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium) },
                             label = "NavRailPillScale"
-                        )
-                        val pillColor by animateColorAsState(
-                            targetValue = if (isActive) scheme.secondaryContainer else scheme.surfaceContainerLow.copy(alpha = 0f),
-                            animationSpec = tween(durationMillis = 250),
+                        ) { active -> if (active) 1.08f else 1f }
+                        val pillColor by navTransition.animateColor(
+                            transitionSpec = { tween(durationMillis = 220) },
                             label = "NavRailPillColor"
-                        )
-                        val iconColor by animateColorAsState(
-                            targetValue = if (isActive) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 250),
+                        ) { active -> if (active) scheme.secondaryContainer else scheme.surfaceContainerLow.copy(alpha = 0f) }
+                        val iconColor by navTransition.animateColor(
+                            transitionSpec = { tween(durationMillis = 220) },
                             label = "NavRailIconColor"
-                        )
-                        val labelColor by animateColorAsState(
-                            targetValue = if (isActive) scheme.onSurface else scheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 250),
+                        ) { active -> if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant }
+                        val labelColor by navTransition.animateColor(
+                            transitionSpec = { tween(durationMillis = 220) },
                             label = "NavRailLabelColor"
-                        )
+                        ) { active -> if (active) scheme.onSurface else scheme.onSurfaceVariant }
 
                         Column(
                             modifier = Modifier
@@ -1741,52 +1745,112 @@ private fun SidePanelNormalFeedList(
             }
         }
     } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 2.dp),
-            contentPadding = PaddingValues(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(
-                items = blocks,
-                key = { block ->
-                    when (block) {
-                        is SidePanelFeedBlock.Single -> block.widgetId
-                        is SidePanelFeedBlock.Merged -> block.groupIds.joinToString("_")
-                    }
-                }
-            ) { block ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem(
-                            placementSpec = spring(
-                                dampingRatio = 0.78f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                ) {
-                    when (block) {
-                        is SidePanelFeedBlock.Single -> {
-                            SidePanelWidgetContent(
-                                widgetId = block.widgetId,
-                                state = state,
-                                isMerged = false
-                            )
+        val fadeColor = scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
+        val showTopFade by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+        val showBottomFade by remember(listState) { derivedStateOf { listState.canScrollForward } }
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 2.dp),
+                contentPadding = PaddingValues(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    items = blocks,
+                    key = { block ->
+                        when (block) {
+                            is SidePanelFeedBlock.Single -> block.widgetId
+                            is SidePanelFeedBlock.Merged -> block.groupIds.joinToString("_")
                         }
-                        is SidePanelFeedBlock.Merged -> {
-                            MergedSidePanelWidgetContent(
-                                groupIds = block.groupIds,
-                                mergeGroup = block.mergeGroup,
-                                state = state
+                    }
+                ) { block ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                placementSpec = spring(
+                                    dampingRatio = 0.78f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
                             )
+                    ) {
+                        when (block) {
+                            is SidePanelFeedBlock.Single -> {
+                                SidePanelWidgetContent(
+                                    widgetId = block.widgetId,
+                                    state = state,
+                                    isMerged = false
+                                )
+                            }
+                            is SidePanelFeedBlock.Merged -> {
+                                MergedSidePanelWidgetContent(
+                                    groupIds = block.groupIds,
+                                    mergeGroup = block.mergeGroup,
+                                    state = state
+                                )
+                            }
                         }
                     }
                 }
             }
+            SidePanelScrollEdgeFades(
+                fadeColor = fadeColor,
+                showTop = showTopFade,
+                showBottom = showBottomFade
+            )
         }
+    }
+}
+
+@Composable
+private fun BoxScope.SidePanelScrollEdgeFades(
+    fadeColor: Color,
+    showTop: Boolean,
+    showBottom: Boolean
+) {
+    val topAlpha by animateFloatAsState(
+        targetValue = if (showTop) 1f else 0f,
+        animationSpec = tween(180),
+        label = "SidePanelTopFade"
+    )
+    val bottomAlpha by animateFloatAsState(
+        targetValue = if (showBottom) 1f else 0f,
+        animationSpec = tween(180),
+        label = "SidePanelBottomFade"
+    )
+    if (topAlpha > 0.01f) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(22.dp)
+                .graphicsLayer { alpha = topAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        0f to fadeColor,
+                        0.6f to fadeColor.copy(alpha = fadeColor.alpha * 0.55f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
+    }
+    if (bottomAlpha > 0.01f) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(24.dp)
+                .graphicsLayer { alpha = bottomAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to fadeColor.copy(alpha = fadeColor.alpha * 0.55f),
+                        1f to fadeColor
+                    )
+                )
+        )
     }
 }
 
@@ -1868,7 +1932,7 @@ private fun SidePanelQuickSettingsGrid(
 
     val antiTiles = state.antiInterference.map { item ->
         val shortLabel = when (item.id) {
-            "dnd" -> "Mute Notif"
+            "dnd" -> "DND"
             "calls" -> "No Calls"
             "autobright" -> "Lock Bright"
             else -> item.name
@@ -1888,45 +1952,56 @@ private fun SidePanelQuickSettingsGrid(
         "Anti-Interference" to antiTiles
     ).filter { it.second.isNotEmpty() }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 2.dp),
-        contentPadding = PaddingValues(vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        sections.forEach { (sectionTitle, sectionTiles) ->
-            item(key = "section_$sectionTitle") {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = sectionTitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                    )
-                    sectionTiles.chunked(3).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row.forEach { tile ->
-                                CompactQuickSettingTile(
-                                    tile = tile,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            repeat(3 - row.size) {
-                                Spacer(modifier = Modifier.weight(1f))
+    val fadeColor = scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
+    val showTopFade by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val showBottomFade by remember(listState) { derivedStateOf { listState.canScrollForward } }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp),
+            contentPadding = PaddingValues(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            sections.forEach { (sectionTitle, sectionTiles) ->
+                item(key = "section_$sectionTitle") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                        )
+                        sectionTiles.chunked(3).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                row.forEach { tile ->
+                                    CompactQuickSettingTile(
+                                        tile = tile,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(3 - row.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        SidePanelScrollEdgeFades(
+            fadeColor = fadeColor,
+            showTop = showTopFade,
+            showBottom = showBottomFade
+        )
     }
 }
 
@@ -1936,26 +2011,34 @@ private fun CompactQuickSettingTile(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bgColor by animateColorAsState(
-        targetValue = if (tile.active) scheme.primaryContainer else scheme.surfaceContainerHigh,
-        animationSpec = tween(200),
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "QuickTilePressScale"
+    )
+    val tileTransition = updateTransition(targetState = tile.active, label = "QuickTileState")
+    val bgColor by tileTransition.animateColor(
+        transitionSpec = { tween(200) },
         label = "QuickTileBg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (tile.active) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = tween(200),
+    ) { active -> if (active) scheme.primaryContainer else scheme.surfaceContainerHigh }
+    val contentColor by tileTransition.animateColor(
+        transitionSpec = { tween(200) },
         label = "QuickTileFg"
-    )
-    val iconColor by animateColorAsState(
-        targetValue = if (tile.active) scheme.onPrimaryContainer else scheme.primary,
-        animationSpec = tween(200),
+    ) { active -> if (active) scheme.onPrimaryContainer else scheme.onSurface }
+    val iconBadgeColor by tileTransition.animateColor(
+        transitionSpec = { tween(200) },
+        label = "QuickTileBadgeBg"
+    ) { active -> if (active) scheme.primary else scheme.surfaceContainerHighest }
+    val iconColor by tileTransition.animateColor(
+        transitionSpec = { tween(200) },
         label = "QuickTileIcon"
-    )
-    val cornerRadius by animateDpAsState(
-        targetValue = if (tile.active) 24.dp else 18.dp,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+    ) { active -> if (active) scheme.onPrimary else scheme.primary }
+    val cornerRadius by tileTransition.animateDp(
+        transitionSpec = { spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium) },
         label = "QuickTileCorner"
-    )
+    ) { active -> if (active) 24.dp else 18.dp }
     val shape = RoundedCornerShape(cornerRadius)
 
     Surface(
@@ -1963,9 +2046,17 @@ private fun CompactQuickSettingTile(
         color = bgColor,
         contentColor = contentColor,
         modifier = modifier
-            .height(62.dp)
+            .height(68.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(shape)
-            .clickable(onClick = tile.onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = tile.onClick
+            )
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (tile.opensSettings) {
@@ -1986,12 +2077,20 @@ private fun CompactQuickSettingTile(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get(tile.icon),
-                    contentDescription = tile.label,
-                    tint = iconColor,
-                    modifier = Modifier.size(18.dp)
-                )
+                SidePanelMorphBadge(
+                    active = tile.active,
+                    inactiveShape = SidePanelExpressiveShapes.Circle,
+                    activeShape = SidePanelExpressiveShapes.Cookie9,
+                    containerColor = iconBadgeColor,
+                    size = 30.dp
+                ) {
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get(tile.icon),
+                        contentDescription = tile.label,
+                        tint = iconColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = tile.label,
@@ -2013,10 +2112,17 @@ private fun PanelCustomizationContent(
     onConfigureWidgets: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
+    val fadeColor = scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
+    val showTopFade by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
+    val showBottomFade by remember(scrollState) {
+        derivedStateOf { scrollState.maxValue > 0 && scrollState.value < scrollState.maxValue }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 2.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -2208,6 +2314,12 @@ private fun PanelCustomizationContent(
                 }
             }
         }
+    }
+    SidePanelScrollEdgeFades(
+        fadeColor = fadeColor,
+        showTop = showTopFade,
+        showBottom = showBottomFade
+    )
     }
 }
 
@@ -2429,12 +2541,18 @@ private fun RightWidgetDrawer(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("check_circle"),
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        SidePanelPolygonBadge(
+                            shape = SidePanelExpressiveShapes.SoftBurst,
+                            containerColor = scheme.primaryContainer,
+                            size = 44.dp
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("check_circle"),
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                         Text(
                             text = "All widgets active",
                             style = MaterialTheme.typography.titleSmall,
