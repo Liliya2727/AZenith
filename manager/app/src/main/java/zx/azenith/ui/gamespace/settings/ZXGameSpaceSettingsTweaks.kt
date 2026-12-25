@@ -22,7 +22,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
@@ -476,6 +480,56 @@ private fun TweaksMainSubPane(
     val refreshRateDropDown = rememberZXDropDownState()
     val rendererDropDown = rememberZXDropDownState()
 
+    val supportedHz = remember(context) {
+        getSupportedRefreshRatesPicker(context)
+            .mapNotNull { it.trim().toIntOrNull() }
+            .distinct()
+            .sorted()
+    }
+    val displayManager = remember(context) {
+        context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    }
+    val readActiveHz: () -> Int = {
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        val raw = display?.mode?.refreshRate ?: display?.refreshRate ?: 0f
+        if (raw > 0f) {
+            val rounded = kotlin.math.round(raw).toInt()
+            supportedHz.minByOrNull { kotlin.math.abs(it - rounded) } ?: rounded
+        } else {
+            tweakViewModel.currentRefreshRate ?: refreshHz
+        }
+    }
+    var liveRefreshHz by remember(context) { mutableStateOf(readActiveHz()) }
+
+    DisposableEffect(displayManager) {
+        if (displayManager == null) return@DisposableEffect onDispose {}
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) {
+                    val hz = readActiveHz()
+                    liveRefreshHz = hz
+                    if (tweakViewModel.currentRefreshRate != hz) {
+                        tweakViewModel.currentRefreshRate = hz
+                    }
+                }
+            }
+        }
+        displayManager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { runCatching { displayManager.unregisterDisplayListener(listener) } }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val hz = readActiveHz()
+            if (liveRefreshHz != hz) liveRefreshHz = hz
+            if (tweakViewModel.currentRefreshRate != hz) {
+                tweakViewModel.currentRefreshRate = hz
+            }
+            kotlinx.coroutines.delay(1500L)
+        }
+    }
+
     var isFullModeEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         isFullModeEnabled = withContext(Dispatchers.IO) {
@@ -915,7 +969,7 @@ private fun TweaksMainSubPane(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 val isMultiRefreshRate = remember(context) { isMultiRefreshRateSupported(context) }
-                val currentRrVal = tweakViewModel.currentRefreshRate ?: refreshHz
+                val currentRrVal = liveRefreshHz.takeIf { it > 0 } ?: tweakViewModel.currentRefreshRate ?: refreshHz
                 val rrSummary = if (isMultiRefreshRate) {
                     stringResource(R.string.refreshrates_desc)
                 } else {
@@ -927,6 +981,7 @@ private fun TweaksMainSubPane(
                     title = stringResource(R.string.refreshrates),
                     summary = rrSummary,
                     trailingBadge = "$currentRrVal Hz",
+                    isLoading = tweakViewModel.isRefreshRateLoading,
                     enabled = isMultiRefreshRate,
                     onClick = { if (isMultiRefreshRate) refreshRateDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(refreshRateDropDown),
@@ -938,6 +993,7 @@ private fun TweaksMainSubPane(
                     title = stringResource(R.string.renderengine),
                     summary = "HWUI 2D graphics hardware compositing pipeline",
                     trailingBadge = formatRendererLabel(context, tweakViewModel.currentRenderer ?: "default"),
+                    isLoading = tweakViewModel.isRendererLoading,
                     onClick = { rendererDropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(rendererDropDown),
                     shape = blockMiddleShape
@@ -1001,7 +1057,7 @@ private fun TweaksMainSubPane(
         }
 
         val refreshRates = remember(context) { getSupportedRefreshRatesPicker(context) }
-        val currentRateStr = (tweakViewModel.currentRefreshRate ?: refreshHz).toString()
+        val currentRateStr = (liveRefreshHz.takeIf { it > 0 } ?: tweakViewModel.currentRefreshRate ?: refreshHz).toString()
         ZXDropDownMenu(
             state = refreshRateDropDown,
             options = refreshRates,
