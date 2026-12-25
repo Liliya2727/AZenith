@@ -48,6 +48,7 @@ use rsbinder::{
 use crate::core::{DAEMON_MODES, PROFILE_MODE};
 use crate::recorder::{RECORD_CMD_PATH, RECORD_STATE_PATH};
 use crate::screenrec::{SCREENREC_CMD_PATH, SCREENREC_STATE_PATH};
+use crate::util::notify;
 use crate::{log_debug, log_info, log_warn};
 
 pub const SERVICE_NAME: &str = "azenith.daemon";
@@ -494,6 +495,12 @@ fn handle_rpc_set_profile(mode: i32) -> bool {
     notify_profile_changed(mode);
     let mode_str = mode.to_string();
     crate::profiles_bin::run_detached(&[&mode_str]);
+    match mode {
+        1 => notify("Performance Profile", "System is now at Powerful state", false, 0, None),
+        2 => notify("Balanced Profile", "System is now at Optimal state", false, 0, None),
+        3 => notify("ECO Mode", "System is now at Endurance state", false, 0, None),
+        _ => {}
+    }
     true
 }
 
