@@ -370,7 +370,10 @@ private fun RefreshRateWidget(
                 ) {
                     Text(
                         text = "$currentHz Hz",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = scheme.primary,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     )
@@ -413,7 +416,8 @@ private fun RefreshRateWidget(
                         Text(
                             text = "${hz}Hz",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = contentColor,
                             textAlign = TextAlign.Center,
@@ -505,7 +509,7 @@ private fun NowPlayingWidget(
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = scheme.primaryContainer,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Image(
                             bitmap = np.artwork,
@@ -518,7 +522,7 @@ private fun NowPlayingWidget(
                     SidePanelPolygonBadge(
                         shape = SidePanelExpressiveShapes.Cookie6,
                         containerColor = scheme.primaryContainer,
-                        size = 40.dp
+                        size = 38.dp
                     ) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("music_note"),
@@ -610,7 +614,10 @@ private fun NowPlayingWidget(
             ) {
                 Text(
                     text = formatMediaTime(displayPosMs),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -741,7 +748,10 @@ private fun NowPlayingWidget(
                 }
                 Text(
                     text = formatMediaTime(if (canSeek) np.durationMs else 0L),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -830,14 +840,14 @@ private fun BrightnessVolumeSliderWidget(
                     inactiveShape = SidePanelExpressiveShapes.Circle,
                     activeShape = SidePanelExpressiveShapes.Sunny,
                     containerColor = if (state.autoBrightness) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
-                    size = 46.dp,
+                    size = 40.dp,
                     onClick = { state.toggleAutoBrightness() }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BrightnessAuto,
                         contentDescription = "Auto Brightness",
                         tint = if (state.autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -874,14 +884,14 @@ private fun BrightnessVolumeSliderWidget(
                     inactiveShape = SidePanelExpressiveShapes.Circle,
                     activeShape = SidePanelExpressiveShapes.Slanted,
                     containerColor = if (state.muted) scheme.errorContainer else scheme.surfaceContainerHighest,
-                    size = 46.dp,
+                    size = 40.dp,
                     onClick = { state.toggleMuteAudio() }
                 ) {
                     Icon(
                         imageVector = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = if (state.muted) "Unmute" else "Mute",
                         tint = if (state.muted) scheme.onErrorContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -986,7 +996,7 @@ private fun ConnectedFilledSlider(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(40.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .pointerInput(minFraction) {

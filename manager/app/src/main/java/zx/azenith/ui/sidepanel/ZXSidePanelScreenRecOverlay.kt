@@ -16,8 +16,9 @@
 
 package zx.azenith.ui.sidepanel
 
-import androidx.compose.animation.animateColor
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.spring
@@ -101,11 +102,11 @@ fun ScreenRecordWidget(
     val badgeBg by recTransition.animateColor(
         transitionSpec = { tween(220) },
         label = "ScreenRecBadgeBg"
-    ) { rec -> if (rec) recAccent else scheme.surfaceContainerHighest }
+    ) { rec -> if (rec) recAccent else scheme.primaryContainer }
     val badgeFg by recTransition.animateColor(
         transitionSpec = { tween(220) },
         label = "ScreenRecBadgeFg"
-    ) { rec -> if (rec) scheme.onError else scheme.primary }
+    ) { rec -> if (rec) scheme.onError else scheme.onPrimaryContainer }
     val btnBg by recTransition.animateColor(
         transitionSpec = { tween(220) },
         label = "ScreenRecBtnBg"
@@ -143,19 +144,19 @@ fun ScreenRecordWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = badgeBg,
-                    modifier = Modifier.size(32.dp)
+                SidePanelMorphBadge(
+                    active = isRec,
+                    inactiveShape = SidePanelExpressiveShapes.Cookie6,
+                    activeShape = SidePanelExpressiveShapes.SoftBurst,
+                    containerColor = badgeBg,
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("videocam"),
-                            contentDescription = null,
-                            tint = badgeFg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("videocam"),
+                        contentDescription = null,
+                        tint = badgeFg,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -332,17 +333,41 @@ fun ScreenRecordSubscreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Screen recording",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = if (state.isScreenRecording) "Recording in progress" else "Saved to Movies/AZenith",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.isScreenRecording) scheme.error else scheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = state.isScreenRecording,
+                        inactiveShape = SidePanelExpressiveShapes.Cookie6,
+                        activeShape = SidePanelExpressiveShapes.SoftBurst,
+                        containerColor = if (state.isScreenRecording) scheme.error else scheme.primaryContainer,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("videocam"),
+                            contentDescription = null,
+                            tint = if (state.isScreenRecording) scheme.onError else scheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Screen recording",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = if (state.isScreenRecording) "Recording in progress" else "Saved to Movies/AZenith",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.isScreenRecording) scheme.error else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 M3ExpressiveSwitch(
                     checked = state.isScreenRecording,
@@ -377,7 +402,12 @@ fun ScreenRecordSubscreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(text = label, style = MaterialTheme.typography.labelLarge)
-                            if (active) {
+                            AnimatedVisibility(
+                                visible = active,
+                                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.7f, animationSpec = tween(160)),
+                                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.7f, animationSpec = tween(120)),
+                                label = "ScreenRecResCheck"
+                            ) {
                                 Icon(
                                     imageVector = ZXSidePanelIcons.get("check_circle"),
                                     contentDescription = null,
@@ -415,7 +445,10 @@ fun ScreenRecordSubscreen(
                                 onClick = { state.updateScreenRecFps(fps) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+                                )
                             }
                         }
                     }
@@ -448,7 +481,10 @@ fun ScreenRecordSubscreen(
                                 onClick = { state.updateScreenRecBitrateMbps(mbps) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                                )
                             }
                         }
                     }

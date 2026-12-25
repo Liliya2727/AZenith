@@ -62,14 +62,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -254,11 +259,11 @@ internal fun FpsMeterWidget(
                     val badgeBg by recTransition.animateColor(
                         transitionSpec = { tween(220) },
                         label = "FpsRecBadgeBg"
-                    ) { rec -> if (rec) recAccent.copy(alpha = 0.16f) else scheme.primaryContainer }
+                    ) { rec -> if (rec) recAccent else scheme.primaryContainer }
                     val badgeFg by recTransition.animateColor(
                         transitionSpec = { tween(220) },
                         label = "FpsRecBadgeFg"
-                    ) { rec -> if (rec) recAccent else scheme.onPrimaryContainer }
+                    ) { rec -> if (rec) scheme.onError else scheme.onPrimaryContainer }
                     val btnBg by recTransition.animateColor(
                         transitionSpec = { tween(220) },
                         label = "FpsRecBtnBg"
@@ -286,19 +291,19 @@ internal fun FpsMeterWidget(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = badgeBg,
-                                modifier = Modifier.size(32.dp)
+                            SidePanelMorphBadge(
+                                active = isRecording,
+                                inactiveShape = SidePanelExpressiveShapes.Cookie9,
+                                activeShape = SidePanelExpressiveShapes.SoftBurst,
+                                containerColor = badgeBg,
+                                size = 38.dp
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = ZXSidePanelIcons.get("monitoring"),
-                                        contentDescription = null,
-                                        tint = badgeFg,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get("monitoring"),
+                                    contentDescription = null,
+                                    tint = badgeFg,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -546,19 +551,17 @@ internal fun NetworkPingWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = scheme.primaryContainer,
-                    modifier = Modifier.size(40.dp)
+                SidePanelPolygonBadge(
+                    shape = SidePanelExpressiveShapes.Cookie9,
+                    containerColor = scheme.primaryContainer,
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("wifi_tethering"),
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("wifi_tethering"),
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Text(
                     text = "Network acceleration",
@@ -598,19 +601,17 @@ internal fun ThermalBatteryWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = scheme.tertiaryContainer,
-                    modifier = Modifier.size(40.dp)
+                SidePanelPolygonBadge(
+                    shape = SidePanelExpressiveShapes.Cookie6,
+                    containerColor = scheme.tertiaryContainer,
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("thermostat"),
-                            contentDescription = null,
-                            tint = scheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("thermostat"),
+                        contentDescription = null,
+                        tint = scheme.onTertiaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Column {
                     Text(
@@ -620,7 +621,7 @@ internal fun ThermalBatteryWidget(
                     )
                     Text(
                         text = "${state.tempCelsius}°C • Battery ${state.batteryLevel}%",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = scheme.onSurfaceVariant
                     )
                 }
@@ -628,7 +629,10 @@ internal fun ThermalBatteryWidget(
 
             Text(
                 text = if (isActive) "Active" else "${state.tempCelsius}°C",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = if (isActive) scheme.primary else scheme.onSurface
             )
         }
@@ -653,13 +657,29 @@ fun NetworkClockWidget(
         }
     }
 
+    val isConnected = state.isWifiNetwork || state.isCellularNetwork
     val networkIcon = if (state.isWifiNetwork) "wifi" else "signal_cellular_alt"
     val networkLabel = if (state.isWifiNetwork) "Wi-Fi" else if (state.isCellularNetwork) "Cellular" else "Offline"
-    val pingColor = when {
+    val targetPingColor = when {
         state.pingMs < 50 -> scheme.primary
         state.pingMs < 100 -> Color(0xFFFFB300)
         else -> scheme.error
     }
+    val targetPingContentColor = when {
+        state.pingMs < 50 -> scheme.onPrimary
+        state.pingMs < 100 -> Color.Black
+        else -> scheme.onError
+    }
+    val pingBg by animateColorAsState(
+        targetValue = targetPingColor.copy(alpha = 0.9f),
+        animationSpec = tween(260),
+        label = "BannerPingBg"
+    )
+    val pingFg by animateColorAsState(
+        targetValue = targetPingContentColor,
+        animationSpec = tween(260),
+        label = "BannerPingFg"
+    )
 
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -697,15 +717,16 @@ fun NetworkClockWidget(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            val bottomScrimAlpha = gradientAlpha.coerceAtLeast(0.92f)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                scheme.surfaceContainerLow.copy(alpha = gradientAlpha.coerceAtLeast(0.78f))
-                            )
+                            0.0f to Color.Transparent,
+                            0.38f to scheme.surfaceContainerLow.copy(alpha = 0.22f),
+                            0.72f to scheme.surfaceContainerLow.copy(alpha = 0.72f),
+                            1.0f to scheme.surfaceContainerLow.copy(alpha = bottomScrimAlpha)
                         )
                     )
             )
@@ -713,81 +734,116 @@ fun NetworkClockWidget(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = scheme.primaryContainer.copy(alpha = 0.9f),
-                    modifier = Modifier.size(32.dp)
+                SidePanelMorphBadge(
+                    active = isConnected,
+                    inactiveShape = SidePanelExpressiveShapes.Circle,
+                    activeShape = SidePanelExpressiveShapes.Cookie9,
+                    containerColor = if (isConnected) {
+                        scheme.primaryContainer.copy(alpha = 0.94f)
+                    } else {
+                        scheme.surfaceContainerHighest.copy(alpha = 0.9f)
+                    },
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get(networkIcon),
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get(networkIcon),
+                        contentDescription = null,
+                        tint = if (isConnected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    val pingContentColor = when {
-                        state.pingMs < 50 -> scheme.onPrimary
-                        state.pingMs < 100 -> Color.Black
-                        else -> scheme.onError
-                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = clockText,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = pingColor.copy(alpha = 0.85f)
-                        ) {
+                        AnimatedContent(
+                            targetState = clockText,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 })
+                                    .togetherWith(fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 })
+                            },
+                            label = "BannerClockTick"
+                        ) { targetClock ->
                             Text(
-                                text = "${state.pingMs} ms",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                text = targetClock,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
                                 ),
-                                color = pingContentColor,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                color = scheme.onSurface
                             )
+                        }
+                        AnimatedVisibility(
+                            visible = isConnected,
+                            enter = fadeIn(tween(180)) + expandHorizontally(),
+                            exit = fadeOut(tween(140)) + shrinkHorizontally(),
+                            label = "BannerPingPillVisibility"
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = pingBg
+                            ) {
+                                Text(
+                                    text = "${state.pingMs} ms",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = pingFg,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                )
+                            }
                         }
                     }
                     Text(
                         text = "$networkLabel • Battery ${state.batteryLevel}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.surfaceContainerLowest.copy(alpha = 0.74f),
+                    border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.28f)),
                     modifier = Modifier.semantics { contentDescription = "Frame rate $fpsText" }
                 ) {
-                    Text(
-                        text = fpsText,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.primary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = "FPS",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 3.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = fpsText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = scheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "FPS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                 }
             }
         }
