@@ -155,7 +155,11 @@ pub fn capture_tool(program: &str, args: &[&str]) -> Option<String> {
 /// `am broadcast -a <action> -n <component> <extras…>` via native Binder
 /// (`SHELL_COMMAND_TRANSACTION` on `activity`), falling back to spawning `am`.
 pub fn am_broadcast(action: &str, component: &str, extras: &[&str]) -> bool {
-    let mut args: Vec<&str> = vec!["broadcast", "-a", action, "-n", component];
+    // Include FLAG_INCLUDE_STOPPED_PACKAGES (0x20) | FLAG_RECEIVER_FOREGROUND (0x01000000)
+    // so broadcasts still wake ZenithReceiver on OEM ROMs that kill background processes.
+    let mut args: Vec<&str> = vec![
+        "broadcast", "-a", action, "-n", component, "-f", "0x01000020",
+    ];
     args.extend_from_slice(extras);
     if crate::rbinder::shell_command("activity", &args) {
         return true;
