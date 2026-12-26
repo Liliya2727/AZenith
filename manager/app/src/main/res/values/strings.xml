@@ -1178,4 +1178,90 @@
     <string name="cd_cancel">Cancel</string>
     <string name="cd_stop">Stop</string>
     <string name="cd_retry">Retry</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel Shell, Widgets, Banner & Screen Recorder Settings           -->
+    <!-- ===================================================================== -->
+    <string name="sidepanel_manual_mode">Manual Mode</string>
+    <string name="sidepanel_unknown_track">Unknown track</string>
+    <string name="sidepanel_brightness">Brightness</string>
+    <string name="sidepanel_auto_brightness">Auto Brightness</string>
+    <string name="sidepanel_volume">Volume</string>
+    <!-- Audio state: sound volume muted -->
+    <string name="sidepanel_muted">Muted</string>
+    <string name="sidepanel_mute">Mute</string>
+    <string name="sidepanel_unmute">Unmute</string>
+    <string name="sidepanel_quick_access_tools">Quick access tools</string>
+    <string name="sidepanel_anti_interference">Anti-interference</string>
+    <string name="sidepanel_open_crosshair_settings">Open advanced crosshair settings</string>
+    <string name="sidepanel_open_display_settings">Open display settings</string>
+    <string name="sidepanel_configure_widgets">Configure widgets</string>
+    <string name="sidepanel_configure_widgets_desc">Rearrange, add, or remove widgets</string>
+    <string name="sidepanel_configure_widgets_hint">Hold &amp; drag to reorder or add from library</string>
+    <string name="sidepanel_panel_position">Panel position</string>
+    <string name="sidepanel_position_left">Left</string>
+    <string name="sidepanel_position_right">Right</string>
+    <string name="sidepanel_corner_style">Corner style</string>
+    <string name="sidepanel_collapsed_bar_length">Collapsed bar length</string>
+    <!-- Edge bar length option between Compact and Long -->
+    <string name="sidepanel_length_balance">Balance</string>
+    <string name="sidepanel_widget_library">Widget library</string>
+    <string name="sidepanel_reset_widget_layout_title">Reset widget layout?</string>
+    <string name="sidepanel_reset_widget_layout_desc">This restores the default widget order and library.</string>
+    <string name="sidepanel_reset_default_layout">Reset default layout</string>
+    <string name="sidepanel_all_widgets_active">All widgets active</string>
+    <string name="sidepanel_all_widgets_active_desc">Drag any active widget here to store it.</string>
+    <string name="sidepanel_drag_or_tap_add">Drag to place or tap +</string>
+    <string name="sidepanel_back_to_gamespace">Back to GameSpace</string>
+    <string name="sidepanel_add_to_gamespace">Add to GameSpace</string>
+    <string name="sidepanel_edit_shortcuts">Edit sidepanel shortcuts</string>
+    <string name="sidepanel_edit_apps">Edit sidepanel apps</string>
+    <string name="sidepanel_more_floating_apps">More floating apps</string>
+    <string name="sidepanel_remove_shortcut">Remove shortcut</string>
+    <string name="sidepanel_features_title">Sidepanel Features</string>
+    <string name="sidepanel_widgets_banner_title">Widgets &amp; Banner</string>
+    <string name="sidepanel_network_clock_banner">Network &amp; Clock Banner</string>
+    <string name="sidepanel_banner_separate_desc">Custom sidepanel banner is stored separately from the Manager header banner.</string>
+    <string name="sidepanel_banner_separate_short">Separate from Manager banner</string>
+    <string name="sidepanel_choose_custom_banner">Choose Custom Banner</string>
+    <string name="sidepanel_replace_banner_desc">Replace custom image, GIF or video</string>
+    <string name="sidepanel_change_banner">Change Banner</string>
+    <string name="sidepanel_choose_banner">Choose Banner</string>
+    <string name="sidepanel_reset_banner">Reset Banner</string>
+    <string name="sidepanel_reset_banner_title">Reset Banner to Default</string>
+    <string name="sidepanel_reset_banner_desc">Revert to the built-in default banner</string>
+    <string name="sidepanel_active_widgets">Active Widgets</string>
+    <!-- %1$d = active widget count -->
+    <string name="sidepanel_active_widgets_count">Active Widgets (%1$d)</string>
+    <string name="sidepanel_no_active_widgets">No active widgets</string>
+    <string name="sidepanel_no_active_widgets_desc">Add widgets from the hidden list below or reset to defaults.</string>
+    <string name="sidepanel_no_active_widgets_gs_desc">Add widgets from the hidden list below or tap Reset.</string>
+    <string name="sidepanel_done_reordering">Done reordering</string>
+    <string name="sidepanel_hold_to_reorder">Hold to reorder, tap for options</string>
+    <string name="sidepanel_hold_to_reorder_gs">Hold to reorder, press X or tap for options</string>
+    <string name="sidepanel_reorder">Reorder</string>
+    <string name="sidepanel_hide_widget">Hide widget</string>
+    <!-- %1$d = hidden widget count -->
+    <string name="sidepanel_hidden_widgets_count">Hidden Widgets (%1$d)</string>
+    <string name="sidepanel_hidden_widgets_desc">Add widgets back to the sidepanel dashboard</string>
+    <string name="sidepanel_add_widget">Add widget</string>
+    <string name="sidepanel_reset_widget_order">Reset Widget Order</string>
+    <string name="sidepanel_reset_widget_order_desc">Restore all widgets to their default order and visibility</string>
+    <string name="sidepanel_reset_widget_order_title">Reset Widget Order?</string>
+    <string name="sidepanel_reset_widget_order_dialog_desc">All sidepanel widgets will be restored to their default order and visibility. Your custom banner will be kept.</string>
+    <string name="sidepanel_enabled_globally_short">Enabled globally</string>
+    <string name="sidepanel_import_or_manage">Import or manage</string>
+    <string name="sidepanel_import_or_manage_macros">Import or manage recorded macros</string>
+    <!-- %1$d = saved macro count -->
+    <string name="sidepanel_macros_saved_summary">%1$d saved • Rename, size, share &amp; import</string>
+    <string name="sidepanel_voice_changer">Voice Changer</string>
+    <!-- %1$s = preview status description -->
+    <string name="cd_sidepanel_edge_preview">Sidepanel edge preview: %1$s</string>
+
+    <string name="screenrec_resolution">Resolution</string>
+    <string name="screenrec_frame_rate">Frame rate</string>
+    <string name="screenrec_video_bitrate">Video bitrate</string>
+    <string name="screenrec_audio_source">Audio source</string>
+    <string name="screenrec_floating_indicator">Floating indicator</string>
+    <string name="screenrec_floating_indicator_desc">Show recording timer pill over game</string>
 </resources>
