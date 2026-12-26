@@ -28,6 +28,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
@@ -130,6 +132,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -165,7 +168,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -179,6 +184,11 @@ import zx.azenith.ui.util.BgmTrack
 import zx.azenith.ui.util.fireTapHaptic
 
 private const val NOW_PLAYING_SHARED_KEY = "gamespace_now_playing_card"
+private val NOW_PLAYING_SHARED_CLIP_SHAPE = RoundedCornerShape(28.dp)
+private fun nowPlayingBoundsSpec() = spring<Rect>(
+    dampingRatio = 0.86f,
+    stiffness = 380f
+)
 
 /**
  * Adaptive layout modes for the NowPlaying dialog depending on available vertical height.
@@ -511,8 +521,12 @@ internal fun NowPlayingDot(
                     )
                 }
             } else {
-                // Wait briefly for the sharedBounds return morph to settle before expanding marquee pill
-                delay(280L)
+                // Wait for the sharedBounds return morph to settle completely before expanding marquee pill
+                delay(48L)
+                withTimeoutOrNull(650L) {
+                    snapshotFlow { sharedScope.isTransitionActive }.first { !it }
+                }
+                delay(60L)
             }
 
             if (canExpand) {
@@ -659,8 +673,8 @@ internal fun NowPlayingDot(
 
         androidx.compose.animation.AnimatedVisibility(
             visible = !isPanelOpen || sharedScope == null,
-            enter = fadeIn(animationSpec = tween(160)),
-            exit = fadeOut(animationSpec = tween(110))
+            enter = if (sharedScope != null) EnterTransition.None else fadeIn(animationSpec = tween(160)),
+            exit = if (sharedScope != null) ExitTransition.None else fadeOut(animationSpec = tween(110))
         ) {
             val pillAnimScope = this
             val sharedPillMod = if (sharedScope != null) {
@@ -668,17 +682,15 @@ internal fun NowPlayingDot(
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = NOW_PLAYING_SHARED_KEY),
                         animatedVisibilityScope = pillAnimScope,
-                        boundsTransform = { _, _ ->
-                            spring(dampingRatio = 0.88f, stiffness = 420f)
-                        },
-                        enter = fadeIn(animationSpec = tween(160)),
-                        exit = fadeOut(animationSpec = tween(110)),
+                        boundsTransform = { _, _ -> nowPlayingBoundsSpec() },
+                        enter = fadeIn(animationSpec = tween(durationMillis = 200, delayMillis = 60)),
+                        exit = fadeOut(animationSpec = tween(durationMillis = 120)),
                         resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
                             ContentScale.Crop,
                             Alignment.Center
                         ),
                         zIndexInOverlay = 2f,
-                        clipInOverlayDuringTransition = OverlayClip(CircleShape)
+                        clipInOverlayDuringTransition = OverlayClip(NOW_PLAYING_SHARED_CLIP_SHAPE)
                     )
                 }
             } else Modifier
@@ -910,8 +922,8 @@ internal fun NowPlayingPanelOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(200)),
-        exit = fadeOut(animationSpec = tween(160)),
+        enter = if (sharedScope != null) EnterTransition.None else fadeIn(animationSpec = tween(200)),
+        exit = if (sharedScope != null) ExitTransition.None else fadeOut(animationSpec = tween(160)),
         modifier = Modifier.fillMaxSize()
     ) {
         val panelAnimScope = this
@@ -950,24 +962,22 @@ internal fun NowPlayingPanelOverlay(
                 val idealRight = dotRightDp
                 val clampedRight = idealRight.coerceIn(dialogWidth + margin, screenWidth - margin)
                 val dialogLeft = clampedRight - dialogWidth
-                val cardShape = RoundedCornerShape(28.dp)
+                val cardShape = NOW_PLAYING_SHARED_CLIP_SHAPE
 
                 val sharedCardMod = if (sharedScope != null) {
                     with(sharedScope) {
                         Modifier.sharedBounds(
                             sharedContentState = rememberSharedContentState(key = NOW_PLAYING_SHARED_KEY),
                             animatedVisibilityScope = panelAnimScope,
-                            boundsTransform = { _, _ ->
-                                spring(dampingRatio = 0.88f, stiffness = 420f)
-                            },
-                            enter = fadeIn(animationSpec = tween(180)),
-                            exit = fadeOut(animationSpec = tween(130)),
+                            boundsTransform = { _, _ -> nowPlayingBoundsSpec() },
+                            enter = fadeIn(animationSpec = tween(durationMillis = 220, delayMillis = 50)),
+                            exit = fadeOut(animationSpec = tween(durationMillis = 180)),
                             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
                                 ContentScale.Crop,
-                                Alignment.TopCenter
+                                Alignment.Center
                             ),
                             zIndexInOverlay = 2f,
-                            clipInOverlayDuringTransition = OverlayClip(cardShape)
+                            clipInOverlayDuringTransition = OverlayClip(NOW_PLAYING_SHARED_CLIP_SHAPE)
                         )
                     }
                 } else Modifier
