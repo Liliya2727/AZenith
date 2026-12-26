@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.subscreens
 
+import androidx.compose.ui.res.pluralStringResource
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -205,7 +206,7 @@ fun SidepanelScreen(navController: NavController) {
         if (screenRecSupported) {
             add(
                 SidepanelFeatureTile(
-                    label = "Screen Record",
+                    label = stringResource(R.string.sidepanel_screen_record_title),
                     value = "$resLabel@$recFps ${recBitrate}Mbps",
                     highlight = false,
                     icon = Icons.Rounded.Videocam,
@@ -216,8 +217,8 @@ fun SidepanelScreen(navController: NavController) {
         }
         add(
             SidepanelFeatureTile(
-                label = "Live Monitor",
-                value = if (lmState.enabled) "Enabled globally" else "Disabled",
+                label = stringResource(R.string.livemonitor_title),
+                value = stringResource(if (lmState.enabled) R.string.sidepanel_enabled_globally_short else R.string.disabled),
                 highlight = lmState.enabled,
                 icon = Icons.Rounded.MonitorHeart,
                 focusKey = "sidepanel.livemonitor",
@@ -226,8 +227,8 @@ fun SidepanelScreen(navController: NavController) {
         )
         add(
             SidepanelFeatureTile(
-                label = "Color Scheme",
-                value = if (enabledColorCount > 0) "$enabledColorCount enabled" else "No active overrides",
+                label = stringResource(R.string.color_scheme),
+                value = if (enabledColorCount > 0) stringResource(R.string.sidepanel_enabled_count, enabledColorCount) else stringResource(R.string.colorscheme_no_active_overrides),
                 highlight = enabledColorCount > 0,
                 icon = Icons.Rounded.Palette,
                 focusKey = "sidepanel.colorapps",
@@ -236,8 +237,8 @@ fun SidepanelScreen(navController: NavController) {
         )
         add(
             SidepanelFeatureTile(
-                label = "Crosshair",
-                value = if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs",
+                label = stringResource(R.string.crosshair_title),
+                value = if (enabledCrosshairCount > 0) stringResource(R.string.sidepanel_enabled_count, enabledCrosshairCount) else stringResource(R.string.crosshair_no_active),
                 highlight = enabledCrosshairCount > 0,
                 icon = Icons.Rounded.MyLocation,
                 focusKey = "sidepanel.crosshairapps",
@@ -246,8 +247,8 @@ fun SidepanelScreen(navController: NavController) {
         )
         add(
             SidepanelFeatureTile(
-                label = "Touch Macros",
-                value = if (touchMacroCount > 0) "$touchMacroCount saved" else "Import or manage",
+                label = stringResource(R.string.touchmacro_plural_title),
+                value = if (touchMacroCount > 0) pluralStringResource(R.plurals.touchmacro_saved_count, touchMacroCount, touchMacroCount) else stringResource(R.string.sidepanel_import_or_manage),
                 highlight = touchMacroCount > 0,
                 icon = Icons.Rounded.TouchApp,
                 focusKey = "sidepanel.touchmacros",
@@ -257,7 +258,7 @@ fun SidepanelScreen(navController: NavController) {
         if (screenRecSupported) {
             add(
                 SidepanelFeatureTile(
-                    label = "Voice Changer",
+                    label = stringResource(R.string.sidepanel_voice_changer),
                     value = unavailableLabel,
                     highlight = false,
                     icon = Icons.Rounded.GraphicEq,
@@ -549,10 +550,10 @@ private fun SidepanelCustomizeSection(
                     leadingContent = {
                         LeadingIcon(
                             icon = Icons.Rounded.Widgets,
-                            contentDescription = "Widgets & Banner"
+                            contentDescription = stringResource(R.string.sidepanel_widgets_banner_title)
                         )
                     },
-                    headlineContent = { Text("Widgets & Banner") },
+                    headlineContent = { Text(stringResource(R.string.sidepanel_widgets_banner_title)) },
                     supportingContent = {
                         BlurCrossfadeText(
                             text = if (hasCustomSidepanelBanner) {
@@ -732,7 +733,7 @@ private fun SidepanelFeaturesSection(
 ) {
     Column {
         Text(
-            text = "Sidepanel Features",
+            text = stringResource(R.string.sidepanel_features_title),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)

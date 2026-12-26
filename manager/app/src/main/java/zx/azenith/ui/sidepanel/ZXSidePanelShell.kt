@@ -18,6 +18,8 @@
 
 package zx.azenith.ui.sidepanel
 
+import zx.azenith.R
+import androidx.compose.ui.res.stringResource
 import zx.azenith.ui.component.LocalAppBlurEnabled
 import zx.azenith.ui.component.LocalAppHazeState
 import zx.azenith.ui.component.appBarFade
@@ -824,14 +826,14 @@ private fun SidepanelWorkspaceRow(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "Configure widgets",
+                                    text = stringResource(R.string.sidepanel_configure_widgets),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Hold & drag to reorder or add from library",
+                                    text = stringResource(R.string.sidepanel_configure_widgets_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -857,7 +859,7 @@ private fun SidepanelWorkspaceRow(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Done",
+                                        text = stringResource(R.string.quick_settings_done),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
@@ -1202,7 +1204,7 @@ private fun DetachedLeftRail(
                                 ) {
                                     Icon(
                                         imageVector = ZXSidePanelIcons.get("remove"),
-                                        contentDescription = "Remove shortcut",
+                                        contentDescription = stringResource(R.string.sidepanel_remove_shortcut),
                                         tint = scheme.onError,
                                         modifier = Modifier.size(11.dp)
                                     )
@@ -1226,7 +1228,7 @@ private fun DetachedLeftRail(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = ZXSidePanelIcons.get("add"),
-                                contentDescription = if (state.editMode) "Edit sidepanel shortcuts" else "More floating apps",
+                                contentDescription = if (state.editMode) stringResource(R.string.sidepanel_edit_shortcuts) else stringResource(R.string.sidepanel_more_floating_apps),
                                 tint = if (state.editMode) scheme.onPrimaryContainer else scheme.onSurface,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1604,7 +1606,7 @@ private fun MainSidepanelContent(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = ZXSidePanelIcons.get("arrow_back"),
-                                                    contentDescription = "Back to Game Space",
+                                                    contentDescription = stringResource(R.string.sidepanel_back_to_gamespace),
                                                     tint = scheme.onSurface,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -1633,7 +1635,7 @@ private fun MainSidepanelContent(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = ZXSidePanelIcons.get(if (state.appsPickMode) "check" else "edit"),
-                                                    contentDescription = "Edit sidepanel apps",
+                                                    contentDescription = stringResource(R.string.sidepanel_edit_apps),
                                                     tint = if (state.appsPickMode) scheme.onPrimary else scheme.onSurface,
                                                     modifier = Modifier.size(16.dp)
                                                 )
@@ -2239,12 +2241,12 @@ private fun PanelCustomizationCards(
                     }
                     Column {
                         Text(
-                            text = "Configure widgets",
+                            text = stringResource(R.string.sidepanel_configure_widgets),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onPrimaryContainer
                         )
                         Text(
-                            text = "Rearrange, add, or remove widgets",
+                            text = stringResource(R.string.sidepanel_configure_widgets_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
                             maxLines = 1,
@@ -2269,7 +2271,7 @@ private fun PanelCustomizationCards(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Panel position",
+                        text = stringResource(R.string.sidepanel_panel_position),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 2.dp)
@@ -2303,7 +2305,7 @@ private fun PanelCustomizationCards(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Corner style",
+                        text = stringResource(R.string.sidepanel_corner_style),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 2.dp)
@@ -2357,7 +2359,7 @@ private fun PanelCustomizationCards(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Collapsed bar length",
+                        text = stringResource(R.string.sidepanel_collapsed_bar_length),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 2.dp, top = 2.dp)
@@ -2538,7 +2540,7 @@ private fun RightWidgetDrawer(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Widget library",
+                        text = stringResource(R.string.sidepanel_widget_library),
                         style = MaterialTheme.typography.titleMedium,
                         color = scheme.onSurface,
                         maxLines = 1,
@@ -2557,6 +2559,8 @@ private fun RightWidgetDrawer(
                     )
                 }
 
+                val resetLayoutTitle = stringResource(R.string.sidepanel_reset_widget_layout_title)
+                val resetLayoutDesc = stringResource(R.string.sidepanel_reset_widget_layout_desc)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2569,15 +2573,15 @@ private fun RightWidgetDrawer(
                             .clip(CircleShape)
                             .clickable {
                                 state.requestResetConfirm(
-                                    title = "Reset widget layout?",
-                                    message = "This restores the default widget order and library."
+                                    title = resetLayoutTitle,
+                                    message = resetLayoutDesc
                                 ) { state.resetDefaultWidgets() }
                             }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = ZXSidePanelIcons.get("restart_alt"),
-                                contentDescription = "Reset default layout",
+                                contentDescription = stringResource(R.string.sidepanel_reset_default_layout),
                                 tint = scheme.onSurface,
                                 modifier = Modifier.size(17.dp)
                             )
@@ -2614,13 +2618,13 @@ private fun RightWidgetDrawer(
                             )
                         }
                         Text(
-                            text = "All widgets active",
+                            text = stringResource(R.string.sidepanel_all_widgets_active),
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Drag any active widget here to store it.",
+                            text = stringResource(R.string.sidepanel_all_widgets_active_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -2699,7 +2703,7 @@ private fun RightWidgetDrawer(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "Drag to place or tap +",
+                                            text = stringResource(R.string.sidepanel_drag_or_tap_add),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1
@@ -2725,7 +2729,7 @@ private fun RightWidgetDrawer(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = ZXSidePanelIcons.get("add"),
-                                            contentDescription = "Add to Game Space",
+                                            contentDescription = stringResource(R.string.sidepanel_add_to_gamespace),
                                             tint = scheme.onPrimary,
                                             modifier = Modifier.size(18.dp)
                                         )

@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.subscreens
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -362,7 +363,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AboutTopAppBar(
-                title = "Widgets & Banner",
+                title = stringResource(R.string.sidepanel_widgets_banner_title),
                 onBack = { navController.safePopBackStack() },
                 scrollBehavior = scrollBehavior
             )
@@ -377,7 +378,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
         val bannerItem: LazyListScope.() -> Unit = {
             item(key = "banner_section") {
                 ExpressiveList(
-                    title = "Network & Clock Banner",
+                    title = stringResource(R.string.sidepanel_network_clock_banner),
                     content = buildList {
                         add {
                             Column(
@@ -391,7 +392,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                     gradientAlpha = gradientAlpha
                                 )
                                 Text(
-                                    text = "Custom sidepanel banner is stored separately from the Manager header banner.",
+                                    text = stringResource(R.string.sidepanel_banner_separate_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant
                                 )
@@ -407,13 +408,13 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.PhotoLibrary,
-                                        contentDescription = "Choose Custom Banner"
+                                        contentDescription = stringResource(R.string.sidepanel_choose_custom_banner)
                                     )
                                 },
-                                headlineContent = { Text("Choose Custom Banner") },
+                                headlineContent = { Text(stringResource(R.string.sidepanel_choose_custom_banner)) },
                                 supportingContent = {
                                     Text(
-                                        if (customBannerUri != null) "Replace custom image, GIF or video"
+                                        if (customBannerUri != null) stringResource(R.string.sidepanel_replace_banner_desc)
                                         else "Pick an image, GIF or video"
                                     )
                                 }
@@ -432,11 +433,11 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                     leadingContent = {
                                         LeadingIcon(
                                             icon = Icons.Rounded.RestartAlt,
-                                            contentDescription = "Reset Banner"
+                                            contentDescription = stringResource(R.string.sidepanel_reset_banner)
                                         )
                                     },
-                                    headlineContent = { Text("Reset Banner to Default") },
-                                    supportingContent = { Text("Revert to the built-in default banner") }
+                                    headlineContent = { Text(stringResource(R.string.sidepanel_reset_banner_title)) },
+                                    supportingContent = { Text(stringResource(R.string.sidepanel_reset_banner_desc)) }
                                 )
                             }
                         }
@@ -454,7 +455,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Active Widgets",
+                                text = stringResource(R.string.sidepanel_active_widgets),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = scheme.primary
                             )
@@ -497,12 +498,12 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "No active widgets",
+                                    text = stringResource(R.string.sidepanel_no_active_widgets),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = scheme.onSurface
                                 )
                                 Text(
-                                    text = "Add widgets from the hidden list below or reset to defaults.",
+                                    text = stringResource(R.string.sidepanel_no_active_widgets_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant
                                 )
@@ -798,7 +799,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                     Box(contentAlignment = Alignment.Center) {
                                                         Icon(
                                                             imageVector = if (isGamepadReordering) Icons.Rounded.Check else Icons.Rounded.Reorder,
-                                                            contentDescription = if (isGamepadReordering) "Done reordering" else "Hold to reorder, tap for options",
+                                                            contentDescription = if (isGamepadReordering) stringResource(R.string.sidepanel_done_reordering) else stringResource(R.string.sidepanel_hold_to_reorder),
                                                             tint = if (isDragging) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                                             modifier = Modifier.size(22.dp)
                                                         )
@@ -812,7 +813,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                     containerColor = scheme.surfaceContainerHigh
                                                 ) {
                                                     DropdownMenuItem(
-                                                        text = { Text("Reorder") },
+                                                        text = { Text(stringResource(R.string.sidepanel_reorder)) },
                                                         leadingIcon = {
                                                             Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
                                                         },
@@ -843,7 +844,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                         )
                                                     }
                                                     DropdownMenuItem(
-                                                        text = { Text("Hide widget") },
+                                                        text = { Text(stringResource(R.string.sidepanel_hide_widget)) },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Close,
@@ -884,7 +885,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                     )
                 ) {
                     ExpressiveList(
-                        title = "Hidden Widgets (${libraryWidgets.size})",
+                        title = stringResource(R.string.sidepanel_hidden_widgets_count, libraryWidgets.size),
                         content = libraryWidgets.map { widgetId ->
                             {
                                 val meta = catalog[widgetId]
@@ -928,7 +929,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Add,
-                                                        contentDescription = "Add widget",
+                                                        contentDescription = stringResource(R.string.sidepanel_add_widget),
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
@@ -950,12 +951,12 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                             leadingContent = {
                                 LeadingIcon(
                                     icon = Icons.Rounded.RestartAlt,
-                                    contentDescription = "Reset Widget Order"
+                                    contentDescription = stringResource(R.string.sidepanel_reset_widget_order)
                                 )
                             },
-                            headlineContent = { Text("Reset Widget Order") },
+                            headlineContent = { Text(stringResource(R.string.sidepanel_reset_widget_order)) },
                             supportingContent = {
-                                Text("Restore all widgets to their default order and visibility")
+                                Text(stringResource(R.string.sidepanel_reset_widget_order_desc))
                             }
                         )
                     }
@@ -1022,13 +1023,13 @@ fun SidepanelWidgetsScreen(navController: NavController) {
             spec = DialogSpec.Confirm
         ) {
             Text(
-                text = "Reset Widget Order?",
+                text = stringResource(R.string.sidepanel_reset_widget_order_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = scheme.onSurface
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "All sidepanel widgets will be restored to their default order and visibility. Your custom banner will be kept.",
+                text = stringResource(R.string.sidepanel_reset_widget_order_dialog_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant
             )

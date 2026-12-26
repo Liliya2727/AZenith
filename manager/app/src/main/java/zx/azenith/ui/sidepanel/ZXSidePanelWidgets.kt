@@ -228,7 +228,7 @@ private fun ProfileSegmentedWidget(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (state.isAutoMode) "Auto Mode" else "Manual Mode",
+                            text = stringResource(if (state.isAutoMode) R.string.sidepanel_auto_mode else R.string.sidepanel_manual_mode),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = autoChipContent,
                             maxLines = 1
@@ -358,7 +358,7 @@ private fun RefreshRateWidget(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Refresh Rate",
+                            text = stringResource(R.string.sidepanel_refresh_rate),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface,
                             maxLines = 1
@@ -604,7 +604,7 @@ private fun NowPlayingWidget(
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Text(
-                        text = if (np.hasMedia) np.title.ifBlank { "Unknown track" } else "Nothing playing",
+                        text = if (np.hasMedia) np.title.ifBlank { stringResource(R.string.sidepanel_unknown_track) } else stringResource(R.string.sidepanel_nothing_playing),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                         maxLines = 1,
@@ -636,7 +636,7 @@ private fun NowPlayingWidget(
                     ) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("skip_previous"),
-                            contentDescription = "Previous",
+                            contentDescription = stringResource(R.string.prev),
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -665,7 +665,7 @@ private fun NowPlayingWidget(
                     ) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("skip_next"),
-                            contentDescription = "Next",
+                            contentDescription = stringResource(R.string.next),
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -883,7 +883,7 @@ private fun BrightnessVolumeSliderWidget(
             ) {
                 ConnectedFilledSlider(
                     icon = brightnessIcon,
-                    label = if (state.autoBrightness) "Auto Brightness" else "Brightness",
+                    label = stringResource(if (state.autoBrightness) R.string.sidepanel_auto_brightness else R.string.sidepanel_brightness),
                     valueText = "$brightnessPercent%",
                     value = brightnessFraction,
                     minFraction = 0.05f,
@@ -911,7 +911,7 @@ private fun BrightnessVolumeSliderWidget(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BrightnessAuto,
-                        contentDescription = "Auto Brightness",
+                        contentDescription = stringResource(R.string.sidepanel_auto_brightness),
                         tint = if (state.autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
@@ -924,8 +924,8 @@ private fun BrightnessVolumeSliderWidget(
             ) {
                 ConnectedFilledSlider(
                     icon = volumeIcon,
-                    label = "Volume",
-                    valueText = if (state.muted) "Muted" else "$volumePercent%",
+                    label = stringResource(R.string.sidepanel_volume),
+                    valueText = if (state.muted) stringResource(R.string.sidepanel_muted) else "$volumePercent%",
                     value = volumeFraction,
                     minFraction = 0f,
                     accent = if (state.muted) scheme.onSurfaceVariant else scheme.primary,
@@ -955,7 +955,7 @@ private fun BrightnessVolumeSliderWidget(
                 ) {
                     Icon(
                         imageVector = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = if (state.muted) "Unmute" else "Mute",
+                        contentDescription = stringResource(if (state.muted) R.string.sidepanel_unmute else R.string.sidepanel_mute),
                         tint = if (state.muted) scheme.onErrorContainer else scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1122,7 +1122,7 @@ private fun QuickToolsWidget(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Quick access tools",
+            text = stringResource(R.string.sidepanel_quick_access_tools),
             style = MaterialTheme.typography.titleSmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
@@ -1211,7 +1211,7 @@ private fun AntiInterferenceWidget(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Anti-interference",
+            text = stringResource(R.string.sidepanel_anti_interference),
             style = MaterialTheme.typography.titleSmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
@@ -1321,7 +1321,7 @@ private fun CrosshairWidget(
                     }
                 }
                 Text(
-                    text = "Crosshair",
+                    text = stringResource(R.string.crosshair_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -1349,7 +1349,7 @@ private fun CrosshairWidget(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("chevron_right"),
-                            contentDescription = "Open advanced crosshair settings",
+                            contentDescription = stringResource(R.string.sidepanel_open_crosshair_settings),
                             tint = scheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1455,7 +1455,7 @@ private fun DisplayTouchWidget(
                     }
                 }
                 Text(
-                    text = "Color Scheme",
+                    text = stringResource(R.string.color_scheme),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface
                 )
@@ -1472,7 +1472,7 @@ private fun DisplayTouchWidget(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = ZXSidePanelIcons.get("chevron_right"),
-                        contentDescription = "Open display settings",
+                        contentDescription = stringResource(R.string.sidepanel_open_display_settings),
                         tint = scheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
