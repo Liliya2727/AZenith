@@ -300,10 +300,16 @@ static AUDIO_SAMPLES_QUEUED: AtomicU64 = AtomicU64::new(0);
 static AUDIO_TRACK_READY: AtomicBool = AtomicBool::new(false);
 static AUDIO_ANCHORED: AtomicBool = AtomicBool::new(false);
 static AUDIO_SAMPLE_RATE: AtomicU64 = AtomicU64::new(48_000);
+static MUX_WRITE_ERROR: AtomicBool = AtomicBool::new(false);
 
-static MUXER_TX: OnceLock<Mutex<Option<mpsc::Sender<MuxMsg>>>> = OnceLock::new();
+static AUDIO_CODEC_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static MUXER_TX: OnceLock<Mutex<Option<mpsc::SyncSender<MuxMsg>>>> = OnceLock::new();
 
-fn muxer_tx_slot() -> &'static Mutex<Option<mpsc::Sender<MuxMsg>>> {
+fn audio_codec_lock() -> &'static Mutex<()> {
+    AUDIO_CODEC_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn muxer_tx_slot() -> &'static Mutex<Option<mpsc::SyncSender<MuxMsg>>> {
     MUXER_TX.get_or_init(|| Mutex::new(None))
 }
 
@@ -312,6 +318,15 @@ fn send_mux_msg(msg: MuxMsg) {
     if let Ok(guard) = muxer_tx_slot().lock() {
         if let Some(tx) = guard.as_ref() {
             let _ = tx.send(msg);
+        }
+    }
+}
+
+#[inline]
+fn try_send_mux_msg(msg: MuxMsg) {
+    if let Ok(guard) = muxer_tx_slot().lock() {
+        if let Some(tx) = guard.as_ref() {
+            let _ = tx.try_send(msg);
         }
     }
 }
@@ -503,6 +518,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeInitAudio
         return -5;
     }
 
+    AUDIO_SAMPLE_RATE.store(sample_rate.max(8_000) as u64, Ordering::Relaxed);
     ACTIVE_AUDIO_CODEC.store(codec, Ordering::SeqCst);
     0
 }
@@ -561,6 +577,10 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
         return;
     }
     let Some(ndk) = get_ndk() else { return; };
+    let _audio_guard = match audio_codec_lock().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
     let codec = ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst);
     if codec.is_null() {
         return;
@@ -714,6 +734,21 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeIsStopReq
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeCleanup(
+    _env: JniEnvPtr,
+    _cls: JClass,
+) {
+    let Some(ndk) = get_ndk() else {
+        return;
+    };
+    let _audio_guard = match audio_codec_lock().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    cleanup_codecs(ndk);
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop(
     env: JniEnvPtr,
     _cls: JClass,
@@ -733,7 +768,6 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     let fd = open(path_c.as_ptr(), O_RDWR | O_CREAT | O_TRUNC, 0o644);
     if fd < 0 {
         eprintln!("azenith_screenrec: open({:?}) failed", path_c);
-        cleanup_codecs(ndk);
         return -4;
     }
 
@@ -741,7 +775,6 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     if muxer.is_null() {
         eprintln!("azenith_screenrec: AMediaMuxer_new failed");
         close(fd);
-        cleanup_codecs(ndk);
         return -5;
     }
 
@@ -753,13 +786,16 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         (ndk.format_delete)(pending_fmt);
     }
 
+    let active_sr = AUDIO_SAMPLE_RATE.load(Ordering::Relaxed).max(8_000);
     BASE_PTS_US.store(i64::MIN, Ordering::Release);
     AUDIO_SAMPLES_QUEUED.store(0, Ordering::Relaxed);
     AUDIO_ANCHORED.store(false, Ordering::Release);
     AUDIO_TRACK_READY.store(initial_audio_track >= 0, Ordering::Release);
-    AUDIO_SAMPLE_RATE.store(48_000, Ordering::Relaxed);
+    MUX_WRITE_ERROR.store(false, Ordering::Release);
 
-    let (tx, rx) = mpsc::channel::<MuxMsg>();
+    // Bounded channel caps memory if FUSE/storage stalls at high bitrate while
+    // keeping ~4 seconds of buffer at 60 fps.
+    let (tx, rx) = mpsc::sync_channel::<MuxMsg>(256);
     if let Ok(mut guard) = muxer_tx_slot().lock() {
         *guard = Some(tx);
     }
@@ -774,7 +810,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         open_at: Instant::now(),
         base_pts_us: None,
         audio_samples_written: 0,
-        audio_sample_rate: 48_000,
+        audio_sample_rate: active_sr,
         last_video_pts: -1,
     };
 
@@ -834,12 +870,16 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
                             info.size = data.len() as i32;
                             info.presentation_time_us = rel;
                             info.flags = flags;
-                            let _ = (ndk.muxer_write_sample)(
+                            let rc = (ndk.muxer_write_sample)(
                                 ms.muxer,
                                 ms.video_track as usize,
                                 data.as_ptr(),
                                 &info,
                             );
+                            if rc != 0 && !MUX_WRITE_ERROR.swap(true, Ordering::AcqRel) {
+                                eprintln!("azenith_screenrec: AMediaMuxer_writeSampleData(video) failed: {rc}");
+                                STOP_REQUESTED.store(true, Ordering::SeqCst);
+                            }
                         }
                     }
                     MuxMsg::AudioSample { data, flags } => {
@@ -850,12 +890,16 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
                             info.size = data.len() as i32;
                             info.presentation_time_us = rel;
                             info.flags = flags;
-                            let _ = (ndk.muxer_write_sample)(
+                            let rc = (ndk.muxer_write_sample)(
                                 ms.muxer,
                                 ms.audio_track as usize,
                                 data.as_ptr(),
                                 &info,
                             );
+                            if rc != 0 && !MUX_WRITE_ERROR.swap(true, Ordering::AcqRel) {
+                                eprintln!("azenith_screenrec: AMediaMuxer_writeSampleData(audio) failed: {rc}");
+                                STOP_REQUESTED.store(true, Ordering::SeqCst);
+                            }
                         }
                     }
                     MuxMsg::Finish => break,
@@ -890,7 +934,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         let idx = (ndk.codec_dequeue_output_buffer)(codec, &mut info, 50_000);
         if idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER {
             if BASE_PTS_US.load(Ordering::Acquire) == i64::MIN {
-                send_mux_msg(MuxMsg::TryStart);
+                try_send_mux_msg(MuxMsg::TryStart);
             }
             if eos_signaled && BASE_PTS_US.load(Ordering::Acquire) == i64::MIN {
                 break;
@@ -932,10 +976,19 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
         }
     }
 
-    // Drain any final audio samples before stopping the muxer.
-    let audio_codec = ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst);
-    if !audio_codec.is_null() {
-        drain_audio_output_nonblocking(ndk, audio_codec);
+    // Drain any final audio samples under AUDIO_CODEC_LOCK so we never race
+    // with the audio capture thread, then close the muxer. Codec destruction is
+    // deferred to nativeCleanup() after ScreenRecMain joins the audio threads.
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
+    {
+        let _audio_guard = match audio_codec_lock().lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        let audio_codec = ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst);
+        if !audio_codec.is_null() {
+            drain_audio_output_nonblocking(ndk, audio_codec);
+        }
     }
 
     send_mux_msg(MuxMsg::Finish);
@@ -944,8 +997,13 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     }
     let was_started = writer_handle.join().unwrap_or(false);
 
-    cleanup_codecs(ndk);
-    if was_started { 0 } else { -6 }
+    if MUX_WRITE_ERROR.load(Ordering::Acquire) {
+        -7
+    } else if was_started {
+        0
+    } else {
+        -6
+    }
 }
 
 unsafe fn cleanup_codecs(ndk: &NdkFns) {

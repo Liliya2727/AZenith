@@ -16,9 +16,14 @@
 
 package zx.azenith.ui.sidepanel
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -93,16 +98,31 @@ fun ScreenRecordWidget(
     val timerText = formatElapsedRec(elapsedSec)
 
     val recAccent = scheme.error
-    val badgeBg by animateColorAsState(
-        targetValue = if (isRec) recAccent else scheme.surfaceContainerHighest,
-        animationSpec = tween(220),
+    val recTransition = updateTransition(targetState = isRec, label = "ScreenRecState")
+    val badgeBg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
         label = "ScreenRecBadgeBg"
-    )
-    val badgeFg by animateColorAsState(
-        targetValue = if (isRec) scheme.onError else scheme.primary,
-        animationSpec = tween(220),
+    ) { rec -> if (rec) recAccent else scheme.primaryContainer }
+    val badgeFg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
         label = "ScreenRecBadgeFg"
-    )
+    ) { rec -> if (rec) scheme.onError else scheme.onPrimaryContainer }
+    val btnBg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
+        label = "ScreenRecBtnBg"
+    ) { rec -> if (rec) recAccent else scheme.primaryContainer }
+    val btnFg by recTransition.animateColor(
+        transitionSpec = { tween(220) },
+        label = "ScreenRecBtnFg"
+    ) { rec -> if (rec) scheme.onError else scheme.onPrimaryContainer }
+    val btnCorner by recTransition.animateDp(
+        transitionSpec = { spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow) },
+        label = "ScreenRecBtnCorner"
+    ) { rec -> if (rec) 10.dp else 18.dp }
+    val dotCorner by recTransition.animateDp(
+        transitionSpec = { spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium) },
+        label = "ScreenRecDotCorner"
+    ) { rec -> if (rec) 2.dp else 4.dp }
 
     val resLabel = when (state.screenRecResolution) {
         "1080p" -> "1080"
@@ -124,19 +144,19 @@ fun ScreenRecordWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = badgeBg,
-                    modifier = Modifier.size(32.dp)
+                SidePanelMorphBadge(
+                    active = isRec,
+                    inactiveShape = SidePanelExpressiveShapes.Cookie6,
+                    activeShape = SidePanelExpressiveShapes.SoftBurst,
+                    containerColor = badgeBg,
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("videocam"),
-                            contentDescription = null,
-                            tint = badgeFg,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("videocam"),
+                        contentDescription = null,
+                        tint = badgeFg,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -148,7 +168,7 @@ fun ScreenRecordWidget(
                     )
                     Text(
                         text = if (isRec) "Recording • $timerText" else specText,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = if (isRec) recAccent else scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -156,12 +176,13 @@ fun ScreenRecordWidget(
                 }
             }
 
+            val btnShape = RoundedCornerShape(btnCorner)
             Surface(
-                shape = CircleShape,
-                color = if (isRec) recAccent else scheme.primaryContainer,
-                contentColor = if (isRec) scheme.onError else scheme.onPrimaryContainer,
+                shape = btnShape,
+                color = btnBg,
+                contentColor = btnFg,
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(btnShape)
                     .clickable { state.toggleScreenRecord() }
             ) {
                 Row(
@@ -172,7 +193,7 @@ fun ScreenRecordWidget(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(dotCorner))
                             .background(if (isRec) scheme.onError else recAccent)
                     )
                     Text(
@@ -312,17 +333,41 @@ fun ScreenRecordSubscreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Screen recording",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = if (state.isScreenRecording) "Recording in progress" else "Saved to Movies/AZenith",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.isScreenRecording) scheme.error else scheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = state.isScreenRecording,
+                        inactiveShape = SidePanelExpressiveShapes.Cookie6,
+                        activeShape = SidePanelExpressiveShapes.SoftBurst,
+                        containerColor = if (state.isScreenRecording) scheme.error else scheme.primaryContainer,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("videocam"),
+                            contentDescription = null,
+                            tint = if (state.isScreenRecording) scheme.onError else scheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Screen recording",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface
+                        )
+                        Text(
+                            text = if (state.isScreenRecording) "Recording in progress" else "Saved to Movies/AZenith",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.isScreenRecording) scheme.error else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 M3ExpressiveSwitch(
                     checked = state.isScreenRecording,
@@ -357,7 +402,12 @@ fun ScreenRecordSubscreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(text = label, style = MaterialTheme.typography.labelLarge)
-                            if (active) {
+                            AnimatedVisibility(
+                                visible = active,
+                                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.7f, animationSpec = tween(160)),
+                                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.7f, animationSpec = tween(120)),
+                                label = "ScreenRecResCheck"
+                            ) {
                                 Icon(
                                     imageVector = ZXSidePanelIcons.get("check_circle"),
                                     contentDescription = null,
@@ -395,7 +445,10 @@ fun ScreenRecordSubscreen(
                                 onClick = { state.updateScreenRecFps(fps) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+                                )
                             }
                         }
                     }
@@ -428,7 +481,10 @@ fun ScreenRecordSubscreen(
                                 onClick = { state.updateScreenRecBitrateMbps(mbps) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                                )
                             }
                         }
                     }

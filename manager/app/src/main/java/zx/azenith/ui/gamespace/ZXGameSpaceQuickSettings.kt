@@ -117,8 +117,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -129,6 +131,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,6 +151,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topjohnwu.superuser.Shell
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import zx.azenith.R
@@ -155,8 +160,10 @@ import zx.azenith.ui.component.BlurCrossfadeText
 import zx.azenith.ui.component.GamepadInput
 import zx.azenith.ui.component.GamepadShortcuts
 import zx.azenith.ui.component.HorizontalNav
+import zx.azenith.ui.component.LocalAppHazeState
 import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.RegisterGamepadActions
+import zx.azenith.ui.component.appBarFade
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.RefreshRateReceiver
 import zx.azenith.ui.util.getSupportedRefreshRates
@@ -542,66 +549,30 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             indication = null
                         ) {} // Prevent click-through from dismissing panel
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 16.dp)
-                    ) {
-                        // Header
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = scheme.primaryContainer,
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Tune,
-                                            contentDescription = null,
-                                            tint = scheme.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = stringResource(R.string.quick_settings_title),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurface
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    AudioUtil.playCancel(context)
-                                    onClose()
-                                },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .focusProperties { canFocus = false }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.dialog_cancel),
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                    val panelHazeState = remember { HazeState() }
+                    val topOverlap by remember(scrollState) {
+                        derivedStateOf { (scrollState.value / 48f).coerceIn(0f, 1f) }
+                    }
+                    val bottomFadeAlpha by remember(scrollState) {
+                        derivedStateOf {
+                            if (scrollState.maxValue <= 0) 0f
+                            else ((scrollState.maxValue - scrollState.value) / 48f).coerceIn(0f, 1f)
                         }
+                    }
 
-                        // Bento Widgets Scrollable Container
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Bento Widgets Scrollable Container (scrolls behind top bar & bottom fade)
                         Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .verticalScroll(scrollState),
+                                .fillMaxSize()
+                                .hazeSource(panelHazeState)
+                                .verticalScroll(scrollState)
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 72.dp,
+                                    bottom = 24.dp
+                                ),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                         // Bento Row 1: Network (Wi-Fi Toggle / Hold for Dialog) & Bluetooth (BT Toggle / Hold for Dialog)
@@ -782,6 +753,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                         iconTint = if (canChangeRefreshRate) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                         category = "Refresh Rate",
                                         headline = "$currentHz Hz",
+                                        isLoading = hzOverride != null,
                                         active = canChangeRefreshRate,
                                         activeContainerColor = scheme.primaryContainer.copy(alpha = 0.22f),
                                         horizontalNav = HorizontalNav.BLOCK_RIGHT,
@@ -934,11 +906,90 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 }
                             }
                         }
+                        }
+
+                        // Full-width Manager-style Top Bar with progressive blur / gradient fade
+                        CompositionLocalProvider(LocalAppHazeState provides panelHazeState) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .appBarFade(scheme.surfaceContainerLow, topOverlap)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {}
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = scheme.primaryContainer,
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Tune,
+                                                    contentDescription = null,
+                                                    tint = scheme.onPrimaryContainer,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.quick_settings_title),
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = scheme.onSurface
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            AudioUtil.playCancel(context)
+                                            onClose()
+                                        },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .focusProperties { canFocus = false }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.dialog_cancel),
+                                            tint = scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Full-width Bottom Edge Fade (gradient only, fades out at bottom of scroll)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .graphicsLayer { alpha = bottomFadeAlpha }
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.55f to scheme.surfaceContainerLow.copy(alpha = 0.72f),
+                                        1f to scheme.surfaceContainerLow
+                                    )
+                                )
+                        )
                     }
                 }
             }
         }
-    }
 
     QuickSettingsWifiDialog(
         visible = showWifiDialog,
@@ -987,6 +1038,7 @@ internal fun BentoStatCard(
     category: String,
     headline: String,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
     active: Boolean = false,
     activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
     horizontalNav: HorizontalNav = HorizontalNav.BLOCK_BOTH,
@@ -1096,15 +1148,31 @@ internal fun BentoStatCard(
 
             Spacer(Modifier.height(2.dp))
 
-            BlurCrossfadeText(
-                text = headline,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                blurRadius = 4.dp,
-                durationMillis = 350
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BlurCrossfadeText(
+                    text = headline,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    blurRadius = 4.dp,
+                    durationMillis = 350
+                )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isLoading,
+                    enter = fadeIn(animationSpec = tween(150)),
+                    exit = fadeOut(animationSpec = tween(150))
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(13.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.primary
+                    )
+                }
+            }
         }
     }
 }

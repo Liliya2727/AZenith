@@ -19,8 +19,13 @@
 package zx.azenith.ui.sidepanel
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +89,24 @@ fun TouchRecordSubscreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Record action card
+        val recTransition = updateTransition(targetState = isBusy, label = "TouchMacroRecState")
+        val btnBg by recTransition.animateColor(
+            transitionSpec = { tween(200) },
+            label = "touchRecBtnBg"
+        ) { busy -> if (busy) scheme.error else scheme.primary }
+        val btnFg by recTransition.animateColor(
+            transitionSpec = { tween(200) },
+            label = "touchRecBtnFg"
+        ) { busy -> if (busy) scheme.onError else scheme.onPrimary }
+        val btnCorner by recTransition.animateDp(
+            transitionSpec = { spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow) },
+            label = "touchRecBtnCorner"
+        ) { busy -> if (busy) 10.dp else 18.dp }
+        val dotCorner by recTransition.animateDp(
+            transitionSpec = { spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium) },
+            label = "touchRecDotCorner"
+        ) { busy -> if (busy) 2.dp else 4.dp }
+
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = scheme.surfaceContainerHigh,
@@ -99,34 +123,50 @@ fun TouchRecordSubscreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "New Touch Macro",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = scheme.onSurface
-                        )
-                        Text(
-                            text = when (state.touchRecPhase) {
-                                TouchRecPhase.STANDBY -> "Standby — waiting for first touch"
-                                TouchRecPhase.RECORDING -> "Recording gameplay touches..."
-                                TouchRecPhase.REVIEW -> "Review pending recording on screen"
-                                TouchRecPhase.IDLE -> "Starts automatically on your first touch"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant
-                        )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SidePanelMorphBadge(
+                            active = isBusy,
+                            inactiveShape = SidePanelExpressiveShapes.Cookie12,
+                            activeShape = SidePanelExpressiveShapes.SoftBurst,
+                            containerColor = if (isBusy) scheme.error else scheme.primaryContainer,
+                            size = 38.dp
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("touch_app"),
+                                contentDescription = null,
+                                tint = if (isBusy) scheme.onError else scheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "New Touch Macro",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when (state.touchRecPhase) {
+                                    TouchRecPhase.STANDBY -> "Standby — waiting for first touch"
+                                    TouchRecPhase.RECORDING -> "Recording gameplay touches..."
+                                    TouchRecPhase.REVIEW -> "Review pending recording on screen"
+                                    TouchRecPhase.IDLE -> "Starts on your first touch"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    val pillShape = RoundedCornerShape(14.dp)
-                    val btnBg by animateColorAsState(
-                        targetValue = if (isBusy) scheme.error else scheme.primary,
-                        animationSpec = tween(180),
-                        label = "touchRecBtnBg"
-                    )
-                    val btnFg by animateColorAsState(
-                        targetValue = if (isBusy) scheme.onError else scheme.onPrimary,
-                        animationSpec = tween(180),
-                        label = "touchRecBtnFg"
-                    )
+                    val pillShape = RoundedCornerShape(btnCorner)
                     Surface(
                         shape = pillShape,
                         color = btnBg,
@@ -147,14 +187,13 @@ fun TouchRecordSubscreen(
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get(
-                                    if (isBusy) "stop" else "radio_button_checked"
-                                ),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(dotCorner))
+                                    .background(if (isBusy) scheme.onError else scheme.errorContainer)
                             )
                             Text(
                                 text = when (state.touchRecPhase) {
@@ -168,19 +207,39 @@ fun TouchRecordSubscreen(
                     }
                 }
 
-                Text(
-                    text = "For single-player & utility use. Avoid in competitive online games with anti-cheat.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    lineHeight = 14.sp
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("warning"),
+                            contentDescription = null,
+                            tint = scheme.tertiary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "For single-player & utility use. Avoid in competitive online games with anti-cheat.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
             }
         }
 
         // Saved macros list
         if (state.touchRecords.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = scheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -189,23 +248,31 @@ fun TouchRecordSubscreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = ZXSidePanelIcons.get("touch_app"),
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.size(28.dp)
-                    )
+                    SidePanelPolygonBadge(
+                        shape = SidePanelExpressiveShapes.SoftBurst,
+                        containerColor = scheme.secondaryContainer,
+                        size = 44.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("touch_app"),
+                            contentDescription = null,
+                            tint = scheme.onSecondaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                     Text(
                         text = "No touch macros yet",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
+                        color = scheme.onSurface,
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = "Tap Record, perform your touches, then tap Save on the top bar.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -233,18 +300,18 @@ fun TouchRecordSubscreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isPlaying) scheme.errorContainer else scheme.primaryContainer,
-                                    contentColor = if (isPlaying) scheme.onErrorContainer else scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(34.dp)
+                                SidePanelMorphBadge(
+                                    active = isPlaying,
+                                    inactiveShape = SidePanelExpressiveShapes.Cookie6,
+                                    activeShape = SidePanelExpressiveShapes.SoftBurst,
+                                    containerColor = if (isPlaying) scheme.errorContainer else scheme.primaryContainer,
+                                    size = 38.dp
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = rec.label.take(3),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                        )
-                                    }
+                                    Text(
+                                        text = rec.label.take(3),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isPlaying) scheme.onErrorContainer else scheme.onPrimaryContainer
+                                    )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     val durText = formatTouchDuration(rec.durationMs)
@@ -258,7 +325,7 @@ fun TouchRecordSubscreen(
                                     )
                                     Text(
                                         text = "$durText • ${String.format(Locale.US, "%.2gx", rec.speed)} • $modeText",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

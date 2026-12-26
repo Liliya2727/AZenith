@@ -91,16 +91,7 @@ pub fn initialize() {
     init_io_scheduler();
     init_maligpu_governor();
     init_renderer();
-    
-    // Thermal governor
-    if let Ok(paths) = glob::glob("/sys/class/thermal/thermal_zone*") {
-        for path in paths.flatten() {
-            if let Some(p_str) = path.to_str() {
-                write_lock("step_wise", &format!("{}/policy", p_str));
-            }
-        }
-    }
-    
+
     // I/O Tweaks
     if let Ok(paths) = glob::glob("/sys/block/*") {
         for path in paths.flatten() {
@@ -128,15 +119,15 @@ pub fn initialize() {
     write_lock("0", "/proc/sys/net/ipv4/tcp_timestamps");
 
     // General Kernel & Scheduler Tweaks
-    write_lock("3", "/proc/sys/kernel/perf_cpu_time_max_percent");
-    write_lock("0", "/proc/sys/kernel/sched_schedstats");
-    write_lock("0", "/proc/sys/kernel/task_cpustats_enable");
-    write_lock("0", "/proc/sys/kernel/sched_autogroup_enabled");
-    write_lock("1", "/proc/sys/kernel/sched_child_runs_first");
-    write_lock("32", "/proc/sys/kernel/sched_nr_migrate");
-    write_lock("50000", "/proc/sys/kernel/sched_migration_cost_ns");
-    write_lock("1000000", "/proc/sys/kernel/sched_min_granularity_ns");
-    write_lock("1500000", "/proc/sys/kernel/sched_wakeup_granularity_ns");
+    write_unlock("3", "/proc/sys/kernel/perf_cpu_time_max_percent");
+    write_unlock("0", "/proc/sys/kernel/sched_schedstats");
+    write_unlock("0", "/proc/sys/kernel/task_cpustats_enable");
+    write_unlock("0", "/proc/sys/kernel/sched_autogroup_enabled");
+    write_unlock("1", "/proc/sys/kernel/sched_child_runs_first");
+    write_unlock("32", "/proc/sys/kernel/sched_nr_migrate");
+    write_unlock("500000", "/proc/sys/kernel/sched_migration_cost_ns");
+    write_unlock("1000000", "/proc/sys/kernel/sched_min_granularity_ns");
+    write_unlock("1500000", "/proc/sys/kernel/sched_wakeup_granularity_ns");
 
     // VM Tweaks
     write_lock("0", "/proc/sys/vm/page-cluster");
@@ -145,10 +136,6 @@ pub fn initialize() {
 
     // Vendor Bloats & Module Tweaks
     write_lock("0", "/sys/module/mmc_core/parameters/use_spi_crc");
-    write_lock("0", "/sys/module/opchain/parameters/chain_on");
-    write_lock("0", "/sys/module/cpufreq_bouncing/parameters/enable");
-    write_lock("0", "/proc/task_info/task_sched_info/task_sched_info_enable");
-    write_lock("0", "/proc/oplus_scheduler/sched_assist/sched_assist_enabled");
 
     // Libraries Max Perf Reporting
     let libs = "libunity.so, libil2cpp.so, libmain.so, libUE4.so, libgodot_android.so, libgdx.so, libgdx-box2d.so, libminecraftpe.so, libLive2DCubismCore.so, libyuzu-android.so, libryujinx.so, libcitra-android.so, libhdr_pro_engine.so, libandroidx.graphics.path.so, libeffect.so";

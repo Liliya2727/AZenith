@@ -198,6 +198,46 @@ fn cleanup_runtime_assets() {
     let _ = fs::remove_dir_all(RUNTIME_DIR);
 }
 
+fn kill_orphaned_screenrec() {
+    let Ok(rd) = fs::read_dir("/proc") else {
+        return;
+    };
+    let mut killed = Vec::new();
+    for entry in rd.flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+            continue;
+        };
+        let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) else {
+            continue;
+        };
+        if cmdline
+            .split(|&b| b == 0)
+            .any(|arg| arg == b"zx.azenith.screenrec.ScreenRecMain")
+        {
+            unsafe {
+                libc::kill(pid, libc::SIGTERM);
+            }
+            killed.push(pid);
+        }
+    }
+    if !killed.is_empty() {
+        crate::log_warn!("screenrec", "terminated orphaned ScreenRecMain pids={:?}", killed);
+    }
+}
+
+fn is_valid_out_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\0') || path.contains('\n') || path.contains('\r') {
+        return false;
+    }
+    let allowed_prefix = path.starts_with("/sdcard/") || path.starts_with("/storage/emulated/0/");
+    if !allowed_prefix || !path.ends_with(".mp4") {
+        return false;
+    }
+    !Path::new(path)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+}
+
 fn ensure_runtime_assets() -> std::io::Result<()> {
     fs::create_dir_all(RUNTIME_DIR)?;
     chmod_path(RUNTIME_DIR, 0o755);
@@ -212,6 +252,8 @@ fn ensure_runtime_assets() -> std::io::Result<()> {
 /// `start_locked` and removed again when the session ends, so no
 /// `/data/local/tmp` artifacts linger while idle.
 pub fn recover() {
+    kill_orphaned_screenrec();
+    cleanup_runtime_assets();
     if !Path::new(SCREENREC_CMD_PATH).exists() {
         let _ = OpenOptions::new().create(true).write(true).open(SCREENREC_CMD_PATH);
     }
@@ -235,16 +277,18 @@ pub fn handle_cmd(raw: &str) {
         Err(e) => e.into_inner(),
     };
 
+    // Never debounce `stop` against a preceding `start`, so a quick cancel always takes effect.
+    if line == "stop" {
+        mgr.last_cmd_ms = now_ms();
+        stop_locked(&mut mgr, true);
+        return;
+    }
+
     let now = now_ms();
     if now.saturating_sub(mgr.last_cmd_ms) < 250 {
         return;
     }
     mgr.last_cmd_ms = now;
-
-    if line == "stop" {
-        stop_locked(&mut mgr, true);
-        return;
-    }
 
     if let Some(rest) = line.strip_prefix("start") {
         let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -253,16 +297,21 @@ pub fn handle_cmd(raw: &str) {
             write_state("error invalid start command");
             return;
         }
-        let width: i32 = parts[0].parse().unwrap_or(1280);
-        let height: i32 = parts[1].parse().unwrap_or(720);
-        let bitrate: i32 = parts[2].parse().unwrap_or(6_000_000);
-        let fps: i32 = parts[3].parse().unwrap_or(60);
+        let width: i32 = parts[0].parse().unwrap_or(1280).clamp(16, 4096);
+        let height: i32 = parts[1].parse().unwrap_or(720).clamp(16, 4096);
+        let bitrate: i32 = parts[2].parse().unwrap_or(6_000_000).clamp(500_000, 100_000_000);
+        let fps: i32 = parts[3].parse().unwrap_or(60).clamp(15, 120);
         let (audio_mode, out_path): (u8, String) =
             if parts.len() >= 6 && matches!(parts[4], "0" | "1" | "2" | "3") {
                 (parts[4].parse::<u8>().unwrap_or(1), parts[5..].join(" "))
             } else {
                 (1, parts[4..].join(" "))
             };
+        if !is_valid_out_path(&out_path) {
+            crate::log_warn!("screenrec", "rejected invalid out_path={}", out_path);
+            write_state("error invalid output path");
+            return;
+        }
         start_locked(&mut mgr, width, height, bitrate, fps, audio_mode, out_path);
     }
 }

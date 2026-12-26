@@ -19,12 +19,16 @@
 package zx.azenith.ui.sidepanel
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -63,6 +67,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toPath
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Matrix
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -91,6 +102,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -143,17 +155,6 @@ fun SidePanelFilledSlider(
     val clamped = ((value - min) / range).coerceIn(0f, 1f)
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
 
-    val labelTint by animateColorAsState(
-        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
-        animationSpec = tween(150),
-        label = "FilledSliderLabelTint"
-    )
-    val valueTint by animateColorAsState(
-        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
-        animationSpec = tween(150),
-        label = "FilledSliderValueTint"
-    )
-
     fun emitFromX(x: Float, widthPx: Float) {
         if (widthPx <= 0f) return
         val frac = (x / widthPx).coerceIn(0f, 1f)
@@ -171,10 +172,45 @@ fun SidePanelFilledSlider(
         onValueChange(snapped)
     }
 
+    @Composable
+    fun SliderLabelRow(
+        labelColor: Color,
+        valueColor: Color,
+        rowModifier: Modifier = Modifier
+    ) {
+        Row(
+            modifier = rowModifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = valueColor,
+                maxLines = 1
+            )
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(38.dp)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
@@ -198,6 +234,12 @@ fun SidePanelFilledSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
+        // Base text on unfilled track
+        SliderLabelRow(
+            labelColor = scheme.onSurface,
+            valueColor = scheme.onSurfaceVariant
+        )
+
         val fillWidth = maxWidth * clamped
         if (fillWidth > 0.dp) {
             Box(
@@ -208,27 +250,20 @@ fun SidePanelFilledSlider(
                     .background(accent)
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = labelTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = valueTint,
-                maxLines = 1
-            )
-        }
+
+        // Exact split-contrast overlay clipped to the filled bar
+        SliderLabelRow(
+            labelColor = onAccent,
+            valueColor = onAccent,
+            rowModifier = Modifier.drawWithContent {
+                val splitX = size.width * clamped
+                if (splitX > 0f) {
+                    clipRect(left = 0f, top = 0f, right = splitX, bottom = size.height) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -450,24 +485,22 @@ fun M3ToggleTile(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val cornerRadius by animateDpAsState(
-        targetValue = if (active) 28.dp else 16.dp,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+    val tileTransition = updateTransition(targetState = active, label = "ToggleTileState")
+    val cornerRadius by tileTransition.animateDp(
+        transitionSpec = { spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow) },
         label = "ToggleTileCorner"
-    )
-    val containerColor by animateColorAsState(
-        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
-        animationSpec = tween(durationMillis = 250),
+    ) { isActive -> if (isActive) 24.dp else 14.dp }
+    val containerColor by tileTransition.animateColor(
+        transitionSpec = { tween(durationMillis = 220) },
         label = "ToggleTileContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (active) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = tween(durationMillis = 250),
+    ) { isActive -> if (isActive) scheme.primaryContainer else scheme.surfaceContainerHighest }
+    val contentColor by tileTransition.animateColor(
+        transitionSpec = { tween(durationMillis = 220) },
         label = "ToggleTileContent"
-    )
+    ) { isActive -> if (isActive) scheme.onPrimaryContainer else scheme.onSurface }
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "ToggleTilePressScale"
     )
 
@@ -669,7 +702,8 @@ fun M3ExpressiveRadialGauge(
                         text = "$percent",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp
+                            letterSpacing = (-0.5).sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = scheme.onSurface
                     )
@@ -854,4 +888,103 @@ fun M3ToastSnackbar(
             }
         }
     }
+}
+
+/** Normalized Material 3 Expressive polygons shared across SidePanel tiles and controls. */
+internal object SidePanelExpressiveShapes {
+    val Circle: RoundedPolygon by lazy { MaterialShapes.Circle.normalized() }
+    val Cookie6: RoundedPolygon by lazy { MaterialShapes.Cookie6Sided.normalized() }
+    val Cookie9: RoundedPolygon by lazy { MaterialShapes.Cookie9Sided.normalized() }
+    val Cookie12: RoundedPolygon by lazy { MaterialShapes.Cookie12Sided.normalized() }
+    val Sunny: RoundedPolygon by lazy { MaterialShapes.Sunny.normalized() }
+    val SoftBurst: RoundedPolygon by lazy { MaterialShapes.SoftBurst.normalized() }
+    val Slanted: RoundedPolygon by lazy { MaterialShapes.Slanted.normalized() }
+}
+
+/** Static Material 3 Expressive polygon container drawn with zero per-frame allocations. */
+@Composable
+internal fun SidePanelPolygonBadge(
+    shape: RoundedPolygon,
+    containerColor: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val morph = remember(shape) { Morph(shape, shape) }
+    val path = remember { Path() }
+    val matrix = remember { Matrix() }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawBehind {
+                path.rewind()
+                val outline = morph.toPath(1f, path)
+                matrix.reset()
+                matrix.scale(this.size.width, this.size.height)
+                outline.transform(matrix)
+                drawPath(outline, containerColor)
+            },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+/**
+ * Interactive Material 3 Expressive polygon badge that morphs smoothly between
+ * [inactiveShape] and [activeShape] with a subtle rotation and color transition.
+ */
+@Composable
+internal fun SidePanelMorphBadge(
+    active: Boolean,
+    inactiveShape: RoundedPolygon,
+    activeShape: RoundedPolygon,
+    containerColor: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val transition = updateTransition(targetState = active, label = "SidePanelMorphBadge")
+    val morphProgress by transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = 0.62f, stiffness = 360f) },
+        label = "MorphProgress"
+    ) { isActive -> if (isActive) 1f else 0f }
+    val spinDeg by transition.animateFloat(
+        transitionSpec = { spring(dampingRatio = 0.65f, stiffness = 280f) },
+        label = "MorphSpin"
+    ) { isActive -> if (isActive) 24f else 0f }
+    val animatedColor by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = tween(durationMillis = 220),
+        label = "MorphColor"
+    )
+
+    val morph = remember(inactiveShape, activeShape) { Morph(inactiveShape, activeShape) }
+    val path = remember { Path() }
+    val matrix = remember { Matrix() }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onClick)
+                } else Modifier
+            )
+            .drawBehind {
+                path.rewind()
+                val outline = morph.toPath(morphProgress.coerceIn(0f, 1f), path)
+                matrix.reset()
+                matrix.scale(this.size.width, this.size.height)
+                outline.transform(matrix)
+                rotate(degrees = spinDeg) {
+                    drawPath(outline, animatedColor)
+                }
+            },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
 }

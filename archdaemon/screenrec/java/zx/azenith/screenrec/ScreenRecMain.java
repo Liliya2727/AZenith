@@ -65,6 +65,7 @@ public final class ScreenRecMain {
     private static native int nativeInitAudio(int sampleRate, int channelCount, int bitrate);
     private static native void nativePushAudioPcm(ByteBuffer pcm, int len, long ptsUs);
     private static native int nativeDrainLoop(String outPath);
+    private static native void nativeCleanup();
     private static native void nativeRequestStop();
     private static native boolean nativeIsStopRequested();
 
@@ -133,6 +134,7 @@ public final class ScreenRecMain {
         if (!createMirrorDisplay(width, height, surface)) {
             System.err.println("ScreenRecMain: failed to create mirror display");
             System.err.flush();
+            nativeCleanup();
             surface.release();
             System.exit(4);
             return;
@@ -159,7 +161,9 @@ public final class ScreenRecMain {
         try {
             rc = nativeDrainLoop(outMp4);
         } finally {
+            nativeRequestStop();
             stopInternalAudioCapture();
+            nativeCleanup();
             releaseMirrorDisplay();
             try {
                 surface.release();
@@ -754,11 +758,12 @@ public final class ScreenRecMain {
             );
             Method setLayerStack = sc.getDeclaredMethod("setDisplayLayerStack", IBinder.class, int.class);
 
-            Rect rect = new Rect(0, 0, width, height);
+            Rect dstRect = new Rect(0, 0, width, height);
+            Rect srcRect = queryPhysicalDisplayBounds(width, height);
             openTx.invoke(null);
             try {
                 setSurface.invoke(null, token, surface);
-                setProj.invoke(null, token, 0, rect, rect);
+                setProj.invoke(null, token, 0, srcRect, dstRect);
                 setLayerStack.invoke(null, token, 0);
             } finally {
                 closeTx.invoke(null);
@@ -768,6 +773,27 @@ public final class ScreenRecMain {
             System.err.println("ScreenRecMain: SurfaceControl fallback failed: " + t.getMessage());
             return false;
         }
+    }
+
+    private static Rect queryPhysicalDisplayBounds(int fallbackW, int fallbackH) {
+        try {
+            Context ctx = createShellContext();
+            if (ctx != null) {
+                DisplayManager dm = (DisplayManager) ctx.getSystemService(Context.DISPLAY_SERVICE);
+                if (dm != null) {
+                    android.view.Display disp = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                    if (disp != null) {
+                        android.graphics.Point size = new android.graphics.Point();
+                        disp.getRealSize(size);
+                        if (size.x > 0 && size.y > 0) {
+                            return new Rect(0, 0, size.x, size.y);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new Rect(0, 0, fallbackW, fallbackH);
     }
 
     private static void releaseMirrorDisplay() {

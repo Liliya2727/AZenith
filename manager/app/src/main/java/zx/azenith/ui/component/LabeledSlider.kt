@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import zx.azenith.R
 import kotlin.math.abs
@@ -88,13 +92,23 @@ internal fun LabeledSlider(
             )
             Text(
                 shownText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.primary
             )
             // Same restore affordance the gradient and banner-corner sliders use,
             // so a slider that has been dragged knows its way back.
             if (resetDefault != null) {
+                val isAtDefault = abs(shown - resetDefault) < 0.005f
+                val resetAlpha by animateFloatAsState(
+                    targetValue = if (isAtDefault) 0.28f else 1f,
+                    animationSpec = tween(180),
+                    label = "SliderResetAlpha"
+                )
                 IconButton(
+                    enabled = !isAtDefault,
                     onClick = {
                         // These sliders commit on release, so the thumb and readout are
                         // driven from local state; a reset that skipped it would snap
@@ -103,7 +117,9 @@ internal fun LabeledSlider(
                         if (commitOnRelease) dragValue = resetDefault
                         onValueChange(resetDefault)
                     },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier
+                        .size(28.dp)
+                        .graphicsLayer { alpha = resetAlpha }
                 ) {
                     Icon(
                         Icons.Filled.Restore,

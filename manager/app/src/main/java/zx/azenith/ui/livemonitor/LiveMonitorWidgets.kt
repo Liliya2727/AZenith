@@ -16,11 +16,17 @@
 
 package zx.azenith.ui.livemonitor
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +67,9 @@ import androidx.compose.ui.unit.dp
 import zx.azenith.ui.sidepanel.M3ExpressiveSwitch
 import zx.azenith.ui.sidepanel.M3ToggleTile
 import zx.azenith.ui.sidepanel.M3WidgetCard
+import zx.azenith.ui.sidepanel.SidePanelExpressiveShapes
 import zx.azenith.ui.sidepanel.SidePanelFilledSlider
+import zx.azenith.ui.sidepanel.SidePanelMorphBadge
 import zx.azenith.ui.sidepanel.ZXSidePanelIcons
 import zx.azenith.ui.sidepanel.ZXSidePanelStateHolder
 import kotlin.math.roundToInt
@@ -98,19 +107,19 @@ fun LiveMonitorWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = scheme.tertiaryContainer,
-                    modifier = Modifier.size(40.dp)
+                SidePanelMorphBadge(
+                    active = state.liveMonitor.enabled,
+                    inactiveShape = SidePanelExpressiveShapes.Circle,
+                    activeShape = SidePanelExpressiveShapes.Cookie9,
+                    containerColor = if (state.liveMonitor.enabled) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
+                    size = 38.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ZXSidePanelIcons.get("monitoring"),
-                            contentDescription = null,
-                            tint = scheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = ZXSidePanelIcons.get("monitoring"),
+                        contentDescription = null,
+                        tint = if (state.liveMonitor.enabled) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Text(
                     text = "Live Monitor",
@@ -227,6 +236,12 @@ fun LiveMonitorSubscreen(
         )
     }
 
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (lm.enabled) 1f else 0.45f,
+        animationSpec = tween(220),
+        label = "LiveMonitorControlsAlpha"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -242,17 +257,43 @@ fun LiveMonitorSubscreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Floating overlay monitor",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = "Drag anywhere on screen while in game",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SidePanelMorphBadge(
+                        active = lm.enabled,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie9,
+                        containerColor = if (lm.enabled) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("monitoring"),
+                            contentDescription = null,
+                            tint = if (lm.enabled) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Floating overlay monitor",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Drag anywhere on screen while in game",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 M3ExpressiveSwitch(
@@ -269,20 +310,39 @@ fun LiveMonitorSubscreen(
                     .padding(top = 2.dp)
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(vertical = 20.dp, horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    FloatingMonitorPill(state = state, applyAlpha = true)
+                    val dotColor = scheme.onSurface.copy(alpha = 0.16f)
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val stepPx = 14.dp.toPx()
+                        val dotR = 1.dp.toPx()
+                        var y = stepPx / 2f
+                        while (y < size.height) {
+                            var x = stepPx / 2f
+                            while (x < size.width) {
+                                drawCircle(color = dotColor, radius = dotR, center = Offset(x, y))
+                                x += stepPx
+                            }
+                            y += stepPx
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 22.dp, horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FloatingMonitorPill(state = state, applyAlpha = true)
+                    }
                 }
             }
         }
 
         // 2. Layout Style Selection
         M3WidgetCard(
-            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            modifier = Modifier.graphicsLayer { alpha = controlsAlpha },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -312,7 +372,12 @@ fun LiveMonitorSubscreen(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge
                             )
-                            if (isActive) {
+                            AnimatedVisibility(
+                                visible = isActive,
+                                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.7f, animationSpec = tween(160)),
+                                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.7f, animationSpec = tween(120)),
+                                label = "LiveMonitorLayoutCheck"
+                            ) {
                                 Icon(
                                     imageVector = ZXSidePanelIcons.get("check_circle"),
                                     contentDescription = null,
@@ -327,7 +392,7 @@ fun LiveMonitorSubscreen(
 
         // 3. Telemetry Metrics to Display
         M3WidgetCard(
-            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            modifier = Modifier.graphicsLayer { alpha = controlsAlpha },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -395,12 +460,12 @@ fun LiveMonitorSubscreen(
 
         // 4. Appearance Sliders (Opacity & Size Scale)
         M3WidgetCard(
-            modifier = Modifier.alpha(if (lm.enabled) 1f else 0.45f),
+            modifier = Modifier.graphicsLayer { alpha = controlsAlpha },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Appearance",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
             var sliderDirty by remember { mutableStateOf(false) }

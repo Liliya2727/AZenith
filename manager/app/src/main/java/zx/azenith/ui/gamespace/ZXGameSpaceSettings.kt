@@ -895,6 +895,7 @@ internal fun SettingsActionCard(
     modifier: Modifier = Modifier,
     summary: String? = null,
     trailingBadge: String? = null,
+    isLoading: Boolean = false,
     shape: Shape = RoundedCornerShape(20.dp),
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
@@ -977,24 +978,46 @@ internal fun SettingsActionCard(
                 }
             }
 
-            if (!trailingBadge.isNullOrBlank()) {
+            if (isLoading || !trailingBadge.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (enabled) scheme.primaryContainer else scheme.surfaceContainerHighest,
                     modifier = Modifier.animateContentSize()
                 ) {
-                    BlurCrossfadeText(
-                        text = trailingBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        maxLines = 1,
-                        blurRadius = 3.dp,
-                        durationMillis = 320
-                    )
+                    AnimatedContent(
+                        targetState = isLoading,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(180)) togetherWith
+                                fadeOut(animationSpec = tween(140))
+                        },
+                        label = "SettingsActionCardBadge"
+                    ) { loading ->
+                        if (loading) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                                )
+                            }
+                        } else if (!trailingBadge.isNullOrBlank()) {
+                            BlurCrossfadeText(
+                                text = trailingBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                maxLines = 1,
+                                blurRadius = 3.dp,
+                                durationMillis = 320
+                            )
+                        }
+                    }
                 }
             } else if (enabled) {
                 Icon(

@@ -99,6 +99,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -176,7 +178,7 @@ private fun ProfileSegmentedWidget(
     val scheme = MaterialTheme.colorScheme
     val perfLabel = if (state.isLiteMode) "Perf Lite" else "Performance"
     val profiles = listOf(
-        "saving" to "Power saving",
+        "saving" to "Eco",
         "balanced" to "Balanced",
         "performance" to perfLabel
     )
@@ -251,7 +253,10 @@ private fun ProfileSegmentedWidget(
                         )
                         Text(
                             text = state.profileDurationText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -365,7 +370,10 @@ private fun RefreshRateWidget(
                 ) {
                     Text(
                         text = "$currentHz Hz",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = scheme.primary,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                     )
@@ -408,7 +416,8 @@ private fun RefreshRateWidget(
                         Text(
                             text = "${hz}Hz",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = contentColor,
                             textAlign = TextAlign.Center,
@@ -430,19 +439,14 @@ private fun NowPlayingWidget(
     val scheme = MaterialTheme.colorScheme
     val np = state.nowPlaying
 
-    val playBtnCorner by animateDpAsState(
-        targetValue = if (np.isPlaying) 10.dp else 16.dp,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
-        label = "NowPlayingPlayCorner"
-    )
     val playBtnContainer by animateColorAsState(
         targetValue = if (np.isPlaying) scheme.primary else scheme.primaryContainer,
-        animationSpec = tween(180),
+        animationSpec = tween(200),
         label = "NowPlayingPlayBg"
     )
     val playBtnContent by animateColorAsState(
         targetValue = if (np.isPlaying) scheme.onPrimary else scheme.onPrimaryContainer,
-        animationSpec = tween(180),
+        animationSpec = tween(200),
         label = "NowPlayingPlayFg"
     )
 
@@ -501,27 +505,31 @@ private fun NowPlayingWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = scheme.primaryContainer,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    if (np.artwork != null && np.hasMedia) {
+                if (np.artwork != null && np.hasMedia) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = scheme.primaryContainer,
+                        modifier = Modifier.size(38.dp)
+                    ) {
                         Image(
                             bitmap = np.artwork,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                    } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("music_note"),
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    }
+                } else {
+                    SidePanelPolygonBadge(
+                        shape = SidePanelExpressiveShapes.Cookie6,
+                        containerColor = scheme.primaryContainer,
+                        size = 38.dp
+                    ) {
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get("music_note"),
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
@@ -567,23 +575,20 @@ private fun NowPlayingWidget(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(playBtnCorner),
-                        color = playBtnContainer,
-                        contentColor = playBtnContent,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(playBtnCorner))
-                            .clickable { state.onMediaActionRequest?.invoke("play_pause") }
+                    SidePanelMorphBadge(
+                        active = np.isPlaying,
+                        inactiveShape = SidePanelExpressiveShapes.Circle,
+                        activeShape = SidePanelExpressiveShapes.Cookie12,
+                        containerColor = playBtnContainer,
+                        size = 34.dp,
+                        onClick = { state.onMediaActionRequest?.invoke("play_pause") }
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
-                                contentDescription = if (np.isPlaying) "Pause" else "Play",
-                                tint = playBtnContent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = ZXSidePanelIcons.get(if (np.isPlaying) "pause" else "play_arrow"),
+                            contentDescription = if (np.isPlaying) "Pause" else "Play",
+                            tint = playBtnContent,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -609,7 +614,10 @@ private fun NowPlayingWidget(
             ) {
                 Text(
                     text = formatMediaTime(displayPosMs),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -740,7 +748,10 @@ private fun NowPlayingWidget(
                 }
                 Text(
                     text = formatMediaTime(if (canSeek) np.durationMs else 0L),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -824,22 +835,20 @@ private fun BrightnessVolumeSliderWidget(
                     },
                     modifier = Modifier.weight(1f)
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = if (state.autoBrightness) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { state.toggleAutoBrightness() }
+                SidePanelMorphBadge(
+                    active = state.autoBrightness,
+                    inactiveShape = SidePanelExpressiveShapes.Circle,
+                    activeShape = SidePanelExpressiveShapes.Sunny,
+                    containerColor = if (state.autoBrightness) scheme.tertiaryContainer else scheme.surfaceContainerHighest,
+                    size = 40.dp,
+                    onClick = { state.toggleAutoBrightness() }
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.BrightnessAuto,
-                            contentDescription = "Auto Brightness",
-                            tint = if (state.autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.BrightnessAuto,
+                        contentDescription = "Auto Brightness",
+                        tint = if (state.autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
             Row(
@@ -870,22 +879,20 @@ private fun BrightnessVolumeSliderWidget(
                     },
                     modifier = Modifier.weight(1f)
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = if (state.muted) scheme.errorContainer else scheme.surfaceContainerHighest,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { state.toggleMuteAudio() }
+                SidePanelMorphBadge(
+                    active = state.muted,
+                    inactiveShape = SidePanelExpressiveShapes.Circle,
+                    activeShape = SidePanelExpressiveShapes.Slanted,
+                    containerColor = if (state.muted) scheme.errorContainer else scheme.surfaceContainerHighest,
+                    size = 40.dp,
+                    onClick = { state.toggleMuteAudio() }
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                            contentDescription = if (state.muted) "Unmute" else "Mute",
-                            tint = if (state.muted) scheme.onErrorContainer else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = if (state.muted) "Unmute" else "Mute",
+                        tint = if (state.muted) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -911,22 +918,6 @@ private fun ConnectedFilledSlider(
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
     val clamped = value.coerceIn(0f, 1f)
 
-    val iconTint by animateColorAsState(
-        targetValue = if (clamped >= 0.14f) onAccent else accent,
-        animationSpec = tween(150),
-        label = "ConnectedSliderIconTint"
-    )
-    val labelTint by animateColorAsState(
-        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
-        animationSpec = tween(150),
-        label = "ConnectedSliderLabelTint"
-    )
-    val valueTint by animateColorAsState(
-        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
-        animationSpec = tween(150),
-        label = "ConnectedSliderValueTint"
-    )
-
     fun emitFromX(x: Float, widthPx: Float) {
         if (widthPx <= 0f) return
         val next = (x / widthPx).coerceIn(minFraction, 1f)
@@ -938,10 +929,74 @@ private fun ConnectedFilledSlider(
         onValueChange(next)
     }
 
+    @Composable
+    fun SliderContentRow(
+        iconColor: Color,
+        labelColor: Color,
+        valueColor: Color,
+        interactive: Boolean,
+        rowModifier: Modifier = Modifier
+    ) {
+        Row(
+            modifier = rowModifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (interactive && onIconClick != null) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onIconClick
+                                )
+                            } else Modifier
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = if (interactive) label else null,
+                        tint = iconColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = valueColor,
+                maxLines = 1
+            )
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(40.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .pointerInput(minFraction) {
@@ -965,6 +1020,14 @@ private fun ConnectedFilledSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
+        // Base content (visible on unfilled track)
+        SliderContentRow(
+            iconColor = accent,
+            labelColor = scheme.onSurface,
+            valueColor = scheme.onSurfaceVariant,
+            interactive = false
+        )
+
         val fillWidth = maxWidth * clamped
         if (fillWidth > 0.dp) {
             Box(
@@ -976,54 +1039,21 @@ private fun ConnectedFilledSlider(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .then(
-                            if (onIconClick != null) {
-                                Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onIconClick
-                                )
-                            } else Modifier
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = iconTint,
-                        modifier = Modifier.size(16.dp)
-                    )
+        // Clipped contrast overlay (exact pixel split on filled pill so text never clashes)
+        SliderContentRow(
+            iconColor = onAccent,
+            labelColor = onAccent,
+            valueColor = onAccent,
+            interactive = true,
+            rowModifier = Modifier.drawWithContent {
+                val splitX = size.width * clamped
+                if (splitX > 0f) {
+                    clipRect(left = 0f, top = 0f, right = splitX, bottom = size.height) {
+                        this@drawWithContent.drawContent()
+                    }
                 }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = labelTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = valueTint,
-                maxLines = 1
-            )
-        }
+        )
     }
 }
 
