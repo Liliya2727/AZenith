@@ -1491,4 +1491,51 @@
     <string name="sidepanel_widget_network_desc">Latency &amp; Wi-Fi booster</string>
     <string name="sidepanel_widget_thermal_title">Thermal &amp; Battery</string>
     <string name="sidepanel_widget_thermal_desc">Temperature &amp; bypass charge</string>
+
+    <!-- ===================================================================== -->
+    <!-- Final Sweep: GameSpace, ThermalCore Diagnostics & Easter Egg          -->
+    <!-- ===================================================================== -->
+    <!-- %1$d = number of saved touch macros -->
+    <string name="touchmacro_saved_macros_header">Saved Macros (%1$d)</string>
+    <string name="touchmacro_empty_saved_title">No touch macros saved</string>
+    <string name="touchmacro_empty_saved_desc">Record a macro in the game sidepanel or import a shared config file.</string>
+    <string name="touchmacro_import_or_manage">Import or manage recorded macros</string>
+    <string name="sidepanel_preview_wifi_battery">Wi-Fi • Battery 85%</string>
+
+    <!-- %1$s = performance profile name -->
+    <string name="gamespace_applying_profile">Applying %1$s profile…</string>
+    <string name="gamespace_profile_timeout_short_desc">Clear active app 30s after leaving foreground</string>
+    <string name="gamespace_wallpaper_title">Wallpaper</string>
+    <string name="gamespace_wallpaper_standard_title">Standard</string>
+    <string name="gamespace_about_subtitle">Project information, credits, open-source licenses, and community links</string>
+    <string name="gamespace_onboarding_title">Configure In-Game Side Panel</string>
+    <!-- %1$s = app display name -->
+    <string name="gamespace_onboarding_launching">Launching %1$s · Pin position</string>
+    <string name="gamespace_onboarding_choose_position">Choose floating Game Panel position</string>
+    <string name="gamespace_onboarding_swipe_in">Swipe In</string>
+    <string name="gamespace_manage_playlist">Manage playlist</string>
+    <string name="gamespace_manage_playlist_desc">Add custom music in Audio Settings</string>
+    <string name="gamespace_custom_stage_title">Custom Stage</string>
+    <string name="gamespace_custom_stage_default_art">Default game icon art</string>
+    <string name="gamespace_custom_stage_custom_art">Custom artwork active</string>
+    <string name="gamespace_custom_stage_synced">Synced with Home tab</string>
+    <string name="gamespace_floating_shapes_title">Show Floating Shapes</string>
+    <string name="gamespace_floating_shapes_desc">Material 3 shapes hovering &amp; morphing on homescreen</string>
+    <string name="gamespace_profile_perf_summary">Maximum CPU/GPU clock frequencies and low-latency governor</string>
+    <string name="gamespace_profile_balanced_summary">Adaptive daily performance and thermal efficiency</string>
+    <string name="gamespace_profile_eco_summary">Power-saving frequency cap for extended battery life</string>
+
+    <!-- %1$s = session count, %2$s = duration -->
+    <string name="thermalcore_summary_sessions">Sessions %1$s · Duration %2$s</string>
+    <!-- %1$s = over sustained count, %2$s = over critical count, %3$s = oscillation count -->
+    <string name="thermalcore_summary_thresholds">Over Sustained %1$s · Critical %2$s · Osc %3$s</string>
+    <!-- %1$s = formatted bandit reward values -->
+    <string name="thermalcore_summary_bandit_rewards">Bandit rewards: [%1$s]</string>
+
+    <!-- %1$d = best score in easter egg game -->
+    <string name="shooter_best_score">BEST %1$d</string>
+    <string name="shooter_game_over">GAME OVER</string>
+    <string name="shooter_new_high_score">NEW HIGH SCORE</string>
+    <string name="shooter_score_label">SCORE</string>
+    <string name="shooter_best_label">BEST</string>
 </resources>
