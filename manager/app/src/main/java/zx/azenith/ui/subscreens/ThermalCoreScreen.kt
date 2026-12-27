@@ -1514,7 +1514,11 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val arms = listOf(0 to "Conservative", 1 to "Neutral", 2 to "Assertive")
+                    val arms = listOf(
+                        0 to stringResource(R.string.thermalcore_arm_conservative),
+                        1 to stringResource(R.string.thermalcore_arm_neutral),
+                        2 to stringResource(R.string.thermalcore_arm_assertive)
+                    )
                     arms.forEach { (armId, label) ->
                         val isSelected = snapshot.banditArm == armId
                         Surface(
