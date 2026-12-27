@@ -1420,4 +1420,11 @@
         <item quantity="one">Badiliko %1$d linalosubiri linahitaji kuwasha upya</item>
         <item quantity="other">Mabadiliko %1$d yanayosubiri yanahitaji kuwasha upya</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Haraka</string>
+    <string name="sidepanel_tile_monitor">Kifuatiliaji</string>
+    <string name="sidepanel_tile_standby">Kusubiri</string>
+    <string name="sidepanel_tile_cleanup">Usafishaji</string>
+    <string name="sidepanel_tile_no_calls">Hakuna Simu</string>
+    <string name="sidepanel_tile_lock_bright">Funga Mwangaza</string>
 </resources>

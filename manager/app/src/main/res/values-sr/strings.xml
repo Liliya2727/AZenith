@@ -1426,4 +1426,11 @@
         <item quantity="few">%1$d промене на чекању захтевају поновно покретање</item>
         <item quantity="other">%1$d промена на чекању захтева поновно покретање</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Брзо</string>
+    <string name="sidepanel_tile_monitor">Монитор</string>
+    <string name="sidepanel_tile_standby">Приправност</string>
+    <string name="sidepanel_tile_cleanup">Чишћење</string>
+    <string name="sidepanel_tile_no_calls">Без позива</string>
+    <string name="sidepanel_tile_lock_bright">Закључај сјај</string>
 </resources>

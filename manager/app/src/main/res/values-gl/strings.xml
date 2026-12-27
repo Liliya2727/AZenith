@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d cambio pendente require reiniciar</item>
         <item quantity="other">%1$d cambios pendentes requiren reiniciar</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Rápido</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Espera</string>
+    <string name="sidepanel_tile_cleanup">Limpar</string>
+    <string name="sidepanel_tile_no_calls">Sen chamadas</string>
+    <string name="sidepanel_tile_lock_bright">Bloquear brillo</string>
 </resources>

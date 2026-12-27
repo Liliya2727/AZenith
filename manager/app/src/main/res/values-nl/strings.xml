@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d openstaande wijziging vereist een herstart</item>
         <item quantity="other">%1$d openstaande wijzigingen vereisen een herstart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Snel</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Stand-by</string>
+    <string name="sidepanel_tile_cleanup">Opschonen</string>
+    <string name="sidepanel_tile_no_calls">Geen oproepen</string>
+    <string name="sidepanel_tile_lock_bright">Helderheid vast</string>
 </resources>

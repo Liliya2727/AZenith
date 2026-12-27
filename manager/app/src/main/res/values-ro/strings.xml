@@ -1426,4 +1426,11 @@
         <item quantity="few">%1$d modificări în așteptare necesită repornire</item>
         <item quantity="other">%1$d de modificări în așteptare necesită repornire</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Rapid</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Curățare</string>
+    <string name="sidepanel_tile_no_calls">Fără apeluri</string>
+    <string name="sidepanel_tile_lock_bright">Blocare luminozitate</string>
 </resources>

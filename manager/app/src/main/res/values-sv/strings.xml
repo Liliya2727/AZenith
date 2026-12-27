@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d väntande ändring kräver omstart</item>
         <item quantity="other">%1$d väntande ändringar kräver omstart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Snabb</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Vänteläge</string>
+    <string name="sidepanel_tile_cleanup">Rensning</string>
+    <string name="sidepanel_tile_no_calls">Inga samtal</string>
+    <string name="sidepanel_tile_lock_bright">Lås ljusstyrka</string>
 </resources>

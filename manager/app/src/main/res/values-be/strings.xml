@@ -1433,4 +1433,11 @@
         <item quantity="many">%1$d змен патрабуюць перазагрузкі</item>
         <item quantity="other">%1$d змен патрабуюць перазагрузкі</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Хутка</string>
+    <string name="sidepanel_tile_monitor">Манітор</string>
+    <string name="sidepanel_tile_standby">Чаканне</string>
+    <string name="sidepanel_tile_cleanup">Ачыстка</string>
+    <string name="sidepanel_tile_no_calls">Без выклікаў</string>
+    <string name="sidepanel_tile_lock_bright">Блок яркасці</string>
 </resources>

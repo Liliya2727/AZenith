@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">再起動が必要な保留中の変更が %1$d 件あります</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">クイック</string>
+    <string name="sidepanel_tile_monitor">モニター</string>
+    <string name="sidepanel_tile_standby">スタンバイ</string>
+    <string name="sidepanel_tile_cleanup">クリーンアップ</string>
+    <string name="sidepanel_tile_no_calls">着信拒否</string>
+    <string name="sidepanel_tile_lock_bright">輝度ロック</string>
 </resources>

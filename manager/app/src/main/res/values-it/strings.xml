@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d modifica in sospeso richiede il riavvio</item>
         <item quantity="other">%1$d modifiche in sospeso richiedono il riavvio</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Rapido</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Pulizia</string>
+    <string name="sidepanel_tile_no_calls">No chiamate</string>
+    <string name="sidepanel_tile_lock_bright">Blocca luminosità</string>
 </resources>

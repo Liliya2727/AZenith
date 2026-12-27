@@ -1015,13 +1015,11 @@ private fun DetachedLeftRail(
     onDestinationSelected: (String) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val navItems = remember {
-        listOf(
-            Triple("dashboard", "Home", "space_dashboard"),
-            Triple("quickSettings", "Quick", "grid_view"),
-            Triple("settings", "Settings", "tune")
-        )
-    }
+    val navItems = listOf(
+        Triple("dashboard", stringResource(R.string.nav_home), "space_dashboard"),
+        Triple("quickSettings", stringResource(R.string.sidepanel_nav_quick), "grid_view"),
+        Triple("settings", stringResource(R.string.nav_settings), "tune")
+    )
 
     val railShape = if (state.panelStyle == 0) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.small
     val railScrollState = rememberScrollState()
@@ -1500,19 +1498,19 @@ private fun MainSidepanelContent(
                 ) { currentSubscreen ->
                     if (currentSubscreen != null) {
                         val subscreenTitle = when (currentSubscreen) {
-                            "quickTools" -> "Tools"
-                            "antiInterference" -> "Do not disturb"
-                            "networkPing" -> "Network"
-                            "thermalBattery" -> "Thermal & battery"
-                            "liveMonitor" -> "Live Monitor"
-                            "screenRecord" -> "Screen Record"
-                            "crosshair" -> "Crosshair settings"
-                            "display" -> "Color Scheme"
-                            "touchRecord" -> "Touch Macro"
-                            "touchMacroEdit" -> state.touchRecords.firstOrNull { it.id == state.editingTouchRecordId }?.name ?: "Edit Macro"
-                            "panelCustomization" -> "Panel Customization"
-                            "appsManager" -> if (state.appsPickMode) "Edit Sidepanel Apps" else "More Apps"
-                            else -> "Settings"
+                            "quickTools" -> stringResource(R.string.sidepanel_quick_tools_section)
+                            "antiInterference" -> stringResource(R.string.sidepanel_tool_dnd)
+                            "networkPing" -> stringResource(R.string.quick_settings_network)
+                            "thermalBattery" -> stringResource(R.string.sidepanel_widget_thermal_title)
+                            "liveMonitor" -> stringResource(R.string.livemonitor_title)
+                            "screenRecord" -> stringResource(R.string.sidepanel_screen_record_title)
+                            "crosshair" -> stringResource(R.string.crosshair_title)
+                            "display" -> stringResource(R.string.color_scheme)
+                            "touchRecord" -> stringResource(R.string.touchmacro_title)
+                            "touchMacroEdit" -> state.touchRecords.firstOrNull { it.id == state.editingTouchRecordId }?.name ?: stringResource(R.string.touchmacro_title)
+                            "panelCustomization" -> stringResource(R.string.appearance)
+                            "appsManager" -> if (state.appsPickMode) stringResource(R.string.sidepanel_edit_apps) else stringResource(R.string.sidepanel_apps_more)
+                            else -> stringResource(R.string.nav_settings)
                         }
                         val scrollState = rememberScrollState()
                         val subscreenHazeState = rememberHazeState()
@@ -1928,7 +1926,7 @@ private fun SidePanelQuickSettingsGrid(
     val overlayTiles = listOf(
         QuickSettingTileSpec(
             key = "addon_liveMonitor",
-            label = "Monitor",
+            label = stringResource(R.string.sidepanel_tile_monitor),
             icon = "monitoring",
             active = state.liveMonitor.enabled,
             opensSettings = true,
@@ -1936,7 +1934,7 @@ private fun SidePanelQuickSettingsGrid(
         ),
         QuickSettingTileSpec(
             key = "addon_crosshair",
-            label = "Crosshair",
+            label = stringResource(R.string.crosshair_title),
             icon = "my_location",
             active = state.crosshair.enabled,
             opensSettings = true,
@@ -1944,7 +1942,7 @@ private fun SidePanelQuickSettingsGrid(
         ),
         QuickSettingTileSpec(
             key = "addon_displayTouch",
-            label = "Color",
+            label = stringResource(R.string.str_color_specification),
             icon = "display_settings",
             active = state.isDisplayFilterModified,
             opensSettings = true,
@@ -1952,7 +1950,7 @@ private fun SidePanelQuickSettingsGrid(
         ),
         QuickSettingTileSpec(
             key = "addon_touchRecord",
-            label = "Touch Macro",
+            label = stringResource(R.string.touchmacro_title),
             icon = "touch_app",
             active = state.touchRecPhase != TouchRecPhase.IDLE ||
                 state.playingTouchRecordId != null ||
@@ -1964,10 +1962,10 @@ private fun SidePanelQuickSettingsGrid(
 
     val toolTiles = state.quickTools.map { tool ->
         val shortLabel = when (tool.id) {
-            "screenshot" -> "Screenshot"
-            "record" -> "Record"
-            "bypass_charging" -> "Standby"
-            "cleanup" -> "Cleanup"
+            "screenshot" -> stringResource(R.string.sidepanel_tool_screenshot)
+            "record" -> stringResource(R.string.common_record)
+            "bypass_charging" -> stringResource(R.string.sidepanel_tile_standby)
+            "cleanup" -> stringResource(R.string.sidepanel_tile_cleanup)
             else -> tool.name
         }
         QuickSettingTileSpec(
@@ -1988,9 +1986,9 @@ private fun SidePanelQuickSettingsGrid(
 
     val antiTiles = state.antiInterference.map { item ->
         val shortLabel = when (item.id) {
-            "dnd" -> "DND"
-            "calls" -> "No Calls"
-            "autobright" -> "Lock Bright"
+            "dnd" -> stringResource(R.string.sidepanel_tool_dnd)
+            "calls" -> stringResource(R.string.sidepanel_tile_no_calls)
+            "autobright" -> stringResource(R.string.sidepanel_tile_lock_bright)
             else -> item.name
         }
         QuickSettingTileSpec(
@@ -2003,10 +2001,10 @@ private fun SidePanelQuickSettingsGrid(
     }
 
     val sections = listOf(
-        "Overlays" to overlayTiles,
-        "Quick Tools" to toolTiles,
-        "Anti-Interference" to antiTiles
-    ).filter { it.second.isNotEmpty() }
+        Triple("overlays", stringResource(R.string.sidepanel_overlays_section), overlayTiles),
+        Triple("quickTools", stringResource(R.string.sidepanel_quick_tools_section), toolTiles),
+        Triple("antiInterference", stringResource(R.string.sidepanel_anti_interference), antiTiles)
+    ).filter { it.third.isNotEmpty() }
 
     val fadeColor = scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
     val showTopFade by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -2021,8 +2019,8 @@ private fun SidePanelQuickSettingsGrid(
             contentPadding = PaddingValues(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            sections.forEach { (sectionTitle, sectionTiles) ->
-                item(key = "section_$sectionTitle") {
+            sections.forEach { (sectionKey, sectionTitle, sectionTiles) ->
+                item(key = "section_$sectionKey") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)

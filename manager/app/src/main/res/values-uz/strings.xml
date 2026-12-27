@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ta kutilayotgan o\'zgarish qayta yuklashni talab qiladi</item>
         <item quantity="other">%1$d ta kutilayotgan o\'zgarish qayta yuklashni talab qiladi</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Tezkor</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Kutish</string>
+    <string name="sidepanel_tile_cleanup">Tozalash</string>
+    <string name="sidepanel_tile_no_calls">Qoʻngʻiroqsiz</string>
+    <string name="sidepanel_tile_lock_bright">Yorqinlikni qulflash</string>
 </resources>

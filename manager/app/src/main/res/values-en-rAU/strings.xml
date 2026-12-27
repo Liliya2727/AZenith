@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d pending change requires a reboot</item>
         <item quantity="other">%1$d pending changes require a reboot</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Quick</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Cleanup</string>
+    <string name="sidepanel_tile_no_calls">No Calls</string>
+    <string name="sidepanel_tile_lock_bright">Lock Bright</string>
 </resources>

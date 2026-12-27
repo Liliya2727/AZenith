@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d күтілудегі өзгеріс қайта жүктеуді қажет етеді</item>
         <item quantity="other">%1$d күтілудегі өзгеріс қайта жүктеуді қажет етеді</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Жылдам</string>
+    <string name="sidepanel_tile_monitor">Монитор</string>
+    <string name="sidepanel_tile_standby">Күту</string>
+    <string name="sidepanel_tile_cleanup">Тазалау</string>
+    <string name="sidepanel_tile_no_calls">Қоңыраусыз</string>
+    <string name="sidepanel_tile_lock_bright">Жарықтық құлпы</string>
 </resources>

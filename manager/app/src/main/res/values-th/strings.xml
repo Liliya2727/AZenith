@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">มีการเปลี่ยนแปลง %1$d รายการที่ต้องรีบูตเครื่อง</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ด่วน</string>
+    <string name="sidepanel_tile_monitor">มอนิเตอร์</string>
+    <string name="sidepanel_tile_standby">สแตนด์บาย</string>
+    <string name="sidepanel_tile_cleanup">ล้างข้อมูล</string>
+    <string name="sidepanel_tile_no_calls">งดรับสาย</string>
+    <string name="sidepanel_tile_lock_bright">ล็อกความสว่าง</string>
 </resources>

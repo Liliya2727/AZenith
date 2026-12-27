@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">%1$d 项待应用更改需要重启生效</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">快捷</string>
+    <string name="sidepanel_tile_monitor">监控</string>
+    <string name="sidepanel_tile_standby">待机</string>
+    <string name="sidepanel_tile_cleanup">清理</string>
+    <string name="sidepanel_tile_no_calls">拒接来电</string>
+    <string name="sidepanel_tile_lock_bright">锁定亮度</string>
 </resources>

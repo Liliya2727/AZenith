@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d nakabinbing pagbabago ang nangangailangan ng pag-reboot</item>
         <item quantity="other">%1$d mga nakabinbing pagbabago ang nangangailangan ng pag-reboot</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Mabilis</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Linisin</string>
+    <string name="sidepanel_tile_no_calls">Walang Tawag</string>
+    <string name="sidepanel_tile_lock_bright">I-lock ang Liwanag</string>
 </resources>

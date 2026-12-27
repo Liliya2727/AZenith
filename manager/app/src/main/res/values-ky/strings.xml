@@ -1420,4 +1420,11 @@
         <item quantity="one">Кайра жүктөөнү талап кылган %1$d күтүүдөгү өзгөрүү</item>
         <item quantity="other">Кайра жүктөөнү талап кылган %1$d күтүүдөгү өзгөрүү</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Тез</string>
+    <string name="sidepanel_tile_monitor">Монитор</string>
+    <string name="sidepanel_tile_standby">Күтүү</string>
+    <string name="sidepanel_tile_cleanup">Тазалоо</string>
+    <string name="sidepanel_tile_no_calls">Чалуусуз</string>
+    <string name="sidepanel_tile_lock_bright">Жарыкты кулпулоо</string>
 </resources>

@@ -1432,4 +1432,11 @@
         <item quantity="many">%1$d שינויים ממתינים דורשים הפעלה מחדש</item>
         <item quantity="other">%1$d שינויים ממתינים דורשים הפעלה מחדש</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">מהיר</string>
+    <string name="sidepanel_tile_monitor">ניטור</string>
+    <string name="sidepanel_tile_standby">המתנה</string>
+    <string name="sidepanel_tile_cleanup">ניקוי</string>
+    <string name="sidepanel_tile_no_calls">ללא שיחות</string>
+    <string name="sidepanel_tile_lock_bright">נעילת בהירות</string>
 </resources>

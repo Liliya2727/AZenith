@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d modification en attente nécessite un redémarrage</item>
         <item quantity="other">%1$d modifications en attente nécessitent un redémarrage</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Rapide</string>
+    <string name="sidepanel_tile_monitor">Moniteur</string>
+    <string name="sidepanel_tile_standby">Veille</string>
+    <string name="sidepanel_tile_cleanup">Nettoyer</string>
+    <string name="sidepanel_tile_no_calls">Sans appels</string>
+    <string name="sidepanel_tile_lock_bright">Verr. luminosité</string>
 </resources>

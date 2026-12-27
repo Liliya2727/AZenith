@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d प्रलंबित बदलासाठी रीबूट आवश्यक आहे</item>
         <item quantity="other">%1$d प्रलंबित बदलांसाठी रीबूट आवश्यक आहे</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">जलद</string>
+    <string name="sidepanel_tile_monitor">मॉनिटर</string>
+    <string name="sidepanel_tile_standby">स्टँडबाय</string>
+    <string name="sidepanel_tile_cleanup">क्लीनअप</string>
+    <string name="sidepanel_tile_no_calls">कॉल नाहीत</string>
+    <string name="sidepanel_tile_lock_bright">ब्राइटनेस लॉक</string>
 </resources>

@@ -1432,4 +1432,11 @@
         <item quantity="many">%1$d čakajúcej zmeny vyžaduje reštart</item>
         <item quantity="other">%1$d čakajúcich zmien vyžaduje reštart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Rýchle</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Pohotovosť</string>
+    <string name="sidepanel_tile_cleanup">Čistenie</string>
+    <string name="sidepanel_tile_no_calls">Bez hovorov</string>
+    <string name="sidepanel_tile_lock_bright">Zamknúť jas</string>
 </resources>

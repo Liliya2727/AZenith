@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d függőben lévő módosítás újraindítást igényel</item>
         <item quantity="other">%1$d függőben lévő módosítás újraindítást igényel</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Gyors</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Készenlét</string>
+    <string name="sidepanel_tile_cleanup">Tisztítás</string>
+    <string name="sidepanel_tile_no_calls">Nincs hívás</string>
+    <string name="sidepanel_tile_lock_bright">Fényerő zárolása</string>
 </resources>

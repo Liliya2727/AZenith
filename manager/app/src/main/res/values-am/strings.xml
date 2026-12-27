@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d በመጠባበቅ ላይ ያለ ለውጥ ዳግም ማስጀመር ይፈልጋል</item>
         <item quantity="other">%1$d በመጠባበቅ ላይ ያሉ ለውጦች ዳግም ማስጀመር ይፈልጋሉ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ፈጣን</string>
+    <string name="sidepanel_tile_monitor">መቆጣጠሪያ</string>
+    <string name="sidepanel_tile_standby">ተጠባባቂ</string>
+    <string name="sidepanel_tile_cleanup">ማጽዳት</string>
+    <string name="sidepanel_tile_no_calls">ጥሪ የለም</string>
+    <string name="sidepanel_tile_lock_bright">ብሩህነት ቆልፍ</string>
 </resources>

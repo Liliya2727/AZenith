@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d ausstehende Änderung erfordert einen Neustart</item>
         <item quantity="other">%1$d ausstehende Änderungen erfordern einen Neustart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Schnell</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Bereinigen</string>
+    <string name="sidepanel_tile_no_calls">Keine Anrufe</string>
+    <string name="sidepanel_tile_lock_bright">Helligkeit sperren</string>
 </resources>

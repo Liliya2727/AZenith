@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">ការផ្លាស់ប្តូររង់ចាំ %1$d តម្រូវឱ្យចាប់ផ្តើមឧបករណ៍ឡើងវិញ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">រហ័ស</string>
+    <string name="sidepanel_tile_monitor">ម៉ូនីទ័រ</string>
+    <string name="sidepanel_tile_standby">រង់ចាំ</string>
+    <string name="sidepanel_tile_cleanup">សម្អាត</string>
+    <string name="sidepanel_tile_no_calls">គ្មានការហៅ</string>
+    <string name="sidepanel_tile_lock_bright">ចាក់សោពន្លឺ</string>
 </resources>

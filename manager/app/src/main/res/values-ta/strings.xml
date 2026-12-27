@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d நிலுவை மாற்றத்திற்கு மறுதொடக்கம் தேவை</item>
         <item quantity="other">%1$d நிலுவை மாற்றங்களுக்கு மறுதொடக்கம் தேவை</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">விரைவு</string>
+    <string name="sidepanel_tile_monitor">மானிட்டர்</string>
+    <string name="sidepanel_tile_standby">காத்திருப்பு</string>
+    <string name="sidepanel_tile_cleanup">சுத்தம்</string>
+    <string name="sidepanel_tile_no_calls">அழைப்புகள் இல்லை</string>
+    <string name="sidepanel_tile_lock_bright">பிரகாசம் பூட்டு</string>
 </resources>

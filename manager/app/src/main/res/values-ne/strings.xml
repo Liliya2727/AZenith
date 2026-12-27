@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d बाँकी परिवर्तनका लागि रिबुट आवश्यक छ</item>
         <item quantity="other">%1$d बाँकी परिवर्तनहरूका लागि रिबुट आवश्यक छ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">द्रुत</string>
+    <string name="sidepanel_tile_monitor">मनिटर</string>
+    <string name="sidepanel_tile_standby">स्ट्यान्डबाइ</string>
+    <string name="sidepanel_tile_cleanup">सफाइ</string>
+    <string name="sidepanel_tile_no_calls">कल छैन</string>
+    <string name="sidepanel_tile_lock_bright">उज्यालो लक</string>
 </resources>

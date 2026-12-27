@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ಬಾಕಿ ಬದಲಾವಣೆಗೆ ರೀಬೂಟ್ ಅಗತ್ಯವಿದೆ</item>
         <item quantity="other">%1$d ಬಾಕಿ ಬದಲಾವಣೆಗಳಿಗೆ ರೀಬೂಟ್ ಅಗತ್ಯವಿದೆ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ತ್ವರಿತ</string>
+    <string name="sidepanel_tile_monitor">ಮಾನಿಟರ್</string>
+    <string name="sidepanel_tile_standby">ಸ್ಟ್ಯಾಂಡ್‌ಬೈ</string>
+    <string name="sidepanel_tile_cleanup">ಕ್ಲೀನಪ್</string>
+    <string name="sidepanel_tile_no_calls">ಕರೆಗಳಿಲ್ಲ</string>
+    <string name="sidepanel_tile_lock_bright">ಪ್ರಕಾಶ ಲಾಕ್</string>
 </resources>

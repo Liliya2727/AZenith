@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ootel muudatus nõuab taaskäivitust</item>
         <item quantity="other">%1$d ootel muudatust nõuavad taaskäivitust</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Kiire</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Ooterežiim</string>
+    <string name="sidepanel_tile_cleanup">Puhastus</string>
+    <string name="sidepanel_tile_no_calls">Kõnedeta</string>
+    <string name="sidepanel_tile_lock_bright">Lukusta heledus</string>
 </resources>

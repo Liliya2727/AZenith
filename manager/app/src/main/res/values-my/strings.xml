@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">ပြောင်းလဲမှု %1$d ခုအတွက် စက်ပြန်ဖွင့်ရန် လိုအပ်သည်</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">အမြန်</string>
+    <string name="sidepanel_tile_monitor">စောင့်ကြည့်</string>
+    <string name="sidepanel_tile_standby">အသင့်အနေအထား</string>
+    <string name="sidepanel_tile_cleanup">ရှင်းလင်း</string>
+    <string name="sidepanel_tile_no_calls">ဖုန်းပိတ်</string>
+    <string name="sidepanel_tile_lock_bright">အလင်းလော့ခ်</string>
 </resources>

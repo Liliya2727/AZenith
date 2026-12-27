@@ -1420,4 +1420,11 @@
         <item quantity="one">Zain dagoen %1$d aldaketak berrabiaraztea eskatzen du</item>
         <item quantity="other">Zain dauden %1$d aldaketek berrabiaraztea eskatzen dute</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Azkarra</string>
+    <string name="sidepanel_tile_monitor">Monitorea</string>
+    <string name="sidepanel_tile_standby">Egonean</string>
+    <string name="sidepanel_tile_cleanup">Garbitu</string>
+    <string name="sidepanel_tile_no_calls">Deirik ez</string>
+    <string name="sidepanel_tile_lock_bright">Blokeatu distira</string>
 </resources>

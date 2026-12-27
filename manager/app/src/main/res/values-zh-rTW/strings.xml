@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">%1$d 項待套用變更需要重新啟動</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">快捷</string>
+    <string name="sidepanel_tile_monitor">監控</string>
+    <string name="sidepanel_tile_standby">待機</string>
+    <string name="sidepanel_tile_cleanup">清理</string>
+    <string name="sidepanel_tile_no_calls">拒接來電</string>
+    <string name="sidepanel_tile_lock_bright">鎖定亮度</string>
 </resources>

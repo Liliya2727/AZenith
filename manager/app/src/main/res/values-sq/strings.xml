@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ndryshim në pritje kërkon rindezje</item>
         <item quantity="other">%1$d ndryshime në pritje kërkojnë rindezje</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Shpejt</string>
+    <string name="sidepanel_tile_monitor">Monitori</string>
+    <string name="sidepanel_tile_standby">Pritje</string>
+    <string name="sidepanel_tile_cleanup">Pastrim</string>
+    <string name="sidepanel_tile_no_calls">Pa thirrje</string>
+    <string name="sidepanel_tile_lock_bright">Kyç ndriçimin</string>
 </resources>

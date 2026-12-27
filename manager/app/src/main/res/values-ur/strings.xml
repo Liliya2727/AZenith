@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d زیر التوا تبدیلی کے لیے ری بوٹ ضروری ہے</item>
         <item quantity="other">%1$d زیر التوا تبدیلیوں کے لیے ری بوٹ ضروری ہے</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">فوری</string>
+    <string name="sidepanel_tile_monitor">مانیٹر</string>
+    <string name="sidepanel_tile_standby">اسٹینڈ بائی</string>
+    <string name="sidepanel_tile_cleanup">صفائی</string>
+    <string name="sidepanel_tile_no_calls">کوئی کال نہیں</string>
+    <string name="sidepanel_tile_lock_bright">چمک لاک</string>
 </resources>

@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">재부팅이 필요한 대기 중인 변경 사항 %1$d개</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">빠른 설정</string>
+    <string name="sidepanel_tile_monitor">모니터</string>
+    <string name="sidepanel_tile_standby">대기</string>
+    <string name="sidepanel_tile_cleanup">정리</string>
+    <string name="sidepanel_tile_no_calls">통화 차단</string>
+    <string name="sidepanel_tile_lock_bright">밝기 잠금</string>
 </resources>
