@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d تغییر در انتظار نیاز به راه‌اندازی مجدد دارد</item>
         <item quantity="other">%1$d تغییر در انتظار نیاز به راه‌اندازی مجدد دارند</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">سریع</string>
+    <string name="sidepanel_tile_monitor">مانیتور</string>
+    <string name="sidepanel_tile_standby">آماده‌باش</string>
+    <string name="sidepanel_tile_cleanup">پاکسازی</string>
+    <string name="sidepanel_tile_no_calls">بدون تماس</string>
+    <string name="sidepanel_tile_lock_bright">قفل روشنایی</string>
 </resources>

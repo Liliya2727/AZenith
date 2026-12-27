@@ -1426,4 +1426,11 @@
         <item quantity="one">%1$d gaidoša izmaiņa prasa restartēšanu</item>
         <item quantity="other">%1$d gaidošas izmaiņas prasa restartēšanu</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Ātri</string>
+    <string name="sidepanel_tile_monitor">Monitors</string>
+    <string name="sidepanel_tile_standby">Gaidīšana</string>
+    <string name="sidepanel_tile_cleanup">Tīrīšana</string>
+    <string name="sidepanel_tile_no_calls">Bez zvaniem</string>
+    <string name="sidepanel_tile_lock_bright">Bloķēt spilgtumu</string>
 </resources>

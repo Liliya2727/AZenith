@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d hangende verandering vereis \'n herlaai</item>
         <item quantity="other">%1$d hangende veranderings vereis \'n herlaai</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Vinnig</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Bystand</string>
+    <string name="sidepanel_tile_cleanup">Skoonmaak</string>
+    <string name="sidepanel_tile_no_calls">Geen oproepe</string>
+    <string name="sidepanel_tile_lock_bright">Sluit helderheid</string>
 </resources>

@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d টা বাকী থকা সলনিৰ বাবে ৰিবুট প্ৰয়োজন</item>
         <item quantity="other">%1$d টা বাকী থকা সলনিৰ বাবে ৰিবুট প্ৰয়োজন</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">দ্ৰুত</string>
+    <string name="sidepanel_tile_monitor">মনিটৰ</string>
+    <string name="sidepanel_tile_standby">ষ্টেণ্ডবাই</string>
+    <string name="sidepanel_tile_cleanup">পৰিষ্কাৰ</string>
+    <string name="sidepanel_tile_no_calls">কল বন্ধ</string>
+    <string name="sidepanel_tile_lock_bright">উজ্জ্বলতা লক</string>
 </resources>

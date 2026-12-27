@@ -1432,4 +1432,11 @@
         <item quantity="many">%1$d laukiančio pakeitimo reikalauja paleisti iš naujo</item>
         <item quantity="other">%1$d laukiančių pakeitimų reikalauja paleisti iš naujo</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Greita</string>
+    <string name="sidepanel_tile_monitor">Monitorius</string>
+    <string name="sidepanel_tile_standby">Budėjimas</string>
+    <string name="sidepanel_tile_cleanup">Valymas</string>
+    <string name="sidepanel_tile_no_calls">Be skambučių</string>
+    <string name="sidepanel_tile_lock_bright">Užrakinti ryškumą</string>
 </resources>

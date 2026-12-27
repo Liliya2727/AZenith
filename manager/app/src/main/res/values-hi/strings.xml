@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d लंबित बदलाव के लिए रीबूट ज़रूरी है</item>
         <item quantity="other">%1$d लंबित बदलावों के लिए रीबूट ज़रूरी है</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">त्वरित</string>
+    <string name="sidepanel_tile_monitor">मॉनिटर</string>
+    <string name="sidepanel_tile_standby">स्टैंडबाय</string>
+    <string name="sidepanel_tile_cleanup">क्लीनअप</string>
+    <string name="sidepanel_tile_no_calls">कोई कॉल नहीं</string>
+    <string name="sidepanel_tile_lock_bright">ब्राइटनेस लॉक</string>
 </resources>

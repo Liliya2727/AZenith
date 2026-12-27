@@ -1420,4 +1420,11 @@
         <item quantity="one">Ushintsho olulindile olungu-%1$d ludinga ukuqalisa kabusha</item>
         <item quantity="other">Izinguquko ezilindile ezi-%1$d zidinga ukuqalisa kabusha</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Ngokushesha</string>
+    <string name="sidepanel_tile_monitor">Ukuqapha</string>
+    <string name="sidepanel_tile_standby">Ukulinda</string>
+    <string name="sidepanel_tile_cleanup">Hlanza</string>
+    <string name="sidepanel_tile_no_calls">Azikho Izingcingo</string>
+    <string name="sidepanel_tile_lock_bright">Khiya Ukukhanya</string>
 </resources>

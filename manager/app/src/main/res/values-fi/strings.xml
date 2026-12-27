@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d odottava muutos vaatii uudelleenkäynnistyksen</item>
         <item quantity="other">%1$d odottavaa muutosta vaatii uudelleenkäynnistyksen</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Pika</string>
+    <string name="sidepanel_tile_monitor">Seuranta</string>
+    <string name="sidepanel_tile_standby">Valmiustila</string>
+    <string name="sidepanel_tile_cleanup">Siivous</string>
+    <string name="sidepanel_tile_no_calls">Ei puheluita</string>
+    <string name="sidepanel_tile_lock_bright">Lukitse kirkkaus</string>
 </resources>

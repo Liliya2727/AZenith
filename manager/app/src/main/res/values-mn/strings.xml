@@ -1420,4 +1420,11 @@
         <item quantity="one">Дахин ачаалах шаардлагатай %1$d өөрчлөлт хүлээгдэж байна</item>
         <item quantity="other">Дахин ачаалах шаардлагатай %1$d өөрчлөлт хүлээгдэж байна</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Түргэн</string>
+    <string name="sidepanel_tile_monitor">Хяналт</string>
+    <string name="sidepanel_tile_standby">Хүлээлт</string>
+    <string name="sidepanel_tile_cleanup">Цэвэрлэх</string>
+    <string name="sidepanel_tile_no_calls">Дуудлага хаах</string>
+    <string name="sidepanel_tile_lock_bright">Гэрэл түгжих</string>
 </resources>

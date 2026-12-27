@@ -1585,4 +1585,11 @@
     <string name="thermalcore_arm_conservative">Conservative</string>
     <string name="thermalcore_arm_neutral">Neutral</string>
     <string name="thermalcore_arm_assertive">Assertive</string>
+
+    <string name="sidepanel_nav_quick">Quick</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Cleanup</string>
+    <string name="sidepanel_tile_no_calls">No Calls</string>
+    <string name="sidepanel_tile_lock_bright">Lock Bright</string>
 </resources>

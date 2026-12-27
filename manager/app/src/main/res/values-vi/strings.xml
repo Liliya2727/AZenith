@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">%1$d thay đổi đang chờ cần khởi động lại</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Nhanh</string>
+    <string name="sidepanel_tile_monitor">Giám sát</string>
+    <string name="sidepanel_tile_standby">Chờ</string>
+    <string name="sidepanel_tile_cleanup">Dọn dẹp</string>
+    <string name="sidepanel_tile_no_calls">Chặn cuộc gọi</string>
+    <string name="sidepanel_tile_lock_bright">Khóa độ sáng</string>
 </resources>

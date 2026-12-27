@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">%1$d ການປ່ຽນແປງທີ່ຄ້າງຢູ່ຕ້ອງການຣີບູດ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ດ່ວນ</string>
+    <string name="sidepanel_tile_monitor">ຕິດຕາມ</string>
+    <string name="sidepanel_tile_standby">ສະແຕນບາຍ</string>
+    <string name="sidepanel_tile_cleanup">ລ້າງຂໍ້ມູນ</string>
+    <string name="sidepanel_tile_no_calls">ບໍ່ຮັບສາຍ</string>
+    <string name="sidepanel_tile_lock_bright">ລັອກຄວາມສະຫວ່າງ</string>
 </resources>

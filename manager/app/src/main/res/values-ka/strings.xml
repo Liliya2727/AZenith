@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d მომლოდინე ცვლილება საჭიროებს გადატვირთვას</item>
         <item quantity="other">%1$d მომლოდინე ცვლილება საჭიროებს გადატვირთვას</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">სწრაფი</string>
+    <string name="sidepanel_tile_monitor">მონიტორი</string>
+    <string name="sidepanel_tile_standby">ლოდინი</string>
+    <string name="sidepanel_tile_cleanup">გაწმენდა</string>
+    <string name="sidepanel_tile_no_calls">ზარების გარეშე</string>
+    <string name="sidepanel_tile_lock_bright">სიკაშკაშის ჩაკეტვა</string>
 </resources>

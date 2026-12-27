@@ -1414,4 +1414,11 @@
     <plurals name="home_pending_reboot_changes">
         <item quantity="other">%1$d perubahan belum selesai memerlukan but semula</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Pantas</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Siaga</string>
+    <string name="sidepanel_tile_cleanup">Bersihkan</string>
+    <string name="sidepanel_tile_no_calls">Tiada Panggilan</string>
+    <string name="sidepanel_tile_lock_bright">Kunci Kecerahan</string>
 </resources>

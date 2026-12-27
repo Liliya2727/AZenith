@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d εκκρεμής αλλαγή απαιτεί επανεκκίνηση</item>
         <item quantity="other">%1$d εκκρεμείς αλλαγές απαιτούν επανεκκίνηση</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Γρήγορα</string>
+    <string name="sidepanel_tile_monitor">Οθόνη</string>
+    <string name="sidepanel_tile_standby">Αναμονή</string>
+    <string name="sidepanel_tile_cleanup">Εκκαθάριση</string>
+    <string name="sidepanel_tile_no_calls">Χωρίς κλήσεις</string>
+    <string name="sidepanel_tile_lock_bright">Κλείδ. φωτειν.</string>
 </resources>

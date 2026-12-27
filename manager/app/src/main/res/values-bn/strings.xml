@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$dটি অপেক্ষমাণ পরিবর্তনের জন্য রিবুট প্রয়োজন</item>
         <item quantity="other">%1$dটি অপেক্ষমাণ পরিবর্তনের জন্য রিবুট প্রয়োজন</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">দ্রুত</string>
+    <string name="sidepanel_tile_monitor">মনিটর</string>
+    <string name="sidepanel_tile_standby">স্ট্যান্ডবাই</string>
+    <string name="sidepanel_tile_cleanup">ক্লিনআপ</string>
+    <string name="sidepanel_tile_no_calls">কল বন্ধ</string>
+    <string name="sidepanel_tile_lock_bright">উজ্জ্বলতা লক</string>
 </resources>

@@ -1420,4 +1420,11 @@
         <item quantity="one">Bekleyen %1$d değişiklik yeniden başlatma gerektiriyor</item>
         <item quantity="other">Bekleyen %1$d değişiklik yeniden başlatma gerektiriyor</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Hızlı</string>
+    <string name="sidepanel_tile_monitor">Monitör</string>
+    <string name="sidepanel_tile_standby">Bekleme</string>
+    <string name="sidepanel_tile_cleanup">Temizle</string>
+    <string name="sidepanel_tile_no_calls">Arama Yok</string>
+    <string name="sidepanel_tile_lock_bright">Parlaklığı Kilitle</string>
 </resources>

@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d biðbreyting krefst endurræsingar</item>
         <item quantity="other">%1$d biðbreytingar krefjast endurræsingar</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Flýti</string>
+    <string name="sidepanel_tile_monitor">Vöktun</string>
+    <string name="sidepanel_tile_standby">Biðstaða</string>
+    <string name="sidepanel_tile_cleanup">Hreinsun</string>
+    <string name="sidepanel_tile_no_calls">Engin símtöl</string>
+    <string name="sidepanel_tile_lock_bright">Læsa birtu</string>
 </resources>

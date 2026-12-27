@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d മാറ്റം പ്രാബല്യത്തിൽ വരാൻ റീബൂട്ട് ആവശ്യമാണ്</item>
         <item quantity="other">%1$d മാറ്റങ്ങൾ പ്രാബല്യത്തിൽ വരാൻ റീബൂട്ട് ആവശ്യമാണ്</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ദ്രുത</string>
+    <string name="sidepanel_tile_monitor">മോണിറ്റർ</string>
+    <string name="sidepanel_tile_standby">സ്റ്റാൻഡ്‌ബൈ</string>
+    <string name="sidepanel_tile_cleanup">ക്ലീനപ്പ്</string>
+    <string name="sidepanel_tile_no_calls">കോളുകളില്ല</string>
+    <string name="sidepanel_tile_lock_bright">തെളിച്ചം ലോക്ക്</string>
 </resources>

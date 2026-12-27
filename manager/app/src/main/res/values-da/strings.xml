@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d ventende ændring kræver genstart</item>
         <item quantity="other">%1$d ventende ændringer kræver genstart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Hurtig</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Standby</string>
+    <string name="sidepanel_tile_cleanup">Oprydning</string>
+    <string name="sidepanel_tile_no_calls">Ingen opkald</string>
+    <string name="sidepanel_tile_lock_bright">Lås lysstyrke</string>
 </resources>

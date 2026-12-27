@@ -1432,4 +1432,11 @@
         <item quantity="few">%1$d čakajoče spremembe zahtevajo ponovni zagon</item>
         <item quantity="other">%1$d čakajočih sprememb zahteva ponovni zagon</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Hitro</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Pripravljenost</string>
+    <string name="sidepanel_tile_cleanup">Čiščenje</string>
+    <string name="sidepanel_tile_no_calls">Brez klicev</string>
+    <string name="sidepanel_tile_lock_bright">Zakleni svetlost</string>
 </resources>

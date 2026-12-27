@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ventende endring krever omstart</item>
         <item quantity="other">%1$d ventende endringer krever omstart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Hurtig</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Hvilemodus</string>
+    <string name="sidepanel_tile_cleanup">Opprydding</string>
+    <string name="sidepanel_tile_no_calls">Ingen anrop</string>
+    <string name="sidepanel_tile_lock_bright">Lås lysstyrke</string>
 </resources>

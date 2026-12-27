@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ବିଚାରାଧୀନ ପରିବର୍ତ୍ତନ ପାଇଁ ରିବୁଟ୍ ଆବଶ୍ୟକ</item>
         <item quantity="other">%1$d ବିଚାରାଧୀନ ପରିବର୍ତ୍ତନଗୁଡ଼ିକ ପାଇଁ ରିବୁଟ୍ ଆବଶ୍ୟକ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ଦ୍ରୁତ</string>
+    <string name="sidepanel_tile_monitor">ମନିଟର</string>
+    <string name="sidepanel_tile_standby">ଷ୍ଟାଣ୍ଡବାଇ</string>
+    <string name="sidepanel_tile_cleanup">ସଫା</string>
+    <string name="sidepanel_tile_no_calls">କଲ୍ ବନ୍ଦ</string>
+    <string name="sidepanel_tile_lock_bright">ଉଜ୍ଜ୍ୱଳତା ଲକ୍</string>
 </resources>

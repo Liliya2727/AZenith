@@ -1420,4 +1420,11 @@
         <item quantity="one">පොරොත්තු වෙනස්කම %1$d සඳහා නැවත පණගැන්වීම අවශ්‍යයි</item>
         <item quantity="other">පොරොත්තු වෙනස්කම් %1$d සඳහා නැවත පණගැන්වීම අවශ්‍යයි</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ඉක්මන්</string>
+    <string name="sidepanel_tile_monitor">මොනිටරය</string>
+    <string name="sidepanel_tile_standby">පොරොත්තු</string>
+    <string name="sidepanel_tile_cleanup">පිරිසිදු කිරීම</string>
+    <string name="sidepanel_tile_no_calls">ඇමතුම් නැත</string>
+    <string name="sidepanel_tile_lock_bright">දීප්තිය අගුළු</string>
 </resources>

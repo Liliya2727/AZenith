@@ -1445,4 +1445,11 @@
         <item quantity="many">%1$d تغييرًا معلقًا يتطلب إعادة التشغيل</item>
         <item quantity="other">%1$d تغيير معلق يتطلب إعادة التشغيل</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">سريع</string>
+    <string name="sidepanel_tile_monitor">المراقبة</string>
+    <string name="sidepanel_tile_standby">استعداد</string>
+    <string name="sidepanel_tile_cleanup">تنظيف</string>
+    <string name="sidepanel_tile_no_calls">بلا مكالمات</string>
+    <string name="sidepanel_tile_lock_bright">قفل السطوع</string>
 </resources>

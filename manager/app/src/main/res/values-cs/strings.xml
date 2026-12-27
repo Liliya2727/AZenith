@@ -1433,4 +1433,11 @@
         <item quantity="many">%1$d čekající změny vyžaduje restart</item>
         <item quantity="other">%1$d čekajících změn vyžaduje restart</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Rychlé</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Pohotovost</string>
+    <string name="sidepanel_tile_cleanup">Vyčištění</string>
+    <string name="sidepanel_tile_no_calls">Bez hovorů</string>
+    <string name="sidepanel_tile_lock_bright">Zamknout jas</string>
 </resources>

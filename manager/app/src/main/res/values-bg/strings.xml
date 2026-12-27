@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d чакаща промяна изисква рестартиране</item>
         <item quantity="other">%1$d чакащи промени изискват рестартиране</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Бързи</string>
+    <string name="sidepanel_tile_monitor">Монитор</string>
+    <string name="sidepanel_tile_standby">Готовност</string>
+    <string name="sidepanel_tile_cleanup">Почистване</string>
+    <string name="sidepanel_tile_no_calls">Без обаждания</string>
+    <string name="sidepanel_tile_lock_bright">Закл. яркост</string>
 </resources>

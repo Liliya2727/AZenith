@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d ਬਕਾਇਆ ਤਬਦੀਲੀ ਲਈ ਰੀਬੂਟ ਦੀ ਲੋੜ ਹੈ</item>
         <item quantity="other">%1$d ਬਕਾਇਆ ਤਬਦੀਲੀਆਂ ਲਈ ਰੀਬੂਟ ਦੀ ਲੋੜ ਹੈ</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">ਤੇਜ਼</string>
+    <string name="sidepanel_tile_monitor">ਮੌਨੀਟਰ</string>
+    <string name="sidepanel_tile_standby">ਸਟੈਂਡਬਾਈ</string>
+    <string name="sidepanel_tile_cleanup">ਸਫ਼ਾਈ</string>
+    <string name="sidepanel_tile_no_calls">ਕੋਈ ਕਾਲ ਨਹੀਂ</string>
+    <string name="sidepanel_tile_lock_bright">ਚਮਕ ਲੌਕ</string>
 </resources>

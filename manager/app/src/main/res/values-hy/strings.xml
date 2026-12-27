@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d սպասվող փոփոխությունը պահանջում է վերագործարկում</item>
         <item quantity="other">%1$d սպասվող փոփոխությունները պահանջում են վերագործարկում</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Արագ</string>
+    <string name="sidepanel_tile_monitor">Մոնիտոր</string>
+    <string name="sidepanel_tile_standby">Սպասում</string>
+    <string name="sidepanel_tile_cleanup">Մաքրում</string>
+    <string name="sidepanel_tile_no_calls">Առանց զանգերի</string>
+    <string name="sidepanel_tile_lock_bright">Կողպել պայծ.</string>
 </resources>

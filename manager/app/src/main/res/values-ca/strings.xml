@@ -1421,4 +1421,11 @@
         <item quantity="one">%1$d canvi pendent requereix reinici</item>
         <item quantity="other">%1$d canvis pendents requereixen reinici</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">Ràpid</string>
+    <string name="sidepanel_tile_monitor">Monitor</string>
+    <string name="sidepanel_tile_standby">Repòs</string>
+    <string name="sidepanel_tile_cleanup">Neteja</string>
+    <string name="sidepanel_tile_no_calls">Sense trucades</string>
+    <string name="sidepanel_tile_lock_bright">Bloq. brillantor</string>
 </resources>

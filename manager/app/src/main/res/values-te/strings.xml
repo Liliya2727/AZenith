@@ -1420,4 +1420,11 @@
         <item quantity="one">%1$d పెండింగ్ మార్పుకు రీబూట్ అవసరం</item>
         <item quantity="other">%1$d పెండింగ్ మార్పులకు రీబూట్ అవసరం</item>
     </plurals>
+
+    <string name="sidepanel_nav_quick">త్వరిత</string>
+    <string name="sidepanel_tile_monitor">మానిటర్</string>
+    <string name="sidepanel_tile_standby">స్టాండ్‌బై</string>
+    <string name="sidepanel_tile_cleanup">శుభ్రపరచు</string>
+    <string name="sidepanel_tile_no_calls">కాల్స్ వద్దు</string>
+    <string name="sidepanel_tile_lock_bright">బ్రైట్‌నెస్ లాక్</string>
 </resources>
