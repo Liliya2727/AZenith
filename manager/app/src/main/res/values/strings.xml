@@ -1405,4 +1405,90 @@
     <string name="cd_audio_settings">Audio settings</string>
     <string name="cd_edit_home_wallpaper">Edit Home Wallpaper</string>
     <string name="cd_personalize_wallpaper">Personalize Wallpaper</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel In-Game Subscreens & Widget Catalog                         -->
+    <!-- ===================================================================== -->
+    <string name="livemonitor_floating_overlay_title">Floating overlay monitor</string>
+    <string name="livemonitor_floating_overlay_desc">Drag anywhere on screen while in game</string>
+    <string name="livemonitor_monitor_layout">Monitor layout</string>
+    <string name="livemonitor_telemetry_to_show">Telemetry to show</string>
+    <string name="livemonitor_overlay_opacity">Overlay opacity</string>
+    <string name="livemonitor_monitor_size">Monitor size</string>
+    <string name="livemonitor_temp_sensor">Temperature sensor</string>
+    <string name="livemonitor_metric_ping">Ping</string>
+
+    <string name="touchmacro_floating_trigger">Floating Trigger</string>
+    <string name="touchmacro_floating_trigger_desc">Drag button on screen to reposition</string>
+    <string name="touchmacro_enter_name_hint">Enter macro name</string>
+    <string name="touchmacro_overlay_badge">Overlay Badge</string>
+    <string name="touchmacro_playback_mode">Playback Mode</string>
+    <string name="touchmacro_playback_speed">Playback Speed</string>
+    <string name="touchmacro_button_size">Button Size</string>
+
+    <string name="screenrec_widget_title">Screen Record</string>
+    <!-- %1$s = elapsed recording duration (e.g. 00:42) -->
+    <string name="screenrec_recording_timer">Recording • %1$s</string>
+    <string name="screenrec_recording_in_progress">Recording in progress</string>
+    <string name="screenrec_saved_location">Saved to Movies/AZenith</string>
+    <string name="screenrec_audio_internal">Internal</string>
+    <string name="screenrec_audio_mic">Mic</string>
+    <string name="screenrec_audio_both">Internal + Mic</string>
+
+    <string name="crosshair_active_preview">Active reticle preview</string>
+    <string name="crosshair_updates_live">Updates live in-game</string>
+    <string name="crosshair_reticle_layers">Reticle layers</string>
+    <string name="crosshair_outline_label">Outline</string>
+    <string name="crosshair_geometry_thickness">Geometry &amp; thickness</string>
+    <string name="crosshair_stroke_thickness">Stroke thickness</string>
+    <string name="crosshair_line_length">Line length</string>
+
+    <string name="color_visual_presets">Visual presets</string>
+    <string name="color_custom_rgb_balance">Custom RGB balance</string>
+    <string name="color_tone_profile">Color tone profile</string>
+    <string name="color_rgb_balance">RGB balance</string>
+    <string name="color_red_channel">Red channel</string>
+    <string name="color_green_channel">Green channel</string>
+    <string name="color_blue_channel">Blue channel</string>
+    <string name="color_display_tuning">Display tuning</string>
+
+    <string name="sidepanel_apps_edit_shortcuts">Edit Sidepanel Shortcuts</string>
+    <string name="sidepanel_apps_more">More Apps</string>
+    <string name="sidepanel_apps_pick_desc">Tap an app to add or remove it from the sidebar</string>
+    <string name="sidepanel_apps_launch_desc">Tap an app to launch it in a floating window</string>
+    <string name="sidepanel_apps_system">System Apps</string>
+    <string name="sidepanel_apps_system_warning">Showing all apps. System apps may not be optimized for floating windows.</string>
+    <string name="sidepanel_apps_loading">Loading installed apps…</string>
+    <string name="sidepanel_apps_no_user_apps">No user installed apps found</string>
+    <string name="sidepanel_apps_no_apps">No apps found</string>
+    <string name="sidepanel_drop_here">Drop here</string>
+    <string name="sidepanel_release_to_library">Release to move to library</string>
+    <string name="sidepanel_network_accel">Network acceleration</string>
+    <string name="sidepanel_notif_channel_desc">Game Space overlay service</string>
+
+    <string name="sidepanel_widget_status_banner_title">Status Banner</string>
+    <string name="sidepanel_widget_status_banner_desc">Clock, FPS, ping &amp; battery</string>
+    <string name="sidepanel_widget_cpu_gpu_title">CPU &amp; GPU Load</string>
+    <string name="sidepanel_widget_cpu_gpu_desc">Live usage gauges</string>
+    <string name="sidepanel_widget_fps_record_desc">Record gameplay FPS data</string>
+    <string name="sidepanel_widget_profile_switch_title">Profile Switch</string>
+    <string name="sidepanel_widget_profile_switch_desc">Switch power profile</string>
+    <string name="sidepanel_widget_refresh_rate_title">Refresh Rate</string>
+    <string name="sidepanel_widget_refresh_rate_desc">Quick Hz switcher</string>
+    <string name="sidepanel_widget_now_playing_title">Now Playing</string>
+    <string name="sidepanel_widget_now_playing_desc">Media info &amp; playback</string>
+    <string name="sidepanel_widget_screen_record_desc">Record screen to MP4</string>
+    <string name="sidepanel_widget_sliders_title">Brightness &amp; Volume</string>
+    <string name="sidepanel_widget_sliders_desc">Display &amp; audio sliders</string>
+    <string name="sidepanel_widget_quick_tools_title">Quick Tools</string>
+    <string name="sidepanel_widget_quick_tools_desc">Screenshot, record, bypass, clean</string>
+    <string name="sidepanel_widget_dnd_title">Do Not Disturb</string>
+    <string name="sidepanel_widget_dnd_desc">Block calls, notifs &amp; mistouch</string>
+    <string name="sidepanel_widget_livemonitor_desc">Floating telemetry layout &amp; metrics</string>
+    <string name="sidepanel_widget_crosshair_desc">Custom reticle style, size &amp; color</string>
+    <string name="sidepanel_widget_color_desc">Color filters, RGB balance &amp; tuning</string>
+    <string name="sidepanel_widget_network_title">Network</string>
+    <string name="sidepanel_widget_network_desc">Latency &amp; Wi-Fi booster</string>
+    <string name="sidepanel_widget_thermal_title">Thermal &amp; Battery</string>
+    <string name="sidepanel_widget_thermal_desc">Temperature &amp; bypass charge</string>
 </resources>
