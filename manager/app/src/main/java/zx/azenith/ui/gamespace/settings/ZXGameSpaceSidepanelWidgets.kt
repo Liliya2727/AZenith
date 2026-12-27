@@ -606,7 +606,7 @@ internal fun SidepanelWidgetsSubPane(
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                contentDescription = meta.title,
+                                                contentDescription = meta.localizedTitle(),
                                                 tint = if (isDragging) scheme.onPrimary else scheme.onPrimaryContainer,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -619,7 +619,7 @@ internal fun SidepanelWidgetsSubPane(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                text = meta.title,
+                                                text = meta.localizedTitle(),
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                                 color = scheme.onSurface,
                                                 maxLines = 1,
@@ -639,7 +639,7 @@ internal fun SidepanelWidgetsSubPane(
                                             }
                                         }
                                         Text(
-                                            text = meta.subtitle,
+                                            text = meta.localizedSubtitle(),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -896,7 +896,7 @@ internal fun SidepanelWidgetsSubPane(
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                contentDescription = meta.title,
+                                                contentDescription = meta.localizedTitle(),
                                                 tint = scheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -905,14 +905,14 @@ internal fun SidepanelWidgetsSubPane(
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = meta.title,
+                                            text = meta.localizedTitle(),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = scheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = meta.subtitle,
+                                            text = meta.localizedSubtitle(),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
