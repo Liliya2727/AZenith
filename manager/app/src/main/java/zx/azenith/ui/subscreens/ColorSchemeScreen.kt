@@ -857,7 +857,7 @@ fun ColorSliderItem(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Reset $label",
+                                contentDescription = stringResource(R.string.cd_reset_item, label),
                                 tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp)
                             )

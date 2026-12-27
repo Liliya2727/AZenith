@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.component
 
+import androidx.compose.ui.res.stringResource
+import zx.azenith.R
 import android.app.Activity
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -1080,7 +1082,7 @@ fun ZenithSpaceShooterContent(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Exit", color = Color.White)
+                            Text(stringResource(R.string.dialog_exit_confirm_button), color = Color.White)
                         }
                         Button(
                             onClick = { engine.restart() },
@@ -1093,7 +1095,7 @@ fun ZenithSpaceShooterContent(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Retry")
+                            Text(stringResource(R.string.common_retry))
                         }
                     }
                 }
