@@ -54,7 +54,7 @@
     <string name="custom">Custom</string>
     <string name="CompatibilityCheck">Compatibility Check</string>
     <string name="CompatibilityCheck_desc">Run diagnostics to check if the device supports standby charge</string>
-    <string name="default_cpu_gov">Default CPU Governor</string>
+    <string name="default_cpu_gov">Balanced CPU Governor</string>
     <string name="default_cpu_gov_desc">Governor used in balanced profile</string>
     <string name="default_label">Default</string>
     <string name="default_val">Default (%1$d)</string>
@@ -183,7 +183,7 @@
     <string name="fps_telemetry_metric_status">Status</string>
     <string name="fps_telemetry_metric_status_incomplete">Incomplete (recovered)</string>
     <string name="fpsgo_ged_desc">Apply optimized FPSGO and GED parameters</string>
-    <string name="freq_offset">Frequency Offset</string>
+    <string name="freq_offset">Limit CPU Freq</string>
     <string name="game_preload">Game Preloading</string>
     <string name="game_preload_desc">Preload runtime libraries when a game starts</string>
     <string name="gamespace_active_profiles">Active Profiles</string>
@@ -760,7 +760,7 @@
     <string name="disable_tweak_desc">Pause profile tweaks, CPU governor, and I/O scheduler overrides</string>
     <string name="gov_settings">Governor Settings</string>
     <string name="gov_settingsdesc">Configure Governor and Schedulers</string>
-    <string name="gov_settingsdesc2">Configure your device CPU, GPU Governor and IO Schedulers value, each value applied to each AZenith profile</string>
+    <string name="gov_settingsdesc2">Configure CPU and GPU governors and I/O schedulers applied to each AZenith profile.</string>
     <string name="presets">Presets</string>
     <string name="str_bypass_need_setup">Standby charge path hasn\'t been set up yet. Please complete the setup via Compatibility Check first.</string>
     <string name="reboot_required_content">This option requires a reboot to be applied. Continue?</string>
