@@ -325,7 +325,7 @@ internal fun SettingsAppearancePane(
                 color = scheme.onSurface
             )
             Text(
-                text = "Customize wallpaper, theme mode, interface scaling, and color palettes",
+                text = stringResource(R.string.gamespace_appearance_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
@@ -473,7 +473,7 @@ private fun WallpaperSection(
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "Choose between Standard wallpaper or Dynamic Waves",
+                        text = stringResource(R.string.gamespace_wallpaper_mode_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -484,14 +484,14 @@ private fun WallpaperSection(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GameWallpaperOptionRow(
                     title = "Standard",
-                    subtitle = "Default or custom home image, dynamic icon & per-app game wallpaper",
+                    subtitle = stringResource(R.string.gamespace_wallpaper_standard_desc),
                     icon = Icons.Rounded.Image,
                     isSelected = !dynamicWavesOnly,
                     onClick = { onDynamicWavesOnlyToggled(false) }
                 )
                 GameWallpaperOptionRow(
-                    title = "Dynamic Waves",
-                    subtitle = "PS3 XMB silk waves over Material color gradient",
+                    title = stringResource(R.string.gamespace_wallpaper_waves_title),
+                    subtitle = stringResource(R.string.gamespace_wallpaper_waves_desc),
                     icon = Icons.Rounded.Waves,
                     isSelected = dynamicWavesOnly,
                     onClick = { onDynamicWavesOnlyToggled(true) }
@@ -626,7 +626,7 @@ private fun WallpaperSection(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (customWallpaperUri != null) "Change Wallpaper" else "Choose Wallpaper",
+                                    text = if (customWallpaperUri != null) stringResource(R.string.gamespace_change_wallpaper) else stringResource(R.string.gamespace_choose_wallpaper),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     maxLines = 1
                                 )
@@ -670,7 +670,7 @@ private fun WallpaperSection(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "Reset to Default",
+                                        text = stringResource(R.string.gamespace_reset_to_default),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = scheme.error,
                                         maxLines = 1
@@ -694,12 +694,12 @@ private fun WallpaperSection(
                 ) {
                     Column {
                         Text(
-                            text = "Dimming Intensity",
+                            text = stringResource(R.string.gamespace_dimming_intensity),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Adjust wallpaper gradient dimming opacity",
+                            text = stringResource(R.string.gamespace_dimming_intensity_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -752,18 +752,18 @@ private fun WallpaperSection(
                         ) {
                             Column {
                                 Text(
-                                    text = "Wallpaper Blur",
+                                    text = stringResource(R.string.gamespace_wallpaper_blur),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = scheme.onSurface
                                 )
                                 Text(
-                                    text = "Adjust background depth-of-field blur",
+                                    text = stringResource(R.string.gamespace_blur_adjust_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant
                                 )
                             }
                             Text(
-                                text = if (sliderBlur == 0) "Sharp (0 dp)" else "$sliderBlur dp",
+                                text = if (sliderBlur == 0) stringResource(R.string.gamespace_blur_sharp_zero) else "$sliderBlur dp",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.primary
                             )
@@ -826,13 +826,13 @@ private fun WallpaperSection(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Show Floating Shapes",
+                                    text = stringResource(R.string.gamespace_show_floating_shapes),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = scheme.onSurface,
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = "Material 3 shapes hovering & morphing on homescreen",
+                                    text = stringResource(R.string.gamespace_show_floating_shapes_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
                                     maxLines = 1
@@ -940,7 +940,7 @@ private fun ThemeModeSection(
             ) {
                 Column {
                     Text(
-                        text = "Theme Mode",
+                        text = stringResource(R.string.gamespace_theme_mode),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -1079,12 +1079,12 @@ private fun AppScaleSection(
                     }
                     Column {
                         Text(
-                            text = "App Scale",
+                            text = stringResource(R.string.gamespace_app_scale),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "60% downscale to 100% native scale",
+                            text = stringResource(R.string.gamespace_app_scale_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -1122,7 +1122,7 @@ private fun AppScaleSection(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Remove,
-                                contentDescription = "Decrease scale",
+                                contentDescription = stringResource(R.string.cd_decrease_scale),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1180,7 +1180,7 @@ private fun AppScaleSection(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
-                                contentDescription = "Increase scale",
+                                contentDescription = stringResource(R.string.cd_increase_scale),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1235,7 +1235,7 @@ private fun PaletteSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "App Theme Palette",
+                        text = stringResource(R.string.gamespace_app_theme_palette),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -1316,7 +1316,7 @@ private fun PaletteSection(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Preset Color",
+                                text = stringResource(R.string.gamespace_palette_preset),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }

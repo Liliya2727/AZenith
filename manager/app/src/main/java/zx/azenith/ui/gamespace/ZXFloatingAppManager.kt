@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.gamespace
 
+import zx.azenith.R
+import androidx.compose.ui.res.stringResource
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
@@ -2070,7 +2072,7 @@ private fun FloatingAppWindowContent(
                         ) {
                             FloatingMenuActionRow(
                                 icon = Icons.Rounded.OpenInFull,
-                                label = "Full screen",
+                                label = stringResource(R.string.floating_fullscreen),
                                 compact = true,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -2095,7 +2097,7 @@ private fun FloatingAppWindowContent(
                         ) {
                             FloatingMenuActionRow(
                                 icon = Icons.Rounded.AspectRatio,
-                                label = if (session.isFreeform) "Lock ratio" else "Freeform",
+                                label = if (session.isFreeform) stringResource(R.string.floating_lock_ratio) else stringResource(R.string.floating_freeform),
                                 trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
                                 accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
                                 compact = true,
@@ -2107,7 +2109,7 @@ private fun FloatingAppWindowContent(
                             )
                             FloatingMenuActionRow(
                                 icon = Icons.Rounded.Remove,
-                                label = "Minimize",
+                                label = stringResource(R.string.floating_minimize),
                                 compact = true,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -2123,7 +2125,7 @@ private fun FloatingAppWindowContent(
                         )
                         FloatingMenuActionRow(
                             icon = Icons.Rounded.Close,
-                            label = "Close",
+                            label = stringResource(R.string.common_close),
                             accentColor = scheme.error,
                             compact = true,
                             onClick = {
@@ -2134,7 +2136,7 @@ private fun FloatingAppWindowContent(
                     } else {
                         FloatingMenuActionRow(
                             icon = Icons.Rounded.OpenInFull,
-                            label = "Full screen",
+                            label = stringResource(R.string.floating_fullscreen),
                             compact = isCompact,
                             onClick = {
                                 menuExpanded = false
@@ -2152,7 +2154,7 @@ private fun FloatingAppWindowContent(
                         )
                         FloatingMenuActionRow(
                             icon = Icons.Rounded.AspectRatio,
-                            label = if (session.isFreeform) "Lock aspect ratio" else "Enable freeform",
+                            label = if (session.isFreeform) stringResource(R.string.floating_lock_aspect_ratio) else stringResource(R.string.floating_enable_freeform),
                             trailingIcon = if (session.isFreeform) Icons.Rounded.Check else null,
                             accentColor = if (session.isFreeform) scheme.primary else scheme.onSurface,
                             compact = isCompact,
@@ -2163,7 +2165,7 @@ private fun FloatingAppWindowContent(
                         )
                         FloatingMenuActionRow(
                             icon = Icons.Rounded.Remove,
-                            label = "Minimize",
+                            label = stringResource(R.string.floating_minimize),
                             compact = isCompact,
                             onClick = {
                                 menuExpanded = false
@@ -2177,7 +2179,7 @@ private fun FloatingAppWindowContent(
                         )
                         FloatingMenuActionRow(
                             icon = Icons.Rounded.Close,
-                            label = "Close",
+                            label = stringResource(R.string.common_close),
                             accentColor = scheme.error,
                             compact = isCompact,
                             onClick = {
@@ -2329,7 +2331,7 @@ private fun FloatingOverlayOptionsPill(
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreHoriz,
-                contentDescription = "Window options",
+                contentDescription = stringResource(R.string.cd_floating_window_options),
                 tint = dotTint,
                 modifier = Modifier.size(18.dp)
             )
@@ -2372,7 +2374,7 @@ private fun FloatingWindowTopBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "Window options",
+                    contentDescription = stringResource(R.string.cd_floating_window_options),
                     tint = dotTint,
                     modifier = Modifier.size(18.dp)
                 )
