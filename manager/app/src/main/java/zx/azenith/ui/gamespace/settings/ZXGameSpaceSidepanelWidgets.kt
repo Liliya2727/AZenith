@@ -354,9 +354,12 @@ internal fun SidepanelWidgetsSubPane(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        val bannerLabel = stringResource(
+            if (customBannerUri != null) R.string.sidepanel_banner_custom_label else R.string.sidepanel_banner_default_label
+        )
         SidepanelSubTabHeader(
             title = stringResource(R.string.sidepanel_widgets_banner_title),
-            subtitle = "${activeWidgets.size} active • ${if (customBannerUri != null) "Custom banner" else "Default banner"}",
+            subtitle = stringResource(R.string.sidepanel_widgets_banner_summary, activeWidgets.size, bannerLabel),
             onBackClick = onBackClick
         )
 

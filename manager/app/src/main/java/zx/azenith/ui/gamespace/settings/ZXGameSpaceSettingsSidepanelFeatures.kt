@@ -149,14 +149,7 @@ internal fun LiveMonitorSubPane(
     )
 
     val tempOptions = remember {
-        listOf(
-            "off" to "Off",
-            "battery" to "Battery",
-            "soc" to "SoC",
-            "cpu" to "CPU",
-            "gpu" to "GPU",
-            "skin" to "Skin"
-        )
+        listOf("off", "battery", "soc", "cpu", "gpu", "skin")
     }
 
     Column(
@@ -252,7 +245,7 @@ internal fun LiveMonitorSubPane(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        tempOptions.forEach { (id, label) ->
+                        tempOptions.forEach { id ->
                             val selected = if (id == "off") !lm.showTemp else lm.showTemp && lm.tempSource == id
                             val localizedLabel = when (id) {
                                 "off" -> stringResource(R.string.common_off)
@@ -261,7 +254,7 @@ internal fun LiveMonitorSubPane(
                                 "cpu" -> stringResource(R.string.livemonitor_temp_cpu)
                                 "gpu" -> stringResource(R.string.livemonitor_temp_gpu)
                                 "skin" -> stringResource(R.string.livemonitor_temp_skin)
-                                else -> label
+                                else -> id
                             }
                             RecPresetPill(
                                 label = localizedLabel,

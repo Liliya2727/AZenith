@@ -275,8 +275,8 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val sideChoices = listOf(
-                                "left" to "Left Side",
-                                "right" to "Right Side"
+                                "left" to stringResource(R.string.sidepanel_side_left),
+                                "right" to stringResource(R.string.sidepanel_side_right)
                             )
                             sideChoices.forEach { (key, title) ->
                                 val selected = selectedSide == key

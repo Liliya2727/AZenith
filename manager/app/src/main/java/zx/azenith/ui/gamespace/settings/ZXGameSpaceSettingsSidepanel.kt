@@ -651,14 +651,16 @@ private fun ScreenRecorderSubPane(
         }
     )
 
-    val resOptions = remember {
-        listOf("720p" to "720p (Light)", "1080p" to "1080p (HD)", "native" to "Native")
-    }
+    val resOptions = listOf(
+        "720p" to stringResource(R.string.screenrec_res_720p_light),
+        "1080p" to stringResource(R.string.screenrec_res_1080p_hd),
+        "native" to stringResource(R.string.screenrec_res_native)
+    )
     val fpsOptions = remember { listOf(30, 60, 90, 120) }
     val bitrateOptions = remember { listOf(4, 6, 8, 12, 16, 20) }
     val resLabel = when (recResolution) {
         "1080p" -> "1080p"
-        "native" -> "Native"
+        "native" -> stringResource(R.string.screenrec_res_native)
         else -> "720p"
     }
 
@@ -762,14 +764,12 @@ private fun ScreenRecorderSubPane(
             }
         }
 
-        val audioOptions = remember {
-            listOf(
-                "none" to "Off",
-                "internal" to "Internal",
-                "mic" to "Mic",
-                "both" to "Internal + Mic"
-            )
-        }
+        val audioOptions = listOf(
+            "none" to stringResource(R.string.common_off),
+            "internal" to stringResource(R.string.screenrec_audio_internal),
+            "mic" to stringResource(R.string.screenrec_audio_mic),
+            "both" to stringResource(R.string.screenrec_audio_both)
+        )
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = scheme.surfaceContainerHigh,
