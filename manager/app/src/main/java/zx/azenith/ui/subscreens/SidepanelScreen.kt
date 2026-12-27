@@ -637,14 +637,15 @@ private fun SidepanelEdgePreview(
         if (state.enabled) 1f else 0.55f
     }
 
-    val statusText = if (enabled) "$sideLabel • $lengthLabel" else "Disabled"
+    val statusText = if (enabled) "$sideLabel • $lengthLabel" else stringResource(R.string.disabled)
+    val edgePreviewCd = stringResource(R.string.cd_sidepanel_edge_preview, statusText)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Sidepanel edge preview: $statusText"
+                contentDescription = edgePreviewCd
             }
     ) {
         Box(

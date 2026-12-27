@@ -1659,12 +1659,12 @@ private fun MainSidepanelContent(
                                         ) {
                                             Icon(
                                                 imageVector = ZXSidePanelIcons.get("restart_alt"),
-                                                contentDescription = "Reset to default",
+                                                contentDescription = stringResource(R.string.gamespace_reset_to_default),
                                                 tint = scheme.onSurface,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Text(
-                                                text = "Reset",
+                                                text = stringResource(R.string.common_reset),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = scheme.onSurface
                                             )

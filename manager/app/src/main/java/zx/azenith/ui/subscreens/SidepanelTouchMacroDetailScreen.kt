@@ -389,17 +389,17 @@ fun SidepanelTouchMacroDetailScreen(
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.Delete,
-                                        contentDescription = "Delete Macro",
+                                        contentDescription = stringResource(R.string.touchmacro_delete_title),
                                         contentColor = MaterialTheme.colorScheme.error
                                     )
                                 },
                                 headlineContent = {
                                     Text(
-                                        text = "Delete Macro",
+                                        text = stringResource(R.string.touchmacro_delete_title),
                                         color = MaterialTheme.colorScheme.error
                                     )
                                 },
-                                supportingContent = { Text("Permanently remove this touch macro") }
+                                supportingContent = { Text(stringResource(R.string.touchmacro_delete_desc)) }
                             )
                         }
                     )
@@ -519,7 +519,7 @@ fun SidepanelTouchMacroDetailScreen(
                 value = renameDraft,
                 onValueChange = { renameDraft = it.replace("\n", "").take(24) },
                 singleLine = true,
-                label = { Text("Macro Name") },
+                label = { Text(stringResource(R.string.touchmacro_name_label)) },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(20.dp))
@@ -531,7 +531,7 @@ fun SidepanelTouchMacroDetailScreen(
                     onClick = { showRenameDialog = false },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
@@ -541,7 +541,7 @@ fun SidepanelTouchMacroDetailScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.common_save))
                 }
             }
         }
@@ -554,13 +554,13 @@ fun SidepanelTouchMacroDetailScreen(
             spec = DialogSpec.Confirm
         ) {
             Text(
-                text = "Delete Macro?",
+                text = stringResource(R.string.touchmacro_delete_dialog_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Delete \"${current.name}\"? This action cannot be undone.",
+                text = stringResource(R.string.touchmacro_delete_dialog_message, current.name),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -573,7 +573,7 @@ fun SidepanelTouchMacroDetailScreen(
                     onClick = { showDeleteDialog = false },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
@@ -587,7 +587,7 @@ fun SidepanelTouchMacroDetailScreen(
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.common_delete))
                 }
             }
         }

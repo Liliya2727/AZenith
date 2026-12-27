@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.livemonitor
 
+import androidx.compose.ui.res.stringResource
+import zx.azenith.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -150,7 +152,7 @@ fun LiveMonitorWidget(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("chevron_right"),
-                            contentDescription = "Open live monitor settings",
+                            contentDescription = stringResource(R.string.cd_open_live_monitor_settings),
                             tint = scheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )

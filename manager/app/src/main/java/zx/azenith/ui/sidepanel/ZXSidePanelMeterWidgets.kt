@@ -855,10 +855,11 @@ fun NetworkClockWidget(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                val fpsContentDesc = stringResource(R.string.cd_frame_rate_value, fpsText)
                 Row(
                     modifier = Modifier
                         .padding(end = 2.dp)
-                        .semantics { contentDescription = "Frame rate $fpsText" },
+                        .semantics { contentDescription = fpsContentDesc },
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {

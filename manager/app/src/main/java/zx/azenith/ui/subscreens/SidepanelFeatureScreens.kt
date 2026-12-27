@@ -598,13 +598,13 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                     onClick = { showResetDialog = false },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
                         lm = ZXSidePanelConfigStore.resetGlobalLiveMonitorConfig(prefs)
                         showResetDialog = false
-                        Toast.makeText(context, "Live Monitor reset to default", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.livemonitor_reset_toast), Toast.LENGTH_SHORT).show()
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
@@ -612,7 +612,7 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Reset")
+                    Text(stringResource(R.string.common_reset))
                 }
             }
         }
@@ -995,10 +995,10 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
             ZXSidePanelConfigStore.importTouchMacroFromUri(context, uri)
                 .onSuccess { item ->
                     macros = ZXSidePanelConfigStore.loadTouchMacros(context)
-                    Toast.makeText(context, "Imported ${item.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.touchmacro_imported_toast, item.name), Toast.LENGTH_SHORT).show()
                 }
                 .onFailure { err ->
-                    Toast.makeText(context, err.message ?: "Import failed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, err.message ?: context.getString(R.string.touchmacro_import_failed_toast), Toast.LENGTH_SHORT).show()
                 }
         }
     }
@@ -1013,7 +1013,7 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AboutTopAppBar(
-                title = "Touch Macros",
+                title = stringResource(R.string.touchmacro_plural_title),
                 onBack = { navController.safePopBackStack() },
                 scrollBehavior = scrollBehavior
             )
@@ -1044,12 +1044,12 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.FileUpload,
-                                        contentDescription = "Import Touch Macro",
+                                        contentDescription = stringResource(R.string.cd_import_touch_macro),
                                         contentColor = MaterialTheme.colorScheme.primary
                                     )
                                 },
-                                headlineContent = { Text("Import Touch Macro Config") },
-                                supportingContent = { Text("Load a shared .aztouch.json file") },
+                                headlineContent = { Text(stringResource(R.string.touchmacro_import_title)) },
+                                supportingContent = { Text(stringResource(R.string.touchmacro_import_desc)) },
                                 trailingContent = {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

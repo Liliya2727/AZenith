@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.sidepanel
 
+import androidx.compose.ui.res.stringResource
+import zx.azenith.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
@@ -243,12 +245,12 @@ fun ScreenRecordFloatingIndicator(
                 ) {
                     Icon(
                         imageVector = ZXSidePanelIcons.get("check_circle"),
-                        contentDescription = "Saved",
+                        contentDescription = stringResource(R.string.gamespace_saved),
                         tint = Color(0xFF34C759),
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Record saved",
+                        text = stringResource(R.string.screenrec_record_saved),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                         maxLines = 1,

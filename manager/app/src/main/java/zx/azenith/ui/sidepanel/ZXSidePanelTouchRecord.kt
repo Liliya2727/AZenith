@@ -440,7 +440,7 @@ fun TouchRecordSubscreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = ZXSidePanelIcons.get("delete"),
-                                        contentDescription = "Delete",
+                                        contentDescription = stringResource(R.string.common_delete),
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
@@ -876,7 +876,7 @@ fun TouchRecordFloatingPill(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = ZXSidePanelIcons.get("close"),
-                                        contentDescription = "Cancel",
+                                        contentDescription = stringResource(R.string.cd_cancel),
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
@@ -1002,7 +1002,7 @@ fun TouchRecordTriggerBubble(
                 if (isPlaying) {
                     Icon(
                         imageVector = ZXSidePanelIcons.get("stop"),
-                        contentDescription = "Stop",
+                        contentDescription = stringResource(R.string.cd_stop),
                         modifier = Modifier.size((record.sizeDp * 0.44f).dp)
                     )
                 } else {

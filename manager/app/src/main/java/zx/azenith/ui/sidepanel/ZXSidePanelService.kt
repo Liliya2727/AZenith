@@ -895,11 +895,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(zx.azenith.R.mipmap.ic_launcher)
             .setContentTitle("Game Space")
-            .setContentText("Game Space overlay active")
+            .setContentText(getString(R.string.sidepanel_notif_overlay_active))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Quit", quitPendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.sidepanel_notif_quit), quitPendingIntent)
             .build()
 
         runCatching {

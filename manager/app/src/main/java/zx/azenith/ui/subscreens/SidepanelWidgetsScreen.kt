@@ -821,7 +821,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                     )
                                                     if (index > 0) {
                                                         DropdownMenuItem(
-                                                            text = { Text("Move up") },
+                                                            text = { Text(stringResource(R.string.bgm_move_up)) },
                                                             leadingIcon = {
                                                                 Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
                                                             },
@@ -833,7 +833,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                                     }
                                                     if (index < activeWidgets.lastIndex) {
                                                         DropdownMenuItem(
-                                                            text = { Text("Move down") },
+                                                            text = { Text(stringResource(R.string.bgm_move_down)) },
                                                             leadingIcon = {
                                                                 Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
                                                             },
@@ -1034,12 +1034,13 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                 color = scheme.onSurfaceVariant
             )
             Spacer(Modifier.height(18.dp))
+            val widgetOrderRestoredMsg = stringResource(R.string.sidepanel_widget_order_restored)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = { showResetDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
@@ -1047,7 +1048,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                         layoutPair = ZXSidePanelConfigStore.resetWidgetLayout(prefs)
                         showResetDialog = false
                         scope.launch {
-                            snackbarHostState.showSnackbar("Widget order restored to default")
+                            snackbarHostState.showSnackbar(widgetOrderRestoredMsg)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1055,7 +1056,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                         contentColor = scheme.onError
                     )
                 ) {
-                    Text("Reset")
+                    Text(stringResource(R.string.common_reset))
                 }
             }
         }

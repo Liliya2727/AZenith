@@ -213,7 +213,7 @@ fun EditModeWidgetCard(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = ZXSidePanelIcons.get("remove"),
-                    contentDescription = "Remove widget",
+                    contentDescription = stringResource(R.string.cd_remove_widget),
                     tint = scheme.onErrorContainer,
                     modifier = Modifier.size(15.dp)
                 )
