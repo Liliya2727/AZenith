@@ -102,7 +102,7 @@
     <string name="dnd_mode">Do Not Disturb Mode</string>
     <string name="dnd_mode_desc">Block notifications while gaming</string>
     <string name="dnd_mode_gaming">Do Not Disturb While Gaming</string>
-    <string name="dnd_mode_gaming_desc">Automatically enable Do Not Disturb under performance profile</string>
+    <string name="dnd_mode_gaming_desc">Automatically enable Do Not Disturb while gaming</string>
     <string name="done">Done</string>
     <string name="enable_bypass_charge">Enable Standby Charge</string>
     <string name="enable_bypass_charge_desc">Enable standby charge while an AZenith app is active</string>
@@ -686,7 +686,7 @@
     <string name="personalization_desc">Accent color, banner image and interface effects</string>
     <string name="thermalcore_service">ThermalCore Service</string>
     <string name="thermalcore_service_desc">Intelligently regulate the system thermal control strategy to prevent overheating during daily use while maintaining system stability.</string>
-    <string name="thermalcore_service_merged_desc">Profile-aware adaptive thermal controller with safe vendor thermal engine handoff.</string>
+    <string name="thermalcore_service_merged_desc">Adaptive profile-aware thermal controller</string>
     <string name="thermalcore_status_running">Running</string>
     <string name="thermalcore_status_stopped">Inactive · Vendor thermal control active</string>
     <string name="thermalcore_status_toggling">Updating ThermalCore service…</string>
@@ -757,7 +757,7 @@
     <string name="str_use_scroll_animation">Use Scroll Animation</string>
     <string name="str_use_scroll_animation_summary">Enable swipe animation between Page</string>
     <string name="disable_tweak">Disable Tweaks</string>
-    <string name="disable_tweak_desc">Stop AZenith from Applying tweak to all Profiles including governor settings and io scheduler settings</string>
+    <string name="disable_tweak_desc">Pause profile tweaks, CPU governor, and I/O scheduler overrides</string>
     <string name="gov_settings">Governor Settings</string>
     <string name="gov_settingsdesc">Configure Governor and Schedulers</string>
     <string name="gov_settingsdesc2">Configure your device CPU, GPU Governor and IO Schedulers value, each value applied to each AZenith profile</string>
