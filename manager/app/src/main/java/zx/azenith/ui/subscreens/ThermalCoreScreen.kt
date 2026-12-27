@@ -1708,18 +1708,30 @@ private fun ThermalReplayDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Sessions ${s.sessions ?: "—"} · Duration ${s.duration ?: "—"}",
+                                text = stringResource(
+                                    R.string.thermalcore_summary_sessions,
+                                    s.sessions ?: "—",
+                                    s.duration ?: "—"
+                                ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Over Sustained ${s.overSustained ?: "—"} · Critical ${s.overCritical ?: "—"} · Osc ${s.oscillations ?: "—"}",
+                                text = stringResource(
+                                    R.string.thermalcore_summary_thresholds,
+                                    s.overSustained ?: "—",
+                                    s.overCritical ?: "—",
+                                    s.oscillations ?: "—"
+                                ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = colorScheme.onSurfaceVariant
                             )
                             if (s.banditRewards != null) {
                                 Text(
-                                    text = "Bandit rewards: [${s.banditRewards}]",
+                                    text = stringResource(
+                                        R.string.thermalcore_summary_bandit_rewards,
+                                        s.banditRewards
+                                    ),
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = colorScheme.onSurfaceVariant
                                 )
