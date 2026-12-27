@@ -1364,4 +1364,45 @@
     </plurals>
     <!-- %1$s = formatted target frame time in ms -->
     <string name="fps_target_frametime">Target %1$s ms</string>
+
+    <!-- ===================================================================== -->
+    <!-- Accessibility, Notifications, Dialogs & Toast Sweep                   -->
+    <!-- ===================================================================== -->
+    <string name="common_later">Later</string>
+    <string name="screenrec_record_saved">Record saved</string>
+    <string name="sidepanel_notif_overlay_active">Game Space overlay active</string>
+    <string name="sidepanel_notif_quit">Quit</string>
+    <string name="sidepanel_banner_updated_toast">Sidepanel banner updated</string>
+    <string name="sidepanel_banner_reset_toast">Sidepanel banner reset to default</string>
+    <string name="sidepanel_widget_order_restored">Widget order restored to default</string>
+    <string name="sidepanel_reorder_gamepad_hint">Reordering — D-Pad Up/Down to move, A/B to done</string>
+    <string name="sidepanel_reorder_idle_hint">Hold handle to drag, press X or tap handle to reorder/hide</string>
+    <string name="livemonitor_reset_toast">Live Monitor reset to default</string>
+    <string name="touchmacro_name_label">Macro Name</string>
+    <string name="touchmacro_delete_dialog_title">Delete Macro?</string>
+    <!-- %1$s = touch macro name -->
+    <string name="touchmacro_delete_dialog_message">Delete \"%1$s\"? This action cannot be undone.</string>
+    <string name="touchmacro_import_title">Import Touch Macro Config</string>
+    <string name="touchmacro_import_desc">Load a shared .aztouch.json file</string>
+    <!-- %1$s = imported touch macro name -->
+    <string name="touchmacro_imported_toast">Imported %1$s</string>
+    <string name="touchmacro_import_failed_toast">Import failed</string>
+    <string name="gamespace_reboot_now">Reboot now</string>
+
+    <string name="cd_open_live_monitor_settings">Open live monitor settings</string>
+    <string name="cd_remove_widget">Remove widget</string>
+    <!-- %1$s = formatted FPS value -->
+    <string name="cd_frame_rate_value">Frame rate %1$s</string>
+    <!-- %1$s = setting or color channel label -->
+    <string name="cd_reset_item">Reset %1$s</string>
+    <string name="cd_reset_order">Reset order</string>
+    <string name="cd_import_touch_macro">Import Touch Macro</string>
+    <!-- %1$d = battery percentage -->
+    <string name="cd_battery_level">Battery %1$d%%</string>
+    <!-- %1$d = battery percentage -->
+    <string name="cd_battery_level_charging">Battery %1$d%%, Charging</string>
+    <string name="cd_battery_temperature">Battery Temperature</string>
+    <string name="cd_audio_settings">Audio settings</string>
+    <string name="cd_edit_home_wallpaper">Edit Home Wallpaper</string>
+    <string name="cd_personalize_wallpaper">Personalize Wallpaper</string>
 </resources>
