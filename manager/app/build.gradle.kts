@@ -54,7 +54,6 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            isPseudoLocalesEnabled = true
             vcsInfo.include = false
             signingConfig = signingConfigs.getByName("release")
             
