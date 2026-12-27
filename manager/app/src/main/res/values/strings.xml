@@ -1538,4 +1538,50 @@
     <string name="shooter_new_high_score">NEW HIGH SCORE</string>
     <string name="shooter_score_label">SCORE</string>
     <string name="shooter_best_label">BEST</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel Service Toasts, Option Labels & ThermalCore Policy Arms     -->
+    <!-- ===================================================================== -->
+    <string name="sidepanel_toast_no_active_game">No active game</string>
+    <string name="sidepanel_toast_cannot_float_current_game">Cannot open current game in floating window</string>
+    <string name="sidepanel_toast_recording_saved">Recording saved</string>
+    <string name="sidepanel_toast_daemon_not_running">AZenith daemon is not running</string>
+    <string name="sidepanel_toast_screenrec_requires_root">Screen record requires root</string>
+    <string name="sidepanel_toast_recording_started">Recording started</string>
+    <string name="sidepanel_toast_touchrec_requires_root">Root access required for Touch Record</string>
+    <string name="sidepanel_toast_recording_missing">Recording file missing</string>
+    <string name="sidepanel_toast_crosshair_reset">Crosshair settings reset</string>
+    <string name="sidepanel_toast_livemonitor_reset">Live Monitor settings reset</string>
+    <string name="sidepanel_toast_display_reset">Display &amp; RGB balance reset</string>
+    <string name="sidepanel_toast_shortcuts_reset">App shortcuts reset</string>
+    <string name="sidepanel_toast_auto_mode_active">Auto Mode is active — tap Auto Mode chip to switch manually</string>
+
+    <string name="sidepanel_background_blur">Background blur</string>
+    <string name="sidepanel_start_recording">Start recording</string>
+    <string name="sidepanel_stop_recording">Stop recording</string>
+    <!-- %1$d = temperature in Celsius, %2$d = battery percentage -->
+    <string name="sidepanel_thermal_battery_status">%1$d°C • Battery %2$d%%</string>
+    <!-- %1$s = network type (e.g. Wi-Fi, 5G), %2$d = battery percentage -->
+    <string name="sidepanel_network_battery_status">%1$s • Battery %2$d%%</string>
+    <string name="sidepanel_banner_custom_label">Custom banner</string>
+    <string name="sidepanel_banner_default_label">Default banner</string>
+    <!-- %1$d = active widget count, %2$s = banner status (Custom banner / Default banner) -->
+    <string name="sidepanel_widgets_banner_summary">%1$d active • %2$s</string>
+
+    <string name="screenrec_res_720p_light">720p (Light)</string>
+    <string name="screenrec_res_1080p_hd">1080p (HD)</string>
+    <string name="screenrec_res_native">Native</string>
+
+    <string name="crosshair_style_dot">Dot</string>
+    <string name="crosshair_style_cross">Cross</string>
+    <string name="crosshair_style_circle">Circle</string>
+    <string name="crosshair_style_angle">Angle</string>
+
+    <string name="color_filter_standard">Standard</string>
+    <string name="color_filter_night_vision">Night vision</string>
+    <string name="color_filter_eye_comfort">Eye comfort</string>
+
+    <string name="thermalcore_arm_conservative">Conservative</string>
+    <string name="thermalcore_arm_neutral">Neutral</string>
+    <string name="thermalcore_arm_assertive">Assertive</string>
 </resources>
