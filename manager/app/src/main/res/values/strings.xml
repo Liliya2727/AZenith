@@ -5,7 +5,7 @@
     <string name="accent_color">Accent Color</string>
     <string name="all_checks_finished">All checks finished</string>
     <string name="all_set">All set, you can now use AZenith</string>
-    <string name="allow_verbose_log">Daemon verbose logging</string>
+    <string name="allow_verbose_log">Daemon Verbose Logging</string>
     <string name="android_version">Android Version</string>
     <string name="app_name">AZenith</string>
     <string name="app_name_settings">App Name</string>
@@ -90,7 +90,7 @@
     <string name="dialog_update_available_dismiss">Later</string>
     <string name="dialog_update_available_title">App Update Available</string>
     <string name="disable_auto_mode">Disable Auto Mode</string>
-    <string name="disable_auto_mode_desc">Stops profiles from switching automatically when a game is detected. You then set the profile yourself from the Current Profile tile on the Home page.</string>
+    <string name="disable_auto_mode_desc">Stop automatic profile switching when a game starts</string>
     <string name="disable_logging">Disable System Logging</string>
     <string name="disable_logging_desc">Disable system log services to reduce background resource usage</string>
     <string name="disable_thermals">Disable Thermal Control</string>
@@ -195,8 +195,8 @@
     <string name="gamespace_boost_desc">Launch directly with AZenith governor, thermalcore, and FPSGO scheduling</string>
     <string name="gamespace_boost_title">AZenith Game Boost</string>
     <string name="gamespace_desc">A landscape, gamepad-first Game Space for AZenith</string>
-    <string name="gamespace_enable">Show GameSpace Shortcut on Home Screen</string>
-    <string name="gamespace_enable_desc">Add Game Space shortcut to the app list if enabled</string>
+    <string name="gamespace_enable">Show AZenith Space in Launcher</string>
+    <string name="gamespace_enable_desc">Add AZenith Space shortcut to your launcher</string>
     <string name="gamespace_engine_store">AZenith Engine</string>
     <string name="gamespace_enter">Enter Game Space</string>
     <string name="gamespace_enter_desc">Hand off to the shell right now</string>
@@ -409,7 +409,7 @@
     <string name="prev">Previous</string>
     <string name="profile_perflite">Lite Performance</string>
     <string name="profile_timeout">App Timeout</string>
-    <string name="profile_timeout_desc">Clear the active app automatically 30 seconds after it leaves the foreground. Useful if you occasionally forget to close it from recent tasks.</string>
+    <string name="profile_timeout_desc">Clear active app 30s after leaving foreground</string>
     <string name="Profile_Balanced">Balanced</string>
     <string name="Profile_ECO_mode">Eco Mode</string>
     <string name="Profile_Performance">Performance</string>
@@ -444,7 +444,7 @@
     <string name="Renderer_SkiaGL">Skia GL</string>
     <string name="Renderer_Vulkan">Vulkan</string>
     <string name="save_log">Save Log</string>
-    <string name="save_log_desc">Export debug logs to /sdcard</string>
+    <string name="save_log_desc">Export debug logs to device storage</string>
     <string name="theme_save">Save</string>
     <string name="theme_discard">Discard</string>
     <string name="theme_unsaved">Unsaved theme changes</string>
