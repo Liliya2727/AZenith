@@ -627,21 +627,21 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                         ) {
                                             LeadingIcon(
                                                 icon = ZXSidePanelIcons.get(meta.icon),
-                                                contentDescription = meta.title,
+                                                contentDescription = meta.localizedTitle(),
                                                 containerColor = if (isDragging) scheme.primary else scheme.primaryContainer,
                                                 contentColor = if (isDragging) scheme.onPrimary else scheme.onPrimaryContainer
                                             )
 
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = meta.title,
+                                                    text = meta.localizedTitle(),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     color = scheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "#${index + 1} · ${meta.subtitle}",
+                                                    text = "#${index + 1} · ${meta.localizedSubtitle()}",
                                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                                     color = scheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -905,15 +905,15 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                             leadingContent = {
                                                 LeadingIcon(
                                                     icon = ZXSidePanelIcons.get(meta.icon),
-                                                    contentDescription = meta.title,
+                                                    contentDescription = meta.localizedTitle(),
                                                     containerColor = scheme.surfaceContainerHighest,
                                                     contentColor = scheme.onSurfaceVariant
                                                 )
                                             },
-                                            headlineContent = { Text(meta.title) },
+                                            headlineContent = { Text(meta.localizedTitle()) },
                                             supportingContent = {
                                                 Text(
-                                                    text = meta.subtitle,
+                                                    text = meta.localizedSubtitle(),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )

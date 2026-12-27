@@ -422,7 +422,7 @@ fun TouchRecordSubscreen(
                                     )
                                     Spacer(Modifier.size(4.dp))
                                     Text(
-                                        text = "Edit",
+                                        text = stringResource(R.string.common_edit),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
                                     )
                                 }
@@ -503,12 +503,12 @@ fun TouchMacroEditSubscreen(
                     )
                     Column {
                         Text(
-                            text = "Floating Trigger",
+                            text = stringResource(R.string.touchmacro_floating_trigger),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Drag button on screen to reposition",
+                            text = stringResource(R.string.touchmacro_floating_trigger_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -536,7 +536,7 @@ fun TouchMacroEditSubscreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Macro Name",
+                    text = stringResource(R.string.touchmacro_name_label),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
@@ -553,7 +553,7 @@ fun TouchMacroEditSubscreen(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "Enter macro name",
+                            text = stringResource(R.string.touchmacro_enter_name_hint),
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
@@ -573,7 +573,7 @@ fun TouchMacroEditSubscreen(
                 )
 
                 Text(
-                    text = "Overlay Badge",
+                    text = stringResource(R.string.touchmacro_overlay_badge),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
@@ -620,7 +620,7 @@ fun TouchMacroEditSubscreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Playback Mode",
+                    text = stringResource(R.string.touchmacro_playback_mode),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
@@ -628,7 +628,7 @@ fun TouchMacroEditSubscreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(false to "Once", true to "Loop").forEach { (loop, title) ->
+                    listOf(false to R.string.touchmacro_mode_once, true to R.string.touchmacro_mode_loop).forEach { (loop, titleRes) ->
                         val selected = record.loopMode == loop
                         val shape = RoundedCornerShape(12.dp)
                         Surface(
@@ -643,7 +643,7 @@ fun TouchMacroEditSubscreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = title,
+                                    text = stringResource(titleRes),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                                 )
                             }
@@ -652,7 +652,7 @@ fun TouchMacroEditSubscreen(
                 }
 
                 SidePanelFilledSlider(
-                    label = "Playback Speed",
+                    label = stringResource(R.string.touchmacro_playback_speed),
                     valueText = String.format(Locale.US, "%.2fx", record.speed),
                     value = record.speed,
                     min = 0.5f,
@@ -679,7 +679,7 @@ fun TouchMacroEditSubscreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SidePanelFilledSlider(
-                    label = "Button Size",
+                    label = stringResource(R.string.touchmacro_button_size),
                     valueText = "${record.sizeDp}dp",
                     value = record.sizeDp.toFloat(),
                     min = 34f,
@@ -690,7 +690,7 @@ fun TouchMacroEditSubscreen(
                 )
 
                 SidePanelFilledSlider(
-                    label = "Opacity",
+                    label = stringResource(R.string.livemonitor_opacity),
                     valueText = "${record.opacity}%",
                     value = record.opacity.toFloat(),
                     min = 35f,

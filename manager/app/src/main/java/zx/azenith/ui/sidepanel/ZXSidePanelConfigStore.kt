@@ -586,56 +586,72 @@ object ZXSidePanelConfigStore {
                 title = "Status Banner",
                 subtitle = "Clock, FPS, ping & battery",
                 icon = "schedule",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_status_banner_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_status_banner_desc
             ),
             "speedometers" to SidePanelWidgetMeta(
                 id = "speedometers",
                 title = "CPU & GPU Load",
                 subtitle = "Live usage gauges",
                 icon = "donut_large",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_cpu_gpu_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_cpu_gpu_desc
             ),
             "fpsHeader" to SidePanelWidgetMeta(
                 id = "fpsHeader",
                 title = "FPS Record",
                 subtitle = "Record gameplay FPS data",
                 icon = "videocam",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_fps_record_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_fps_record_desc
             ),
             "profileSwitch" to SidePanelWidgetMeta(
                 id = "profileSwitch",
                 title = "Profile Switch",
                 subtitle = "Switch power profile",
                 icon = "bolt",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_profile_switch_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_profile_switch_desc
             ),
             "refreshRate" to SidePanelWidgetMeta(
                 id = "refreshRate",
                 title = "Refresh Rate",
                 subtitle = "Quick Hz switcher",
                 icon = "speed",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_refresh_rate_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_refresh_rate_desc
             ),
             "nowPlaying" to SidePanelWidgetMeta(
                 id = "nowPlaying",
                 title = "Now Playing",
                 subtitle = "Media info & playback",
                 icon = "music_note",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_now_playing_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_now_playing_desc
             ),
             "screenRecord" to SidePanelWidgetMeta(
                 id = "screenRecord",
                 title = "Screen Record",
                 subtitle = "Record screen to MP4",
                 icon = "videocam",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.screenrec_widget_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_screen_record_desc
             ),
             "sliders" to SidePanelWidgetMeta(
                 id = "sliders",
                 title = "Brightness & Volume",
                 subtitle = "Display & audio sliders",
                 icon = "tune",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_sliders_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_sliders_desc
             )
         ).filterKeys { it != "screenRecord" || recSupported }
     }

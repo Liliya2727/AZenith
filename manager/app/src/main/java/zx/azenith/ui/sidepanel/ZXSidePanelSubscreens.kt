@@ -156,10 +156,10 @@ fun CrosshairSubscreen(
 
     val layers = remember {
         listOf(
-            "showDot" to "Center dot",
-            "showCross" to "Cross lines",
-            "showCircle" to "Circle ring",
-            "showAngle" to "Angle chevron"
+            "showDot" to R.string.crosshair_layer_dot,
+            "showCross" to R.string.crosshair_layer_cross,
+            "showCircle" to R.string.crosshair_layer_circle,
+            "showAngle" to R.string.crosshair_layer_angle
         )
     }
 
@@ -201,14 +201,14 @@ fun CrosshairSubscreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Active reticle preview",
+                            text = stringResource(R.string.crosshair_active_preview),
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Updates live in-game",
+                            text = stringResource(R.string.crosshair_updates_live),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -262,7 +262,7 @@ fun CrosshairSubscreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Reticle color",
+                    text = stringResource(R.string.crosshair_reticle_color),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 2.dp)
@@ -321,7 +321,7 @@ fun CrosshairSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Reticle layers",
+                text = stringResource(R.string.crosshair_reticle_layers),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 2.dp)
@@ -336,7 +336,7 @@ fun CrosshairSubscreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowItems.forEach { (layerKey, label) ->
+                        rowItems.forEach { (layerKey, labelRes) ->
                             val isActive = when (layerKey) {
                                 "showDot" -> ch.showDot
                                 "showCross" -> ch.showCross
@@ -356,7 +356,7 @@ fun CrosshairSubscreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = label,
+                                        text = stringResource(labelRes),
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -386,7 +386,7 @@ fun CrosshairSubscreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Outline",
+                                text = stringResource(R.string.crosshair_outline_label),
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -409,7 +409,7 @@ fun CrosshairSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Geometry & thickness",
+                text = stringResource(R.string.crosshair_geometry_thickness),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -420,7 +420,7 @@ fun CrosshairSubscreen(
                 "${ch.thickness} px"
             }
             SidePanelFilledSlider(
-                label = "Stroke thickness",
+                label = stringResource(R.string.crosshair_stroke_thickness),
                 valueText = thickText,
                 value = ch.thickness,
                 min = 1f,
@@ -429,7 +429,7 @@ fun CrosshairSubscreen(
                 onValueChange = { state.updateCrosshairThickness(it) }
             )
             SidePanelFilledSlider(
-                label = "Line length",
+                label = stringResource(R.string.crosshair_line_length),
                 valueText = "${ch.size.roundToInt()} dp",
                 value = ch.size,
                 min = 8f,
@@ -438,7 +438,7 @@ fun CrosshairSubscreen(
                 onValueChange = { state.updateCrosshairSize(it) }
             )
             SidePanelFilledSlider(
-                label = "Center gap",
+                label = stringResource(R.string.crosshair_center_gap),
                 valueText = "${ch.gap.roundToInt()} dp",
                 value = ch.gap,
                 min = 0f,
@@ -457,12 +457,12 @@ fun DisplaySubscreen(
     val scheme = MaterialTheme.colorScheme
     val filters = remember {
         listOf(
-            "default" to "Default",
-            "vivid" to "Vivid",
-            "warm" to "Warm",
-            "cool" to "Cool",
-            "amoled" to "AMOLED",
-            "custom" to "Custom"
+            "default" to R.string.default_label,
+            "vivid" to R.string.color_preset_vivid,
+            "warm" to R.string.color_preset_warm,
+            "cool" to R.string.color_preset_cool,
+            "amoled" to R.string.color_preset_amoled,
+            "custom" to R.string.custom
         )
     }
 
@@ -502,12 +502,16 @@ fun DisplaySubscreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Visual presets",
+                            text = stringResource(R.string.color_visual_presets),
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface
                         )
                         Text(
-                            text = if (state.visualFilter == "custom") "Custom RGB balance" else "Color tone profile",
+                            text = if (state.visualFilter == "custom") {
+                                stringResource(R.string.color_custom_rgb_balance)
+                            } else {
+                                stringResource(R.string.color_tone_profile)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -517,7 +521,7 @@ fun DisplaySubscreen(
                 }
                 if (state.isDisplayFilterModified) {
                     Text(
-                        text = "Reset",
+                        text = stringResource(R.string.common_reset),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.primary,
                         modifier = Modifier
@@ -537,7 +541,7 @@ fun DisplaySubscreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowItems.forEach { (id, label) ->
+                        rowItems.forEach { (id, labelRes) ->
                             val isActive = state.visualFilter == id
                             val presetDotColor = when (id) {
                                 "vivid" -> Color(0xFFBA68C8)
@@ -576,7 +580,7 @@ fun DisplaySubscreen(
                                             modifier = Modifier.size(10.dp)
                                         ) {}
                                         Text(
-                                            text = label,
+                                            text = stringResource(labelRes),
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -607,13 +611,13 @@ fun DisplaySubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "RGB balance",
+                text = stringResource(R.string.color_rgb_balance),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
 
             SidePanelFilledSlider(
-                label = "Red channel",
+                label = stringResource(R.string.color_red_channel),
                 valueText = "${state.rgbRed}%",
                 value = state.rgbRed.toFloat(),
                 min = 0f,
@@ -623,7 +627,7 @@ fun DisplaySubscreen(
                 onValueChange = { state.updateRgbRedChannel(it.roundToInt()) }
             )
             SidePanelFilledSlider(
-                label = "Green channel",
+                label = stringResource(R.string.color_green_channel),
                 valueText = "${state.rgbGreen}%",
                 value = state.rgbGreen.toFloat(),
                 min = 0f,
@@ -633,7 +637,7 @@ fun DisplaySubscreen(
                 onValueChange = { state.updateRgbGreenChannel(it.roundToInt()) }
             )
             SidePanelFilledSlider(
-                label = "Blue channel",
+                label = stringResource(R.string.color_blue_channel),
                 valueText = "${state.rgbBlue}%",
                 value = state.rgbBlue.toFloat(),
                 min = 0f,
@@ -649,13 +653,13 @@ fun DisplaySubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Display tuning",
+                text = stringResource(R.string.color_display_tuning),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
 
             SidePanelFilledSlider(
-                label = "Saturation",
+                label = stringResource(R.string.color_saturation),
                 valueText = "${state.saturation}%",
                 value = state.saturation.toFloat(),
                 min = 0f,
@@ -697,16 +701,20 @@ fun AppsManagerSubscreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (state.appsPickMode) "Edit Sidepanel Shortcuts" else "More Apps",
+                            text = if (state.appsPickMode) {
+                                stringResource(R.string.sidepanel_apps_edit_shortcuts)
+                            } else {
+                                stringResource(R.string.sidepanel_apps_more)
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = if (state.appsPickMode) {
-                                "Tap an app to add or remove it from the sidebar"
+                                stringResource(R.string.sidepanel_apps_pick_desc)
                             } else {
-                                "Tap an app to launch it in a floating window"
+                                stringResource(R.string.sidepanel_apps_launch_desc)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant
@@ -724,6 +732,7 @@ fun AppsManagerSubscreen(
                         animationSpec = tween(180),
                         label = "systemToggleContent"
                     )
+                    val systemAppsWarning = stringResource(R.string.sidepanel_apps_system_warning)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = toggleContainer,
@@ -734,10 +743,7 @@ fun AppsManagerSubscreen(
                                 val next = !showSystemApps
                                 showSystemApps = next
                                 if (next) {
-                                    state.showToast(
-                                        "Showing all apps. System apps may not be optimized for floating windows.",
-                                        "warning"
-                                    )
+                                    state.showToast(systemAppsWarning, "warning")
                                 }
                             }
                     ) {
@@ -753,7 +759,7 @@ fun AppsManagerSubscreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "System Apps",
+                                text = stringResource(R.string.sidepanel_apps_system),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = toggleContent
                             )
@@ -769,7 +775,7 @@ fun AppsManagerSubscreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Loading installed apps...",
+                            text = stringResource(R.string.sidepanel_apps_loading),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -782,7 +788,11 @@ fun AppsManagerSubscreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (!showSystemApps) "No user installed apps found" else "No apps found",
+                            text = if (!showSystemApps) {
+                                stringResource(R.string.sidepanel_apps_no_user_apps)
+                            } else {
+                                stringResource(R.string.sidepanel_apps_no_apps)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )

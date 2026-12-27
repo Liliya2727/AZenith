@@ -349,14 +349,18 @@ internal fun FpsMeterWidget(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "FPS Record",
+                                    text = stringResource(R.string.sidepanel_fps_record_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isRecording) "Recording • $elapsedText" else "Record gameplay data",
+                                    text = if (isRecording) {
+                                        stringResource(R.string.screenrec_recording_timer, elapsedText)
+                                    } else {
+                                        stringResource(R.string.sidepanel_fps_record_desc)
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = if (isRecording) recAccent else scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -388,7 +392,7 @@ internal fun FpsMeterWidget(
                                         .background(if (isRecording) scheme.onError else recAccent)
                                 )
                                 Text(
-                                    text = if (isRecording) "Stop" else "Start",
+                                    text = stringResource(if (isRecording) R.string.common_stop else R.string.common_start),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -506,7 +510,7 @@ private fun FpsRecordPill(
                     )
                 }
                 Text(
-                    text = "Record",
+                    text = stringResource(R.string.common_record),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = contentAnim,
                     maxLines = 1,
@@ -606,7 +610,7 @@ internal fun NetworkPingWidget(
                     )
                 }
                 Text(
-                    text = "Network acceleration",
+                    text = stringResource(R.string.sidepanel_network_accel),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface
                 )

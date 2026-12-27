@@ -878,7 +878,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 "Game Space",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Game Space overlay service"
+                description = getString(R.string.sidepanel_notif_channel_desc)
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)

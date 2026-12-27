@@ -124,7 +124,7 @@ fun LiveMonitorWidget(
                     )
                 }
                 Text(
-                    text = "Live Monitor",
+                    text = stringResource(R.string.livemonitor_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -223,18 +223,18 @@ fun LiveMonitorSubscreen(
     val lm = state.liveMonitor
     val styles = remember {
         listOf(
-            "default" to "Default",
-            "minimal" to "Minimal",
-            "stacked" to "Stacked"
+            "default" to R.string.livemonitor_layout_default,
+            "minimal" to R.string.livemonitor_layout_minimal,
+            "stacked" to R.string.livemonitor_layout_stacked
         )
     }
     val metricItems = remember {
         listOf(
-            "cpu" to "CPU load",
-            "gpu" to "GPU load",
-            "ping" to "Ping",
-            "battery" to "Battery level",
-            "profile" to "Profile"
+            "cpu" to R.string.livemonitor_cpu_load_title,
+            "gpu" to R.string.livemonitor_gpu_load_title,
+            "ping" to R.string.livemonitor_metric_ping,
+            "battery" to R.string.livemonitor_battery_title,
+            "profile" to R.string.gamespace_profile
         )
     }
 
@@ -282,14 +282,14 @@ fun LiveMonitorSubscreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Floating overlay monitor",
+                            text = stringResource(R.string.livemonitor_floating_overlay_title),
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Drag anywhere on screen while in game",
+                            text = stringResource(R.string.livemonitor_floating_overlay_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -348,7 +348,7 @@ fun LiveMonitorSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Monitor layout",
+                text = stringResource(R.string.livemonitor_monitor_layout),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -357,7 +357,7 @@ fun LiveMonitorSubscreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                styles.forEach { (styleId, label) ->
+                styles.forEach { (styleId, labelRes) ->
                     val isActive = lm.layoutStyle == styleId
                     M3ToggleTile(
                         active = isActive,
@@ -371,7 +371,7 @@ fun LiveMonitorSubscreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = label,
+                                text = stringResource(labelRes),
                                 style = MaterialTheme.typography.labelLarge
                             )
                             AnimatedVisibility(
@@ -398,7 +398,7 @@ fun LiveMonitorSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Telemetry to show",
+                text = stringResource(R.string.livemonitor_telemetry_to_show),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -412,7 +412,7 @@ fun LiveMonitorSubscreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowItems.forEach { (metricKey, label) ->
+                        rowItems.forEach { (metricKey, labelRes) ->
                             val isActive = when (metricKey) {
                                 "cpu" -> lm.showCpu
                                 "gpu" -> lm.showGpu
@@ -434,7 +434,7 @@ fun LiveMonitorSubscreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = label,
+                                        text = stringResource(labelRes),
                                         style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -466,7 +466,7 @@ fun LiveMonitorSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Appearance",
+                text = stringResource(R.string.livemonitor_appearance_title),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -478,7 +478,7 @@ fun LiveMonitorSubscreen(
                 sliderDirty = false
             }
             SidePanelFilledSlider(
-                label = "Overlay opacity",
+                label = stringResource(R.string.livemonitor_overlay_opacity),
                 valueText = "${lm.opacity}%",
                 value = lm.opacity.toFloat(),
                 min = 40f,
@@ -491,7 +491,7 @@ fun LiveMonitorSubscreen(
                 enabled = lm.enabled
             )
             SidePanelFilledSlider(
-                label = "Monitor size",
+                label = stringResource(R.string.livemonitor_monitor_size),
                 valueText = "${lm.scalePercent}%",
                 value = lm.scalePercent.toFloat(),
                 min = 75f,
@@ -508,12 +508,12 @@ fun LiveMonitorSubscreen(
         // 6. Temperature Sensor Selection
         val tempSources = remember {
             listOf(
-                "off" to "Off",
-                "battery" to "Battery",
-                "soc" to "SoC",
-                "cpu" to "CPU",
-                "gpu" to "GPU",
-                "skin" to "Skin"
+                "off" to R.string.common_off,
+                "battery" to R.string.livemonitor_temp_battery,
+                "soc" to R.string.livemonitor_temp_soc,
+                "cpu" to R.string.livemonitor_temp_cpu,
+                "gpu" to R.string.livemonitor_temp_gpu,
+                "skin" to R.string.livemonitor_temp_skin
             )
         }
         M3WidgetCard(
@@ -521,7 +521,7 @@ fun LiveMonitorSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Temperature sensor",
+                text = stringResource(R.string.livemonitor_temp_sensor),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -530,7 +530,7 @@ fun LiveMonitorSubscreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                tempSources.forEach { (sourceId, label) ->
+                tempSources.forEach { (sourceId, labelRes) ->
                     val isActive = if (sourceId == "off") {
                         !lm.showTemp
                     } else {
@@ -548,7 +548,7 @@ fun LiveMonitorSubscreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = label,
+                                text = stringResource(labelRes),
                                 style = MaterialTheme.typography.labelLarge
                             )
                             if (isActive) {

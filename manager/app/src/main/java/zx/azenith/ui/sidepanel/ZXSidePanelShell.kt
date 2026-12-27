@@ -1129,7 +1129,7 @@ private fun DetachedLeftRail(
 
                 // Below Divider: Real Installed Quick Launch Apps
                 Text(
-                    text = "Apps",
+                    text = stringResource(R.string.nav_applist),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2346,7 +2346,7 @@ private fun PanelCustomizationCards(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Appearance",
+                    text = stringResource(R.string.appearance),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 2.dp)
@@ -2696,7 +2696,7 @@ private fun RightWidgetDrawer(
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = meta.title,
+                                            text = meta.localizedTitle(),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = scheme.onSurface,
                                             maxLines = 1,

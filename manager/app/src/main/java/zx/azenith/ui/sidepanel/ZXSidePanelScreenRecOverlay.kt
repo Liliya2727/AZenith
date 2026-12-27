@@ -162,14 +162,14 @@ fun ScreenRecordWidget(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Screen Record",
+                        text = stringResource(R.string.screenrec_widget_title),
                         style = MaterialTheme.typography.titleSmall,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isRec) "Recording • $timerText" else specText,
+                        text = if (isRec) stringResource(R.string.screenrec_recording_timer, timerText) else specText,
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = if (isRec) recAccent else scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -358,12 +358,16 @@ fun ScreenRecordSubscreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Screen recording",
+                            text = stringResource(R.string.sidepanel_screenrecord_title),
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.onSurface
                         )
                         Text(
-                            text = if (state.isScreenRecording) "Recording in progress" else "Saved to Movies/AZenith",
+                            text = if (state.isScreenRecording) {
+                                stringResource(R.string.screenrec_recording_in_progress)
+                            } else {
+                                stringResource(R.string.screenrec_saved_location)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (state.isScreenRecording) scheme.error else scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -383,7 +387,7 @@ fun ScreenRecordSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Resolution",
+                text = stringResource(R.string.screenrec_resolution),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -427,7 +431,7 @@ fun ScreenRecordSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Frame rate",
+                text = stringResource(R.string.screenrec_frame_rate),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -463,7 +467,7 @@ fun ScreenRecordSubscreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Video bitrate",
+                text = stringResource(R.string.screenrec_video_bitrate),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -497,17 +501,17 @@ fun ScreenRecordSubscreen(
         // 5. Audio Source
         val audioOptions = remember {
             listOf(
-                "none" to "Off",
-                "internal" to "Internal",
-                "mic" to "Mic",
-                "both" to "Internal + Mic"
+                "none" to R.string.common_off,
+                "internal" to R.string.screenrec_audio_internal,
+                "mic" to R.string.screenrec_audio_mic,
+                "both" to R.string.screenrec_audio_both
             )
         }
         M3WidgetCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Audio source",
+                text = stringResource(R.string.screenrec_audio_source),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant
             )
@@ -520,14 +524,14 @@ fun ScreenRecordSubscreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        pair.forEach { (id, label) ->
+                        pair.forEach { (id, labelRes) ->
                             val active = state.screenRecAudioMode == id
                             M3ToggleTile(
                                 active = active,
                                 onClick = { state.updateScreenRecAudioMode(id) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.labelMedium)
+                                Text(text = stringResource(labelRes), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -546,12 +550,12 @@ fun ScreenRecordSubscreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = "Floating indicator",
+                        text = stringResource(R.string.screenrec_floating_indicator),
                         style = MaterialTheme.typography.titleSmall,
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "Show recording timer pill over game",
+                        text = stringResource(R.string.screenrec_floating_indicator_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )

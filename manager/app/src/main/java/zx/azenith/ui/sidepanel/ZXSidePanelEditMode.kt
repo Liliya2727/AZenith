@@ -266,7 +266,7 @@ fun WidgetDropLandingPlaceholder(
                 modifier = Modifier.size(20.dp)
             )
             Text(
-                text = "Drop here",
+                text = stringResource(R.string.sidepanel_drop_here),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = scheme.primary
             )
@@ -352,14 +352,14 @@ fun DroppingWidgetAnimationOverlay(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = meta.title,
+                        text = meta.localizedTitle(),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = meta.subtitle,
+                        text = meta.localizedSubtitle(),
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -423,14 +423,18 @@ fun DraggedWidgetMockupOverlay(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = meta.title,
+                        text = meta.localizedTitle(),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isHoverLibrary) "Release to move to library" else meta.subtitle,
+                        text = if (isHoverLibrary) {
+                            stringResource(R.string.sidepanel_release_to_library)
+                        } else {
+                            meta.localizedSubtitle()
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isHoverLibrary) scheme.error else scheme.onSurfaceVariant,
                         maxLines = 1,
