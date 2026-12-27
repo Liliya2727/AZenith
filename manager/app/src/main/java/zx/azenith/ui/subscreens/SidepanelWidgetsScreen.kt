@@ -1160,7 +1160,7 @@ internal fun NetworkClockBannerPreviewCard(
                     }
                 }
                 Text(
-                    text = "Wi-Fi • Battery 85%",
+                    text = stringResource(R.string.sidepanel_preview_wifi_battery),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = (10f * uiScale).sp,
                         lineHeight = (13f * uiScale).sp

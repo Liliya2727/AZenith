@@ -579,13 +579,13 @@ fun SidepanelLiveMonitorScreen(navController: NavController) {
             spec = DialogSpec.Confirm
         ) {
             Text(
-                text = "Reset Live Monitor?",
+                text = stringResource(R.string.livemonitor_reset_dialog_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Restore all Live Monitor metrics, layout style, opacity, and scale to default values?",
+                text = stringResource(R.string.livemonitor_reset_dialog_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1083,12 +1083,12 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
                                 modifier = Modifier.size(32.dp)
                             )
                             Text(
-                                text = "No touch macros saved",
+                                text = stringResource(R.string.touchmacro_empty_saved_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Record a macro in the game sidepanel or import a shared config file.",
+                                text = stringResource(R.string.touchmacro_empty_saved_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1098,11 +1098,13 @@ fun SidepanelTouchMacrosScreen(navController: NavController) {
             } else {
                 item {
                     ExpressiveList(
-                        title = "Saved Macros (${macros.size})",
+                        title = stringResource(R.string.touchmacro_saved_macros_header, macros.size),
                         content = macros.map { item ->
                             {
                                 val sec = item.durationMs / 1000.0
-                                val mode = if (item.loopMode) "Loop" else "Once"
+                                val mode = stringResource(
+                                    if (item.loopMode) R.string.touchmacro_mode_loop else R.string.touchmacro_mode_once
+                                )
                                 ExpressiveListItem(
                                     onClick = {
                                         navController.navigate("sidepaneltouchmacro/${Uri.encode(item.id)}")

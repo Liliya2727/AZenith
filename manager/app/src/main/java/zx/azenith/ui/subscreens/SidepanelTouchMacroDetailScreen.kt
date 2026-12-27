@@ -473,18 +473,21 @@ fun SidepanelTouchMacroDetailScreen(
                 showExportSheet = false
                 requestHideExportSheet = false
             },
-            title = "Export Macro",
+            title = stringResource(R.string.touchmacro_export_title),
             subtitle = current.name,
             style = SheetRowStyle.Action,
             items = listOf(
                 SheetItem(
-                    label = "Save to folder",
-                    summary = "Save ${ZXSidePanelConfigStore.suggestedTouchMacroFileName(current)} to device storage",
+                    label = stringResource(R.string.touchmacro_save_to_folder),
+                    summary = stringResource(
+                        R.string.touchmacro_save_to_folder_desc,
+                        ZXSidePanelConfigStore.suggestedTouchMacroFileName(current)
+                    ),
                     icon = Icons.Rounded.FolderSpecial
                 ),
                 SheetItem(
-                    label = "Share macro",
-                    summary = "Share touch macro config to other apps",
+                    label = stringResource(R.string.touchmacro_share_title),
+                    summary = stringResource(R.string.touchmacro_share_desc),
                     icon = Icons.Rounded.Share
                 )
             ),
@@ -494,7 +497,11 @@ fun SidepanelTouchMacroDetailScreen(
                 } else {
                     ZXSidePanelConfigStore.shareTouchMacro(context, current)
                         .onFailure { err ->
-                            Toast.makeText(context, err.message ?: "Share failed", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                err.message ?: context.getString(R.string.touchmacro_share_failed_toast),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                 }
             },
@@ -510,7 +517,7 @@ fun SidepanelTouchMacroDetailScreen(
             spec = DialogSpec.Confirm
         ) {
             Text(
-                text = "Rename Macro",
+                text = stringResource(R.string.touchmacro_rename_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
