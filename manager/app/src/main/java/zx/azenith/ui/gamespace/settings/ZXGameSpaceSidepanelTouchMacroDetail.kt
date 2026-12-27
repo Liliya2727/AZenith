@@ -404,7 +404,7 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
         spec = DialogSpec.Confirm
     ) {
         Text(
-            text = "Rename Macro",
+            text = stringResource(R.string.touchmacro_rename_title),
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = scheme.onSurface
         )

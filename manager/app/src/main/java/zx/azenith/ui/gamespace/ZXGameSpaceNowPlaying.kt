@@ -1454,14 +1454,14 @@ private fun NowPlayingDialogWindow(
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Manage playlist",
+                                                    text = stringResource(R.string.gamespace_manage_playlist),
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                                     color = scheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "Add custom music in Audio Settings",
+                                                    text = stringResource(R.string.gamespace_manage_playlist_desc),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = scheme.onSurfaceVariant,
                                                     maxLines = 1,

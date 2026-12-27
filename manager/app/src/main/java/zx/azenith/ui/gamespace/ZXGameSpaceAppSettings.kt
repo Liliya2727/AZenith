@@ -1878,7 +1878,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Custom Stage",
+                                                    text = stringResource(R.string.gamespace_custom_stage_title),
                                                     style = MaterialTheme.typography.labelLarge.copy(
                                                         fontWeight = FontWeight.Bold
                                                     ),
@@ -1886,9 +1886,9 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                 )
                                                 Text(
                                                     text = when {
-                                                        !isOverrideActive -> "Default game icon art"
-                                                        customUri != null -> "Custom artwork active"
-                                                        else -> "Synced with Home tab"
+                                                        !isOverrideActive -> stringResource(R.string.gamespace_custom_stage_default_art)
+                                                        customUri != null -> stringResource(R.string.gamespace_custom_stage_custom_art)
+                                                        else -> stringResource(R.string.gamespace_custom_stage_synced)
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (isOverrideActive) {
@@ -1953,14 +1953,14 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Show Floating Shapes",
+                                                    text = stringResource(R.string.gamespace_floating_shapes_title),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontWeight = FontWeight.Bold
                                                     ),
                                                     maxLines = 1
                                                 )
                                                 Text(
-                                                    text = "Material 3 shapes hovering & morphing on homescreen",
+                                                    text = stringResource(R.string.gamespace_floating_shapes_desc),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = scheme.onSurfaceVariant,
                                                     maxLines = 1
@@ -2330,7 +2330,7 @@ internal fun ZXGameSpaceWallpaperOverlay(
                                                         )
                                                         Spacer(Modifier.width(6.dp))
                                                         Text(
-                                                            text = "Reset",
+                                                            text = stringResource(R.string.common_reset),
                                                             style = MaterialTheme.typography.labelLarge.copy(
                                                                 fontWeight = FontWeight.Bold
                                                             ),

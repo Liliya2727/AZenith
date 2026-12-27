@@ -827,8 +827,13 @@ private fun TweaksMainSubPane(
                                     color = scheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                val pendingProfileName = when (pendingProfileValue) {
+                                    "1" -> stringResource(R.string.Profile_Performance)
+                                    "3" -> stringResource(R.string.Profile_ECO_mode)
+                                    else -> stringResource(R.string.Profile_Balanced)
+                                }
                                 Text(
-                                    text = "Applying ${when (pendingProfileValue) { "1" -> "Performance"; "3" -> "ECO"; else -> "Balanced" }} profile...",
+                                    text = stringResource(R.string.gamespace_applying_profile, pendingProfileName),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = scheme.primary
                                 )

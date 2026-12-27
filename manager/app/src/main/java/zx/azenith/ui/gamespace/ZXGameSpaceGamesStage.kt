@@ -1103,19 +1103,19 @@ internal fun WelcomeHubStage(
         ProfileMode(
             value = "1",
             label = stringResource(R.string.Profile_Performance),
-            summary = "Maximum CPU/GPU clock frequencies and low-latency governor",
+            summary = stringResource(R.string.gamespace_profile_perf_summary),
             icon = Icons.Rounded.OfflineBolt
         ),
         ProfileMode(
             value = "2",
             label = stringResource(R.string.Profile_Balanced),
-            summary = "Adaptive daily performance and thermal efficiency",
+            summary = stringResource(R.string.gamespace_profile_balanced_summary),
             icon = Icons.Rounded.Water
         ),
         ProfileMode(
             value = "3",
             label = stringResource(R.string.Profile_ECO_mode),
-            summary = "Power-saving frequency cap for extended battery life",
+            summary = stringResource(R.string.gamespace_profile_eco_summary),
             icon = Icons.Rounded.EnergySavingsLeaf
         )
     )
@@ -2321,7 +2321,7 @@ internal fun GameHeroStage(
                             modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            text = "Play",
+                            text = stringResource(R.string.common_play),
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 0.5.sp

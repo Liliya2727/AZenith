@@ -468,7 +468,7 @@ private fun WallpaperSection(
                 }
                 Column {
                     Text(
-                        text = "Wallpaper",
+                        text = stringResource(R.string.gamespace_wallpaper_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -483,7 +483,7 @@ private fun WallpaperSection(
             // 2 Unified Wallpaper Modes: Standard & Dynamic Waves
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GameWallpaperOptionRow(
-                    title = "Standard",
+                    title = stringResource(R.string.gamespace_wallpaper_standard_title),
                     subtitle = stringResource(R.string.gamespace_wallpaper_standard_desc),
                     icon = Icons.Rounded.Image,
                     isSelected = !dynamicWavesOnly,
@@ -1278,7 +1278,7 @@ private fun PaletteSection(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Dynamic",
+                                text = stringResource(R.string.gamespace_palette_dynamic),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                             )
                         }

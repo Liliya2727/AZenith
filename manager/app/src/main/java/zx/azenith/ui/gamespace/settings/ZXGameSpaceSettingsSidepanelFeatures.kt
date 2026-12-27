@@ -906,8 +906,12 @@ internal fun TouchMacrosSubPane(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 SidepanelSubTabHeader(
-                    title = "Touch Macros",
-                    subtitle = if (macros.isNotEmpty()) "${macros.size} saved macros" else "Import or manage recorded macros",
+                    title = stringResource(R.string.touchmacro_plural_title),
+                    subtitle = if (macros.isNotEmpty()) {
+                        pluralStringResource(R.plurals.touchmacro_saved_count, macros.size, macros.size)
+                    } else {
+                        stringResource(R.string.touchmacro_import_or_manage)
+                    },
                     onBackClick = onBackClick
                 )
 
@@ -919,8 +923,8 @@ internal fun TouchMacrosSubPane(
                 ) {
                     SettingsActionCard(
                         icon = Icons.Rounded.FileUpload,
-                        title = "Import Touch Macro Config",
-                        summary = "Load a shared .aztouch.json file",
+                        title = stringResource(R.string.touchmacro_import_title),
+                        summary = stringResource(R.string.touchmacro_import_desc),
                         onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
                     )
                 }
@@ -940,12 +944,12 @@ internal fun TouchMacrosSubPane(
                         ) {
                             Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                             Text(
-                                "No touch macros saved",
+                                stringResource(R.string.touchmacro_empty_saved_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = scheme.onSurface
                             )
                             Text(
-                                "Record a touch macro from the game sidepanel or import a shared JSON file.",
+                                stringResource(R.string.touchmacro_empty_saved_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant
                             )
@@ -953,12 +957,14 @@ internal fun TouchMacrosSubPane(
                     }
                 } else {
                     ExpressiveList(
-                        title = "Saved Macros (${macros.size})",
+                        title = stringResource(R.string.touchmacro_saved_macros_header, macros.size),
                         containerColor = scheme.surfaceContainerHigh,
                         content = macros.map { item ->
                             {
                                 val sec = item.durationMs / 1000.0
-                                val mode = if (item.loopMode) "Loop" else "Once"
+                                val mode = stringResource(
+                                    if (item.loopMode) R.string.touchmacro_mode_loop else R.string.touchmacro_mode_once
+                                )
                                 ExpressiveListItem(
                                     onClick = { selectedMacroId = item.id },
                                     leadingContent = {
