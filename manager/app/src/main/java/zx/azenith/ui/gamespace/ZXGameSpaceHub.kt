@@ -1450,7 +1450,7 @@ fun ZXGameSpaceHub(
                                     onActivate = triggerCancelChanges
                                 )
                         ) {
-                            Text("Cancel changes", color = hubScheme.error)
+                            Text(stringResource(R.string.home_cancel_changes), color = hubScheme.error)
                         }
                     }
                     TextButton(
@@ -1466,7 +1466,7 @@ fun ZXGameSpaceHub(
                                 onActivate = dismissRebootDialog
                             )
                     ) {
-                        Text("Later")
+                        Text(stringResource(R.string.common_later))
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     Button(
@@ -1483,7 +1483,7 @@ fun ZXGameSpaceHub(
                                 onActivate = triggerRebootNow
                             )
                     ) {
-                        Text("Reboot now")
+                        Text(stringResource(R.string.gamespace_reboot_now))
                     }
                 }
             }

@@ -26,11 +26,17 @@ import android.content.Context
 import android.os.Build
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -106,29 +112,29 @@ enum class ColorPreset(
  * Which LazyColumn item holds each searchable row, so a search result can scroll
  * to it. Positional: the lists are built inline and the rows carry no keys.
  *
- * Portrait is one list: info(0) illustration(1) presets title(2) presets(3)
- * scheme title(4) rgb(5) saturation(6).
+ * Portrait is one list: illustration(0) presets title(1) presets(2)
+ * scheme title(3) channels(4) info(5).
  */
 private val COLORS_ROW_ITEMS: Map<String, Int> = mapOf(
-    "colors.presets" to 2,
-    "colors.red" to 5,
-    "colors.green" to 5,
-    "colors.blue" to 5,
-    "colors.saturation" to 6
+    "colors.presets" to 1,
+    "colors.red" to 4,
+    "colors.green" to 4,
+    "colors.blue" to 4,
+    "colors.saturation" to 4
 )
 
 /**
  * Landscape splits the screen in two lists, so each has its own index space.
  * Left: illustration(0) — no searchable rows.
- * Right: info card(0) presets title(1) presets(2) scheme title(3) rgb(4) saturation(5).
+ * Right: presets title(0) presets(1) scheme title(2) channels(3) info(4).
  */
 private val COLORS_LEFT_ITEMS: Map<String, Int> = emptyMap()
 private val COLORS_RIGHT_ITEMS: Map<String, Int> = mapOf(
-    "colors.presets" to 1,
-    "colors.red" to 4,
-    "colors.green" to 4,
-    "colors.blue" to 4,
-    "colors.saturation" to 5
+    "colors.presets" to 0,
+    "colors.red" to 3,
+    "colors.green" to 3,
+    "colors.blue" to 3,
+    "colors.saturation" to 3
 )
 
 @Composable
@@ -245,10 +251,10 @@ fun ColorSchemeSettings(navController: NavController) {
         if (isLoading) {
             SkeletonPreviewTile(modifier = Modifier.padding(innerPadding))
         } else {
-            val isCustomMode = selectedPreset == ColorPreset.CUSTOM || matchingPreset == null
+            val activePreset = selectedPreset ?: matchingPreset ?: ColorPreset.CUSTOM
+            val isDefaultValues = redVal == 1000f && greenVal == 1000f && blueVal == 1000f && satVal == 1000f
             val onPreset: (ColorPreset) -> Unit = { preset ->
                 if (preset == ColorPreset.CUSTOM) {
-                    // CUSTOM mode: just enable the sliders, keep current values
                     selectedPreset = ColorPreset.CUSTOM
                 } else {
                     redVal = preset.r
@@ -259,19 +265,26 @@ fun ColorSchemeSettings(navController: NavController) {
                     selectedPreset = preset
                 }
             }
+            val onResetAll: () -> Unit = {
+                redVal = 1000f
+                greenVal = 1000f
+                blueVal = 1000f
+                satVal = 1000f
+                selectedPreset = ColorPreset.DEFAULT
+                saveToProp()
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(resetToastMsg)
+                }
+            }
             val bottomPad = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
             if (isLandscape) {
-                // Two panes: illustration on the left, the info card and presets
-                // on the right, so neither side needs a long scroll.
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Illustration pane: no focus targets, so the d-pad entry
-                    // belongs to the controls pane on the right.
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -284,9 +297,15 @@ fun ColorSchemeSettings(navController: NavController) {
                         ),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        // Landscape: fill the pane instead of a fixed 120dp so the
-                        // illustration scales with the available height.
-                        illustrationItem(colorScheme, illustrationHeight = null)
+                        illustrationItem(
+                            colorScheme = colorScheme,
+                            activePreset = activePreset,
+                            red = redVal,
+                            green = greenVal,
+                            blue = blueVal,
+                            sat = satVal,
+                            illustrationHeight = null
+                        )
                     }
 
                     LazyColumn(
@@ -301,20 +320,31 @@ fun ColorSchemeSettings(navController: NavController) {
                             bottom = bottomPad
                         )
                     ) {
-                        // Info card first, in the same scrolling list, but not a
-                        // focus target: seeding must land on the first preset.
-                        infoCardItem(colorScheme)
-                        presetItems(rightJumpPulse, selectedPreset ?: matchingPreset, onPreset)
+                        presetItems(rightJumpPulse, activePreset, onPreset)
                         schemeItems(
                             jumpPulse = rightJumpPulse,
-                            isCustomMode = isCustomMode,
+                            isDefaultValues = isDefaultValues,
                             red = redVal, green = greenVal, blue = blueVal, sat = satVal,
-                            onRed = { redVal = it },
-                            onGreen = { greenVal = it },
-                            onBlue = { blueVal = it },
-                            onSat = { satVal = it },
+                            onRed = {
+                                redVal = it
+                                selectedPreset = ColorPreset.CUSTOM
+                            },
+                            onGreen = {
+                                greenVal = it
+                                selectedPreset = ColorPreset.CUSTOM
+                            },
+                            onBlue = {
+                                blueVal = it
+                                selectedPreset = ColorPreset.CUSTOM
+                            },
+                            onSat = {
+                                satVal = it
+                                selectedPreset = ColorPreset.CUSTOM
+                            },
+                            onResetAll = onResetAll,
                             onFinish = { saveToProp() }
                         )
+                        infoCardItem(colorScheme)
                     }
                 }
             } else {
@@ -331,33 +361,49 @@ fun ColorSchemeSettings(navController: NavController) {
                         bottom = bottomPad
                     )
                 ) {
-                    infoCardItem(colorScheme)
-                    illustrationItem(colorScheme, illustrationHeight = 200.dp)
-                    presetItems(jumpPulse, selectedPreset ?: matchingPreset, onPreset)
+                    illustrationItem(
+                        colorScheme = colorScheme,
+                        activePreset = activePreset,
+                        red = redVal,
+                        green = greenVal,
+                        blue = blueVal,
+                        sat = satVal,
+                        illustrationHeight = 196.dp
+                    )
+                    presetItems(jumpPulse, activePreset, onPreset)
                     schemeItems(
                         jumpPulse = jumpPulse,
-                        isCustomMode = isCustomMode,
+                        isDefaultValues = isDefaultValues,
                         red = redVal, green = greenVal, blue = blueVal, sat = satVal,
-                        onRed = { redVal = it },
-                        onGreen = { greenVal = it },
-                        onBlue = { blueVal = it },
-                        onSat = { satVal = it },
+                        onRed = {
+                            redVal = it
+                            selectedPreset = ColorPreset.CUSTOM
+                        },
+                        onGreen = {
+                            greenVal = it
+                            selectedPreset = ColorPreset.CUSTOM
+                        },
+                        onBlue = {
+                            blueVal = it
+                            selectedPreset = ColorPreset.CUSTOM
+                        },
+                        onSat = {
+                            satVal = it
+                            selectedPreset = ColorPreset.CUSTOM
+                        },
+                        onResetAll = onResetAll,
                         onFinish = { saveToProp() }
                     )
+                    infoCardItem(colorScheme)
                 }
             }
         }
     }
 }
 
-/**
- * The info card. Not an action: `canFocus = false` keeps it out of d-pad
- * search even though the shared card applies a focus outline for clickable
- * callers. Portrait places it before the illustration; landscape places it
- * at the top of the right pane's scrolling list.
- */
 private fun LazyListScope.infoCardItem(colorScheme: ColorScheme) {
     item {
+        Spacer(modifier = Modifier.height(14.dp))
         ExpressiveList(
             content = listOf(
                 {
@@ -373,18 +419,19 @@ private fun LazyListScope.infoCardItem(colorScheme: ColorScheme) {
                 }
             )
         )
-        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
 /**
- * The illustration. Pure decoration, never a focus target.
- *
- * A null [illustrationHeight] fills the lazy list's viewport (landscape), so the
- * pane decides the size instead of a hardcoded dp; portrait keeps its fixed height.
+ * Hero color preview card with live preset + RGB/Sat summary badge.
  */
 private fun LazyListScope.illustrationItem(
     colorScheme: ColorScheme,
+    activePreset: ColorPreset,
+    red: Float,
+    green: Float,
+    blue: Float,
+    sat: Float,
     illustrationHeight: Dp? = null,
 ) {
     item {
@@ -398,17 +445,72 @@ private fun LazyListScope.illustrationItem(
             shape = azShape(26.dp),
             color = colorScheme.surfaceContainerLow
         ) {
-            AsyncImage(
-                model = R.drawable.schemeillust,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = R.drawable.schemeillust,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.55f to Color.Transparent,
+                                1.0f to colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+                            )
+                        )
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.primaryContainer.copy(alpha = 0.94f),
+                        modifier = Modifier.animateContentSize()
+                    ) {
+                        AnimatedContent(
+                            targetState = activePreset,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                            label = "ColorPresetBadge"
+                        ) { preset ->
+                            Text(
+                                text = stringResource(preset.labelRes),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                    ) {
+                        Text(
+                            text = "R ${red.toInt()} · G ${green.toInt()} · B ${blue.toInt()} · S ${sat.toInt()}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-/** Items 2 and 3 of the left/portrait list: the presets title and the selector. */
+/** Items 1 and 2 of the portrait list: the presets title and 2-column swatch grid. */
 private fun LazyListScope.presetItems(
     jumpPulse: String?,
     currentPreset: ColorPreset?,
@@ -430,10 +532,10 @@ private fun LazyListScope.presetItems(
     }
 }
 
-/** Title, RGB group and saturation group. */
+/** Title with Reset All action, followed by clean unified RGB + Saturation slider list. */
 private fun LazyListScope.schemeItems(
     jumpPulse: String?,
-    isCustomMode: Boolean,
+    isDefaultValues: Boolean,
     red: Float,
     green: Float,
     blue: Float,
@@ -442,9 +544,50 @@ private fun LazyListScope.schemeItems(
     onGreen: (Float) -> Unit,
     onBlue: (Float) -> Unit,
     onSat: (Float) -> Unit,
+    onResetAll: () -> Unit,
     onFinish: () -> Unit
 ) {
-    item { PrefSectionTitle(stringResource(R.string.color_scheme)) }
+    item {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PrefSectionTitle(stringResource(R.string.color_scheme))
+            AnimatedVisibility(
+                visible = !isDefaultValues,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140))
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onResetAll)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestartAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.common_reset),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     item {
         ExpressiveList(
@@ -456,8 +599,12 @@ private fun LazyListScope.schemeItems(
                             summary = stringResource(R.string.color_red_desc),
                             value = red,
                             accentColor = Color(0xFFEF5350),
-                            enabled = isCustomMode,
+                            enabled = true,
                             onValueChange = onRed,
+                            onReset = {
+                                onRed(1000f)
+                                onFinish()
+                            },
                             onFinish = onFinish
                         )
                     }
@@ -469,8 +616,12 @@ private fun LazyListScope.schemeItems(
                             summary = stringResource(R.string.color_green_desc),
                             value = green,
                             accentColor = Color(0xFF66BB6A),
-                            enabled = isCustomMode,
+                            enabled = true,
                             onValueChange = onGreen,
+                            onReset = {
+                                onGreen(1000f)
+                                onFinish()
+                            },
                             onFinish = onFinish
                         )
                     }
@@ -482,20 +633,16 @@ private fun LazyListScope.schemeItems(
                             summary = stringResource(R.string.color_blue_desc),
                             value = blue,
                             accentColor = Color(0xFF42A5F5),
-                            enabled = isCustomMode,
+                            enabled = true,
                             onValueChange = onBlue,
+                            onReset = {
+                                onBlue(1000f)
+                                onFinish()
+                            },
                             onFinish = onFinish
                         )
                     }
-                }
-            )
-        )
-    }
-
-    item {
-        Spacer(modifier = Modifier.height(16.dp))
-        ExpressiveList(
-            content = listOf(
+                },
                 {
                     JumpRow(activeId = jumpPulse, entryId = "colors.saturation") {
                         ColorSliderItem(
@@ -503,8 +650,12 @@ private fun LazyListScope.schemeItems(
                             summary = stringResource(R.string.color_saturation_desc),
                             value = sat,
                             accentColor = MaterialTheme.colorScheme.primary,
-                            enabled = isCustomMode,
+                            enabled = true,
                             onValueChange = onSat,
+                            onReset = {
+                                onSat(1000f)
+                                onFinish()
+                            },
                             onFinish = onFinish
                         )
                     }
@@ -514,22 +665,100 @@ private fun LazyListScope.schemeItems(
     }
 }
 
+private fun presetSwatches(preset: ColorPreset, primary: Color): List<Color> = when (preset) {
+    ColorPreset.DEFAULT -> listOf(Color(0xFFEF5350), Color(0xFF66BB6A), Color(0xFF42A5F5))
+    ColorPreset.VIVID -> listOf(Color(0xFFFF3D57), Color(0xFF00E676), Color(0xFF2979FF))
+    ColorPreset.WARM -> listOf(Color(0xFFFF7043), Color(0xFFFFCA28), Color(0xFFD84315))
+    ColorPreset.COOL -> listOf(Color(0xFF26C6DA), Color(0xFF42A5F5), Color(0xFF5C6BC0))
+    ColorPreset.AMOLED -> listOf(Color(0xFF1A1C22), Color(0xFFAB47BC), Color(0xFF26A69A))
+    ColorPreset.CUSTOM -> listOf(primary, primary.copy(alpha = 0.7f), primary.copy(alpha = 0.42f))
+}
+
 @Composable
 fun PresetSelectorItem(
     currentPreset: ColorPreset?,
     onPresetSelected: (ColorPreset) -> Unit
 ) {
-    ExpressiveList(
-        content = ColorPreset.values().map { preset ->
-            {
-                ExpressiveRadioItem(
-                    title = stringResource(preset.labelRes),
-                    selected = currentPreset == preset,
-                    onClick = { onPresetSelected(preset) }
-                )
+    val scheme = MaterialTheme.colorScheme
+    val presets = remember { ColorPreset.values().toList() }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        presets.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pair.forEach { preset ->
+                    val selected = currentPreset == preset
+                    val cardShape = azShape(18.dp)
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
+                        animationSpec = tween(200),
+                        label = "ColorPresetBg"
+                    )
+                    val fg by animateColorAsState(
+                        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                        animationSpec = tween(200),
+                        label = "ColorPresetFg"
+                    )
+                    val swatches = presetSwatches(preset, scheme.primary)
+                    Surface(
+                        shape = cardShape,
+                        color = bg,
+                        contentColor = fg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(cardShape)
+                            .clickable { onPresetSelected(preset) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
+                                    swatches.forEach { dotColor ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(preset.labelRes),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = fg,
+                                    maxLines = 1
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = fg,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -540,89 +769,105 @@ fun ColorSliderItem(
     accentColor: Color,
     enabled: Boolean = true,
     onValueChange: (Float) -> Unit,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    onReset: (() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val animatedProgress by animateFloatAsState(
-        targetValue = value / 2000f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "progress"
+    val isDefault = value == 1000f
+    val pillBg by animateColorAsState(
+        targetValue = if (isDefault) colorScheme.surfaceContainerHighest else colorScheme.primaryContainer,
+        animationSpec = tween(180),
+        label = "ColorSliderPillBg"
     )
-
-    val alpha = if (enabled) 1f else 0.5f
-    val animatedAlpha by animateFloatAsState(
-        targetValue = alpha,
-        animationSpec = tween(durationMillis = 300),
-        label = "sliderAlpha"
+    val pillFg by animateColorAsState(
+        targetValue = if (isDefault) colorScheme.onSurfaceVariant else colorScheme.onPrimaryContainer,
+        animationSpec = tween(180),
+        label = "ColorSliderPillFg"
     )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .alpha(animatedAlpha)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colorScheme.onSurface
-                )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.outline
-                )
-            }
-
-            Surface(
-                color = if (value == 1000f) colorScheme.surfaceVariant else colorScheme.primaryContainer,
-                shape = azShape(12.dp)
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = value.toInt().toString(),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (value == 1000f) colorScheme.onSurfaceVariant else colorScheme.onPrimaryContainer
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
                 )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colorScheme.onSurface
+                    )
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = pillBg,
+                    shape = CircleShape
+                ) {
+                    Text(
+                        text = value.toInt().toString(),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = pillFg
+                    )
+                }
+                if (onReset != null) {
+                    val resetAlpha by animateFloatAsState(
+                        targetValue = if (isDefault) 0.28f else 1f,
+                        animationSpec = tween(160),
+                        label = "ColorSliderResetAlpha"
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .alpha(resetAlpha)
+                            .clip(CircleShape)
+                            .clickable(enabled = !isDefault, onClick = onReset)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = stringResource(R.string.cd_reset_item, label),
+                                tint = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(azShape(4.dp))
-                    .background(colorScheme.surfaceContainerHighest)
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(animatedProgress)
-                    .height(8.dp)
-                    .align(Alignment.CenterStart)
-                    .clip(azShape(4.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(accentColor.copy(alpha = 0.6f), accentColor)
-                        )
-                    )
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         ZenithSlider(
             value = value,
@@ -641,16 +886,16 @@ fun ColorSliderItem(
             valueRange = 0f..2000f,
             enabled = enabled,
             accent = accentColor,
-            modifier = Modifier.fillMaxWidth().height(40.dp)
+            modifier = Modifier.fillMaxWidth().height(36.dp)
         )
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(stringResource(R.string.min_val, 0), style = MaterialTheme.typography.labelSmall, color = colorScheme.outline)
-            Text(stringResource(R.string.default_val, 1000), style = MaterialTheme.typography.labelSmall, color = colorScheme.outline)
-            Text(stringResource(R.string.max_val, 2000), style = MaterialTheme.typography.labelSmall, color = colorScheme.outline)
+            Text(stringResource(R.string.min_val, 0), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.default_val, 1000), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.max_val, 2000), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -35,7 +35,7 @@ typedef unsigned char u8;
 struct binder_record {
     u64 ktime_ns;
     u32 sender_tgid;
-    u32 to_proc;
+    u32 sender_tid;
     u32 code;
     u32 flags;
 };
@@ -93,7 +93,9 @@ int fps_binder(void *ctx)
     if (!(tp->flags & TF_ONE_WAY))
         return 0;
 
-    u32 sender = (u32)(bpf_get_current_pid_tgid() >> 32);
+    u64 pid_tgid = bpf_get_current_pid_tgid();
+    u32 sender = (u32)(pid_tgid >> 32);
+    u32 sender_tid = (u32)pid_tgid;
     if (sender == 0)
         return 0;
 
@@ -116,7 +118,7 @@ int fps_binder(void *ctx)
 
     record->ktime_ns = bpf_ktime_get_ns();
     record->sender_tgid = sender;
-    record->to_proc = (u32)tp->to_proc;
+    record->sender_tid = sender_tid;
     record->code = tp->code;
     record->flags = tp->flags;
     bpf_ringbuf_submit(record, 0);

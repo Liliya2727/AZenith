@@ -18,6 +18,8 @@
 
 package zx.azenith.ui.sidepanel
 
+import zx.azenith.R
+
 import zx.azenith.RefreshRateReceiver
 import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.gamespace.ZXFloatingAppManager
@@ -577,6 +579,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        panelState.stringResolver = { getString(it) }
         panelState.bindPreferences(prefs)
 
         // Override global HUD offset with orientation-specific value so the
@@ -777,7 +780,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                         withContext(Dispatchers.Main) {
                             if (isConfigured) {
-                                val fg = currentFg!!
+                                val fg = currentFg
                                 activeGamePackage = fg
                                 panelState.activeGamePackage = fg
                                 activeGameLabel = resolveAppLabel(fg)
@@ -876,7 +879,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 "Game Space",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Game Space overlay service"
+                description = getString(R.string.sidepanel_notif_channel_desc)
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -893,11 +896,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(zx.azenith.R.mipmap.ic_launcher)
             .setContentTitle("Game Space")
-            .setContentText("Game Space overlay active")
+            .setContentText(getString(R.string.sidepanel_notif_overlay_active))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Quit", quitPendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.sidepanel_notif_quit), quitPendingIntent)
             .build()
 
         runCatching {
@@ -1033,7 +1036,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun launchExternalApp(pkg: String) {
         if (pkg == activeGamePackage) {
-            panelState.showToast("Cannot open current game in floating window", "block")
+            panelState.showToast(getString(R.string.sidepanel_toast_cannot_float_current_game), "block")
             return
         }
         collapsePanel()
@@ -2358,6 +2361,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                 if (switchedGame) {
                                     activeGamePackage = focusedPkg
                                     panelState.activeGamePackage = focusedPkg
+                                    syncTouchTriggerOverlays()
                                     activeGameLabel = label
                                     panelState.loadForApp(focusedPkg)
                                 }
@@ -2871,18 +2875,21 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private var displayManager: DisplayManager? = null
     private var refreshRateDisplayListener: DisplayManager.DisplayListener? = null
+    private var refreshRateTimeoutJob: Job? = null
+
+    private fun readCurrentDisplayHz(): Int? = runCatching {
+        displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.roundToInt()
+            ?.takeIf { it > 0 }
+            ?: displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
+                ?.takeIf { it > 0 }
+    }.getOrNull()
 
     private fun startRefreshRateMonitor() {
         displayManager = runCatching {
             getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         }.getOrNull()
 
-        val currentDisplayHz = runCatching {
-            displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode?.refreshRate?.roundToInt()
-                ?.takeIf { it > 0 }
-                ?: displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
-                    ?.takeIf { it > 0 }
-        }.getOrNull()
+        val currentDisplayHz = readCurrentDisplayHz()
 
         val rates = runCatching {
             getSupportedRefreshRatesPicker(this)
@@ -2898,11 +2905,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         panelState.supportedRefreshRates.addAll(resolvedRates)
 
         fun syncCurrentHz() {
-            val hz = runCatching {
-                displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.roundToInt()
-            }.getOrNull()
+            val hz = readCurrentDisplayHz()
             if (hz != null && hz > 0) {
                 panelState.currentRefreshRate = hz
+                val pending = panelState.pendingRefreshRateHz
+                if (pending != null && kotlin.math.abs(hz - pending) <= 2) {
+                    refreshRateTimeoutJob?.cancel()
+                    refreshRateTimeoutJob = null
+                    panelState.pendingRefreshRateHz = null
+                }
             }
         }
         syncCurrentHz()
@@ -2925,6 +2936,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun stopRefreshRateMonitor() {
+        refreshRateTimeoutJob?.cancel()
+        refreshRateTimeoutJob = null
+        panelState.pendingRefreshRateHz = null
         refreshRateDisplayListener?.let { listener ->
             runCatching { displayManager?.unregisterDisplayListener(listener) }
         }
@@ -2932,12 +2946,43 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun applyRefreshRate(hz: Int) {
-        runCatching {
-            val intent = Intent(this, RefreshRateReceiver::class.java).apply {
-                action = "zx.azenith.SET_FPS"
-                putExtra("fps", hz)
+        refreshRateTimeoutJob?.cancel()
+        refreshRateTimeoutJob = serviceScope.launch {
+            withContext(Dispatchers.IO) {
+                RefreshRateReceiver.applyRefreshRateDirect(hz)
             }
-            sendBroadcast(intent)
+
+            // Poll active display Hz so we finish promptly even if DisplayListener lags,
+            // and retry once after ~600ms if vendor VRR / touch-boost overrode the first switch.
+            var retried = false
+            for (step in 1..11) {
+                delay(200L)
+                val actual = readCurrentDisplayHz()
+                if (actual != null && actual > 0) {
+                    panelState.currentRefreshRate = actual
+                    if (kotlin.math.abs(actual - hz) <= 2) {
+                        if (panelState.pendingRefreshRateHz == hz) {
+                            panelState.pendingRefreshRateHz = null
+                        }
+                        refreshRateTimeoutJob = null
+                        return@launch
+                    }
+                }
+                if (!retried && step == 3) {
+                    retried = true
+                    withContext(Dispatchers.IO) {
+                        RefreshRateReceiver.applyRefreshRateDirect(hz)
+                    }
+                }
+            }
+
+            readCurrentDisplayHz()?.let { actual ->
+                panelState.currentRefreshRate = actual
+            }
+            if (panelState.pendingRefreshRateHz == hz) {
+                panelState.pendingRefreshRateHz = null
+            }
+            refreshRateTimeoutJob = null
         }
     }
 
@@ -3166,9 +3211,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val afterKb = readMemAvailableKb()
                     val freedMb = ((afterKb - beforeKb) / 1024L).coerceAtLeast(0L)
                     val msg = if (freedMb > 0L) {
-                        "Memory cleaned — freed $freedMb MB"
+                        getString(R.string.sidepanel_memory_cleaned_freed, freedMb)
                     } else {
-                        "Memory cleaned"
+                        getString(R.string.sidepanel_memory_cleaned)
                     }
                     withContext(Dispatchers.Main) {
                         panelState.showToast(msg, "cleaning_services")
@@ -3177,8 +3222,12 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
             "bypass_charging" -> {
                 panelState.isBypassChargingActive = nextActive
+                panelState.setQuickToolActive("bypass_charging", nextActive)
                 serviceScope.launch(Dispatchers.IO) {
-                    ConfigUtils.setBool("standby_chg", nextActive)
+                    val appliedViaSession = AZenithIpcClient.setSessionBypass(nextActive)
+                    if (!appliedViaSession) {
+                        ConfigUtils.setBool("standby_chg", nextActive)
+                    }
                 }
             }
             "screenshot" -> {
@@ -3465,7 +3514,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         else -> cfg.autoMode
                     }
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
-                    val bypassActive = cfg.standbyChg
+                    val bypassActive = if (daemonIpcUp) {
+                        AZenithIpcClient.bypassActive.value ?: cfg.standbyChg
+                    } else {
+                        cfg.standbyChg
+                    }
 
                     // Video screen recorder state (archdaemon-owned via Binder IPC or API/screenrec_state).
                     val screenRecStateText = if (daemonIpcUp) {
@@ -3506,7 +3559,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     if (prevSr.startsWith("recording ")) {
                                         showScreenRecSavedFeedback()
                                         if (!panelState.screenRecFloatingIndicator) {
-                                            panelState.showToast("Recording saved", "videocam")
+                                            panelState.showToast(getString(R.string.sidepanel_toast_recording_saved), "videocam")
                                         }
                                     }
                                 }
@@ -3795,7 +3848,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             try {
                 if (PropertyUtils.get("sys.azenith.state", "") != "running") {
                     withContext(Dispatchers.Main) {
-                        panelState.showToast("AZenith daemon is not running", "warning")
+                        panelState.showToast(getString(R.string.sidepanel_toast_daemon_not_running), "warning")
                     }
                     return@launch
                 }
@@ -3832,7 +3885,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val sent = writeScreenRecCmd("start $recW $recH $bitrate $fps $audioFlag $outPath")
                 if (!sent) {
                     withContext(Dispatchers.Main) {
-                        panelState.showToast("Screen record requires root", "warning")
+                        panelState.showToast(getString(R.string.sidepanel_toast_screenrec_requires_root), "warning")
                     }
                     return@launch
                 }
@@ -3842,7 +3895,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     panelState.isScreenRecording = true
                     panelState.setQuickToolActive("record", true)
                     if (!panelState.screenRecFloatingIndicator) {
-                        panelState.showToast("Recording started", "videocam")
+                        panelState.showToast(getString(R.string.sidepanel_toast_recording_started), "videocam")
                     }
                 }
                 serviceScope.launch(Dispatchers.Main) {
@@ -3894,6 +3947,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val obj = arr.optJSONObject(i) ?: continue
                 val filePath = obj.optString("filePath", "")
                 if (filePath.isBlank() || !File(filePath).exists()) continue
+                val enabledPkgs = buildSet {
+                    val pkgArr = obj.optJSONArray("enabledPackages")
+                    if (pkgArr != null) {
+                        for (j in 0 until pkgArr.length()) {
+                            val p = pkgArr.optString(j, "").trim()
+                            if (p.isNotEmpty()) add(p)
+                        }
+                    }
+                }
                 loaded.add(
                     SidePanelTouchRecordItem(
                         id = obj.optString("id", "rec_$i"),
@@ -3907,7 +3969,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         sizeDp = obj.optInt("sizeDp", 44).coerceIn(34, 64),
                         opacity = obj.optInt("opacity", 85).coerceIn(35, 100),
                         speed = obj.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2.0f),
-                        loopMode = obj.optBoolean("loopMode", false)
+                        loopMode = obj.optBoolean("loopMode", false),
+                        enabledPackages = enabledPkgs
                     )
                 )
             }
@@ -3936,10 +3999,14 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             put("opacity", item.opacity)
                             put("speed", item.speed.toDouble())
                             put("loopMode", item.loopMode)
+                            put("enabledPackages", JSONArray(item.enabledPackages.sorted()))
                         }
                     )
                 }
                 File(touchRecordDir(), "index.json").writeText(arr.toString())
+                getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                    .putLong(ZXSidePanelConfigStore.PREF_TOUCH_RECORDS_REV, System.currentTimeMillis())
+                    .apply()
             }
         }
     }
@@ -3997,7 +4064,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 activeTouchRecOutPath = null
                 withContext(Dispatchers.Main) {
                     panelState.touchRecPhase = TouchRecPhase.IDLE
-                    panelState.showToast("Root access required for Touch Record", "touch_app")
+                    panelState.showToast(getString(R.string.sidepanel_toast_touchrec_requires_root), "touch_app")
                 }
                 return@launch
             }
@@ -4096,6 +4163,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (id == null || path == null || !File(path).exists()) return
 
         val idx = panelState.touchRecords.size
+        val initialPackages = panelState.activeGamePackage
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { setOf(it) }
+            ?: emptySet()
         val newItem = SidePanelTouchRecordItem(
             id = id,
             name = "Record $num",
@@ -4104,12 +4176,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             label = "R$num",
             overlayVisible = true,
             overlayX = 0.85f,
-            overlayY = (0.28f + (idx % 5) * 0.11f).coerceIn(0.15f, 0.82f)
+            overlayY = (0.28f + (idx % 5) * 0.11f).coerceIn(0.15f, 0.82f),
+            enabledPackages = initialPackages
         )
         panelState.touchRecords.add(newItem)
         saveTouchRecords()
         syncTouchTriggerOverlays()
-        panelState.showToast("Saved ${newItem.name}", "touch_app")
+        panelState.showToast(getString(R.string.touchmacro_saved_toast, newItem.name), "touch_app")
     }
 
     private fun discardPendingTouchRecord() {
@@ -4182,7 +4255,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         if (!File(item.filePath).exists()) {
-            panelState.showToast("Recording file missing", "touch_app")
+            panelState.showToast(getString(R.string.sidepanel_toast_recording_missing), "touch_app")
             return
         }
 
@@ -4299,8 +4372,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             !panelState.editMode &&
             panelState.touchRecPhase == TouchRecPhase.IDLE
 
+        val currentPkg = panelState.activeGamePackage
         val desired = if (showTriggers) {
-            panelState.touchRecords.filter { it.overlayVisible }
+            panelState.touchRecords.filter { it.isEnabledForPackage(currentPkg) }
         } else {
             emptyList()
         }

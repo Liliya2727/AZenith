@@ -19,13 +19,26 @@
 package zx.azenith.ui.sidepanel
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,7 +76,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +89,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
+import zx.azenith.R
 
 @Composable
 fun TouchRecordSubscreen(
@@ -146,19 +162,21 @@ fun TouchRecordSubscreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "New Touch Macro",
+                                text = stringResource(R.string.touchmacro_new_title),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = when (state.touchRecPhase) {
-                                    TouchRecPhase.STANDBY -> "Standby — waiting for first touch"
-                                    TouchRecPhase.RECORDING -> "Recording gameplay touches..."
-                                    TouchRecPhase.REVIEW -> "Review pending recording on screen"
-                                    TouchRecPhase.IDLE -> "Starts on your first touch"
-                                },
+                                text = stringResource(
+                                    when (state.touchRecPhase) {
+                                        TouchRecPhase.STANDBY -> R.string.touchmacro_status_standby
+                                        TouchRecPhase.RECORDING -> R.string.touchmacro_status_recording
+                                        TouchRecPhase.REVIEW -> R.string.touchmacro_status_review
+                                        TouchRecPhase.IDLE -> R.string.touchmacro_status_idle
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -196,11 +214,13 @@ fun TouchRecordSubscreen(
                                     .background(if (isBusy) scheme.onError else scheme.errorContainer)
                             )
                             Text(
-                                text = when (state.touchRecPhase) {
-                                    TouchRecPhase.IDLE -> "Record"
-                                    TouchRecPhase.REVIEW -> "Cancel"
-                                    else -> "Stop"
-                                },
+                                text = stringResource(
+                                    when (state.touchRecPhase) {
+                                        TouchRecPhase.IDLE -> R.string.common_record
+                                        TouchRecPhase.REVIEW -> R.string.common_cancel
+                                        else -> R.string.common_stop
+                                    }
+                                ),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -226,7 +246,7 @@ fun TouchRecordSubscreen(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "For single-player & utility use. Avoid in competitive online games with anti-cheat.",
+                            text = stringResource(R.string.touchmacro_disclaimer),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             lineHeight = 14.sp
@@ -263,13 +283,13 @@ fun TouchRecordSubscreen(
                         )
                     }
                     Text(
-                        text = "No touch macros yet",
+                        text = stringResource(R.string.touchmacro_empty_title),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Tap Record, perform your touches, then tap Save on the top bar.",
+                        text = stringResource(R.string.touchmacro_empty_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -315,7 +335,7 @@ fun TouchRecordSubscreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     val durText = formatTouchDuration(rec.durationMs)
-                                    val modeText = if (rec.loopMode) "Loop" else "Once"
+                                    val modeText = stringResource(if (rec.loopMode) R.string.touchmacro_mode_loop else R.string.touchmacro_mode_once)
                                     Text(
                                         text = rec.name,
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -333,10 +353,13 @@ fun TouchRecordSubscreen(
                                 }
                             }
 
+                            val isEnabledHere = rec.isEnabledForPackage(state.activeGamePackage)
                             M3ExpressiveSwitch(
-                                checked = rec.overlayVisible,
+                                checked = isEnabledHere,
                                 onCheckedChange = {
-                                    state.updateTouchRecord(rec.copy(overlayVisible = !rec.overlayVisible))
+                                    state.updateTouchRecord(
+                                        rec.withEnabledForPackage(state.activeGamePackage, !isEnabledHere)
+                                    )
                                 }
                             )
                         }
@@ -399,7 +422,7 @@ fun TouchRecordSubscreen(
                                     )
                                     Spacer(Modifier.size(4.dp))
                                     Text(
-                                        text = "Edit",
+                                        text = stringResource(R.string.common_edit),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
                                     )
                                 }
@@ -417,7 +440,7 @@ fun TouchRecordSubscreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = ZXSidePanelIcons.get("delete"),
-                                        contentDescription = "Delete",
+                                        contentDescription = stringResource(R.string.common_delete),
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
@@ -480,12 +503,12 @@ fun TouchMacroEditSubscreen(
                     )
                     Column {
                         Text(
-                            text = "Floating Trigger",
+                            text = stringResource(R.string.touchmacro_floating_trigger),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Drag button on screen to reposition",
+                            text = stringResource(R.string.touchmacro_floating_trigger_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -513,7 +536,7 @@ fun TouchMacroEditSubscreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Macro Name",
+                    text = stringResource(R.string.touchmacro_name_label),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
@@ -530,7 +553,7 @@ fun TouchMacroEditSubscreen(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            text = "Enter macro name",
+                            text = stringResource(R.string.touchmacro_enter_name_hint),
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
@@ -550,7 +573,7 @@ fun TouchMacroEditSubscreen(
                 )
 
                 Text(
-                    text = "Overlay Badge",
+                    text = stringResource(R.string.touchmacro_overlay_badge),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
@@ -597,7 +620,7 @@ fun TouchMacroEditSubscreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Playback Mode",
+                    text = stringResource(R.string.touchmacro_playback_mode),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
@@ -605,7 +628,7 @@ fun TouchMacroEditSubscreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(false to "Once", true to "Loop").forEach { (loop, title) ->
+                    listOf(false to R.string.touchmacro_mode_once, true to R.string.touchmacro_mode_loop).forEach { (loop, titleRes) ->
                         val selected = record.loopMode == loop
                         val shape = RoundedCornerShape(12.dp)
                         Surface(
@@ -620,7 +643,7 @@ fun TouchMacroEditSubscreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = title,
+                                    text = stringResource(titleRes),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                                 )
                             }
@@ -629,7 +652,7 @@ fun TouchMacroEditSubscreen(
                 }
 
                 SidePanelFilledSlider(
-                    label = "Playback Speed",
+                    label = stringResource(R.string.touchmacro_playback_speed),
                     valueText = String.format(Locale.US, "%.2fx", record.speed),
                     value = record.speed,
                     min = 0.5f,
@@ -656,7 +679,7 @@ fun TouchMacroEditSubscreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SidePanelFilledSlider(
-                    label = "Button Size",
+                    label = stringResource(R.string.touchmacro_button_size),
                     valueText = "${record.sizeDp}dp",
                     value = record.sizeDp.toFloat(),
                     min = 34f,
@@ -667,7 +690,7 @@ fun TouchMacroEditSubscreen(
                 )
 
                 SidePanelFilledSlider(
-                    label = "Opacity",
+                    label = stringResource(R.string.livemonitor_opacity),
                     valueText = "${record.opacity}%",
                     value = record.opacity.toFloat(),
                     min = 35f,
@@ -705,156 +728,202 @@ fun TouchRecordFloatingPill(
     }
     val timerText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
 
+    val dotColor by animateColorAsState(
+        targetValue = when (phase) {
+            TouchRecPhase.RECORDING -> scheme.error
+            TouchRecPhase.REVIEW -> scheme.primary
+            else -> scheme.tertiary
+        },
+        animationSpec = tween(200),
+        label = "TouchRecDotColor"
+    )
+
+    val pulseTransition = rememberInfiniteTransition(label = "TouchRecDotPulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "TouchRecPulseAlpha"
+    )
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.82f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "TouchRecPulseScale"
+    )
+
     Surface(
         shape = CircleShape,
-        color = scheme.surfaceContainerHigh.copy(alpha = 0.95f),
-        contentColor = scheme.onSurface,
-        shadowElevation = 8.dp
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        contentColor = scheme.onSurface
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 9.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val dotColor = when (phase) {
-                TouchRecPhase.RECORDING -> scheme.error
-                TouchRecPhase.REVIEW -> scheme.primary
-                else -> scheme.tertiary
-            }
             Box(
                 modifier = Modifier
-                    .size(9.dp)
+                    .size(7.dp)
+                    .graphicsLayer {
+                        if (phase == TouchRecPhase.RECORDING) {
+                            alpha = pulseAlpha
+                            scaleX = pulseScale
+                            scaleY = pulseScale
+                        }
+                    }
                     .clip(CircleShape)
                     .background(dotColor)
             )
 
-            when (phase) {
-                TouchRecPhase.STANDBY -> {
-                    Text(
-                        text = "Standby • Touch screen",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerHighest,
-                        contentColor = scheme.onSurface,
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onCancel)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+            AnimatedContent(
+                targetState = phase,
+                transitionSpec = {
+                    ((fadeIn(tween(150)) + scaleIn(initialScale = 0.94f, animationSpec = tween(150))) togetherWith
+                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.94f, animationSpec = tween(100))))
+                        .using(null)
+                },
+                label = "TouchRecPillPhase"
+            ) { currentPhase ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    when (currentPhase) {
+                        TouchRecPhase.STANDBY -> {
                             Text(
-                                text = "Cancel",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                text = stringResource(R.string.touchmacro_tap_to_record),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.surfaceContainerHighest,
+                                contentColor = scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onCancel)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("close"),
+                                        contentDescription = stringResource(R.string.cd_cancel),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
                         }
+
+                        TouchRecPhase.RECORDING -> {
+                            Text(
+                                text = timerText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.error,
+                                contentColor = scheme.onError,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onStop)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("stop"),
+                                        contentDescription = stringResource(R.string.cd_stop),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        TouchRecPhase.REVIEW -> {
+                            Text(
+                                text = formatTouchDuration(state.pendingTouchRecDurationMs),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.surfaceContainerHighest,
+                                contentColor = scheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onCancel)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("close"),
+                                        contentDescription = stringResource(R.string.cd_cancel),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.secondaryContainer,
+                                contentColor = scheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onRetry)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("restart_alt"),
+                                        contentDescription = stringResource(R.string.cd_retry),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.primary,
+                                contentColor = scheme.onPrimary,
+                                modifier = Modifier
+                                    .height(24.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onSave)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.common_save),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        TouchRecPhase.IDLE -> Unit
                     }
                 }
-
-                TouchRecPhase.RECORDING -> {
-                    Text(
-                        text = "REC $timerText",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.error,
-                        contentColor = scheme.onError,
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onStop)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("stop"),
-                                contentDescription = "Stop",
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Stop",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-                }
-
-                TouchRecPhase.REVIEW -> {
-                    Text(
-                        text = formatTouchDuration(state.pendingTouchRecDurationMs),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerHighest,
-                        contentColor = scheme.onSurface,
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onCancel)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Cancel",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.secondaryContainer,
-                        contentColor = scheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onRetry)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Retry",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primary,
-                        contentColor = scheme.onPrimary,
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onSave)
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Save",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-                }
-
-                TouchRecPhase.IDLE -> Unit
             }
         }
     }
@@ -933,7 +1002,7 @@ fun TouchRecordTriggerBubble(
                 if (isPlaying) {
                     Icon(
                         imageVector = ZXSidePanelIcons.get("stop"),
-                        contentDescription = "Stop",
+                        contentDescription = stringResource(R.string.cd_stop),
                         modifier = Modifier.size((record.sizeDp * 0.44f).dp)
                     )
                 } else {

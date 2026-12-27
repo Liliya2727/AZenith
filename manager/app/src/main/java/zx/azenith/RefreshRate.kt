@@ -1,3 +1,19 @@
+/*
+ * Copyright (C) 2026-2027 Zexshia
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package zx.azenith
 
 import android.content.BroadcastReceiver
@@ -8,11 +24,53 @@ import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import zx.azenith.ipc.AZenithIpcClient
 
 class RefreshRateReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "AZenith"
+        private const val MOD_DIR = "/data/adb/.config/AZenith"
+        private const val RR_MODES_FILE = "$MOD_DIR/rr_modes.json"
+
+        /**
+         * Apply refresh rate directly via sysdaemon Binder (zero shell fork).
+         * Falls back to a single root shell command if sysdaemon is unavailable or older.
+         */
+        fun applyRefreshRateDirect(fps: Int): Boolean {
+            if (fps <= 0) return false
+            if (AZenithIpcClient.setRefreshRate(fps)) {
+                Log.d(TAG, "Refresh rate locked via sysdaemon binder → ${fps}Hz ✓")
+                return true
+            }
+            return applyRefreshRateShell(fps)
+        }
+
+        private fun applyRefreshRateShell(fps: Int): Boolean {
+            val script = """
+                id=""
+                if [ -f "$RR_MODES_FILE" ]; then
+                    id=$(grep -o '{"id":[0-9]*,"hz":$fps}' "$RR_MODES_FILE" | head -n1 | grep -o '[0-9]*' | head -n1)
+                fi
+                if [ -z "${'$'}id" ]; then
+                    id=$(dumpsys SurfaceFlinger | grep -oE 'id=[0-9]+,[^}]*vsyncRate=[0-9.]+' | grep "vsyncRate=$fps\." | head -n1 | sed -E 's/.*id=([0-9]+).*/\1/')
+                fi
+                [ -n "${'$'}id" ] || exit 2
+                service call SurfaceFlinger 1035 i32 "${'$'}id" >/dev/null
+                echo "${'$'}id" > "$MOD_DIR/current_rr.txt"
+                setprop persist.vendor.display.refresh_rate $fps
+                setprop persist.sys.display.refresh_rate $fps
+            """.trimIndent()
+
+            val result = Shell.cmd(script).exec()
+            return if (result.isSuccess) {
+                Log.d(TAG, "Refresh rate locked via shell → ${fps}Hz ✓")
+                true
+            } else {
+                Log.w(TAG, "Failed to lock refresh rate (${fps}Hz): ${result.err}")
+                false
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,46 +83,10 @@ class RefreshRateReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                applyRefreshRate(context, fps)
+                applyRefreshRateDirect(fps)
             } finally {
                 pendingResult.finish()
             }
-        }
-    }
-
-    private fun applyRefreshRate(context: Context, fps: Int) {
-        val modDir = "/data/adb/.config/AZenith"
-        val jsonFile = "$modDir/rr_modes.json"
-
-        val findIdCmd = """
-            if [ -f "$jsonFile" ]; then
-                cat "$jsonFile" | grep -o '{"id":[0-9]*,"hz":$fps}' | head -n1 | grep -o '[0-9]*' | head -n1
-            else
-                dumpsys SurfaceFlinger | grep -oE 'id=[0-9]+,[^}]*vsyncRate=[0-9.]+' | grep "vsyncRate=$fps\." | head -n1 | sed -E 's/.*id=([0-9]+).*/\1/'
-            fi
-        """.trimIndent()
-
-        val output = Shell.cmd(findIdCmd).exec().out
-        val targetId = output.firstOrNull()?.trim()?.toIntOrNull()
-
-        if (targetId == null) {
-            Log.w(TAG, "Hardware mode ID not found for ${fps}Hz")
-            return
-        }
-
-        val commands = arrayOf(
-            "service call SurfaceFlinger 1035 i32 $targetId",
-            "echo $targetId > $modDir/current_rr.txt",
-            "setprop persist.vendor.display.refresh_rate $fps",
-            "setprop persist.sys.display.refresh_rate $fps"
-        )
-
-        val result = Shell.cmd(*commands).exec()
-
-        if (result.isSuccess) {
-            Log.d(TAG, "Refresh rate locked successfully → ${fps}Hz (SF ID: $targetId) ✓")
-        } else {
-            Log.w(TAG, "Failed to lock refresh rate: ${result.err}")
         }
     }
 }

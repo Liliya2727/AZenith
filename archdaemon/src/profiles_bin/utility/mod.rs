@@ -99,7 +99,6 @@ pub fn setthermalcore(state: &str) {
             log_info("thermal", "already running");
             return;
         }
-        crate::profiles_bin::prefs::disable_vendor_thermal_safe();
         match crate::thermalcore_bin::spawn_loop() {
             Some(pid) => {
                 thread::sleep(Duration::from_secs(1));
@@ -135,7 +134,6 @@ pub fn setthermalcore(state: &str) {
                 }
             }
         }
-        crate::profiles_bin::prefs::restore_vendor_thermal();
         log_info("thermal", "stopped");
     }
 }

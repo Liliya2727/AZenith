@@ -593,32 +593,32 @@ private fun SidepanelMainSubPane(
 
         SettingsActionCard(
             icon = Icons.Rounded.MonitorHeart,
-            title = "Live Monitor",
-            summary = if (lmEnabled) "Enabled globally for all apps" else "Disabled",
+            title = stringResource(R.string.livemonitor_title),
+            summary = stringResource(if (lmEnabled) R.string.livemonitor_enabled_globally else R.string.disabled),
             enabled = sidepanelOn,
             onClick = onOpenLiveMonitor
         )
 
         SettingsActionCard(
             icon = Icons.Rounded.Palette,
-            title = "Per-App Color Scheme",
-            summary = if (enabledColorCount > 0) "$enabledColorCount enabled" else "No active overrides",
+            title = stringResource(R.string.colorscheme_per_app_title),
+            summary = if (enabledColorCount > 0) stringResource(R.string.sidepanel_enabled_count, enabledColorCount) else stringResource(R.string.colorscheme_no_active_overrides),
             enabled = sidepanelOn,
             onClick = onOpenColorSchemeApps
         )
 
         SettingsActionCard(
             icon = Icons.Rounded.MyLocation,
-            title = "Crosshair",
-            summary = if (enabledCrosshairCount > 0) "$enabledCrosshairCount enabled" else "No active crosshairs",
+            title = stringResource(R.string.crosshair_title),
+            summary = if (enabledCrosshairCount > 0) stringResource(R.string.sidepanel_enabled_count, enabledCrosshairCount) else stringResource(R.string.crosshair_no_active),
             enabled = sidepanelOn,
             onClick = onOpenCrosshairApps
         )
 
         SettingsActionCard(
             icon = Icons.Rounded.TouchApp,
-            title = "Touch Macros",
-            summary = if (touchMacroCount > 0) "$touchMacroCount saved • Rename, size, share & import" else "Import or manage recorded macros",
+            title = stringResource(R.string.touchmacro_plural_title),
+            summary = if (touchMacroCount > 0) stringResource(R.string.sidepanel_macros_saved_summary, touchMacroCount) else stringResource(R.string.sidepanel_import_or_manage_macros),
             enabled = sidepanelOn,
             onClick = onOpenTouchMacros
         )
@@ -651,14 +651,16 @@ private fun ScreenRecorderSubPane(
         }
     )
 
-    val resOptions = remember {
-        listOf("720p" to "720p (Light)", "1080p" to "1080p (HD)", "native" to "Native")
-    }
+    val resOptions = listOf(
+        "720p" to stringResource(R.string.screenrec_res_720p_light),
+        "1080p" to stringResource(R.string.screenrec_res_1080p_hd),
+        "native" to stringResource(R.string.screenrec_res_native)
+    )
     val fpsOptions = remember { listOf(30, 60, 90, 120) }
     val bitrateOptions = remember { listOf(4, 6, 8, 12, 16, 20) }
     val resLabel = when (recResolution) {
         "1080p" -> "1080p"
-        "native" -> "Native"
+        "native" -> stringResource(R.string.screenrec_res_native)
         else -> "720p"
     }
 
@@ -687,7 +689,7 @@ private fun ScreenRecorderSubPane(
                 // Resolution
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Resolution",
+                        text = stringResource(R.string.screenrec_resolution),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -719,7 +721,7 @@ private fun ScreenRecorderSubPane(
                 // Frame rate
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Frame rate",
+                        text = stringResource(R.string.screenrec_frame_rate),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -741,7 +743,7 @@ private fun ScreenRecorderSubPane(
                 // Video bitrate
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Video bitrate",
+                        text = stringResource(R.string.screenrec_video_bitrate),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = scheme.onSurface
                     )
@@ -762,14 +764,12 @@ private fun ScreenRecorderSubPane(
             }
         }
 
-        val audioOptions = remember {
-            listOf(
-                "none" to "Off",
-                "internal" to "Internal",
-                "mic" to "Mic",
-                "both" to "Internal + Mic"
-            )
-        }
+        val audioOptions = listOf(
+            "none" to stringResource(R.string.common_off),
+            "internal" to stringResource(R.string.screenrec_audio_internal),
+            "mic" to stringResource(R.string.screenrec_audio_mic),
+            "both" to stringResource(R.string.screenrec_audio_both)
+        )
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = scheme.surfaceContainerHigh,
@@ -780,7 +780,7 @@ private fun ScreenRecorderSubPane(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Audio source",
+                    text = stringResource(R.string.screenrec_audio_source),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = scheme.onSurface
                 )
@@ -802,8 +802,8 @@ private fun ScreenRecorderSubPane(
 
         SettingsSwitchCard(
             icon = Icons.Rounded.PictureInPictureAlt,
-            title = "Floating indicator",
-            summary = "Show recording timer pill over game",
+            title = stringResource(R.string.screenrec_floating_indicator),
+            summary = stringResource(R.string.screenrec_floating_indicator_desc),
             checked = recFloatingIndicator,
             onCheckedChange = onFloatingIndicatorToggle
         )
@@ -896,7 +896,7 @@ internal fun SidepanelSubTabHeader(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1309,7 +1309,7 @@ internal fun CustomizeSidePanelSection(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Widgets,
-                                    contentDescription = "Widgets & Banner",
+                                    contentDescription = stringResource(R.string.sidepanel_widgets_banner_title),
                                     tint = scheme.onPrimaryContainer,
                                     modifier = Modifier.size(19.dp)
                                 )
@@ -1317,7 +1317,7 @@ internal fun CustomizeSidePanelSection(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Widgets & Banner",
+                                text = stringResource(R.string.sidepanel_widgets_banner_title),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.onSurface,
                                 maxLines = 1,
@@ -1427,8 +1427,11 @@ private fun GameSpaceSidepanelEdgePreview(
                 shape = RoundedCornerShape(18.dp)
             )
             .padding(horizontal = 8.dp, vertical = 8.dp)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "Sidepanel edge preview: $statusText"
+            .let { mod ->
+                val edgePreviewCd = stringResource(R.string.cd_sidepanel_edge_preview, statusText)
+                mod.semantics(mergeDescendants = true) {
+                    contentDescription = edgePreviewCd
+                }
             }
     ) {
         // Subtle in-game HUD silhouette for spatial context

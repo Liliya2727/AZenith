@@ -241,7 +241,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                 }
                                 Column {
                                     Text(
-                                        text = "Configure In-Game Side Panel",
+                                        text = stringResource(R.string.gamespace_onboarding_title),
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.ExtraBold
                                         ),
@@ -249,9 +249,9 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                     )
                                     Text(
                                         text = if (pendingApp != null) {
-                                            "Launching ${pendingApp.label} · Pin position"
+                                            stringResource(R.string.gamespace_onboarding_launching, pendingApp.label)
                                         } else {
-                                            "Choose floating Game Panel position"
+                                            stringResource(R.string.gamespace_onboarding_choose_position)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = scheme.onSurfaceVariant,
@@ -275,8 +275,8 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val sideChoices = listOf(
-                                "left" to "Left Side",
-                                "right" to "Right Side"
+                                "left" to stringResource(R.string.sidepanel_side_left),
+                                "right" to stringResource(R.string.sidepanel_side_right)
                             )
                             sideChoices.forEach { (key, title) ->
                                 val selected = selectedSide == key
@@ -363,7 +363,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                                         }
                                                     ) {
                                                         Text(
-                                                            text = "Swipe In",
+                                                            text = stringResource(R.string.gamespace_onboarding_swipe_in),
                                                             style = MaterialTheme.typography.labelSmall.copy(
                                                                 fontWeight = FontWeight.Bold
                                                             ),
@@ -446,7 +446,7 @@ internal fun ZXGameSpaceSidePanelOnboardingOverlay(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Cancel",
+                                        text = stringResource(R.string.common_cancel),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }

@@ -47,28 +47,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        
-        <service
-            android:name=".TileService.BypassChgTileService"
-            android:icon="@drawable/bypasschgicon"
-            android:label="Standby Charge"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-                
-        <service
-            android:name=".TileService.ProfileTileService"
-            android:icon="@drawable/ic_launcher_monochrome" android:label="@string/current_profile"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
         <service
             android:name=".ui.sidepanel.ZXSidePanelService"
             android:foregroundServiceType="specialUse"
@@ -101,10 +79,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-            </intent-filter>
-
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
 

@@ -18,6 +18,8 @@
 
 package zx.azenith.ui.subscreens
 
+import zx.azenith.R
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Box
@@ -117,7 +119,7 @@ fun ScreenRecordScreen(navController: NavController) {
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
                 AboutTopAppBar(
-                    title = "Screen Recorder",
+                    title = stringResource(R.string.screenrec_title),
                     onBack = { navController.safePopBackStack() },
                     scrollBehavior = scrollBehavior
                 )
@@ -140,12 +142,12 @@ fun ScreenRecordScreen(navController: NavController) {
             ) {
                 item {
                     ExpressiveList(
-                        title = "Video",
+                        title = stringResource(R.string.screenrec_section_video),
                         content = listOf(
                             {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.AspectRatio,
-                                    title = "Resolution",
+                                    title = stringResource(R.string.screenrec_resolution),
                                     items = resLabels,
                                     selectedIndex = resKeys.indexOf(recResolution).coerceAtLeast(0),
                                     focusKey = "screenrec.resolution",
@@ -159,7 +161,7 @@ fun ScreenRecordScreen(navController: NavController) {
                             {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.Speed,
-                                    title = "Frame rate",
+                                    title = stringResource(R.string.screenrec_frame_rate),
                                     items = fpsLabels,
                                     selectedIndex = fpsValues.indexOf(recFps).coerceAtLeast(0),
                                     focusKey = "screenrec.fps",
@@ -173,7 +175,7 @@ fun ScreenRecordScreen(navController: NavController) {
                             {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.Videocam,
-                                    title = "Video bitrate",
+                                    title = stringResource(R.string.screenrec_video_bitrate),
                                     items = bitrateLabels,
                                     selectedIndex = bitrateValues.indexOf(recBitrate).coerceAtLeast(0),
                                     focusKey = "screenrec.bitrate",
@@ -191,12 +193,12 @@ fun ScreenRecordScreen(navController: NavController) {
                 item {
                     Spacer(modifier = Modifier.height(14.dp))
                     ExpressiveList(
-                        title = "Audio",
+                        title = stringResource(R.string.section_audio),
                         content = listOf(
                             {
                                 ExpressiveDropdownItem(
                                     icon = Icons.Rounded.GraphicEq,
-                                    title = "Audio source",
+                                    title = stringResource(R.string.screenrec_audio_source),
                                     items = audioLabels,
                                     selectedIndex = audioKeys.indexOf(recAudioMode).coerceAtLeast(0),
                                     focusKey = "screenrec.audio",
@@ -217,13 +219,13 @@ fun ScreenRecordScreen(navController: NavController) {
                 item {
                     Spacer(modifier = Modifier.height(14.dp))
                     ExpressiveList(
-                        title = "Overlay",
+                        title = stringResource(R.string.screenrec_section_overlay),
                         content = listOf(
                             {
                                 ExpressiveSwitchItem(
                                     icon = Icons.Rounded.PictureInPictureAlt,
-                                    title = "Floating indicator",
-                                    summary = "Show recording timer pill over game",
+                                    title = stringResource(R.string.screenrec_floating_indicator),
+                                    summary = stringResource(R.string.screenrec_floating_indicator_desc),
                                     checked = recFloatingIndicator,
                                     focusKey = "screenrec.floating_indicator",
                                     onCheckedChange = { enabled ->

@@ -79,6 +79,7 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -176,10 +177,12 @@ private fun ProfileSegmentedWidget(
     isMerged: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
-    val perfLabel = if (state.isLiteMode) "Perf Lite" else "Performance"
+    val perfLabel = stringResource(
+        if (state.isLiteMode) R.string.preset_perf_lite else R.string.Profile_Performance
+    )
     val profiles = listOf(
-        "saving" to "Eco",
-        "balanced" to "Balanced",
+        "saving" to stringResource(R.string.preset_eco),
+        "balanced" to stringResource(R.string.Profile_Balanced),
         "performance" to perfLabel
     )
 
@@ -227,7 +230,7 @@ private fun ProfileSegmentedWidget(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (state.isAutoMode) "Auto Mode" else "Manual Mode",
+                            text = stringResource(if (state.isAutoMode) R.string.sidepanel_auto_mode else R.string.sidepanel_manual_mode),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = autoChipContent,
                             maxLines = 1
@@ -357,26 +360,59 @@ private fun RefreshRateWidget(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Refresh Rate",
+                            text = stringResource(R.string.sidepanel_refresh_rate),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface,
                             maxLines = 1
                         )
                     }
                 }
+                val pendingHz = state.pendingRefreshRateHz
+                val isApplying = pendingHz != null
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHighest
                 ) {
-                    Text(
-                        text = "$currentHz Hz",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = scheme.primary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
+                    AnimatedContent(
+                        targetState = pendingHz,
+                        transitionSpec = {
+                            fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                        },
+                        label = "RefreshRateBadgeState"
+                    ) { targetPending ->
+                        if (targetPending != null) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = scheme.primary
+                                )
+                                Text(
+                                    text = "$targetPending Hz",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = scheme.primary,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "$currentHz Hz",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = scheme.primary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -388,12 +424,16 @@ private fun RefreshRateWidget(
                 Modifier.fillMaxWidth()
             }
 
+            val pendingHz = state.pendingRefreshRateHz
+            val isApplying = pendingHz != null
+
             Row(
                 modifier = rowModifier,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 rates.forEach { hz ->
-                    val isSelected = kotlin.math.abs(hz - currentHz) <= 2
+                    val isPendingTarget = pendingHz != null && kotlin.math.abs(hz - pendingHz) <= 2
+                    val isSelected = if (isApplying) isPendingTarget else kotlin.math.abs(hz - currentHz) <= 2
                     val containerColor by animateColorAsState(
                         targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHighest,
                         animationSpec = tween(durationMillis = 220),
@@ -404,27 +444,55 @@ private fun RefreshRateWidget(
                         animationSpec = tween(durationMillis = 220),
                         label = "RefreshRateChipFg"
                     )
+                    val chipAlpha by animateFloatAsState(
+                        targetValue = if (isApplying && !isPendingTarget) 0.55f else 1f,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "RefreshRateChipAlpha"
+                    )
                     val shape = RoundedCornerShape(12.dp)
                     Surface(
                         shape = shape,
                         color = containerColor,
                         contentColor = contentColor,
                         modifier = (if (rates.size <= 4) Modifier.weight(1f) else Modifier.widthIn(min = 56.dp))
+                            .alpha(chipAlpha)
                             .clip(shape)
-                            .clickable { state.selectRefreshRate(hz) }
+                            .clickable(enabled = !isApplying) { state.selectRefreshRate(hz) }
                     ) {
-                        Text(
-                            text = "${hz}Hz",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = contentColor,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = isPendingTarget,
+                                transitionSpec = {
+                                    fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                                },
+                                label = "RefreshRateChipContent"
+                            ) { loadingThisChip ->
+                                if (loadingThisChip) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = contentColor
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${hz}Hz",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = contentColor,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -538,7 +606,7 @@ private fun NowPlayingWidget(
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Text(
-                        text = if (np.hasMedia) np.title.ifBlank { "Unknown track" } else "Nothing playing",
+                        text = if (np.hasMedia) np.title.ifBlank { stringResource(R.string.sidepanel_unknown_track) } else stringResource(R.string.sidepanel_nothing_playing),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                         maxLines = 1,
@@ -570,7 +638,7 @@ private fun NowPlayingWidget(
                     ) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("skip_previous"),
-                            contentDescription = "Previous",
+                            contentDescription = stringResource(R.string.prev),
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -599,7 +667,7 @@ private fun NowPlayingWidget(
                     ) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("skip_next"),
-                            contentDescription = "Next",
+                            contentDescription = stringResource(R.string.next),
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -817,7 +885,7 @@ private fun BrightnessVolumeSliderWidget(
             ) {
                 ConnectedFilledSlider(
                     icon = brightnessIcon,
-                    label = if (state.autoBrightness) "Auto Brightness" else "Brightness",
+                    label = stringResource(if (state.autoBrightness) R.string.sidepanel_auto_brightness else R.string.sidepanel_brightness),
                     valueText = "$brightnessPercent%",
                     value = brightnessFraction,
                     minFraction = 0.05f,
@@ -845,7 +913,7 @@ private fun BrightnessVolumeSliderWidget(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BrightnessAuto,
-                        contentDescription = "Auto Brightness",
+                        contentDescription = stringResource(R.string.sidepanel_auto_brightness),
                         tint = if (state.autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
@@ -858,8 +926,8 @@ private fun BrightnessVolumeSliderWidget(
             ) {
                 ConnectedFilledSlider(
                     icon = volumeIcon,
-                    label = "Volume",
-                    valueText = if (state.muted) "Muted" else "$volumePercent%",
+                    label = stringResource(R.string.sidepanel_volume),
+                    valueText = if (state.muted) stringResource(R.string.sidepanel_muted) else "$volumePercent%",
                     value = volumeFraction,
                     minFraction = 0f,
                     accent = if (state.muted) scheme.onSurfaceVariant else scheme.primary,
@@ -889,7 +957,7 @@ private fun BrightnessVolumeSliderWidget(
                 ) {
                     Icon(
                         imageVector = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = if (state.muted) "Unmute" else "Mute",
+                        contentDescription = stringResource(if (state.muted) R.string.sidepanel_unmute else R.string.sidepanel_mute),
                         tint = if (state.muted) scheme.onErrorContainer else scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
@@ -915,6 +983,7 @@ private fun ConnectedFilledSlider(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
+    val pagerLock = LocalSidePanelPagerLock.current
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
     val clamped = value.coerceIn(0f, 1f)
 
@@ -999,25 +1068,13 @@ private fun ConnectedFilledSlider(
             .height(40.dp)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
-            .pointerInput(minFraction) {
-                detectTapGestures { offset ->
-                    emitFromX(offset.x, size.width.toFloat())
-                    onValueChangeFinished()
-                }
-            }
-            .pointerInput(minFraction) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        emitFromX(offset.x, size.width.toFloat())
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        emitFromX(change.position.x, size.width.toFloat())
-                    },
-                    onDragEnd = { onValueChangeFinished() },
-                    onDragCancel = { onValueChangeFinished() }
-                )
-            },
+            .sidePanelSliderDrag(
+                minFraction,
+                enabled = true,
+                onPagerLock = pagerLock,
+                onDragAt = { x, w -> emitFromX(x, w) },
+                onDragFinish = { onValueChangeFinished() }
+            ),
         contentAlignment = Alignment.CenterStart
     ) {
         // Base content (visible on unfilled track)
@@ -1067,7 +1124,7 @@ private fun QuickToolsWidget(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Quick access tools",
+            text = stringResource(R.string.sidepanel_quick_access_tools),
             style = MaterialTheme.typography.titleSmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
@@ -1156,7 +1213,7 @@ private fun AntiInterferenceWidget(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Anti-interference",
+            text = stringResource(R.string.sidepanel_anti_interference),
             style = MaterialTheme.typography.titleSmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
@@ -1224,10 +1281,10 @@ private fun CrosshairWidget(
     val scheme = MaterialTheme.colorScheme
     val styles = remember {
         listOf(
-            "dot" to "Dot",
-            "cross" to "Cross",
-            "circle" to "Circle",
-            "chevron" to "Angle"
+            "dot" to R.string.crosshair_style_dot,
+            "cross" to R.string.crosshair_style_cross,
+            "circle" to R.string.crosshair_style_circle,
+            "chevron" to R.string.crosshair_style_angle
         )
     }
 
@@ -1266,7 +1323,7 @@ private fun CrosshairWidget(
                     }
                 }
                 Text(
-                    text = "Crosshair",
+                    text = stringResource(R.string.crosshair_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface,
                     maxLines = 1,
@@ -1294,7 +1351,7 @@ private fun CrosshairWidget(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = ZXSidePanelIcons.get("chevron_right"),
-                            contentDescription = "Open advanced crosshair settings",
+                            contentDescription = stringResource(R.string.sidepanel_open_crosshair_settings),
                             tint = scheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1307,7 +1364,7 @@ private fun CrosshairWidget(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            styles.forEach { (id, label) ->
+            styles.forEach { (id, labelRes) ->
                 val isSelected = state.crosshair.style == id
                 val scale by animateFloatAsState(
                     targetValue = if (isSelected) 1.05f else 1f,
@@ -1340,7 +1397,7 @@ private fun CrosshairWidget(
                         .clickable { state.setCrosshairStyle(id) }
                 ) {
                     Text(
-                        text = label,
+                        text = stringResource(labelRes),
                         style = MaterialTheme.typography.labelMedium,
                         color = contentColor,
                         textAlign = TextAlign.Center,
@@ -1359,10 +1416,10 @@ private fun DisplayTouchWidget(
     val scheme = MaterialTheme.colorScheme
     val filters = remember {
         listOf(
-            "standard" to "Standard",
-            "hdr" to "Vivid",
-            "night" to "Night vision",
-            "warm" to "Eye comfort"
+            "standard" to R.string.color_filter_standard,
+            "hdr" to R.string.color_preset_vivid,
+            "night" to R.string.color_filter_night_vision,
+            "warm" to R.string.color_filter_eye_comfort
         )
     }
 
@@ -1400,7 +1457,7 @@ private fun DisplayTouchWidget(
                     }
                 }
                 Text(
-                    text = "Color Scheme",
+                    text = stringResource(R.string.color_scheme),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface
                 )
@@ -1417,7 +1474,7 @@ private fun DisplayTouchWidget(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = ZXSidePanelIcons.get("chevron_right"),
-                        contentDescription = "Open display settings",
+                        contentDescription = stringResource(R.string.sidepanel_open_display_settings),
                         tint = scheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1434,7 +1491,7 @@ private fun DisplayTouchWidget(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    rowItems.forEach { (id, label) ->
+                    rowItems.forEach { (id, labelRes) ->
                         val isSelected = state.visualFilter == id
                         val containerColor by animateColorAsState(
                             targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
@@ -1465,7 +1522,7 @@ private fun DisplayTouchWidget(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = label,
+                                    text = stringResource(labelRes),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = contentColor,
                                     maxLines = 1,

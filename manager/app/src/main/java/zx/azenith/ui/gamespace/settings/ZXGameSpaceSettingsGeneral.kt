@@ -314,7 +314,7 @@ internal fun SettingsGeneralPane(
                 SettingsSwitchCard(
                     icon = Icons.Rounded.HourglassEmpty,
                     title = stringResource(R.string.profile_timeout),
-                    summary = "Clear active app 30s after leaving foreground",
+                    summary = stringResource(R.string.gamespace_profile_timeout_short_desc),
                     checked = uiState.profileTimeout,
                     onCheckedChange = { settingsViewModel.setProfileTimeout(it) }
                 )
@@ -384,7 +384,7 @@ internal fun SettingsGeneralPane(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Profile tweaks, governor, and I/O scheduler overrides are currently paused.",
+                        text = stringResource(R.string.tweaks_paused_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurface
                     )

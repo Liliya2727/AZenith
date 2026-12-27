@@ -45,12 +45,15 @@ pub(crate) const PROTOCOL_VERSION: i32 = 1;
 const SYS_DESCRIPTOR: &str = "zx.azenith.ipc.IAZenithSysDaemon";
 const APP_DATA_DIR: &str = "/data/data/zx.azenith";
 const RR_MODES_PATH: &str = "/data/adb/.config/AZenith/rr_modes.json";
+const CURRENT_RR_PATH: &str = "/data/adb/.config/AZenith/current_rr.txt";
+const SF_TX_SET_ACTIVE_CONFIG: TransactionCode = 1035;
 
 // IAZenithSysDaemon transaction codes.
 const TX_GET_PROTOCOL_VERSION: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
 const TX_REGISTER_CALLBACK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 1;
 const TX_UNREGISTER_CALLBACK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 2;
 const TX_SET_WANT_FPS_STREAM: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 3;
+const TX_SET_REFRESH_RATE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 4;
 
 // IAZenithSysCallback oneway transaction codes.
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -223,6 +226,13 @@ impl Remotable for SysDaemonStub {
                 reply.write(&Status::ok())?;
                 Ok(())
             }
+            TX_SET_REFRESH_RATE => {
+                let fps = reader.read_i32()?;
+                let ok = set_refresh_rate_via_sf(hub, fps);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
             _ => Err(StatusCode::UnknownTransaction),
         }
     }
@@ -275,6 +285,81 @@ fn set_client_want_fps(hub: &SysIpcHub, cb: &SIBinder, want_fps: bool) {
         entry.want_fps = want_fps;
         debug!("sysdaemon binder client updated want_fps={want_fps}");
     }
+}
+
+/// Extract SurfaceFlinger mode ID for `target_fps` from `rr_modes.json`
+/// (`[{"id":0,"hz":120},...]`). Prefers exact match, falls back to ±2 Hz.
+fn find_rr_mode_id(json: &str, target_fps: i32) -> Option<i32> {
+    fn parse_field(obj: &str, key: &str) -> Option<i32> {
+        let idx = obj.find(key)?;
+        let rest = obj[idx + key.len()..].trim_start();
+        let digits: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '-')
+            .collect();
+        digits.parse::<i32>().ok()
+    }
+
+    let mut fallback: Option<(i32, i32)> = None;
+    for chunk in json.split('{').skip(1) {
+        let Some(id) = parse_field(chunk, "\"id\":") else {
+            continue;
+        };
+        let Some(hz) = parse_field(chunk, "\"hz\":") else {
+            continue;
+        };
+        if hz == target_fps {
+            return Some(id);
+        }
+        let diff = (hz - target_fps).abs();
+        if diff <= 2 && fallback.map_or(true, |(_, best)| diff < best) {
+            fallback = Some((id, diff));
+        }
+    }
+    fallback.map(|(id, _)| id)
+}
+
+fn set_refresh_rate_via_sf(hub: &SysIpcHub, fps: i32) -> bool {
+    if fps <= 0 {
+        return false;
+    }
+    let mode_id = {
+        let snap_json = hub
+            .snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .rr_modes_json
+            .clone();
+        find_rr_mode_id(&snap_json, fps)
+    }
+    .or_else(|| {
+        fs::read_to_string(RR_MODES_PATH)
+            .ok()
+            .and_then(|raw| find_rr_mode_id(&raw, fps))
+    });
+
+    let Some(target_id) = mode_id else {
+        warn!("set_refresh_rate: mode ID not found for {fps}Hz");
+        return false;
+    };
+
+    let Some(sf) = crate::rbinder::service("SurfaceFlinger") else {
+        warn!("set_refresh_rate: SurfaceFlinger binder unavailable");
+        return false;
+    };
+
+    let ok = crate::rbinder::transact("SurfaceFlinger", &sf, SF_TX_SET_ACTIVE_CONFIG, |p| {
+        let _ = p.write_i32(target_id);
+    })
+    .is_some();
+
+    if ok {
+        let _ = fs::write(CURRENT_RR_PATH, format!("{target_id}\n"));
+        info!("set_refresh_rate: applied {fps}Hz via direct binder (SF id={target_id})");
+    } else {
+        warn!("set_refresh_rate: SurfaceFlinger 1035 failed for {fps}Hz (SF id={target_id})");
+    }
+    ok
 }
 
 fn send_oneway(binder: &SIBinder, code: TransactionCode, fill: impl FnOnce(&mut Parcel)) -> bool {

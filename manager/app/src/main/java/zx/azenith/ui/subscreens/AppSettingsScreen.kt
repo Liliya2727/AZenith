@@ -261,7 +261,7 @@ fun AppSettingsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Dismiss",
+                                                contentDescription = stringResource(R.string.gamespace_dismiss),
                                                 modifier = Modifier.size(18.dp),
                                                 tint = colorScheme.onSurfaceVariant
                                             )
@@ -370,7 +370,7 @@ fun AppSettingsScreen(
                                     ExpressiveDropdownItem(
                                         icon = Icons.Rounded.Cable,
                                         title = stringResource(R.string.bcharging),
-                                        summary = stringResource(R.string.enable_bypass_charge_desc),
+                                        summary = stringResource(R.string.app_settings_standby_charge_desc),
                                         items = booleanModes,
                                         selectedIndex = getBoolIndex(displayConfig.bypass_charging),
                                         focusKey = "appsettings.bypass_charging",
@@ -875,7 +875,7 @@ fun AppHeader(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Reset overrides",
+                        text = stringResource(R.string.gamespace_reset_overrides),
                         style = MaterialTheme.typography.labelMedium
                     )
                 }

@@ -72,6 +72,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -174,10 +176,13 @@ internal fun FpsMeterWidget(
         }
     }
     val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
-    val lastTap = if (isRecording) "Stop recording" else "Start recording"
+    val lastTap = stringResource(
+        if (isRecording) R.string.sidepanel_stop_recording else R.string.sidepanel_start_recording
+    )
+    val noActiveGameMsg = stringResource(R.string.sidepanel_toast_no_active_game)
     val triggerFpsRecord: () -> Unit = {
         if (!state.recordGameActive && !isRecording) {
-            state.showToast("No active game")
+            state.showToast(noActiveGameMsg)
         } else {
             state.onToggleRecord?.invoke()
         }
@@ -191,64 +196,104 @@ internal fun FpsMeterWidget(
             AnimatedContent(
                 targetState = finished,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(200)) togetherWith
-                        fadeOut(animationSpec = tween(200))
+                    (fadeIn(animationSpec = tween(220)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                        (fadeOut(animationSpec = tween(160)) +
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
                 },
                 label = "FrameRateRow"
             ) { isFinishedState ->
                 if (isFinishedState) {
                     val outcome = state.recordFinishedOutcome
-                    val (container, content, label) = when (outcome) {
-                        "too_short" -> Triple(
-                            scheme.surfaceContainerHighest,
-                            scheme.onSurfaceVariant,
-                            "Too short, not saved"
-                        )
-                        "incomplete" -> Triple(
-                            scheme.tertiaryContainer,
-                            scheme.onTertiaryContainer,
-                            "Saved (incomplete)"
-                        )
-                        else -> Triple(
-                            scheme.primaryContainer,
-                            scheme.onPrimaryContainer,
-                            "Saved"
-                        )
+                    val isSaved = outcome != "too_short" && outcome != "incomplete"
+                    val container = when (outcome) {
+                        "too_short" -> scheme.errorContainer
+                        "incomplete" -> scheme.tertiaryContainer
+                        else -> scheme.primaryContainer
+                    }
+                    val content = when (outcome) {
+                        "too_short" -> scheme.onErrorContainer
+                        "incomplete" -> scheme.onTertiaryContainer
+                        else -> scheme.onPrimaryContainer
+                    }
+                    val iconName = when (outcome) {
+                        "too_short" -> "close"
+                        "incomplete" -> "warning"
+                        else -> "check"
+                    }
+                    val titleText = when (outcome) {
+                        "too_short" -> "Recording discarded"
+                        else -> "Recording saved"
+                    }
+                    val subtitleText = when (outcome) {
+                        "too_short" -> "Too short to save"
+                        "incomplete" -> "Partial session data"
+                        else -> "Ready in Framerate Data"
+                    }
+                    val chipText = when (outcome) {
+                        "too_short" -> "Discarded"
+                        "incomplete" -> "Partial"
+                        else -> "Saved"
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
-                                if (isMerged) Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)
+                                if (isMerged) Modifier.padding(start = 2.dp, end = 2.dp)
                                 else Modifier
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Recording finished",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = content,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
                         Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = ZXSidePanelIcons.get("check"),
-                                contentDescription = null,
-                                tint = content,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            SidePanelMorphBadge(
+                                active = isSaved,
+                                inactiveShape = SidePanelExpressiveShapes.Cookie9,
+                                activeShape = SidePanelExpressiveShapes.SoftBurst,
+                                containerColor = container,
+                                size = 38.dp
+                            ) {
+                                Icon(
+                                    imageVector = ZXSidePanelIcons.get(iconName),
+                                    contentDescription = null,
+                                    tint = content,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = titleText,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = container
+                        ) {
                             Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                text = chipText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = content,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -307,14 +352,18 @@ internal fun FpsMeterWidget(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "FPS Record",
+                                    text = stringResource(R.string.sidepanel_fps_record_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isRecording) "Recording • $elapsedText" else "Record gameplay data",
+                                    text = if (isRecording) {
+                                        stringResource(R.string.screenrec_recording_timer, elapsedText)
+                                    } else {
+                                        stringResource(R.string.sidepanel_fps_record_desc)
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = if (isRecording) recAccent else scheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -346,7 +395,7 @@ internal fun FpsMeterWidget(
                                         .background(if (isRecording) scheme.onError else recAccent)
                                 )
                                 Text(
-                                    text = if (isRecording) "Stop" else "Start",
+                                    text = stringResource(if (isRecording) R.string.common_stop else R.string.common_start),
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -464,7 +513,7 @@ private fun FpsRecordPill(
                     )
                 }
                 Text(
-                    text = "Record",
+                    text = stringResource(R.string.common_record),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = contentAnim,
                     maxLines = 1,
@@ -564,7 +613,7 @@ internal fun NetworkPingWidget(
                     )
                 }
                 Text(
-                    text = "Network acceleration",
+                    text = stringResource(R.string.sidepanel_network_accel),
                     style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface
                 )
@@ -620,7 +669,11 @@ internal fun ThermalBatteryWidget(
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "${state.tempCelsius}°C • Battery ${state.batteryLevel}%",
+                        text = stringResource(
+                            R.string.sidepanel_thermal_battery_status,
+                            state.tempCelsius,
+                            state.batteryLevel
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = scheme.onSurfaceVariant
                     )
@@ -803,7 +856,11 @@ fun NetworkClockWidget(
                         }
                     }
                     Text(
-                        text = "$networkLabel • Battery ${state.batteryLevel}%",
+                        text = stringResource(
+                            R.string.sidepanel_network_battery_status,
+                            networkLabel,
+                            state.batteryLevel
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontFeatureSettings = "tnum"
@@ -813,37 +870,33 @@ fun NetworkClockWidget(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = scheme.surfaceContainerLowest.copy(alpha = 0.74f),
-                    border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.28f)),
-                    modifier = Modifier.semantics { contentDescription = "Frame rate $fpsText" }
+                val fpsContentDesc = stringResource(R.string.cd_frame_rate_value, fpsText)
+                Row(
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .semantics { contentDescription = fpsContentDesc },
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = fpsText,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = scheme.primary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Text(
-                            text = "FPS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
+                    Text(
+                        text = fpsText,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "FPS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
                 }
             }
         }

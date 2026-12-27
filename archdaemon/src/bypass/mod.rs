@@ -31,7 +31,7 @@ pub use self::battery::{
 };
 pub use self::control::{disable_bypass, enable_bypass};
 pub use self::diagnose::{check_bypass_compatibility, print_bypass_path_list, test_bypass_node_by_name};
-pub use self::dynamic::handle_dynamic_bypass;
+pub use self::dynamic::{BYPASS_CMD_PATH, handle_dynamic_bypass, set_session_bypass_override};
 pub use self::guard::BypassGuard;
 pub use self::io::echo_to_file;
 pub use self::nodes::BYPASS_LIST;

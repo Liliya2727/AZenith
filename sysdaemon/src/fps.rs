@@ -1610,16 +1610,19 @@ fn run_binder_loop(
                 };
 
                 if changed || pids != targets || now_sf != sf_pid {
+                    let hard_reset = changed || now_sf != sf_pid || pids.is_empty();
                     targets = pids;
                     sf_pid = now_sf;
-                    tracked.reset();
-                    window = Instant::now();
-                    frames_since_attach = false;
-                    attached_at = if targets.is_empty() || sf_pid.is_none() {
-                        None
-                    } else {
-                        Some(Instant::now())
-                    };
+                    if hard_reset {
+                        tracked.reset();
+                        window = Instant::now();
+                        frames_since_attach = false;
+                        attached_at = if targets.is_empty() || sf_pid.is_none() {
+                            None
+                        } else {
+                            Some(Instant::now())
+                        };
+                    }
                     src.sync(&targets, sf_pid)
                         .map_err(|e| format!("binder {backend} sync failed: {e}"))?;
                     if sf_pid.is_some() && !targets.is_empty() {
@@ -1632,10 +1635,15 @@ fn run_binder_loop(
         }
 
         let mut seen = false;
-        src.drain(&mut |ktime, sender, _to_proc, code, _flags| {
+        src.drain(&mut |ktime, sender, sender_tid, code, _flags| {
             if targets.contains(&(sender as i32)) && code == FRAME_TRANSACTION_CODE {
                 seen = true;
-                if let Some(us) = tracked.on_event(ktime, u64::from(sender)) {
+                // Key by (tgid, tid) so StreamTracker locks onto the single
+                // busiest render thread and does not sum extra UI/HWUI
+                // SurfaceComposer transactions from other threads of the same
+                // game process.
+                let stream_key = (u64::from(sender) << 32) | u64::from(sender_tid);
+                if let Some(us) = tracked.on_event(ktime, stream_key) {
                     frametime.add_interval_us(us);
                 }
             }
@@ -1675,7 +1683,7 @@ fn run_binder_loop(
 }
 
 /// One `binder_record` from `assets/fps_binder.bpf.c`:
-/// `ktime_ns:u64, sender_tgid:u32, to_proc:u32, code:u32`.
+/// `ktime_ns:u64, sender_tgid:u32, sender_tid:u32, code:u32, flags:u32`.
 #[cfg(any(target_pointer_width = "64", test))]
 fn parse_binder_record(raw: &[u8]) -> Option<(u64, u32, u32, u32, u32)> {
     if raw.len() < 24 {
@@ -1683,10 +1691,10 @@ fn parse_binder_record(raw: &[u8]) -> Option<(u64, u32, u32, u32, u32)> {
     }
     let ktime = u64::from_ne_bytes(raw[0..8].try_into().ok()?);
     let sender = u32::from_ne_bytes(raw[8..12].try_into().ok()?);
-    let to_proc = u32::from_ne_bytes(raw[12..16].try_into().ok()?);
+    let sender_tid = u32::from_ne_bytes(raw[12..16].try_into().ok()?);
     let code = u32::from_ne_bytes(raw[16..20].try_into().ok()?);
     let flags = u32::from_ne_bytes(raw[20..24].try_into().ok()?);
-    Some((ktime, sender, to_proc, code, flags))
+    Some((ktime, sender, sender_tid, code, flags))
 }
 
 /// Per-frame SurfaceComposer transaction code observed on BLAST pipelines.
@@ -2009,7 +2017,7 @@ mod tracefs {
                         continue;
                     }
                     let Some(tgid) = self.tgid_of(rec.tid) else { continue };
-                    on_frame(rec.ktime_ns, tgid as u32, rec.to_proc, rec.code, rec.flags);
+                    on_frame(rec.ktime_ns, tgid as u32, rec.tid, rec.code, rec.flags);
                 }
             }
             self.lines = lines;

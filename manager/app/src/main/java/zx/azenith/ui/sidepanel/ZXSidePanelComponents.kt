@@ -39,6 +39,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -81,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -129,6 +132,50 @@ enum class M3SliderVariant {
     Blue
 }
 
+/**
+ * Callback provided by the SidePanel pager host so horizontal sliders can lock
+ * `HorizontalPager` scrolling the instant a finger touches down on a slider.
+ */
+internal val LocalSidePanelPagerLock = compositionLocalOf<(Boolean) -> Unit> { {} }
+
+/**
+ * Immediate-consume horizontal slider drag modifier. Consumes pointer down and
+ * every subsequent move before any parent `HorizontalPager` can claim horizontal
+ * touch slop, and holds [onPagerLock] until the gesture ends or is cancelled.
+ */
+internal fun Modifier.sidePanelSliderDrag(
+    vararg keys: Any?,
+    enabled: Boolean = true,
+    onPagerLock: (Boolean) -> Unit,
+    onDragAt: (x: Float, widthPx: Float) -> Unit,
+    onDragFinish: () -> Unit = {}
+): Modifier = pointerInput(*keys, enabled) {
+    if (!enabled) return@pointerInput
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        down.consume()
+        onPagerLock(true)
+        try {
+            onDragAt(down.position.x, size.width.toFloat())
+            while (true) {
+                val event = awaitPointerEvent()
+                val active = event.changes.firstOrNull { it.id == down.id }
+                    ?: event.changes.firstOrNull()
+                    ?: break
+                if (!active.pressed) {
+                    active.consume()
+                    break
+                }
+                active.consume()
+                onDragAt(active.position.x, size.width.toFloat())
+            }
+        } finally {
+            onPagerLock(false)
+            onDragFinish()
+        }
+    }
+}
+
 @Composable
 fun SidePanelFilledSlider(
     label: String,
@@ -144,6 +191,7 @@ fun SidePanelFilledSlider(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
+    val pagerLock = LocalSidePanelPagerLock.current
     val (accent, onAccent) = when (variant) {
         M3SliderVariant.Primary -> scheme.primary to scheme.onPrimary
         M3SliderVariant.Secondary -> scheme.secondary to scheme.onSecondary
@@ -214,24 +262,12 @@ fun SidePanelFilledSlider(
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
-            .pointerInput(min, max, step, enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures { offset ->
-                    emitFromX(offset.x, size.width.toFloat())
-                }
-            }
-            .pointerInput(min, max, step, enabled) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        emitFromX(offset.x, size.width.toFloat())
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        emitFromX(change.position.x, size.width.toFloat())
-                    }
-                )
-            },
+            .sidePanelSliderDrag(
+                min, max, step,
+                enabled = enabled,
+                onPagerLock = pagerLock,
+                onDragAt = { x, w -> emitFromX(x, w) }
+            ),
         contentAlignment = Alignment.CenterStart
     ) {
         // Base text on unfilled track

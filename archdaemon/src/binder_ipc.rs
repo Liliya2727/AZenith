@@ -69,6 +69,7 @@ const TX_SEND_RECORD_CMD: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 5
 const TX_SEND_SCREENREC_CMD: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 6;
 const TX_RELOAD_CONFIG: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 7;
 const TX_RELOAD_APPLIST: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 8;
+const TX_SET_SESSION_BYPASS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 9;
 
 // IAZenithCallback oneway transaction codes (must match AZenithIpcClient.kt).
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -76,6 +77,7 @@ const CB_ON_PROFILE_CHANGED: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION 
 const CB_ON_AUTO_MODE_CHANGED: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 2;
 const CB_ON_RECORD_STATE_CHANGED: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 3;
 const CB_ON_SCREENREC_STATE_CHANGED: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 4;
+const CB_ON_BYPASS_STATE_CHANGED: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 5;
 
 // IAZenithSysDaemon client transaction codes (for archdaemon -> sysdaemon subscribe).
 const SYS_TX_REGISTER_CALLBACK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 1;
@@ -93,6 +95,7 @@ struct DaemonSnapshot {
     auto_mode: i32,
     record_state: String,
     screenrec_state: String,
+    bypass_enabled: bool,
 }
 
 impl Default for DaemonSnapshot {
@@ -102,6 +105,7 @@ impl Default for DaemonSnapshot {
             auto_mode: 1,
             record_state: "idle".to_string(),
             screenrec_state: "idle".to_string(),
+            bypass_enabled: false,
         }
     }
 }
@@ -123,6 +127,7 @@ enum DispatchEvent {
     AutoMode(i32),
     RecordState(String),
     ScreenRecState(String),
+    BypassState(bool),
 }
 
 struct ClientEntry {
@@ -287,6 +292,18 @@ impl Remotable for DaemonStub {
             }
             TX_RELOAD_APPLIST => {
                 let ok = touch_trigger_file(crate::core::GAMELIST);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_SESSION_BYPASS => {
+                let mode = reader.read_i32()?;
+                let cmd = match mode {
+                    1 => "1",
+                    0 => "0",
+                    _ => "clear",
+                };
+                let ok = handle_rpc_write_cmd(crate::bypass::BYPASS_CMD_PATH, cmd);
                 reply.write(&Status::ok())?;
                 reply.write_i32(if ok { 1 } else { 0 })?;
                 Ok(())
@@ -588,6 +605,10 @@ fn run_dispatcher(rx: mpsc::Receiver<DispatchEvent>) {
                 });
                 if !ok {
                     unregister_client(hub, &target);
+                } else {
+                    let _ = send_oneway(&target, CB_ON_BYPASS_STATE_CHANGED, |p| {
+                        let _ = p.write_i32(if snap.bypass_enabled { 1 } else { 0 });
+                    });
                 }
             }
             DispatchEvent::Profile(mode) => {
@@ -608,6 +629,11 @@ fn run_dispatcher(rx: mpsc::Receiver<DispatchEvent>) {
             DispatchEvent::ScreenRecState(state) => {
                 dispatch_to_clients(hub, CB_ON_SCREENREC_STATE_CHANGED, |p| {
                     let _ = p.write(state.as_str());
+                });
+            }
+            DispatchEvent::BypassState(enabled) => {
+                dispatch_to_clients(hub, CB_ON_BYPASS_STATE_CHANGED, |p| {
+                    let _ = p.write_i32(if enabled { 1 } else { 0 });
                 });
             }
         }
@@ -720,6 +746,18 @@ pub fn notify_screenrec_state_changed(state: String) {
         s.screenrec_state = state.clone();
     }
     let _ = hub.tx.try_send(DispatchEvent::ScreenRecState(state));
+}
+
+pub fn notify_bypass_state_changed(enabled: bool) {
+    let Some(hub) = HUB.get() else { return };
+    {
+        let mut s = hub.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+        if s.bypass_enabled == enabled {
+            return;
+        }
+        s.bypass_enabled = enabled;
+    }
+    let _ = hub.tx.try_send(DispatchEvent::BypassState(enabled));
 }
 
 #[allow(dead_code)]

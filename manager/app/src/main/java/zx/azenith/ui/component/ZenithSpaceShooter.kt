@@ -16,6 +16,8 @@
 
 package zx.azenith.ui.component
 
+import androidx.compose.ui.res.stringResource
+import zx.azenith.R
 import android.app.Activity
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -929,7 +931,7 @@ fun ZenithSpaceShooterContent(
                     letterSpacing = 1.sp
                 )
                 Text(
-                    text = "BEST ${engine.hudBest}",
+                    text = stringResource(R.string.shooter_best_score, engine.hudBest),
                     color = Color.White.copy(alpha = 0.6f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1010,7 +1012,7 @@ fun ZenithSpaceShooterContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "GAME OVER",
+                        text = stringResource(R.string.shooter_game_over),
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -1024,7 +1026,7 @@ fun ZenithSpaceShooterContent(
                             border = BorderStroke(1.dp, primaryColor)
                         ) {
                             Text(
-                                text = "NEW HIGH SCORE",
+                                text = stringResource(R.string.shooter_new_high_score),
                                 color = primaryColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1042,7 +1044,7 @@ fun ZenithSpaceShooterContent(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "SCORE",
+                                text = stringResource(R.string.shooter_score_label),
                                 color = Color.White.copy(alpha = 0.55f),
                                 fontSize = 11.sp,
                                 letterSpacing = 1.sp
@@ -1056,7 +1058,7 @@ fun ZenithSpaceShooterContent(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "BEST",
+                                text = stringResource(R.string.shooter_best_label),
                                 color = Color.White.copy(alpha = 0.55f),
                                 fontSize = 11.sp,
                                 letterSpacing = 1.sp
@@ -1080,7 +1082,7 @@ fun ZenithSpaceShooterContent(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Exit", color = Color.White)
+                            Text(stringResource(R.string.dialog_exit_confirm_button), color = Color.White)
                         }
                         Button(
                             onClick = { engine.restart() },
@@ -1093,7 +1095,7 @@ fun ZenithSpaceShooterContent(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Retry")
+                            Text(stringResource(R.string.common_retry))
                         }
                     }
                 }

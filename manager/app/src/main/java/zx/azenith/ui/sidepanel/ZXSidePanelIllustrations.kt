@@ -16,23 +16,37 @@
 
 package zx.azenith.ui.sidepanel
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -53,11 +67,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import zx.azenith.R
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
 
 @Composable
@@ -70,7 +87,6 @@ private fun DottedIllustrationFrame(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = scheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier
             .fillMaxWidth()
             .height(height)
@@ -104,24 +120,25 @@ fun LiveMonitorHeroIllustration(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val layoutStyle = zx.azenith.ui.livemonitor.normalizeLiveMonitorLayoutStyle(lm.layoutStyle)
     val tempLabel = when (lm.tempSource) {
-        "battery" -> if (lm.showBattery) "BAT°" else "BAT"
-        "cpu" -> if (lm.showCpu) "CPU°" else "CPU"
-        "gpu" -> if (lm.showGpu) "GPU°" else "GPU"
+        "battery" -> "TEMP"
+        "cpu" -> "CPU°"
+        "gpu" -> "GPU°"
         "skin" -> "SKIN"
         else -> "TEMP"
     }
-    val metrics = buildList {
-        if (lm.showFps) add(Triple("FPS", "60", scheme.primary))
-        if (lm.showTemp) add(Triple(tempLabel, "38°C", scheme.secondary))
-        if (lm.showCpu) add(Triple("CPU", "42%", scheme.primary))
-        if (lm.showGpu) add(Triple("GPU", "58%", scheme.tertiary))
-        if (lm.showPing) add(Triple("PING", "24ms", scheme.primary))
-        if (lm.showBattery) add(Triple("BAT", "84%", scheme.onSurface))
-        if (lm.showProfile) add(Triple("MODE", "Perf", scheme.tertiary))
-    }.ifEmpty {
-        listOf(Triple("FPS", "60", scheme.primary))
-    }
+    val tnumSmall = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum"
+    )
+    val tnumMedium = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum"
+    )
+    val mutedLabel = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = FontWeight.Medium
+    )
 
     val pillScale = (lm.scalePercent / 100f).coerceIn(0.75f, 1.25f)
     val pillAlpha = (lm.opacity / 100f).coerceIn(0.4f, 1f) * (if (lm.enabled) 1f else 0.58f)
@@ -129,14 +146,13 @@ fun LiveMonitorHeroIllustration(
     DottedIllustrationFrame(height = 148.dp, modifier = modifier) {
         val horizontalMargin = 12.dp
         val verticalMargin = 10.dp
-        Surface(
-            shape = if (zx.azenith.ui.livemonitor.normalizeLiveMonitorLayoutStyle(lm.layoutStyle) == "stacked") {
-                RoundedCornerShape(16.dp)
-            } else {
-                CircleShape
+        AnimatedContent(
+            targetState = layoutStyle,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(initialScale = 0.95f, animationSpec = tween(180))) togetherWith
+                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.95f, animationSpec = tween(140)))
             },
-            color = scheme.surfaceContainerHighest.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+            label = "LiveMonitorHeroStyle",
             modifier = Modifier
                 .layout { measurable, constraints ->
                     val padX = horizontalMargin.roundToPx()
@@ -157,33 +173,183 @@ fun LiveMonitorHeroIllustration(
                     }
                 }
                 .alpha(pillAlpha)
-        ) {
-            when (zx.azenith.ui.livemonitor.normalizeLiveMonitorLayoutStyle(lm.layoutStyle)) {
+        ) { style ->
+            when (style) {
                 "stacked" -> {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
+                    val hasHeroRow = lm.showFps || lm.showProfile || lm.showTemp
+                    val gridMetrics = buildList {
+                        if (lm.showCpu) add(Triple("CPU", "42%", scheme.primary))
+                        if (lm.showGpu) add(Triple("GPU", "58%", scheme.tertiary))
+                        if (lm.showPing) add(Triple("PING", "24ms", scheme.onSurface))
+                        if (lm.showBattery) add(Triple("BAT", "84%", scheme.onSurface))
+                        if (lm.showTemp && !lm.showFps && !lm.showProfile) {
+                            add(Triple(tempLabel, "38°C", scheme.primary))
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = scheme.surfaceContainerHigh
                     ) {
-                        metrics.chunked(4).forEach { colMetrics ->
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                colMetrics.forEach { (label, value, accent) ->
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = scheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = value,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = accent
-                                        )
+                        Column(
+                            modifier = Modifier
+                                .width(IntrinsicSize.Max)
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (hasHeroRow) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (lm.showFps) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = scheme.primaryContainer,
+                                            modifier = Modifier.fillMaxHeight()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.Bottom,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = "60",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = scheme.onPrimaryContainer,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                                Text(
+                                                    text = "FPS",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 9.sp
+                                                    ),
+                                                    color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(bottom = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (lm.showProfile || (lm.showTemp && (lm.showFps || lm.showProfile))) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = scheme.surfaceContainerHighest,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                                            ) {
+                                                if (lm.showProfile) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = ZXSidePanelIcons.get("rocket_launch"),
+                                                            contentDescription = null,
+                                                            tint = scheme.tertiary,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                        Text(
+                                                            text = "Perf",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                            color = scheme.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                                if (lm.showTemp) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = ZXSidePanelIcons.get("thermostat"),
+                                                            contentDescription = null,
+                                                            tint = scheme.primary,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                        Text(
+                                                            text = "38°C",
+                                                            style = tnumSmall,
+                                                            color = scheme.primary,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (gridMetrics.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    gridMetrics.chunked(2).forEach { rowMetrics ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            rowMetrics.forEach { (label, value, accent) ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = scheme.surfaceContainerHighest,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .widthIn(min = 76.dp)
+                                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                            modifier = Modifier.padding(end = 6.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(5.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(accent)
+                                                            )
+                                                            Text(
+                                                                text = label,
+                                                                style = mutedLabel,
+                                                                color = scheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = value,
+                                                            style = tnumMedium,
+                                                            color = scheme.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -191,144 +357,233 @@ fun LiveMonitorHeroIllustration(
                     }
                 }
                 "minimal" -> {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh
                     ) {
-                        if (lm.showFps) {
-                            Text(
-                                text = "60 FPS",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = scheme.primary
-                            )
-                        }
-                        if (lm.showTemp) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("thermostat"),
-                                    contentDescription = null,
-                                    tint = scheme.secondary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "38°",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.secondary
-                                )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (lm.showFps) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(text = "60", style = tnumSmall, color = scheme.primary)
+                                    Text(
+                                        text = "FPS",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = scheme.primary.copy(alpha = 0.78f)
+                                    )
+                                }
                             }
-                        }
-                        if (lm.showCpu) {
-                            Text(
-                                text = "C 42%",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.primary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        if (lm.showGpu) {
-                            Text(
-                                text = "G 58%",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.tertiary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        if (lm.showPing) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("wifi"),
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "24ms",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            if (lm.showCpu) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .clip(CircleShape)
+                                            .background(scheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "C",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 9.sp,
+                                                lineHeight = 9.sp
+                                            ),
+                                            color = scheme.onPrimaryContainer
+                                        )
+                                    }
+                                    Text(text = "42%", style = tnumSmall, color = scheme.onSurface)
+                                }
                             }
-                        }
-                        if (lm.showBattery) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("battery_std"),
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "84%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            if (lm.showGpu) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .clip(CircleShape)
+                                            .background(scheme.tertiaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "G",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 9.sp,
+                                                lineHeight = 9.sp
+                                            ),
+                                            color = scheme.onTertiaryContainer
+                                        )
+                                    }
+                                    Text(text = "58%", style = tnumSmall, color = scheme.onSurface)
+                                }
                             }
-                        }
-                        if (lm.showProfile) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = ZXSidePanelIcons.get("rocket_launch"),
-                                    contentDescription = null,
-                                    tint = scheme.tertiary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "Perf",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.tertiary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            if (lm.showTemp) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("thermostat"),
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(text = "38°", style = tnumSmall, color = scheme.primary)
+                                }
+                            }
+                            if (lm.showPing) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("wifi"),
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(text = "24ms", style = tnumSmall, color = scheme.onSurface)
+                                }
+                            }
+                            if (lm.showBattery) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("battery_std"),
+                                        contentDescription = null,
+                                        tint = scheme.onSurface,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(text = "84%", style = tnumSmall, color = scheme.onSurface)
+                                }
+                            }
+                            if (lm.showProfile) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = ZXSidePanelIcons.get("rocket_launch"),
+                                        contentDescription = null,
+                                        tint = scheme.tertiary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "Perf",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = scheme.tertiary
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                else -> { // "default" - bullet separator with text labels
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                else -> { // "default" - tonal pill strip
+                    val middleSegments = buildList {
+                        if (lm.showCpu) add(Triple("CPU", "42%", scheme.onSurface))
+                        if (lm.showGpu) add(Triple("GPU", "58%", scheme.tertiary))
+                        if (lm.showTemp) add(Triple(tempLabel, "38°C", scheme.primary))
+                        if (lm.showPing) add(Triple("PING", "24ms", scheme.onSurface))
+                        if (lm.showBattery) add(Triple("BAT", "84%", scheme.onSurface))
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh
                     ) {
-                        metrics.forEachIndexed { idx, (label, value, accent) ->
-                            if (idx > 0) {
-                                Text(
-                                    text = "•",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (lm.showFps) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = scheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(text = "60", style = tnumSmall, color = scheme.onPrimaryContainer)
+                                        Text(
+                                            text = "FPS",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 9.sp
+                                            ),
+                                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
                             }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = scheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = value,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = accent
-                                )
+                            if (middleSegments.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.padding(
+                                        start = if (lm.showFps) 0.dp else 4.dp,
+                                        end = if (lm.showProfile) 0.dp else 4.dp
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    middleSegments.forEachIndexed { idx, (label, value, color) ->
+                                        if (idx > 0) {
+                                            Text(
+                                                text = "•",
+                                                style = mutedLabel,
+                                                color = scheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(text = label, style = mutedLabel, color = scheme.onSurfaceVariant)
+                                            Text(text = value, style = tnumSmall, color = color)
+                                        }
+                                    }
+                                }
+                            }
+                            if (lm.showProfile) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = scheme.tertiaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = ZXSidePanelIcons.get("rocket_launch"),
+                                            contentDescription = null,
+                                            tint = scheme.onTertiaryContainer,
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                        Text(
+                                            text = "Perf",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = scheme.onTertiaryContainer
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -426,13 +681,13 @@ fun TouchMacrosHeroIllustration(
     val primary = scheme.primary
     val tertiary = scheme.tertiary
 
-    DottedIllustrationFrame(height = 140.dp, modifier = modifier) {
+    DottedIllustrationFrame(height = 148.dp, modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val start = Offset(w * 0.24f, h * 0.62f)
-            val ctrl = Offset(w * 0.48f, h * 0.22f)
-            val end = Offset(w * 0.68f, h * 0.56f)
+            val start = Offset(w * 0.24f, h * 0.50f)
+            val ctrl = Offset(w * 0.48f, h * 0.16f)
+            val end = Offset(w * 0.68f, h * 0.44f)
 
             val path = Path().apply {
                 moveTo(start.x, start.y)
@@ -440,38 +695,37 @@ fun TouchMacrosHeroIllustration(
             }
             drawPath(
                 path = path,
-                color = primary.copy(alpha = 0.7f),
+                color = primary.copy(alpha = 0.65f),
                 style = Stroke(
-                    width = 2.6.dp.toPx(),
+                    width = 2.4.dp.toPx(),
                     cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))
                 )
             )
 
-            // Tap ripple rings at start
-            drawCircle(color = tertiary.copy(alpha = 0.16f), radius = 22.dp.toPx(), center = start)
-            drawCircle(color = tertiary.copy(alpha = 0.45f), radius = 14.dp.toPx(), center = start, style = Stroke(1.6.dp.toPx()))
-            drawCircle(color = tertiary, radius = 5.dp.toPx(), center = start)
+            // Soft tonal tap ripple at start
+            drawCircle(color = tertiary.copy(alpha = 0.14f), radius = 20.dp.toPx(), center = start)
+            drawCircle(color = tertiary.copy(alpha = 0.28f), radius = 11.dp.toPx(), center = start)
+            drawCircle(color = tertiary, radius = 4.5.dp.toPx(), center = start)
 
-            // Target ripple at end
-            drawCircle(color = primary.copy(alpha = 0.18f), radius = 28.dp.toPx(), center = end)
-            drawCircle(color = primary.copy(alpha = 0.65f), radius = 22.dp.toPx(), center = end, style = Stroke(2.dp.toPx()))
+            // Soft tonal halo at target (borderless)
+            drawCircle(color = primary.copy(alpha = 0.14f), radius = 30.dp.toPx(), center = end)
+            drawCircle(color = primary.copy(alpha = 0.22f), radius = 24.dp.toPx(), center = end)
         }
 
-        // Floating circular macro trigger badge on right
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(end = 58.dp, top = 12.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
+        // Floating borderless macro trigger badge aligned with target halo
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val badgeSize = 40.dp
             Surface(
                 shape = CircleShape,
                 color = scheme.primaryContainer,
                 contentColor = scheme.onPrimaryContainer,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.7f)),
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .offset(
+                        x = maxWidth * 0.68f - badgeSize / 2,
+                        y = maxHeight * 0.44f - badgeSize / 2
+                    )
+                    .size(badgeSize)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -488,16 +742,19 @@ fun TouchMacrosHeroIllustration(
         if (macroCount > 0) {
             Surface(
                 shape = CircleShape,
-                color = scheme.secondaryContainer,
-                contentColor = scheme.onSecondaryContainer,
+                color = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "$macroCount saved",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    text = pluralStringResource(R.plurals.touchmacro_saved_count, macroCount, macroCount),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
         }
@@ -522,14 +779,25 @@ fun TouchMacroDetailHeroIllustration(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "macroBadgeAlpha"
     )
+    val enabledCount = item.enabledPackages.size
+    val statusBg by animateColorAsState(
+        targetValue = if (enabledCount > 0) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        animationSpec = tween(200),
+        label = "MacroStatusBg"
+    )
+    val statusFg by animateColorAsState(
+        targetValue = if (enabledCount > 0) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "MacroStatusFg"
+    )
 
-    DottedIllustrationFrame(height = 148.dp, modifier = modifier) {
+    DottedIllustrationFrame(height = 160.dp, modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val start = Offset(w * 0.22f, h * 0.62f)
-            val ctrl = Offset(w * 0.46f, h * 0.22f)
-            val end = Offset(w * 0.68f, h * 0.54f)
+            val start = Offset(w * 0.22f, h * 0.48f)
+            val ctrl = Offset(w * 0.46f, h * 0.14f)
+            val end = Offset(w * 0.68f, h * 0.42f)
 
             val path = Path().apply {
                 moveTo(start.x, start.y)
@@ -537,40 +805,37 @@ fun TouchMacroDetailHeroIllustration(
             }
             drawPath(
                 path = path,
-                color = primary.copy(alpha = 0.7f),
+                color = primary.copy(alpha = 0.65f),
                 style = Stroke(
-                    width = 2.6.dp.toPx(),
+                    width = 2.4.dp.toPx(),
                     cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))
                 )
             )
 
-            // Tap ripple rings at start
-            drawCircle(color = tertiary.copy(alpha = 0.16f), radius = 22.dp.toPx(), center = start)
-            drawCircle(color = tertiary.copy(alpha = 0.45f), radius = 14.dp.toPx(), center = start, style = Stroke(1.6.dp.toPx()))
-            drawCircle(color = tertiary, radius = 5.dp.toPx(), center = start)
+            // Soft tonal tap ripple at start
+            drawCircle(color = tertiary.copy(alpha = 0.14f), radius = 20.dp.toPx(), center = start)
+            drawCircle(color = tertiary.copy(alpha = 0.28f), radius = 11.dp.toPx(), center = start)
+            drawCircle(color = tertiary, radius = 4.5.dp.toPx(), center = start)
 
-            // Target ripple scaled with overlay size
+            // Soft borderless halo scaled with overlay size
             val badgeRadius = (animatedBadgeSize / 2).toPx()
-            drawCircle(color = primary.copy(alpha = 0.16f * animatedAlpha), radius = badgeRadius + 10.dp.toPx(), center = end)
-            drawCircle(color = primary.copy(alpha = 0.55f * animatedAlpha), radius = badgeRadius + 4.dp.toPx(), center = end, style = Stroke(2.dp.toPx()))
+            drawCircle(color = primary.copy(alpha = 0.14f * animatedAlpha), radius = badgeRadius + 11.dp.toPx(), center = end)
+            drawCircle(color = primary.copy(alpha = 0.22f * animatedAlpha), radius = badgeRadius + 5.dp.toPx(), center = end)
         }
 
-        // Dynamic floating macro trigger badge
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(end = 56.dp, top = 8.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
+        // Dynamic borderless floating macro trigger badge aligned with target halo
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val badgeFontSp = (animatedBadgeSize.value * 0.31f).coerceIn(11f, 19f).sp
             Surface(
                 shape = CircleShape,
                 color = scheme.primaryContainer,
                 contentColor = scheme.onPrimaryContainer,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.7f)),
                 modifier = Modifier
+                    .offset(
+                        x = maxWidth * 0.68f - animatedBadgeSize / 2,
+                        y = maxHeight * 0.42f - animatedBadgeSize / 2
+                    )
                     .size(animatedBadgeSize)
                     .alpha(animatedAlpha)
             ) {
@@ -586,20 +851,49 @@ fun TouchMacroDetailHeroIllustration(
             }
         }
 
-        Surface(
-            shape = CircleShape,
-            color = scheme.secondaryContainer,
-            contentColor = scheme.onSecondaryContainer,
+        Row(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(12.dp)
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val mode = if (item.loopMode) "Loop" else "Once"
-            Text(
-                text = "${item.sizeDp}dp • $mode",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
+            Surface(
+                shape = CircleShape,
+                color = statusBg,
+                contentColor = statusFg
+            ) {
+                val appText = if (enabledCount == 0) {
+                    stringResource(R.string.touchmacro_no_apps)
+                } else {
+                    pluralStringResource(R.plurals.touchmacro_app_count, enabledCount, enabledCount)
+                }
+                Text(
+                    text = appText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                contentColor = scheme.onSurface
+            ) {
+                val mode = stringResource(if (item.loopMode) R.string.touchmacro_mode_loop else R.string.touchmacro_mode_once)
+                val speedText = String.format(java.util.Locale.getDefault(), "%.2gx", item.speed)
+                Text(
+                    text = "${item.sizeDp}dp · $speedText · $mode",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
         }
     }
 }

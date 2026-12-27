@@ -113,6 +113,15 @@ object ZXSidePanelConfigStore {
                     val obj = arr.optJSONObject(i) ?: continue
                     val filePath = obj.optString("filePath", "")
                     if (filePath.isBlank() || !File(filePath).exists()) continue
+                    val enabledPkgs = buildSet {
+                        val pkgArr = obj.optJSONArray("enabledPackages")
+                        if (pkgArr != null) {
+                            for (j in 0 until pkgArr.length()) {
+                                val p = pkgArr.optString(j, "").trim()
+                                if (p.isNotEmpty()) add(p)
+                            }
+                        }
+                    }
                     add(
                         SidePanelTouchRecordItem(
                             id = obj.optString("id", "rec_$i"),
@@ -126,7 +135,8 @@ object ZXSidePanelConfigStore {
                             sizeDp = obj.optInt("sizeDp", 44).coerceIn(34, 64),
                             opacity = obj.optInt("opacity", 85).coerceIn(35, 100),
                             speed = obj.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2.0f),
-                            loopMode = obj.optBoolean("loopMode", false)
+                            loopMode = obj.optBoolean("loopMode", false),
+                            enabledPackages = enabledPkgs
                         )
                     )
                 }
@@ -152,6 +162,7 @@ object ZXSidePanelConfigStore {
                         put("opacity", item.opacity)
                         put("speed", item.speed.toDouble())
                         put("loopMode", item.loopMode)
+                        put("enabledPackages", JSONArray(item.enabledPackages.sorted()))
                     }
                 )
             }
@@ -175,6 +186,25 @@ object ZXSidePanelConfigStore {
         val clamped = sizeDp.coerceIn(34, 64)
         val list = loadTouchMacros(context)
         val updated = list.map { if (it.id == id) it.copy(sizeDp = clamped) else it }
+        saveTouchMacros(context, updated)
+        return updated
+    }
+
+    fun updateTouchMacroEnabledPackages(
+        context: Context,
+        id: String,
+        packages: Set<String>
+    ): List<SidePanelTouchRecordItem> {
+        val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val list = loadTouchMacros(context)
+        val updated = list.map {
+            if (it.id == id) {
+                it.copy(
+                    enabledPackages = cleaned,
+                    overlayVisible = if (cleaned.isNotEmpty()) true else it.overlayVisible
+                )
+            } else it
+        }
         saveTouchMacros(context, updated)
         return updated
     }
@@ -556,56 +586,72 @@ object ZXSidePanelConfigStore {
                 title = "Status Banner",
                 subtitle = "Clock, FPS, ping & battery",
                 icon = "schedule",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_status_banner_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_status_banner_desc
             ),
             "speedometers" to SidePanelWidgetMeta(
                 id = "speedometers",
                 title = "CPU & GPU Load",
                 subtitle = "Live usage gauges",
                 icon = "donut_large",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_cpu_gpu_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_cpu_gpu_desc
             ),
             "fpsHeader" to SidePanelWidgetMeta(
                 id = "fpsHeader",
                 title = "FPS Record",
                 subtitle = "Record gameplay FPS data",
                 icon = "videocam",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_fps_record_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_fps_record_desc
             ),
             "profileSwitch" to SidePanelWidgetMeta(
                 id = "profileSwitch",
                 title = "Profile Switch",
                 subtitle = "Switch power profile",
                 icon = "bolt",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_profile_switch_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_profile_switch_desc
             ),
             "refreshRate" to SidePanelWidgetMeta(
                 id = "refreshRate",
                 title = "Refresh Rate",
                 subtitle = "Quick Hz switcher",
                 icon = "speed",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_refresh_rate_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_refresh_rate_desc
             ),
             "nowPlaying" to SidePanelWidgetMeta(
                 id = "nowPlaying",
                 title = "Now Playing",
                 subtitle = "Media info & playback",
                 icon = "music_note",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_now_playing_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_now_playing_desc
             ),
             "screenRecord" to SidePanelWidgetMeta(
                 id = "screenRecord",
                 title = "Screen Record",
                 subtitle = "Record screen to MP4",
                 icon = "videocam",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.screenrec_widget_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_screen_record_desc
             ),
             "sliders" to SidePanelWidgetMeta(
                 id = "sliders",
                 title = "Brightness & Volume",
                 subtitle = "Display & audio sliders",
                 icon = "tune",
-                category = "overview"
+                category = "overview",
+                titleRes = zx.azenith.R.string.sidepanel_widget_sliders_title,
+                subtitleRes = zx.azenith.R.string.sidepanel_widget_sliders_desc
             )
         ).filterKeys { it != "screenRecord" || recSupported }
     }

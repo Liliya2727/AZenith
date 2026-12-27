@@ -788,6 +788,59 @@ pub(crate) fn add_proc(pid: i32, pkg: &str, uid: i32, main: bool) {
     publish("process started");
 }
 
+/// Read `/proc/{pid}/oom_score_adj`. Returns `None` if unreadable.
+fn read_oom_score_adj(pid: i32) -> Option<i32> {
+    fs::read_to_string(format!("/proc/{pid}/oom_score_adj"))
+        .ok()
+        .and_then(|s| s.trim().parse::<i32>().ok())
+}
+
+/// Fail over a cleared game session to a surviving live main process only when:
+/// 1. Focus has not moved to another app (still `None` or still `spkg`), and
+/// 2. The candidate sibling is an active (non-cached) main process (`oom_score_adj <= 250`).
+///
+/// This preserves an active game match when a short-lived helper activity exits
+/// while preventing multi-process games (e.g. Mobile Legends' wrapper process
+/// lingering at `oom_score_adj=900+` after `:UnityKillsMe` exits) from
+/// resurrecting a stale session.
+fn maybe_failover_session<F, G>(s: &mut St, spkg: &str, is_main_fn: F, oom_adj_fn: G)
+where
+    F: Fn(i32, &str) -> bool,
+    G: Fn(i32) -> Option<i32>,
+{
+    if s.session.is_some() {
+        return;
+    }
+    let still_in_game = match &s.focused {
+        None => true,
+        Some((fpkg, _, _)) => fpkg == spkg,
+    };
+    if !still_in_game {
+        return;
+    }
+    let live_main = s
+        .procs
+        .iter()
+        .find(|(p, (name, _))| {
+            let pid = **p;
+            name == spkg
+                && is_main_fn(pid, spkg)
+                && oom_adj_fn(pid).is_some_and(|adj| adj <= 250)
+        })
+        .map(|(p, (_, u))| (*p, *u));
+    if let Some((alt_pid, alt_uid)) = live_main {
+        s.main_pids.insert(alt_pid);
+        s.pending_close.remove(spkg);
+        s.session = Some((spkg.to_string(), alt_pid, alt_uid));
+        s.session_away_since = None;
+        s.session_dirty = true;
+        if s.focused.is_none() {
+            s.focused = Some((spkg.to_string(), alt_pid, alt_uid));
+            s.focus_seq = s.focus_seq.wrapping_add(1);
+        }
+    }
+}
+
 /// A process died. When it was the focused one, the focus moves to another
 /// live process of the same app, or it is cleared when the app is gone.
 ///
@@ -802,29 +855,8 @@ pub(crate) fn remove_proc(pid: i32, why: &str) {
             _ => None,
         };
         let (pkg, was_main, should_publish) = remove_proc_from(&mut s, pid, Instant::now());
-        // If a short-lived helper activity of a game had temporarily taken over
-        // the session pid and then exited, keep the session pinned to the real
-        // live main process (cmdline == pkg, no ":service" suffix) so gameinfo
-        // never flickers to NULL and triggers an in-place renderer restart.
-        if let Some(spkg) = had_session_pkg
-            && s.session.is_none()
-        {
-            let live_main = s
-                .procs
-                .iter()
-                .find(|(p, (name, _))| name == &spkg && crate::procs::is_main_process(**p, &spkg))
-                .map(|(p, (_, u))| (*p, *u));
-            if let Some((alt_pid, alt_uid)) = live_main {
-                s.main_pids.insert(alt_pid);
-                s.pending_close.remove(&spkg);
-                s.session = Some((spkg.clone(), alt_pid, alt_uid));
-                s.session_away_since = None;
-                s.session_dirty = true;
-                if s.focused.is_none() {
-                    s.focused = Some((spkg, alt_pid, alt_uid));
-                    s.focus_seq = s.focus_seq.wrapping_add(1);
-                }
-            }
+        if let Some(spkg) = had_session_pkg {
+            maybe_failover_session(&mut s, &spkg, crate::procs::is_main_process, read_oom_score_adj);
         }
         if !should_publish {
             drop(s);
@@ -1406,5 +1438,43 @@ mod tests {
         let seq = s.focus_seq;
         remove_proc_from(&mut s, 2, Instant::now());
         assert_eq!(s.focus_seq, seq.wrapping_add(1));
+    }
+
+    #[test]
+    fn multiprocess_game_exit_does_not_failover_to_cached_wrapper() {
+        // Case 1: focus already moved to launcher when :UnityKillsMe dies.
+        let mut s = st(
+            Some("com.android.launcher"),
+            &["com.android.launcher", "com.mobile.legends"],
+            &[(10, "com.android.launcher"), (6758, "com.mobile.legends"), (7577, "com.mobile.legends")],
+        );
+        s.main_pids.remove(&6758);
+        s.session = Some(("com.mobile.legends".to_string(), 7577, 10352));
+        remove_proc_from(&mut s, 7577, Instant::now());
+        maybe_failover_session(&mut s, "com.mobile.legends", |_, _| true, |_| Some(0));
+        assert!(s.session.is_none(), "must not failover when focus is on another app");
+
+        // Case 2: focus is None, but surviving wrapper is cached (oom_score_adj=920).
+        let mut s = st(
+            None,
+            &["com.mobile.legends"],
+            &[(6758, "com.mobile.legends"), (7577, "com.mobile.legends")],
+        );
+        s.main_pids.remove(&6758);
+        s.session = Some(("com.mobile.legends".to_string(), 7577, 10352));
+        remove_proc_from(&mut s, 7577, Instant::now());
+        maybe_failover_session(&mut s, "com.mobile.legends", |_, _| true, |_| Some(920));
+        assert!(s.session.is_none(), "must not failover to cached background wrapper");
+
+        // Case 3: helper activity exits while real main process is active (oom_score_adj=0).
+        let mut s = st(
+            None,
+            &["com.dts.freefiremax"],
+            &[(100, "com.dts.freefiremax"), (101, "com.dts.freefiremax")],
+        );
+        s.session = Some(("com.dts.freefiremax".to_string(), 101, 10300));
+        remove_proc_from(&mut s, 101, Instant::now());
+        maybe_failover_session(&mut s, "com.dts.freefiremax", |p, _| p == 100, |_| Some(0));
+        assert_eq!(s.session, Some(("com.dts.freefiremax".to_string(), 100, 10100)));
     }
 }

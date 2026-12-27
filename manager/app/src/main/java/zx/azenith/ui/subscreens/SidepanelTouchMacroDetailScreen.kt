@@ -36,15 +36,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +57,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -63,15 +71,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import zx.azenith.R
 import zx.azenith.ui.component.AZenithDialog
 import zx.azenith.ui.component.AZenithSheet
 import zx.azenith.ui.component.DialogSpec
@@ -111,6 +125,15 @@ fun SidepanelTouchMacroDetailScreen(
     var showExportSheet by remember { mutableStateOf(false) }
     var requestHideExportSheet by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var applistApps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        applistApps = withContext(Dispatchers.IO) {
+            ZXSidePanelConfigStore.loadEnabledApplistPackages(context)
+                .map { pkg -> pkg to ZXSidePanelConfigStore.resolveAppLabel(context, pkg) }
+                .sortedBy { it.second.lowercase(Locale.US) }
+        }
+    }
 
     DisposableEffect(prefs, macroId) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -136,10 +159,18 @@ fun SidepanelTouchMacroDetailScreen(
         if (uri != null) {
             ZXSidePanelConfigStore.exportTouchMacroToUri(context, current, uri)
                 .onSuccess {
-                    Toast.makeText(context, "Saved ${current.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.touchmacro_saved_toast, current.name),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 .onFailure { err ->
-                    Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        err.message ?: context.getString(R.string.touchmacro_save_failed_toast),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
         }
     }
@@ -166,9 +197,9 @@ fun SidepanelTouchMacroDetailScreen(
         val detailItems: LazyListScope.() -> Unit = {
             item {
                 val sec = current.durationMs / 1000.0
-                val mode = if (current.loopMode) "Loop" else "Once"
+                val mode = stringResource(if (current.loopMode) R.string.touchmacro_mode_loop else R.string.touchmacro_mode_once)
                 ExpressiveList(
-                    title = "Macro Configuration",
+                    title = stringResource(R.string.touchmacro_config_section),
                     content = listOf(
                         {
                             ExpressiveListItem(
@@ -179,11 +210,11 @@ fun SidepanelTouchMacroDetailScreen(
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.Edit,
-                                        contentDescription = "Rename",
+                                        contentDescription = stringResource(R.string.cd_rename),
                                         contentColor = MaterialTheme.colorScheme.primary
                                     )
                                 },
-                                headlineContent = { Text("Rename Macro") },
+                                headlineContent = { Text(stringResource(R.string.touchmacro_rename_title)) },
                                 supportingContent = {
                                     Text(
                                         String.format(
@@ -213,14 +244,27 @@ fun SidepanelTouchMacroDetailScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Overlay Size", style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${current.sizeDp}dp",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
+                                        text = stringResource(R.string.touchmacro_overlay_size),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = "${current.sizeDp}dp",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                                 ZenithSlider(
                                     value = current.sizeDp.toFloat(),
@@ -242,8 +286,82 @@ fun SidepanelTouchMacroDetailScreen(
             }
 
             item {
+                val appRows: List<@Composable () -> Unit> = if (applistApps.isEmpty()) {
+                    listOf {
+                        Text(
+                            text = stringResource(R.string.touchmacro_enabled_apps_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                        )
+                    }
+                } else {
+                    applistApps.map { (pkg, label) ->
+                        {
+                            val checked = pkg in current.enabledPackages
+                            val toggleApp = { next: Boolean ->
+                                val nextSet = if (next) current.enabledPackages + pkg else current.enabledPackages - pkg
+                                val updated = ZXSidePanelConfigStore.updateTouchMacroEnabledPackages(
+                                    context,
+                                    current.id,
+                                    nextSet
+                                )
+                                macro = updated.firstOrNull { it.id == macroId }
+                            }
+                            ExpressiveListItem(
+                                onClick = { toggleApp(!checked) },
+                                leadingContent = {
+                                    SidepanelPackageIcon(
+                                        packageName = pkg,
+                                        fallbackIcon = Icons.Rounded.TouchApp,
+                                        contentDescription = label
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = stringResource(
+                                            if (checked) R.string.touchmacro_app_enabled_desc
+                                            else R.string.touchmacro_app_hidden_desc
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingContent = {
+                                    Switch(
+                                        checked = checked,
+                                        onCheckedChange = toggleApp,
+                                        thumbContent = {
+                                            Icon(
+                                                imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(SwitchDefaults.IconSize)
+                                            )
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 ExpressiveList(
-                    title = "Export & Manage",
+                    title = stringResource(R.string.touchmacro_enabled_apps_section),
+                    content = appRows
+                )
+            }
+
+            item {
+                ExpressiveList(
+                    title = stringResource(R.string.touchmacro_export_section),
                     content = listOf(
                         {
                             ExpressiveListItem(
@@ -251,12 +369,12 @@ fun SidepanelTouchMacroDetailScreen(
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.Share,
-                                        contentDescription = "Export Macro",
+                                        contentDescription = stringResource(R.string.cd_export_macro),
                                         contentColor = MaterialTheme.colorScheme.primary
                                     )
                                 },
-                                headlineContent = { Text("Export Macro") },
-                                supportingContent = { Text("Save to folder or share config file") },
+                                headlineContent = { Text(stringResource(R.string.touchmacro_export_title)) },
+                                supportingContent = { Text(stringResource(R.string.touchmacro_export_desc)) },
                                 trailingContent = {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -271,17 +389,17 @@ fun SidepanelTouchMacroDetailScreen(
                                 leadingContent = {
                                     LeadingIcon(
                                         icon = Icons.Rounded.Delete,
-                                        contentDescription = "Delete Macro",
+                                        contentDescription = stringResource(R.string.touchmacro_delete_title),
                                         contentColor = MaterialTheme.colorScheme.error
                                     )
                                 },
                                 headlineContent = {
                                     Text(
-                                        text = "Delete Macro",
+                                        text = stringResource(R.string.touchmacro_delete_title),
                                         color = MaterialTheme.colorScheme.error
                                     )
                                 },
-                                supportingContent = { Text("Permanently remove this touch macro") }
+                                supportingContent = { Text(stringResource(R.string.touchmacro_delete_desc)) }
                             )
                         }
                     )
@@ -355,18 +473,21 @@ fun SidepanelTouchMacroDetailScreen(
                 showExportSheet = false
                 requestHideExportSheet = false
             },
-            title = "Export Macro",
+            title = stringResource(R.string.touchmacro_export_title),
             subtitle = current.name,
             style = SheetRowStyle.Action,
             items = listOf(
                 SheetItem(
-                    label = "Save to folder",
-                    summary = "Save ${ZXSidePanelConfigStore.suggestedTouchMacroFileName(current)} to device storage",
+                    label = stringResource(R.string.touchmacro_save_to_folder),
+                    summary = stringResource(
+                        R.string.touchmacro_save_to_folder_desc,
+                        ZXSidePanelConfigStore.suggestedTouchMacroFileName(current)
+                    ),
                     icon = Icons.Rounded.FolderSpecial
                 ),
                 SheetItem(
-                    label = "Share macro",
-                    summary = "Share touch macro config to other apps",
+                    label = stringResource(R.string.touchmacro_share_title),
+                    summary = stringResource(R.string.touchmacro_share_desc),
                     icon = Icons.Rounded.Share
                 )
             ),
@@ -376,7 +497,11 @@ fun SidepanelTouchMacroDetailScreen(
                 } else {
                     ZXSidePanelConfigStore.shareTouchMacro(context, current)
                         .onFailure { err ->
-                            Toast.makeText(context, err.message ?: "Share failed", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                err.message ?: context.getString(R.string.touchmacro_share_failed_toast),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                 }
             },
@@ -392,7 +517,7 @@ fun SidepanelTouchMacroDetailScreen(
             spec = DialogSpec.Confirm
         ) {
             Text(
-                text = "Rename Macro",
+                text = stringResource(R.string.touchmacro_rename_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -401,7 +526,7 @@ fun SidepanelTouchMacroDetailScreen(
                 value = renameDraft,
                 onValueChange = { renameDraft = it.replace("\n", "").take(24) },
                 singleLine = true,
-                label = { Text("Macro Name") },
+                label = { Text(stringResource(R.string.touchmacro_name_label)) },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(20.dp))
@@ -413,7 +538,7 @@ fun SidepanelTouchMacroDetailScreen(
                     onClick = { showRenameDialog = false },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
@@ -423,7 +548,7 @@ fun SidepanelTouchMacroDetailScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.common_save))
                 }
             }
         }
@@ -436,13 +561,13 @@ fun SidepanelTouchMacroDetailScreen(
             spec = DialogSpec.Confirm
         ) {
             Text(
-                text = "Delete Macro?",
+                text = stringResource(R.string.touchmacro_delete_dialog_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Delete \"${current.name}\"? This action cannot be undone.",
+                text = stringResource(R.string.touchmacro_delete_dialog_message, current.name),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -455,7 +580,7 @@ fun SidepanelTouchMacroDetailScreen(
                     onClick = { showDeleteDialog = false },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Button(
                     onClick = {
@@ -469,7 +594,7 @@ fun SidepanelTouchMacroDetailScreen(
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Delete")
+                    Text(stringResource(R.string.common_delete))
                 }
             }
         }

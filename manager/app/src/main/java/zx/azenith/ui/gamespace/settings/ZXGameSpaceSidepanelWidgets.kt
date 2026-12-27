@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.gamespace.settings
 
+import androidx.compose.ui.res.stringResource
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -249,7 +250,7 @@ internal fun SidepanelWidgetsSubPane(
                 context.saveSidepanelBannerImage(savedUri)
                 customBannerUri = savedUri
                 pendingEditorUri = null
-                Toast.makeText(context, "Sidepanel banner updated", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.sidepanel_banner_updated_toast), Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -353,9 +354,12 @@ internal fun SidepanelWidgetsSubPane(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        val bannerLabel = stringResource(
+            if (customBannerUri != null) R.string.sidepanel_banner_custom_label else R.string.sidepanel_banner_default_label
+        )
         SidepanelSubTabHeader(
-            title = "Widgets & Banner",
-            subtitle = "${activeWidgets.size} active • ${if (customBannerUri != null) "Custom banner" else "Default banner"}",
+            title = stringResource(R.string.sidepanel_widgets_banner_title),
+            subtitle = stringResource(R.string.sidepanel_widgets_banner_summary, activeWidgets.size, bannerLabel),
             onBackClick = onBackClick
         )
 
@@ -378,12 +382,12 @@ internal fun SidepanelWidgetsSubPane(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Network & Clock Banner",
+                            text = stringResource(R.string.sidepanel_network_clock_banner),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Separate from Manager banner",
+                            text = stringResource(R.string.sidepanel_banner_separate_short),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -401,7 +405,7 @@ internal fun SidepanelWidgetsSubPane(
                 ) {
                     BentoPillActionButton(
                         icon = Icons.Rounded.PhotoLibrary,
-                        label = if (customBannerUri != null) "Change Banner" else "Choose Banner",
+                        label = if (customBannerUri != null) stringResource(R.string.sidepanel_change_banner) else stringResource(R.string.sidepanel_choose_banner),
                         containerColor = scheme.primaryContainer,
                         contentColor = scheme.onPrimaryContainer,
                         enabled = true,
@@ -419,7 +423,7 @@ internal fun SidepanelWidgetsSubPane(
 
                     BentoPillActionButton(
                         icon = Icons.Rounded.RestartAlt,
-                        label = "Reset Banner",
+                        label = stringResource(R.string.sidepanel_reset_banner),
                         containerColor = if (customBannerUri != null) scheme.errorContainer else scheme.surfaceContainerHigh,
                         contentColor = if (customBannerUri != null) scheme.onErrorContainer else scheme.onSurfaceVariant,
                         enabled = customBannerUri != null,
@@ -427,7 +431,7 @@ internal fun SidepanelWidgetsSubPane(
                             AudioUtil.playOk(context)
                             context.clearSidepanelBannerImage()
                             customBannerUri = null
-                            Toast.makeText(context, "Sidepanel banner reset to default", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.sidepanel_banner_reset_toast), Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -454,15 +458,15 @@ internal fun SidepanelWidgetsSubPane(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Active Widgets (${activeWidgets.size})",
+                            text = stringResource(R.string.sidepanel_active_widgets_count, activeWidgets.size),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Text(
                             text = if (reorderingWidgetId != null) {
-                                "Reordering — D-Pad Up/Down to move, A/B to done"
+                                stringResource(R.string.sidepanel_reorder_gamepad_hint)
                             } else {
-                                "Hold handle to drag, press X or tap handle to reorder/hide"
+                                stringResource(R.string.sidepanel_reorder_idle_hint)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (reorderingWidgetId != null) scheme.primary else scheme.onSurfaceVariant
@@ -487,12 +491,12 @@ internal fun SidepanelWidgetsSubPane(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Reset order",
+                                contentDescription = stringResource(R.string.cd_reset_order),
                                 tint = scheme.onErrorContainer,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Reset",
+                                text = stringResource(R.string.common_reset),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onErrorContainer
                             )
@@ -507,7 +511,7 @@ internal fun SidepanelWidgetsSubPane(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No active widgets. Add widgets from the hidden list below or tap Reset.",
+                            text = stringResource(R.string.sidepanel_no_active_widgets_gs_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(14.dp)
@@ -605,7 +609,7 @@ internal fun SidepanelWidgetsSubPane(
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                contentDescription = meta.title,
+                                                contentDescription = meta.localizedTitle(),
                                                 tint = if (isDragging) scheme.onPrimary else scheme.onPrimaryContainer,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -618,7 +622,7 @@ internal fun SidepanelWidgetsSubPane(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                text = meta.title,
+                                                text = meta.localizedTitle(),
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                                 color = scheme.onSurface,
                                                 maxLines = 1,
@@ -638,7 +642,7 @@ internal fun SidepanelWidgetsSubPane(
                                             }
                                         }
                                         Text(
-                                            text = meta.subtitle,
+                                            text = meta.localizedSubtitle(),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -808,7 +812,7 @@ internal fun SidepanelWidgetsSubPane(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = if (isGamepadReordering) Icons.Rounded.Check else Icons.Rounded.Reorder,
-                                                    contentDescription = if (isGamepadReordering) "Done reordering" else "Hold to reorder, press X or tap for options",
+                                                    contentDescription = if (isGamepadReordering) stringResource(R.string.sidepanel_done_reordering) else stringResource(R.string.sidepanel_hold_to_reorder_gs),
                                                     tint = if (isDragging) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp)
                                                 )
@@ -852,12 +856,12 @@ internal fun SidepanelWidgetsSubPane(
                 ) {
                     Column {
                         Text(
-                            text = "Hidden Widgets (${libraryWidgets.size})",
+                            text = stringResource(R.string.sidepanel_hidden_widgets_count, libraryWidgets.size),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "Add widgets back to the sidepanel dashboard",
+                            text = stringResource(R.string.sidepanel_hidden_widgets_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
@@ -895,7 +899,7 @@ internal fun SidepanelWidgetsSubPane(
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = ZXSidePanelIcons.get(meta.icon),
-                                                contentDescription = meta.title,
+                                                contentDescription = meta.localizedTitle(),
                                                 tint = scheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -904,14 +908,14 @@ internal fun SidepanelWidgetsSubPane(
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = meta.title,
+                                            text = meta.localizedTitle(),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = scheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = meta.subtitle,
+                                            text = meta.localizedSubtitle(),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -921,7 +925,7 @@ internal fun SidepanelWidgetsSubPane(
 
                                     BentoIconCircleButton(
                                         icon = Icons.Rounded.Add,
-                                        contentDescription = "Add widget",
+                                        contentDescription = stringResource(R.string.sidepanel_add_widget),
                                         enabled = true,
                                         containerColor = scheme.primaryContainer,
                                         contentColor = scheme.onPrimaryContainer,
@@ -987,13 +991,13 @@ internal fun SidepanelWidgetsSubPane(
         spec = DialogSpec.Confirm
     ) {
         Text(
-            text = "Reset Widget Order?",
+            text = stringResource(R.string.sidepanel_reset_widget_order_title),
             style = MaterialTheme.typography.titleLarge,
             color = scheme.onSurface
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "All sidepanel widgets will be restored to their default order and visibility. Your custom banner will be kept.",
+            text = stringResource(R.string.sidepanel_reset_widget_order_dialog_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant
         )
@@ -1003,20 +1007,20 @@ internal fun SidepanelWidgetsSubPane(
             horizontalArrangement = Arrangement.End
         ) {
             TextButton(onClick = { showResetDialog = false }) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
             Button(
                 onClick = {
                     layoutPair = ZXSidePanelConfigStore.resetWidgetLayout(prefs)
                     showResetDialog = false
-                    Toast.makeText(context, "Widget order restored to default", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.sidepanel_widget_order_restored), Toast.LENGTH_SHORT).show()
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.error,
                     contentColor = scheme.onError
                 )
             ) {
-                Text("Reset")
+                Text(stringResource(R.string.common_reset))
             }
         }
     }

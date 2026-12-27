@@ -598,7 +598,7 @@ private fun TweaksMainSubPane(
                     color = scheme.onSurface
                 )
                 Text(
-                    text = "Kernel governor, scheduling optimizations, and hardware accelerators",
+                    text = stringResource(R.string.gamespace_tweaks_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                 )
@@ -640,7 +640,7 @@ private fun TweaksMainSubPane(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Auto Mode",
+                                    text = stringResource(R.string.sidepanel_auto_mode),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = scheme.onSurface
                                 )
@@ -662,7 +662,7 @@ private fun TweaksMainSubPane(
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Turn on 'Disable auto mode' in General settings to manually change performance profiles.",
+                                text = stringResource(R.string.gamespace_auto_mode_manual_hint),
                                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                                 color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                             )
@@ -827,8 +827,13 @@ private fun TweaksMainSubPane(
                                     color = scheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                val pendingProfileName = when (pendingProfileValue) {
+                                    "1" -> stringResource(R.string.Profile_Performance)
+                                    "3" -> stringResource(R.string.Profile_ECO_mode)
+                                    else -> stringResource(R.string.Profile_Balanced)
+                                }
                                 Text(
-                                    text = "Applying ${when (pendingProfileValue) { "1" -> "Performance"; "3" -> "ECO"; else -> "Balanced" }} profile...",
+                                    text = stringResource(R.string.gamespace_applying_profile, pendingProfileName),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = scheme.primary
                                 )
@@ -991,7 +996,7 @@ private fun TweaksMainSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.SettingsSuggest,
                     title = stringResource(R.string.renderengine),
-                    summary = "HWUI 2D graphics hardware compositing pipeline",
+                    summary = stringResource(R.string.gamespace_renderer_hwui_desc),
                     trailingBadge = formatRendererLabel(context, tweakViewModel.currentRenderer ?: "default"),
                     isLoading = tweakViewModel.isRendererLoading,
                     onClick = { rendererDropDown.show() },
@@ -1002,7 +1007,7 @@ private fun TweaksMainSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Palette,
                     title = stringResource(R.string.color_scheme),
-                    summary = "Display surface color calibration and hardware saturation",
+                    summary = stringResource(R.string.gamespace_color_calibration_desc),
                     trailingBadge = "KCAL",
                     onClick = { onNavigateToSubTab(TweaksSubTab.DisplayColor) },
                     focusRequester = subTabCardRequesters[TweaksSubTab.DisplayColor],
@@ -1284,7 +1289,7 @@ private fun BypassChargingSubPane(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "CAPACITY",
+                            text = stringResource(R.string.gamespace_battery_capacity),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -1296,7 +1301,7 @@ private fun BypassChargingSubPane(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "TEMPERATURE",
+                            text = stringResource(R.string.livemonitor_temp_title).uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
@@ -1308,12 +1313,12 @@ private fun BypassChargingSubPane(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "POWER STATE",
+                            text = stringResource(R.string.gamespace_power_state),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
                         )
                         Text(
-                            text = if (isCharging) "Plugged In" else "Discharging",
+                            text = if (isCharging) stringResource(R.string.gamespace_power_plugged_in) else stringResource(R.string.gamespace_power_discharging),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = if (isCharging) scheme.primary else scheme.onSurface
                         )
@@ -1342,7 +1347,7 @@ private fun BypassChargingSubPane(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Initial Hardware Setup Required",
+                                text = stringResource(R.string.gamespace_hardware_setup_required),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.onTertiaryContainer
                             )
@@ -1377,7 +1382,7 @@ private fun BypassChargingSubPane(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Hardware Unsupported",
+                                text = stringResource(R.string.gamespace_hardware_unsupported),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = scheme.onErrorContainer
                             )
@@ -1473,9 +1478,9 @@ private fun BypassChargingSubPane(
                 val nodePathDesc = availableNodes.find { it.first == bypassPath }?.second
                 SettingsActionCard(
                     icon = Icons.Rounded.Cable,
-                    title = "Hardware Standby Node",
+                    title = stringResource(R.string.gamespace_hardware_standby_node),
                     summary = when {
-                        isNeedSetup -> "Tap to bind from ${availableNodes.size} detected nodes or scan below"
+                        isNeedSetup -> stringResource(R.string.gamespace_standby_nodes_detected, availableNodes.size)
                         isUnsupported -> "No supported charging switch nodes detected"
                         else -> "$bypassPath${if (nodePathDesc != null) " ($nodePathDesc)" else ""}"
                     },
@@ -1495,9 +1500,9 @@ private fun BypassChargingSubPane(
                 if (isConfigured) {
                     SettingsActionCard(
                         icon = Icons.Rounded.Power,
-                        title = "Test Cutoff on [$bypassPath]",
-                        summary = activeNodeTestFeedback ?: "Execute 10-second hardware cutoff test on current node",
-                        trailingBadge = if (isTestingActiveNode) "Testing..." else "Test Node",
+                        title = stringResource(R.string.gamespace_test_cutoff_title, bypassPath),
+                        summary = activeNodeTestFeedback ?: stringResource(R.string.gamespace_test_cutoff_desc),
+                        trailingBadge = if (isTestingActiveNode) stringResource(R.string.gamespace_testing) else stringResource(R.string.gamespace_test_node),
                         enabled = isCharging && !isTestingActiveNode && !isRunningDiagnostic,
                         onClick = {
                             isTestingActiveNode = true
@@ -1550,13 +1555,13 @@ private fun BypassChargingSubPane(
             ) {
                 SettingsActionCard(
                     icon = Icons.AutoMirrored.Rounded.ManageSearch,
-                    title = "Run Compatibility Diagnostics",
+                    title = stringResource(R.string.gamespace_run_diagnostics),
                     summary = when {
-                        !isCharging -> "Connect charger to run diagnostic probe"
+                        !isCharging -> stringResource(R.string.gamespace_connect_charger_diagnostics)
                         isRunningDiagnostic -> "Probing charging nodes (10s per candidate)..."
                         else -> "Automatically test 78 hardware nodes to find working cutoff"
                     },
-                    trailingBadge = if (isRunningDiagnostic) "Testing..." else "Start Diagnostic",
+                    trailingBadge = if (isRunningDiagnostic) stringResource(R.string.gamespace_testing) else "Start Diagnostic",
                     enabled = isCharging && !isRunningDiagnostic && !isTestingActiveNode,
                     onClick = { runCompatibilityCheck() },
                     shape = if (diagnosticLogs.isNotEmpty() && showConsole) blockTopShape else blockSingleShape
@@ -1608,7 +1613,7 @@ private fun BypassChargingSubPane(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Close",
+                                        contentDescription = stringResource(R.string.common_close),
                                         tint = scheme.onSurface,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1779,7 +1784,7 @@ private fun GovernorsSubPane(
         ) {
             TweaksSubTabHeader(
                 title = stringResource(R.string.gov_settings),
-                subtitle = "CPU frequency scaling, I/O schedulers, and GPU driver policies",
+                subtitle = stringResource(R.string.gamespace_governor_subtitle),
                 onBackClick = onBackClick
             )
 
@@ -1844,7 +1849,7 @@ private fun GovernorsSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Layers,
                     title = stringResource(R.string.balanced_io_scheduler),
-                    summary = "Storage queue scheduler applied in Balanced profile",
+                    summary = stringResource(R.string.gamespace_io_balanced_desc),
                     trailingBadge = tweakViewModel.balancedIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) balancedIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(balancedIODropDown),
@@ -1854,7 +1859,7 @@ private fun GovernorsSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Bolt,
                     title = stringResource(R.string.performance_io_scheduler),
-                    summary = "Storage queue scheduler applied in Performance profile",
+                    summary = stringResource(R.string.gamespace_io_performance_desc),
                     trailingBadge = tweakViewModel.performanceIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) performanceIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(performanceIODropDown),
@@ -1864,7 +1869,7 @@ private fun GovernorsSubPane(
                 SettingsActionCard(
                     icon = Icons.Rounded.Speed,
                     title = stringResource(R.string.powersave_io_scheduler),
-                    summary = "Storage queue scheduler applied in Powersave profile",
+                    summary = stringResource(R.string.gamespace_io_powersave_desc),
                     trailingBadge = tweakViewModel.powersaveIOIndex?.let { ioScheds.getOrNull(it) } ?: "Auto",
                     onClick = { if (ioScheds.isNotEmpty()) powersaveIODropDown.show() },
                     modifier = Modifier.zxDropDownAnchor(powersaveIODropDown),
@@ -1885,7 +1890,7 @@ private fun GovernorsSubPane(
                     SettingsActionCard(
                         icon = Icons.Rounded.DeveloperBoard,
                         title = stringResource(R.string.balanced_mali_gov),
-                        summary = "Mali driver governor applied in Balanced profile",
+                        summary = stringResource(R.string.gamespace_mali_balanced_desc),
                         trailingBadge = tweakViewModel.balancedMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                         onClick = { balancedMaliDropDown.show() },
                         modifier = Modifier.zxDropDownAnchor(balancedMaliDropDown),
@@ -1895,7 +1900,7 @@ private fun GovernorsSubPane(
                     SettingsActionCard(
                         icon = Icons.Rounded.Bolt,
                         title = stringResource(R.string.performance_mali_gov),
-                        summary = "Mali driver governor applied in Performance profile",
+                        summary = stringResource(R.string.gamespace_mali_performance_desc),
                         trailingBadge = tweakViewModel.performanceMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                         onClick = { performanceMaliDropDown.show() },
                         modifier = Modifier.zxDropDownAnchor(performanceMaliDropDown),
@@ -1905,7 +1910,7 @@ private fun GovernorsSubPane(
                     SettingsActionCard(
                         icon = Icons.Rounded.Speed,
                         title = stringResource(R.string.powersave_mali_gov),
-                        summary = "Mali driver governor applied in Powersave profile",
+                        summary = stringResource(R.string.gamespace_mali_powersave_desc),
                         trailingBadge = tweakViewModel.powersaveMaliGovIndex?.let { maliGovs.getOrNull(it) } ?: "Auto",
                         onClick = { powersaveMaliDropDown.show() },
                         modifier = Modifier.zxDropDownAnchor(powersaveMaliDropDown),
@@ -2158,7 +2163,7 @@ private fun PreferencedTweaksSubPane(
     ) {
         TweaksSubTabHeader(
             title = stringResource(R.string.prefs),
-            subtitle = "Kernel energy models, latency mitigations, and runtime tunables",
+            subtitle = stringResource(R.string.gamespace_advanced_tweaks_subtitle),
             onBackClick = onBackClick
         )
 
@@ -2215,7 +2220,7 @@ private fun FpsGoSubPane(
     ) {
         TweaksSubTabHeader(
             title = stringResource(R.string.str_fpsgo_settings),
-            subtitle = "MediaTek kernel frame rate governor and event driver",
+            subtitle = stringResource(R.string.gamespace_fpsgo_driver_desc),
             onBackClick = onBackClick
         )
 
@@ -2540,7 +2545,7 @@ private fun TweaksSubTabHeader(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -2622,7 +2627,7 @@ private fun FreqOffsetSliderCard(
                             color = scheme.onSurface
                         )
                         Text(
-                            text = "CPU frequency throttling headroom offset",
+                            text = stringResource(R.string.gamespace_freq_offset_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant.copy(alpha = 0.82f)
                         )

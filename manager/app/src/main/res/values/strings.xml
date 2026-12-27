@@ -5,7 +5,7 @@
     <string name="accent_color">Accent Color</string>
     <string name="all_checks_finished">All checks finished</string>
     <string name="all_set">All set, you can now use AZenith</string>
-    <string name="allow_verbose_log">Daemon verbose logging</string>
+    <string name="allow_verbose_log">Daemon Verbose Logging</string>
     <string name="android_version">Android Version</string>
     <string name="app_name">AZenith</string>
     <string name="app_name_settings">App Name</string>
@@ -54,7 +54,7 @@
     <string name="custom">Custom</string>
     <string name="CompatibilityCheck">Compatibility Check</string>
     <string name="CompatibilityCheck_desc">Run diagnostics to check if the device supports standby charge</string>
-    <string name="default_cpu_gov">Default CPU Governor</string>
+    <string name="default_cpu_gov">Balanced CPU Governor</string>
     <string name="default_cpu_gov_desc">Governor used in balanced profile</string>
     <string name="default_label">Default</string>
     <string name="default_val">Default (%1$d)</string>
@@ -90,7 +90,7 @@
     <string name="dialog_update_available_dismiss">Later</string>
     <string name="dialog_update_available_title">App Update Available</string>
     <string name="disable_auto_mode">Disable Auto Mode</string>
-    <string name="disable_auto_mode_desc">Stops profiles from switching automatically when a game is detected. You then set the profile yourself from the Current Profile tile on the Home page.</string>
+    <string name="disable_auto_mode_desc">Stop automatic profile switching when a game starts</string>
     <string name="disable_logging">Disable System Logging</string>
     <string name="disable_logging_desc">Disable system log services to reduce background resource usage</string>
     <string name="disable_thermals">Disable Thermal Control</string>
@@ -102,10 +102,11 @@
     <string name="dnd_mode">Do Not Disturb Mode</string>
     <string name="dnd_mode_desc">Block notifications while gaming</string>
     <string name="dnd_mode_gaming">Do Not Disturb While Gaming</string>
-    <string name="dnd_mode_gaming_desc">Automatically enable Do Not Disturb under performance profile</string>
+    <string name="dnd_mode_gaming_desc">Automatically enable Do Not Disturb while gaming</string>
     <string name="done">Done</string>
     <string name="enable_bypass_charge">Enable Standby Charge</string>
     <string name="enable_bypass_charge_desc">Enable standby charge while an AZenith app is active</string>
+    <string name="app_settings_standby_charge_desc">Enable Standby Charge while this app is active</string>
     <string name="err_failed_load_changelog">Failed to load changelog</string>
     <string name="err_invalid_backup">Backup file is invalid or corrupted (.zx)</string>
     <string name="experimental_empty_desc">Experimental features show up here as they are ready for testing.</string>
@@ -182,7 +183,7 @@
     <string name="fps_telemetry_metric_status">Status</string>
     <string name="fps_telemetry_metric_status_incomplete">Incomplete (recovered)</string>
     <string name="fpsgo_ged_desc">Apply optimized FPSGO and GED parameters</string>
-    <string name="freq_offset">Frequency Offset</string>
+    <string name="freq_offset">Limit CPU Freq</string>
     <string name="game_preload">Game Preloading</string>
     <string name="game_preload_desc">Preload runtime libraries when a game starts</string>
     <string name="gamespace_active_profiles">Active Profiles</string>
@@ -194,8 +195,8 @@
     <string name="gamespace_boost_desc">Launch directly with AZenith governor, thermalcore, and FPSGO scheduling</string>
     <string name="gamespace_boost_title">AZenith Game Boost</string>
     <string name="gamespace_desc">A landscape, gamepad-first Game Space for AZenith</string>
-    <string name="gamespace_enable">Show GameSpace Shortcut on Home Screen</string>
-    <string name="gamespace_enable_desc">Add Game Space shortcut to the app list if enabled</string>
+    <string name="gamespace_enable">Show AZenith Space in Launcher</string>
+    <string name="gamespace_enable_desc">Add AZenith Space shortcut to your launcher</string>
     <string name="gamespace_engine_store">AZenith Engine</string>
     <string name="gamespace_enter">Enter Game Space</string>
     <string name="gamespace_enter_desc">Hand off to the shell right now</string>
@@ -353,7 +354,7 @@
     <string name="learn_more_desc">Documentation, source code, changelog and AZenith internals. Learn how features work and how to customize safely.</string>
     <string name="lets_go">Let\'s Go</string>
     <string name="master_switch">AZenith Service</string>
-    <string name="master_switch_desc">Enabling this allows the performance profile to be triggered</string>
+    <string name="master_switch_desc">Allow AZenith to configure this app</string>
     <string name="max_val">Max (%1$d)</string>
     <string name="memory_killer">Memory Cleaner</string>
     <string name="memory_killer_desc">Free RAM memory when a game starts</string>
@@ -408,7 +409,7 @@
     <string name="prev">Previous</string>
     <string name="profile_perflite">Lite Performance</string>
     <string name="profile_timeout">App Timeout</string>
-    <string name="profile_timeout_desc">Clear the active app automatically 30 seconds after it leaves the foreground. Useful if you occasionally forget to close it from recent tasks.</string>
+    <string name="profile_timeout_desc">Clear active app 30s after leaving foreground</string>
     <string name="Profile_Balanced">Balanced</string>
     <string name="Profile_ECO_mode">Eco Mode</string>
     <string name="Profile_Performance">Performance</string>
@@ -443,7 +444,7 @@
     <string name="Renderer_SkiaGL">Skia GL</string>
     <string name="Renderer_Vulkan">Vulkan</string>
     <string name="save_log">Save Log</string>
-    <string name="save_log_desc">Export debug logs to /sdcard</string>
+    <string name="save_log_desc">Export debug logs to device storage</string>
     <string name="theme_save">Save</string>
     <string name="theme_discard">Discard</string>
     <string name="theme_unsaved">Unsaved theme changes</string>
@@ -685,7 +686,7 @@
     <string name="personalization_desc">Accent color, banner image and interface effects</string>
     <string name="thermalcore_service">ThermalCore Service</string>
     <string name="thermalcore_service_desc">Intelligently regulate the system thermal control strategy to prevent overheating during daily use while maintaining system stability.</string>
-    <string name="thermalcore_service_merged_desc">Profile-aware adaptive thermal controller with safe vendor thermal engine handoff.</string>
+    <string name="thermalcore_service_merged_desc">Adaptive profile-aware thermal controller</string>
     <string name="thermalcore_status_running">Running</string>
     <string name="thermalcore_status_stopped">Inactive · Vendor thermal control active</string>
     <string name="thermalcore_status_toggling">Updating ThermalCore service…</string>
@@ -756,10 +757,10 @@
     <string name="str_use_scroll_animation">Use Scroll Animation</string>
     <string name="str_use_scroll_animation_summary">Enable swipe animation between Page</string>
     <string name="disable_tweak">Disable Tweaks</string>
-    <string name="disable_tweak_desc">Stop AZenith from Applying tweak to all Profiles including governor settings and io scheduler settings</string>
+    <string name="disable_tweak_desc">Pause profile tweaks, CPU governor, and I/O scheduler overrides</string>
     <string name="gov_settings">Governor Settings</string>
     <string name="gov_settingsdesc">Configure Governor and Schedulers</string>
-    <string name="gov_settingsdesc2">Configure your device CPU, GPU Governor and IO Schedulers value, each value applied to each AZenith profile</string>
+    <string name="gov_settingsdesc2">Configure CPU and GPU governors and I/O schedulers applied to each AZenith profile.</string>
     <string name="presets">Presets</string>
     <string name="str_bypass_need_setup">Standby charge path hasn\'t been set up yet. Please complete the setup via Compatibility Check first.</string>
     <string name="reboot_required_content">This option requires a reboot to be applied. Continue?</string>
@@ -919,4 +920,669 @@
     <string name="gamespace_dismiss">Dismiss</string>
     <string name="gamespace_apply_node">Apply Node</string>
     <string name="bgm_added_tracks">Added %1$d track(s)</string>
+
+    <!-- ===================================================================== -->
+    <!-- Locked proper nouns, brand names, HUD codes & technical identifiers    -->
+    <!-- ===================================================================== -->
+    <string name="brand_azenith" translatable="false">AZenith</string>
+    <string name="brand_gamespace" translatable="false">GameSpace</string>
+    <string name="brand_sidepanel" translatable="false">Sidepanel</string>
+    <string name="brand_thermalcore" translatable="false">ThermalCore</string>
+    <string name="brand_surfaceflinger" translatable="false">SurfaceFlinger</string>
+    <string name="brand_fpsgo" translatable="false">FPSGO</string>
+    <string name="brand_mali" translatable="false">Mali</string>
+
+    <string name="preset_eco" translatable="false">Eco</string>
+    <string name="preset_perf_lite" translatable="false">Perf Lite</string>
+    <string name="preset_amoled" translatable="false">AMOLED</string>
+
+    <string name="hud_fps" translatable="false">FPS</string>
+    <string name="hud_temp" translatable="false">TEMP</string>
+    <string name="hud_cpu" translatable="false">CPU</string>
+    <string name="hud_gpu" translatable="false">GPU</string>
+    <string name="hud_ping" translatable="false">PING</string>
+    <string name="hud_bat" translatable="false">BAT</string>
+    <string name="hud_mode" translatable="false">MODE</string>
+    <string name="hud_macro_default_label" translatable="false">R1</string>
+
+    <string name="renderer_label" translatable="false">Renderer</string>
+    <string name="renderer_skiavk" translatable="false">SkiaVK</string>
+
+    <!-- ===================================================================== -->
+    <!-- Common actions & states                                               -->
+    <!-- ===================================================================== -->
+    <string name="common_reset">Reset</string>
+    <string name="common_save">Save</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_stop">Stop</string>
+    <string name="common_start">Start</string>
+    <!-- Action verb: start recording gameplay touches or screen -->
+    <string name="common_record">Record</string>
+    <string name="common_play">Play</string>
+    <string name="common_edit">Edit</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_close">Close</string>
+    <!-- Toggle state: disabled / switched off -->
+    <string name="common_off">Off</string>
+    <!-- Toggle state: enabled / switched on -->
+    <string name="common_on">On</string>
+    <string name="common_enabled">Enabled</string>
+    <string name="common_active">Active</string>
+    <!-- Option meaning: follow the system/global value -->
+    <string name="common_system">System</string>
+    <string name="common_follow_system">Follow System</string>
+    <string name="common_choose">Choose</string>
+
+    <!-- ===================================================================== -->
+    <!-- Live Monitor                                                          -->
+    <!-- ===================================================================== -->
+    <string name="livemonitor_title">Live Monitor</string>
+    <string name="livemonitor_enable_title">Enable Live Monitor</string>
+    <string name="livemonitor_enable_desc">Global floating telemetry overlay for all apps</string>
+    <string name="livemonitor_enable_gamespace_desc">Global floating telemetry overlay across all games</string>
+    <string name="livemonitor_enabled_globally">Enabled globally for all apps</string>
+    <string name="livemonitor_metrics_title">Metrics</string>
+    <string name="livemonitor_appearance_title">Appearance</string>
+    <string name="livemonitor_configuration_title">Configuration</string>
+    <string name="livemonitor_layout_style">Layout Style</string>
+    <!-- Layout style name: standard pill bar -->
+    <string name="livemonitor_layout_default">Default</string>
+    <!-- Layout style name: compact minimal pill -->
+    <string name="livemonitor_layout_minimal">Minimal</string>
+    <!-- Layout style name: multi-row bento stacked card -->
+    <string name="livemonitor_layout_stacked">Stacked</string>
+    <string name="livemonitor_temp_title">Temperature</string>
+    <string name="livemonitor_temp_desc">Thermal sensor reading in °C, or Off</string>
+    <string name="livemonitor_temp_source">Temperature Source</string>
+    <string name="livemonitor_temp_battery">Battery</string>
+    <string name="livemonitor_temp_soc">SoC</string>
+    <string name="livemonitor_temp_cpu">CPU</string>
+    <string name="livemonitor_temp_gpu">GPU</string>
+    <!-- Device outer chassis / skin temperature sensor -->
+    <string name="livemonitor_temp_skin">Skin</string>
+    <string name="livemonitor_cpu_load_title">CPU Load</string>
+    <string name="livemonitor_cpu_load_desc">Aggregate CPU utilization</string>
+    <string name="livemonitor_gpu_load_title">GPU Load</string>
+    <string name="livemonitor_gpu_load_desc">GPU busy percentage</string>
+    <string name="livemonitor_ping_title">Network Ping</string>
+    <string name="livemonitor_ping_desc">Latency in milliseconds</string>
+    <string name="livemonitor_battery_title">Battery Level</string>
+    <string name="livemonitor_battery_desc">Battery percentage indicator</string>
+    <string name="livemonitor_profile_title">Active Profile</string>
+    <string name="livemonitor_profile_desc">Show active performance profile</string>
+    <string name="livemonitor_opacity">Opacity</string>
+    <!-- Overlay size scale percentage -->
+    <string name="livemonitor_scale">Scale</string>
+    <string name="livemonitor_reset_title">Reset Configuration</string>
+    <string name="livemonitor_reset_desc">Restore Live Monitor metrics and layout to default</string>
+    <string name="livemonitor_reset_dialog_title">Reset Live Monitor?</string>
+    <string name="livemonitor_reset_dialog_desc">Restore all Live Monitor metrics, layout style, opacity, and scale to default values?</string>
+
+    <!-- ===================================================================== -->
+    <!-- Per-App Crosshair                                                     -->
+    <!-- ===================================================================== -->
+    <string name="crosshair_title">Crosshair</string>
+    <string name="crosshair_enable_title">Enable Crosshair</string>
+    <!-- %1$s = app name -->
+    <string name="crosshair_enable_desc">Show reticle overlay in %1$s</string>
+    <string name="crosshair_reticle_color">Reticle Color</string>
+    <string name="crosshair_layers_style">Layers &amp; Style</string>
+    <string name="crosshair_layer_dot">Center dot</string>
+    <string name="crosshair_layer_cross">Cross lines</string>
+    <string name="crosshair_layer_circle">Circle ring</string>
+    <string name="crosshair_layer_angle">Angle chevron</string>
+    <!-- Dark contrast border around reticle shapes -->
+    <string name="crosshair_layer_outline">Reticle outline</string>
+    <string name="crosshair_layer_outline_desc">Dark contrast border for bright scenes</string>
+    <string name="crosshair_geometry">Geometry</string>
+    <string name="crosshair_size">Size</string>
+    <string name="crosshair_thickness">Thickness</string>
+    <!-- Empty space in the center between crosshair arms -->
+    <string name="crosshair_center_gap">Center Gap</string>
+    <string name="crosshair_empty_desc">Enable apps in App List first to configure Crosshair here.</string>
+    <string name="crosshair_no_active">No active crosshairs</string>
+
+    <!-- ===================================================================== -->
+    <!-- Touch Macro                                                           -->
+    <!-- ===================================================================== -->
+    <string name="touchmacro_title">Touch Macro</string>
+    <string name="touchmacro_plural_title">Touch Macros</string>
+    <string name="touchmacro_new_title">New Touch Macro</string>
+    <string name="touchmacro_status_idle">Starts on your first touch</string>
+    <string name="touchmacro_status_standby">Standby — waiting for first touch</string>
+    <string name="touchmacro_status_recording">Recording gameplay touches…</string>
+    <string name="touchmacro_status_review">Review pending recording on screen</string>
+    <string name="touchmacro_tap_to_record">Tap to record</string>
+    <string name="touchmacro_disclaimer">For single-player &amp; utility use. Avoid in competitive online games with anti-cheat.</string>
+    <string name="touchmacro_empty_title">No touch macros yet</string>
+    <string name="touchmacro_empty_desc">Tap Record, perform your touches, then tap Save on the top bar.</string>
+    <string name="touchmacro_config_section">Macro Configuration</string>
+    <string name="touchmacro_rename_title">Rename Macro</string>
+    <string name="touchmacro_overlay_size">Overlay Size</string>
+    <string name="touchmacro_enabled_apps_section">Enabled Apps</string>
+    <string name="touchmacro_app_enabled_desc">Overlay enabled in this app</string>
+    <string name="touchmacro_app_hidden_desc">Hidden in this app</string>
+    <string name="touchmacro_enabled_apps_empty">Enable apps in App List to bind this macro per app.</string>
+    <string name="touchmacro_no_apps">No apps</string>
+    <string name="touchmacro_export_section">Export &amp; Manage</string>
+    <string name="touchmacro_export_title">Export Macro</string>
+    <string name="touchmacro_export_desc">Save to folder or share config file</string>
+    <string name="touchmacro_save_to_folder">Save to folder</string>
+    <!-- %1$s = suggested filename -->
+    <string name="touchmacro_save_to_folder_desc">Save %1$s to device storage</string>
+    <string name="touchmacro_share_title">Share macro</string>
+    <string name="touchmacro_share_desc">Share touch macro config to other apps</string>
+    <string name="touchmacro_delete_title">Delete Macro</string>
+    <string name="touchmacro_delete_desc">Permanently remove this touch macro</string>
+    <!-- Playback mode: play recorded macro a single time -->
+    <string name="touchmacro_mode_once">Once</string>
+    <!-- Playback mode: repeat recorded macro continuously -->
+    <string name="touchmacro_mode_loop">Loop</string>
+    <!-- %1$s = macro name -->
+    <string name="touchmacro_saved_toast">Saved %1$s</string>
+    <string name="touchmacro_save_failed_toast">Save failed</string>
+    <string name="touchmacro_share_failed_toast">Share failed</string>
+
+    <plurals name="touchmacro_app_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <plurals name="touchmacro_saved_count">
+        <item quantity="one">%1$d saved</item>
+        <item quantity="other">%1$d saved</item>
+    </plurals>
+
+    <!-- ===================================================================== -->
+    <!-- Per-App Color Scheme                                                  -->
+    <!-- ===================================================================== -->
+    <string name="colorscheme_per_app_title">Per-App Color Scheme</string>
+    <string name="colorscheme_empty_desc">Enable apps in App List first to configure Per-App Color Scheme here.</string>
+    <string name="colorscheme_no_active_overrides">No active overrides</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel Overlay & Quick Tools                                       -->
+    <!-- ===================================================================== -->
+    <string name="sidepanel_enabled_apps">Enabled Apps</string>
+    <string name="sidepanel_no_enabled_apps_title">No enabled apps in App List</string>
+    <string name="sidepanel_auto_mode">Auto Mode</string>
+    <string name="sidepanel_refresh_rate">Refresh Rate</string>
+    <string name="sidepanel_fps_record_title">FPS Record</string>
+    <string name="sidepanel_fps_record_desc">Record gameplay data</string>
+    <string name="sidepanel_screen_record_title">Screen Record</string>
+    <string name="sidepanel_overlays_section">Overlays</string>
+    <string name="sidepanel_quick_tools_section">Quick Tools</string>
+    <string name="sidepanel_tool_screenshot">Screenshot</string>
+    <string name="sidepanel_tool_record">Screen record</string>
+    <!-- Charge = battery charging (pauses battery charging while gaming on AC power) -->
+    <string name="sidepanel_tool_standby_charge">Standby Charge</string>
+    <string name="sidepanel_tool_memory_cleanup">Memory cleanup</string>
+    <string name="sidepanel_tool_dnd">Do Not Disturb</string>
+    <string name="sidepanel_memory_cleaned">Memory cleaned</string>
+    <!-- %1$d = freed RAM in megabytes -->
+    <string name="sidepanel_memory_cleaned_freed">Memory cleaned — freed %1$d MB</string>
+    <string name="sidepanel_auto_mode_active_toast">Auto Mode is active — tap Auto Mode chip to switch manually</string>
+    <string name="sidepanel_nothing_playing">Nothing playing</string>
+    <!-- %1$d = count of apps with this feature enabled -->
+    <string name="sidepanel_enabled_count">%1$d enabled</string>
+    <!-- %1$d = active app count, %2$d = total enabled app count -->
+    <string name="sidepanel_active_summary">%1$d active • %2$d enabled apps</string>
+
+    <!-- ===================================================================== -->
+    <!-- GameSpace Stage, Wallpaper & Per-App Settings                         -->
+    <!-- ===================================================================== -->
+    <string name="gamespace_home_wallpaper">Home Wallpaper</string>
+    <string name="gamespace_game_wallpaper">Game Wallpaper</string>
+    <string name="gamespace_home_stage">Home Stage</string>
+    <string name="gamespace_home_stage_artwork">Home Stage Artwork</string>
+    <string name="gamespace_stage_media_artwork">Stage Media Artwork</string>
+    <string name="gamespace_home_stage_custom_desc">Custom wallpaper configured for Home Stage</string>
+    <string name="gamespace_stage_default_art_desc">Default game dynamic icon artwork</string>
+    <string name="gamespace_change_wallpaper">Change Wallpaper</string>
+    <string name="gamespace_choose_wallpaper">Choose Wallpaper</string>
+    <string name="gamespace_reset_to_default">Reset to Default</string>
+    <string name="gamespace_dimming_layer">Dimming Layer</string>
+    <string name="gamespace_wallpaper_blur">Wallpaper Blur</string>
+    <string name="gamespace_blur_desc">Depth-of-field blur</string>
+    <!-- Zero blur / crisp unblurred wallpaper -->
+    <string name="gamespace_blur_sharp">Sharp</string>
+    <string name="gamespace_show_floating">Show Floating</string>
+    <string name="gamespace_show_floating_desc">Material 3 shapes</string>
+    <string name="gamespace_custom_stage">Custom Stage</string>
+    <string name="gamespace_custom_stage_default_desc">Default game icon art</string>
+    <string name="gamespace_app_configuration">App Configuration</string>
+    <string name="gamespace_app_configuration_desc">Per-app performance, display, and rendering overrides</string>
+    <string name="gamespace_reset_overrides">Reset overrides</string>
+    <string name="gamespace_azenith_service">AZenith Service</string>
+    <string name="gamespace_active_profile_hooks">Active profile hooks</string>
+
+    <plurals name="gamespace_override_count">
+        <item quantity="one">%1$d override</item>
+        <item quantity="other">%1$d overrides</item>
+    </plurals>
+    <plurals name="gamespace_enabled_app_count">
+        <item quantity="one">%1$d enabled app</item>
+        <item quantity="other">%1$d enabled apps</item>
+    </plurals>
+
+    <!-- ===================================================================== -->
+    <!-- Accessibility contentDescriptions                                     -->
+    <!-- ===================================================================== -->
+    <string name="cd_crosshair_dot">Center dot layer</string>
+    <string name="cd_crosshair_cross">Cross lines layer</string>
+    <string name="cd_crosshair_circle">Circle ring layer</string>
+    <string name="cd_crosshair_angle">Angle chevron layer</string>
+    <string name="cd_crosshair_outline">Reticle outline</string>
+    <string name="cd_rename">Rename</string>
+    <string name="cd_export_macro">Export macro</string>
+    <string name="cd_delete_macro">Delete macro</string>
+    <string name="cd_cancel">Cancel</string>
+    <string name="cd_stop">Stop</string>
+    <string name="cd_retry">Retry</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel Shell, Widgets, Banner & Screen Recorder Settings           -->
+    <!-- ===================================================================== -->
+    <string name="sidepanel_manual_mode">Manual Mode</string>
+    <string name="sidepanel_unknown_track">Unknown track</string>
+    <string name="sidepanel_brightness">Brightness</string>
+    <string name="sidepanel_auto_brightness">Auto Brightness</string>
+    <string name="sidepanel_volume">Volume</string>
+    <!-- Audio state: sound volume muted -->
+    <string name="sidepanel_muted">Muted</string>
+    <string name="sidepanel_mute">Mute</string>
+    <string name="sidepanel_unmute">Unmute</string>
+    <string name="sidepanel_quick_access_tools">Quick access tools</string>
+    <string name="sidepanel_anti_interference">Anti-interference</string>
+    <string name="sidepanel_open_crosshair_settings">Open advanced crosshair settings</string>
+    <string name="sidepanel_open_display_settings">Open display settings</string>
+    <string name="sidepanel_configure_widgets">Configure widgets</string>
+    <string name="sidepanel_configure_widgets_desc">Rearrange, add, or remove widgets</string>
+    <string name="sidepanel_configure_widgets_hint">Hold &amp; drag to reorder or add from library</string>
+    <string name="sidepanel_panel_position">Panel position</string>
+    <string name="sidepanel_position_left">Left</string>
+    <string name="sidepanel_position_right">Right</string>
+    <string name="sidepanel_corner_style">Corner style</string>
+    <string name="sidepanel_collapsed_bar_length">Collapsed bar length</string>
+    <!-- Edge bar length option between Compact and Long -->
+    <string name="sidepanel_length_balance">Balance</string>
+    <string name="sidepanel_widget_library">Widget library</string>
+    <string name="sidepanel_reset_widget_layout_title">Reset widget layout?</string>
+    <string name="sidepanel_reset_widget_layout_desc">This restores the default widget order and library.</string>
+    <string name="sidepanel_reset_default_layout">Reset default layout</string>
+    <string name="sidepanel_all_widgets_active">All widgets active</string>
+    <string name="sidepanel_all_widgets_active_desc">Drag any active widget here to store it.</string>
+    <string name="sidepanel_drag_or_tap_add">Drag to place or tap +</string>
+    <string name="sidepanel_back_to_gamespace">Back to GameSpace</string>
+    <string name="sidepanel_add_to_gamespace">Add to GameSpace</string>
+    <string name="sidepanel_edit_shortcuts">Edit sidepanel shortcuts</string>
+    <string name="sidepanel_edit_apps">Edit sidepanel apps</string>
+    <string name="sidepanel_more_floating_apps">More floating apps</string>
+    <string name="sidepanel_remove_shortcut">Remove shortcut</string>
+    <string name="sidepanel_features_title">Sidepanel Features</string>
+    <string name="sidepanel_widgets_banner_title">Widgets &amp; Banner</string>
+    <string name="sidepanel_network_clock_banner">Network &amp; Clock Banner</string>
+    <string name="sidepanel_banner_separate_desc">Custom sidepanel banner is stored separately from the Manager header banner.</string>
+    <string name="sidepanel_banner_separate_short">Separate from Manager banner</string>
+    <string name="sidepanel_choose_custom_banner">Choose Custom Banner</string>
+    <string name="sidepanel_replace_banner_desc">Replace custom image, GIF or video</string>
+    <string name="sidepanel_change_banner">Change Banner</string>
+    <string name="sidepanel_choose_banner">Choose Banner</string>
+    <string name="sidepanel_reset_banner">Reset Banner</string>
+    <string name="sidepanel_reset_banner_title">Reset Banner to Default</string>
+    <string name="sidepanel_reset_banner_desc">Revert to the built-in default banner</string>
+    <string name="sidepanel_active_widgets">Active Widgets</string>
+    <!-- %1$d = active widget count -->
+    <string name="sidepanel_active_widgets_count">Active Widgets (%1$d)</string>
+    <string name="sidepanel_no_active_widgets">No active widgets</string>
+    <string name="sidepanel_no_active_widgets_desc">Add widgets from the hidden list below or reset to defaults.</string>
+    <string name="sidepanel_no_active_widgets_gs_desc">Add widgets from the hidden list below or tap Reset.</string>
+    <string name="sidepanel_done_reordering">Done reordering</string>
+    <string name="sidepanel_hold_to_reorder">Hold to reorder, tap for options</string>
+    <string name="sidepanel_hold_to_reorder_gs">Hold to reorder, press X or tap for options</string>
+    <string name="sidepanel_reorder">Reorder</string>
+    <string name="sidepanel_hide_widget">Hide widget</string>
+    <!-- %1$d = hidden widget count -->
+    <string name="sidepanel_hidden_widgets_count">Hidden Widgets (%1$d)</string>
+    <string name="sidepanel_hidden_widgets_desc">Add widgets back to the sidepanel dashboard</string>
+    <string name="sidepanel_add_widget">Add widget</string>
+    <string name="sidepanel_reset_widget_order">Reset Widget Order</string>
+    <string name="sidepanel_reset_widget_order_desc">Restore all widgets to their default order and visibility</string>
+    <string name="sidepanel_reset_widget_order_title">Reset Widget Order?</string>
+    <string name="sidepanel_reset_widget_order_dialog_desc">All sidepanel widgets will be restored to their default order and visibility. Your custom banner will be kept.</string>
+    <string name="sidepanel_enabled_globally_short">Enabled globally</string>
+    <string name="sidepanel_import_or_manage">Import or manage</string>
+    <string name="sidepanel_import_or_manage_macros">Import or manage recorded macros</string>
+    <!-- %1$d = saved macro count -->
+    <string name="sidepanel_macros_saved_summary">%1$d saved • Rename, size, share &amp; import</string>
+    <string name="sidepanel_voice_changer">Voice Changer</string>
+    <!-- %1$s = preview status description -->
+    <string name="cd_sidepanel_edge_preview">Sidepanel edge preview: %1$s</string>
+
+    <string name="screenrec_resolution">Resolution</string>
+    <string name="screenrec_frame_rate">Frame rate</string>
+    <string name="screenrec_video_bitrate">Video bitrate</string>
+    <string name="screenrec_audio_source">Audio source</string>
+    <string name="screenrec_floating_indicator">Floating indicator</string>
+    <string name="screenrec_floating_indicator_desc">Show recording timer pill over game</string>
+
+    <!-- ===================================================================== -->
+    <!-- ThermalCore Diagnostics & GameSpace Settings (Tweaks/Appearance/Audio)-->
+    <!-- ===================================================================== -->
+    <string name="thermalcore_stopped">Stopped</string>
+    <!-- %1$s = PID gain value -->
+    <string name="thermalcore_gain">Gain %1$s</string>
+    <string name="thermalcore_confidence">Confidence</string>
+    <string name="thermalcore_trust_vs_persistence">Trust vs Persistence</string>
+    <string name="thermalcore_mean_reward">Mean Reward</string>
+    <string name="thermalcore_effectiveness">Effectiveness</string>
+    <string name="thermalcore_forecast_vs_persistence">45s Forecast vs Persistence</string>
+
+    <string name="gamespace_tweaks_subtitle">Kernel governor, scheduling optimizations, and hardware accelerators</string>
+    <string name="gamespace_auto_mode_manual_hint">Turn on \'Disable auto mode\' in General settings to manually change performance profiles.</string>
+    <string name="gamespace_renderer_hwui_desc">HWUI 2D graphics hardware compositing pipeline</string>
+    <string name="gamespace_color_calibration_desc">Display surface color calibration and hardware saturation</string>
+    <string name="gamespace_battery_capacity">CAPACITY</string>
+    <string name="gamespace_power_state">POWER STATE</string>
+    <string name="gamespace_power_plugged_in">Plugged In</string>
+    <string name="gamespace_power_discharging">Discharging</string>
+    <string name="gamespace_hardware_setup_required">Initial Hardware Setup Required</string>
+    <string name="gamespace_hardware_unsupported">Hardware Unsupported</string>
+    <string name="gamespace_hardware_standby_node">Hardware Standby Node</string>
+    <!-- %1$d = detected bypass node count -->
+    <string name="gamespace_standby_nodes_detected">Tap to bind from %1$d detected nodes or scan below</string>
+    <!-- %1$s = node name -->
+    <string name="gamespace_test_cutoff_title">Test Cutoff on [%1$s]</string>
+    <string name="gamespace_test_cutoff_desc">Execute 10-second hardware cutoff test on current node</string>
+    <string name="gamespace_testing">Testing…</string>
+    <string name="gamespace_test_node">Test Node</string>
+    <string name="gamespace_run_diagnostics">Run Compatibility Diagnostics</string>
+    <string name="gamespace_connect_charger_diagnostics">Connect charger to run diagnostic probe</string>
+    <string name="gamespace_governor_subtitle">CPU frequency scaling, I/O schedulers, and GPU driver policies</string>
+    <!-- Automatic / system-chosen governor or scheduler -->
+    <string name="common_auto">Auto</string>
+    <string name="gamespace_io_balanced_desc">Storage queue scheduler applied in Balanced profile</string>
+    <string name="gamespace_io_performance_desc">Storage queue scheduler applied in Performance profile</string>
+    <string name="gamespace_io_powersave_desc">Storage queue scheduler applied in Powersave profile</string>
+    <string name="gamespace_mali_balanced_desc">Mali driver governor applied in Balanced profile</string>
+    <string name="gamespace_mali_performance_desc">Mali driver governor applied in Performance profile</string>
+    <string name="gamespace_mali_powersave_desc">Mali driver governor applied in Powersave profile</string>
+    <string name="gamespace_advanced_tweaks_subtitle">Kernel energy models, latency mitigations, and runtime tunables</string>
+    <string name="gamespace_fpsgo_driver_desc">MediaTek kernel frame rate governor and event driver</string>
+    <string name="gamespace_freq_offset_desc">CPU frequency throttling headroom offset</string>
+
+    <string name="gamespace_appearance_subtitle">Customize wallpaper, theme mode, interface scaling, and color palettes</string>
+    <string name="gamespace_wallpaper_mode_desc">Choose between Standard wallpaper or Dynamic Waves</string>
+    <string name="gamespace_wallpaper_standard_desc">Default or custom home image, dynamic icon &amp; per-app game wallpaper</string>
+    <string name="gamespace_wallpaper_waves_title">Dynamic Waves</string>
+    <string name="gamespace_wallpaper_waves_desc">PS3 XMB silk waves over Material color gradient</string>
+    <string name="gamespace_dimming_intensity">Dimming Intensity</string>
+    <string name="gamespace_dimming_intensity_desc">Adjust wallpaper gradient dimming opacity</string>
+    <string name="gamespace_blur_adjust_desc">Adjust background depth-of-field blur</string>
+    <string name="gamespace_blur_sharp_zero">Sharp (0 dp)</string>
+    <string name="gamespace_show_floating_shapes">Show Floating Shapes</string>
+    <string name="gamespace_show_floating_shapes_desc">Material 3 shapes hovering &amp; morphing on homescreen</string>
+    <string name="gamespace_theme_mode">Theme Mode</string>
+    <string name="gamespace_app_scale">App Scale</string>
+    <string name="gamespace_app_scale_desc" formatted="false">60% downscale to 100% native scale</string>
+    <string name="cd_decrease_scale">Decrease scale</string>
+    <string name="cd_increase_scale">Increase scale</string>
+    <string name="gamespace_app_theme_palette">App Theme Palette</string>
+    <string name="gamespace_palette_dynamic">Dynamic</string>
+    <string name="gamespace_palette_preset">Preset Color</string>
+
+    <string name="gamespace_audio_subtitle">Sound effects, background music, and audio playback settings</string>
+    <string name="gamespace_sfx_subtitle">Customize individual UI feedback sounds and interaction audio</string>
+    <string name="gamespace_interaction_sounds">INTERACTION SOUNDS</string>
+    <string name="gamespace_bgm_subtitle">Playlist management, staging area, and floating dot</string>
+    <string name="gamespace_playlist_empty">Playlist is empty</string>
+    <string name="gamespace_playlist_empty_desc">Restore music from staging or tap Add Music</string>
+    <plurals name="gamespace_unplaced_tracks">
+        <item quantity="one">%1$d unplaced track</item>
+        <item quantity="other">%1$d unplaced tracks</item>
+    </plurals>
+
+    <!-- Floating App Window Controls -->
+    <string name="floating_fullscreen">Full screen</string>
+    <string name="floating_lock_ratio">Lock ratio</string>
+    <string name="floating_freeform">Freeform</string>
+    <string name="floating_lock_aspect_ratio">Lock aspect ratio</string>
+    <string name="floating_enable_freeform">Enable freeform</string>
+    <string name="floating_minimize">Minimize</string>
+    <string name="cd_floating_window_options">Window options</string>
+
+    <!-- ===================================================================== -->
+    <!-- Manager Screens (Screen Recorder, Tweaks, Home, Telemetry)            -->
+    <!-- ===================================================================== -->
+    <string name="screenrec_title">Screen Recorder</string>
+    <string name="screenrec_section_video">Video</string>
+    <string name="screenrec_section_overlay">Overlay</string>
+    <string name="tweaks_paused_desc">Profile tweaks, governor, and I/O scheduler overrides are currently paused.</string>
+    <string name="home_cancel_changes">Cancel changes</string>
+    <plurals name="home_pending_reboot_changes">
+        <item quantity="one">%1$d pending change requires a reboot</item>
+        <item quantity="other">%1$d pending changes require a reboot</item>
+    </plurals>
+    <!-- %1$s = formatted target frame time in ms -->
+    <string name="fps_target_frametime">Target %1$s ms</string>
+
+    <!-- ===================================================================== -->
+    <!-- Accessibility, Notifications, Dialogs & Toast Sweep                   -->
+    <!-- ===================================================================== -->
+    <string name="common_later">Later</string>
+    <string name="screenrec_record_saved">Record saved</string>
+    <string name="sidepanel_notif_overlay_active">Game Space overlay active</string>
+    <string name="sidepanel_notif_quit">Quit</string>
+    <string name="sidepanel_banner_updated_toast">Sidepanel banner updated</string>
+    <string name="sidepanel_banner_reset_toast">Sidepanel banner reset to default</string>
+    <string name="sidepanel_widget_order_restored">Widget order restored to default</string>
+    <string name="sidepanel_reorder_gamepad_hint">Reordering — D-Pad Up/Down to move, A/B to done</string>
+    <string name="sidepanel_reorder_idle_hint">Hold handle to drag, press X or tap handle to reorder/hide</string>
+    <string name="livemonitor_reset_toast">Live Monitor reset to default</string>
+    <string name="touchmacro_name_label">Macro Name</string>
+    <string name="touchmacro_delete_dialog_title">Delete Macro?</string>
+    <!-- %1$s = touch macro name -->
+    <string name="touchmacro_delete_dialog_message">Delete \"%1$s\"? This action cannot be undone.</string>
+    <string name="touchmacro_import_title">Import Touch Macro Config</string>
+    <string name="touchmacro_import_desc">Load a shared .aztouch.json file</string>
+    <!-- %1$s = imported touch macro name -->
+    <string name="touchmacro_imported_toast">Imported %1$s</string>
+    <string name="touchmacro_import_failed_toast">Import failed</string>
+    <string name="gamespace_reboot_now">Reboot now</string>
+
+    <string name="cd_open_live_monitor_settings">Open live monitor settings</string>
+    <string name="cd_remove_widget">Remove widget</string>
+    <!-- %1$s = formatted FPS value -->
+    <string name="cd_frame_rate_value">Frame rate %1$s</string>
+    <!-- %1$s = setting or color channel label -->
+    <string name="cd_reset_item">Reset %1$s</string>
+    <string name="cd_reset_order">Reset order</string>
+    <string name="cd_import_touch_macro">Import Touch Macro</string>
+    <!-- %1$d = battery percentage -->
+    <string name="cd_battery_level">Battery %1$d%%</string>
+    <!-- %1$d = battery percentage -->
+    <string name="cd_battery_level_charging">Battery %1$d%%, Charging</string>
+    <string name="cd_battery_temperature">Battery Temperature</string>
+    <string name="cd_audio_settings">Audio settings</string>
+    <string name="cd_edit_home_wallpaper">Edit Home Wallpaper</string>
+    <string name="cd_personalize_wallpaper">Personalize Wallpaper</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel In-Game Subscreens & Widget Catalog                         -->
+    <!-- ===================================================================== -->
+    <string name="livemonitor_floating_overlay_title">Floating overlay monitor</string>
+    <string name="livemonitor_floating_overlay_desc">Drag anywhere on screen while in game</string>
+    <string name="livemonitor_monitor_layout">Monitor layout</string>
+    <string name="livemonitor_telemetry_to_show">Telemetry to show</string>
+    <string name="livemonitor_overlay_opacity">Overlay opacity</string>
+    <string name="livemonitor_monitor_size">Monitor size</string>
+    <string name="livemonitor_temp_sensor">Temperature sensor</string>
+    <string name="livemonitor_metric_ping">Ping</string>
+
+    <string name="touchmacro_floating_trigger">Floating Trigger</string>
+    <string name="touchmacro_floating_trigger_desc">Drag button on screen to reposition</string>
+    <string name="touchmacro_enter_name_hint">Enter macro name</string>
+    <string name="touchmacro_overlay_badge">Overlay Badge</string>
+    <string name="touchmacro_playback_mode">Playback Mode</string>
+    <string name="touchmacro_playback_speed">Playback Speed</string>
+    <string name="touchmacro_button_size">Button Size</string>
+
+    <string name="screenrec_widget_title">Screen Record</string>
+    <!-- %1$s = elapsed recording duration (e.g. 00:42) -->
+    <string name="screenrec_recording_timer">Recording • %1$s</string>
+    <string name="screenrec_recording_in_progress">Recording in progress</string>
+    <string name="screenrec_saved_location">Saved to Movies/AZenith</string>
+    <string name="screenrec_audio_internal">Internal</string>
+    <string name="screenrec_audio_mic">Mic</string>
+    <string name="screenrec_audio_both">Internal + Mic</string>
+
+    <string name="crosshair_active_preview">Active reticle preview</string>
+    <string name="crosshair_updates_live">Updates live in-game</string>
+    <string name="crosshair_reticle_layers">Reticle layers</string>
+    <string name="crosshair_outline_label">Outline</string>
+    <string name="crosshair_geometry_thickness">Geometry &amp; thickness</string>
+    <string name="crosshair_stroke_thickness">Stroke thickness</string>
+    <string name="crosshair_line_length">Line length</string>
+
+    <string name="color_visual_presets">Visual presets</string>
+    <string name="color_custom_rgb_balance">Custom RGB balance</string>
+    <string name="color_tone_profile">Color tone profile</string>
+    <string name="color_rgb_balance">RGB balance</string>
+    <string name="color_red_channel">Red channel</string>
+    <string name="color_green_channel">Green channel</string>
+    <string name="color_blue_channel">Blue channel</string>
+    <string name="color_display_tuning">Display tuning</string>
+
+    <string name="sidepanel_apps_edit_shortcuts">Edit Sidepanel Shortcuts</string>
+    <string name="sidepanel_apps_more">More Apps</string>
+    <string name="sidepanel_apps_pick_desc">Tap an app to add or remove it from the sidebar</string>
+    <string name="sidepanel_apps_launch_desc">Tap an app to launch it in a floating window</string>
+    <string name="sidepanel_apps_system">System Apps</string>
+    <string name="sidepanel_apps_system_warning">Showing all apps. System apps may not be optimized for floating windows.</string>
+    <string name="sidepanel_apps_loading">Loading installed apps…</string>
+    <string name="sidepanel_apps_no_user_apps">No user installed apps found</string>
+    <string name="sidepanel_apps_no_apps">No apps found</string>
+    <string name="sidepanel_drop_here">Drop here</string>
+    <string name="sidepanel_release_to_library">Release to move to library</string>
+    <string name="sidepanel_network_accel">Network acceleration</string>
+    <string name="sidepanel_notif_channel_desc">Game Space overlay service</string>
+
+    <string name="sidepanel_widget_status_banner_title">Status Banner</string>
+    <string name="sidepanel_widget_status_banner_desc">Clock, FPS, ping &amp; battery</string>
+    <string name="sidepanel_widget_cpu_gpu_title">CPU &amp; GPU Load</string>
+    <string name="sidepanel_widget_cpu_gpu_desc">Live usage gauges</string>
+    <string name="sidepanel_widget_fps_record_desc">Record gameplay FPS data</string>
+    <string name="sidepanel_widget_profile_switch_title">Profile Switch</string>
+    <string name="sidepanel_widget_profile_switch_desc">Switch power profile</string>
+    <string name="sidepanel_widget_refresh_rate_title">Refresh Rate</string>
+    <string name="sidepanel_widget_refresh_rate_desc">Quick Hz switcher</string>
+    <string name="sidepanel_widget_now_playing_title">Now Playing</string>
+    <string name="sidepanel_widget_now_playing_desc">Media info &amp; playback</string>
+    <string name="sidepanel_widget_screen_record_desc">Record screen to MP4</string>
+    <string name="sidepanel_widget_sliders_title">Brightness &amp; Volume</string>
+    <string name="sidepanel_widget_sliders_desc">Display &amp; audio sliders</string>
+    <string name="sidepanel_widget_quick_tools_title">Quick Tools</string>
+    <string name="sidepanel_widget_quick_tools_desc">Screenshot, record, bypass, clean</string>
+    <string name="sidepanel_widget_dnd_title">Do Not Disturb</string>
+    <string name="sidepanel_widget_dnd_desc">Block calls, notifs &amp; mistouch</string>
+    <string name="sidepanel_widget_livemonitor_desc">Floating telemetry layout &amp; metrics</string>
+    <string name="sidepanel_widget_crosshair_desc">Custom reticle style, size &amp; color</string>
+    <string name="sidepanel_widget_color_desc">Color filters, RGB balance &amp; tuning</string>
+    <string name="sidepanel_widget_network_title">Network</string>
+    <string name="sidepanel_widget_network_desc">Latency &amp; Wi-Fi booster</string>
+    <string name="sidepanel_widget_thermal_title">Thermal &amp; Battery</string>
+    <string name="sidepanel_widget_thermal_desc">Temperature &amp; bypass charge</string>
+
+    <!-- ===================================================================== -->
+    <!-- Final Sweep: GameSpace, ThermalCore Diagnostics & Easter Egg          -->
+    <!-- ===================================================================== -->
+    <!-- %1$d = number of saved touch macros -->
+    <string name="touchmacro_saved_macros_header">Saved Macros (%1$d)</string>
+    <string name="touchmacro_empty_saved_title">No touch macros saved</string>
+    <string name="touchmacro_empty_saved_desc">Record a macro in the game sidepanel or import a shared config file.</string>
+    <string name="touchmacro_import_or_manage">Import or manage recorded macros</string>
+    <string name="sidepanel_preview_wifi_battery">Wi-Fi • Battery 85%</string>
+
+    <!-- %1$s = performance profile name -->
+    <string name="gamespace_applying_profile">Applying %1$s profile…</string>
+    <string name="gamespace_profile_timeout_short_desc">Clear active app 30s after leaving foreground</string>
+    <string name="gamespace_wallpaper_title">Wallpaper</string>
+    <string name="gamespace_wallpaper_standard_title">Standard</string>
+    <string name="gamespace_about_subtitle">Project information, credits, open-source licenses, and community links</string>
+    <string name="gamespace_onboarding_title">Configure In-Game Side Panel</string>
+    <!-- %1$s = app display name -->
+    <string name="gamespace_onboarding_launching">Launching %1$s · Pin position</string>
+    <string name="gamespace_onboarding_choose_position">Choose floating Game Panel position</string>
+    <string name="gamespace_onboarding_swipe_in">Swipe In</string>
+    <string name="gamespace_manage_playlist">Manage playlist</string>
+    <string name="gamespace_manage_playlist_desc">Add custom music in Audio Settings</string>
+    <string name="gamespace_custom_stage_title">Custom Stage</string>
+    <string name="gamespace_custom_stage_default_art">Default game icon art</string>
+    <string name="gamespace_custom_stage_custom_art">Custom artwork active</string>
+    <string name="gamespace_custom_stage_synced">Synced with Home tab</string>
+    <string name="gamespace_floating_shapes_title">Show Floating Shapes</string>
+    <string name="gamespace_floating_shapes_desc">Material 3 shapes hovering &amp; morphing on homescreen</string>
+    <string name="gamespace_profile_perf_summary">Maximum CPU/GPU clock frequencies and low-latency governor</string>
+    <string name="gamespace_profile_balanced_summary">Adaptive daily performance and thermal efficiency</string>
+    <string name="gamespace_profile_eco_summary">Power-saving frequency cap for extended battery life</string>
+
+    <!-- %1$s = session count, %2$s = duration -->
+    <string name="thermalcore_summary_sessions">Sessions %1$s · Duration %2$s</string>
+    <!-- %1$s = over sustained count, %2$s = over critical count, %3$s = oscillation count -->
+    <string name="thermalcore_summary_thresholds">Over Sustained %1$s · Critical %2$s · Osc %3$s</string>
+    <!-- %1$s = formatted bandit reward values -->
+    <string name="thermalcore_summary_bandit_rewards">Bandit rewards: [%1$s]</string>
+
+    <!-- %1$d = best score in easter egg game -->
+    <string name="shooter_best_score">BEST %1$d</string>
+    <string name="shooter_game_over">GAME OVER</string>
+    <string name="shooter_new_high_score">NEW HIGH SCORE</string>
+    <string name="shooter_score_label">SCORE</string>
+    <string name="shooter_best_label">BEST</string>
+
+    <!-- ===================================================================== -->
+    <!-- Sidepanel Service Toasts, Option Labels & ThermalCore Policy Arms     -->
+    <!-- ===================================================================== -->
+    <string name="sidepanel_toast_no_active_game">No active game</string>
+    <string name="sidepanel_toast_cannot_float_current_game">Cannot open current game in floating window</string>
+    <string name="sidepanel_toast_recording_saved">Recording saved</string>
+    <string name="sidepanel_toast_daemon_not_running">AZenith daemon is not running</string>
+    <string name="sidepanel_toast_screenrec_requires_root">Screen record requires root</string>
+    <string name="sidepanel_toast_recording_started">Recording started</string>
+    <string name="sidepanel_toast_touchrec_requires_root">Root access required for Touch Record</string>
+    <string name="sidepanel_toast_recording_missing">Recording file missing</string>
+    <string name="sidepanel_toast_crosshair_reset">Crosshair settings reset</string>
+    <string name="sidepanel_toast_livemonitor_reset">Live Monitor settings reset</string>
+    <string name="sidepanel_toast_display_reset">Display &amp; RGB balance reset</string>
+    <string name="sidepanel_toast_shortcuts_reset">App shortcuts reset</string>
+    <string name="sidepanel_toast_auto_mode_active">Auto Mode is active — tap Auto Mode chip to switch manually</string>
+
+    <string name="sidepanel_background_blur">Background blur</string>
+    <string name="sidepanel_start_recording">Start recording</string>
+    <string name="sidepanel_stop_recording">Stop recording</string>
+    <!-- %1$d = temperature in Celsius, %2$d = battery percentage -->
+    <string name="sidepanel_thermal_battery_status">%1$d°C • Battery %2$d%%</string>
+    <!-- %1$s = network type (e.g. Wi-Fi, 5G), %2$d = battery percentage -->
+    <string name="sidepanel_network_battery_status">%1$s • Battery %2$d%%</string>
+    <string name="sidepanel_banner_custom_label">Custom banner</string>
+    <string name="sidepanel_banner_default_label">Default banner</string>
+    <!-- %1$d = active widget count, %2$s = banner status (Custom banner / Default banner) -->
+    <string name="sidepanel_widgets_banner_summary">%1$d active • %2$s</string>
+
+    <string name="screenrec_res_720p_light">720p (Light)</string>
+    <string name="screenrec_res_1080p_hd">1080p (HD)</string>
+    <string name="screenrec_res_native">Native</string>
+
+    <string name="crosshair_style_dot">Dot</string>
+    <string name="crosshair_style_cross">Cross</string>
+    <string name="crosshair_style_circle">Circle</string>
+    <string name="crosshair_style_angle">Angle</string>
+
+    <string name="color_filter_standard">Standard</string>
+    <string name="color_filter_night_vision">Night vision</string>
+    <string name="color_filter_eye_comfort">Eye comfort</string>
+
+    <string name="thermalcore_arm_conservative">Conservative</string>
+    <string name="thermalcore_arm_neutral">Neutral</string>
+    <string name="thermalcore_arm_assertive">Assertive</string>
 </resources>

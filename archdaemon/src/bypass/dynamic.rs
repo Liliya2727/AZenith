@@ -21,26 +21,72 @@ use super::*;
 // ---------------------------------------------------------------------------
 // handle_dynamic_bypass
 // ---------------------------------------------------------------------------
+/// Command file written by `binder_ipc` (`TX_SET_SESSION_BYPASS`) and watched via inotify.
+pub const BYPASS_CMD_PATH: &str = "/data/adb/.config/AZenith/API/bypass_cmd";
+
 /// Hardcoded minimum battery level below which Standby Charge never pauses charging.
 pub const STANDBY_CHARGE_FLOOR_PCT: i32 = 20;
 /// Hysteresis window (in battery percentage points) below the locked session target
 /// before charging resumes.
 pub const STANDBY_CHARGE_HYSTERESIS_PCT: i32 = 2;
 
+/// Effective standby-charge toggle state for the current session:
+/// 1. Temporary session override from Sidepanel (only while in the same game package)
+/// 2. Per-app override (`applist.json` `bypass_charging`)
+/// 3. Global `config.standby_chg`
+pub fn effective_standby_enabled(ctx: &DaemonContext) -> bool {
+    if let Some(ref pkg) = ctx.game.gamestart {
+        if let Some(ov) = ctx.bypass.session_override {
+            if ctx.bypass.session_pkg.as_deref() == Some(pkg.as_str()) {
+                return ov;
+            }
+        }
+        if IS_FALSE!(ctx.opts_bypass_charging()) {
+            return false;
+        } else if IS_TRUE!(ctx.opts_bypass_charging()) {
+            return true;
+        }
+    }
+    ctx.config.standby_chg
+}
+
 pub(super) fn standby_charge_allowed_for_session(ctx: &DaemonContext) -> bool {
     if ctx.game.gamestart.is_none() || !ctx.power.effective_screen_on {
         return false;
     }
-    if IS_FALSE!(ctx.opts_bypass_charging()) {
-        false
-    } else if IS_TRUE!(ctx.opts_bypass_charging()) {
-        true
+    effective_standby_enabled(ctx)
+}
+
+/// Apply or clear a temporary session-only standby charge override (from Sidepanel).
+/// Never mutates global `config.json` or per-app `applist.json`.
+pub fn set_session_bypass_override(ctx: &mut DaemonContext, value: Option<bool>) {
+    if ctx.game.gamestart.is_none() {
+        ctx.bypass.session_override = None;
+        ctx.bypass.session_pkg = None;
     } else {
-        ctx.config.standby_chg
+        ctx.bypass.session_override = value;
+        ctx.bypass.session_pkg = if value.is_some() {
+            ctx.game.gamestart.clone()
+        } else {
+            None
+        };
+        log_info!(
+            "bypass",
+            "session standby charge override={:?} pkg={}",
+            ctx.bypass.session_override,
+            ctx.game.gamestart.as_deref().unwrap_or("")
+        );
     }
+    handle_dynamic_bypass(ctx);
 }
 
 pub fn handle_dynamic_bypass(ctx: &mut DaemonContext) {
+    // Automatically drop any temporary session override once we exit or switch games.
+    if ctx.bypass.session_override.is_some() && ctx.bypass.session_pkg != ctx.game.gamestart {
+        ctx.bypass.session_override = None;
+        ctx.bypass.session_pkg = None;
+    }
+
     let bypass_before = ctx.bypass.bypass_applied;
     let target_before = ctx.bypass.target_level;
 
@@ -109,6 +155,8 @@ pub fn handle_dynamic_bypass(ctx: &mut DaemonContext) {
     {
         crate::config::state::save_daemon_state(ctx);
     }
+
+    crate::binder_ipc::notify_bypass_state_changed(effective_standby_enabled(ctx));
 }
 
 #[cfg(test)]
@@ -395,5 +443,31 @@ mod tests {
         assert!(standby_charge_allowed_for_session(&ctx));
         ctx.power.effective_screen_on = false;
         assert!(!standby_charge_allowed_for_session(&ctx));
+    }
+
+    #[test]
+    fn session_override_wins_without_mutating_per_app_and_resets_on_game_change() {
+        use crate::core::GameConfig;
+
+        let mut ctx = ctx_with_game();
+        ctx.config.standby_chg = true;
+        // Game has per-app override OFF -> standby is OFF.
+        GameConfig::set_field(&mut ctx.opts.bypass_charging, "false");
+        assert!(!effective_standby_enabled(&ctx));
+        assert!(!standby_charge_allowed_for_session(&ctx));
+
+        // User turns standby ON from Sidepanel during session -> active for this session only.
+        set_session_bypass_override(&mut ctx, Some(true));
+        assert!(effective_standby_enabled(&ctx));
+        assert!(standby_charge_allowed_for_session(&ctx));
+        // Per-app override & global remain untouched.
+        assert_eq!(ctx.opts_bypass_charging(), "false");
+        assert!(ctx.config.standby_chg);
+
+        // Switching to another game or exiting clears the session override.
+        ctx.game.gamestart = Some("com.other.game".to_string());
+        handle_dynamic_bypass(&mut ctx);
+        assert!(ctx.bypass.session_override.is_none());
+        assert!(!effective_standby_enabled(&ctx));
     }
 }

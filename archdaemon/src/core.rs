@@ -280,6 +280,12 @@ pub struct BypassState {
     pub bypass_applied: bool,
     /// Session target battery percentage locked at the start of a charging game session (-1 when inactive).
     pub target_level: i32,
+    /// Temporary per-session standby charge override set from Sidepanel.
+    /// Does not modify global `config.json` or per-app `applist.json`; cleared automatically
+    /// whenever the active game session ends or switches to another package.
+    pub session_override: Option<bool>,
+    /// Package name that owns `session_override`.
+    pub session_pkg: Option<String>,
 }
 
 impl Default for BypassState {
@@ -287,6 +293,8 @@ impl Default for BypassState {
         Self {
             bypass_applied: false,
             target_level: -1,
+            session_override: None,
+            session_pkg: None,
         }
     }
 }

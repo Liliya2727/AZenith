@@ -14,11 +14,7 @@
  * limitations under the License.
  */
 
-@file:OptIn(
-    ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalMaterial3Api::class,
-    ExperimentalSharedTransitionApi::class
-)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package zx.azenith.ui.gamespace
 
@@ -28,10 +24,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -168,27 +160,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import zx.azenith.R
-import zx.azenith.ui.component.LocalSharedTransitionScope
 import zx.azenith.ui.component.gamepadFocusOutline
 import zx.azenith.ui.util.AudioUtil
 import zx.azenith.ui.util.BgmManager
 import zx.azenith.ui.util.BgmRepeatMode
 import zx.azenith.ui.util.BgmTrack
 import zx.azenith.ui.util.fireTapHaptic
-
-private const val NOW_PLAYING_SHARED_KEY = "gamespace_now_playing_card"
-private val NOW_PLAYING_SHARED_CLIP_SHAPE = RoundedCornerShape(28.dp)
-private fun nowPlayingBoundsSpec() = spring<Rect>(
-    dampingRatio = 0.86f,
-    stiffness = 380f
-)
 
 /**
  * Adaptive layout modes for the NowPlaying dialog depending on available vertical height.
@@ -217,7 +199,6 @@ internal fun NowPlayingDot(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val sharedScope = LocalSharedTransitionScope.current
 
     val currentTrack by BgmManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by BgmManager.isPlaying.collectAsStateWithLifecycle()
@@ -256,7 +237,6 @@ internal fun NowPlayingDot(
     var displayedTrack by remember { mutableStateOf(track) }
     var lastObservedNonce by remember { mutableStateOf(songChangeNonce) }
     var wasPanelOpen by remember { mutableStateOf(isPanelOpen) }
-    var lastMeasuredWidthDp by remember { mutableStateOf(38.dp) }
 
     LaunchedEffect(visible) {
         if (prevVisible == null) {
@@ -453,80 +433,69 @@ internal fun NowPlayingDot(
         }
         if (isPanelOpen) {
             wasPanelOpen = true
-            if (sharedScope == null) {
-                val wasExp = isExpanded
-                isExpanded = false
-                if (wasExp) {
-                    launch {
-                        delay(100L)
-                        onCollapseImpulse()
-                    }
-                }
+            val wasExp = isExpanded
+            isExpanded = false
+            if (wasExp) {
                 launch {
-                    bounceScale.animateTo(
-                        targetValue = 0.68f,
-                        animationSpec = spring(
-                            dampingRatio = 0.7f,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    )
+                    delay(100L)
+                    onCollapseImpulse()
                 }
-                launch {
-                    bounceOffsetY.animateTo(
-                        targetValue = with(density) { 20.dp.toPx() },
-                        animationSpec = spring(
-                            dampingRatio = 0.7f,
-                            stiffness = Spring.StiffnessMedium
-                        )
+            }
+            launch {
+                bounceScale.animateTo(
+                    targetValue = 0.68f,
+                    animationSpec = spring(
+                        dampingRatio = 0.7f,
+                        stiffness = Spring.StiffnessMedium
                     )
-                }
-                launch {
-                    bounceAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(160)
+                )
+            }
+            launch {
+                bounceOffsetY.animateTo(
+                    targetValue = with(density) { 20.dp.toPx() },
+                    animationSpec = spring(
+                        dampingRatio = 0.7f,
+                        stiffness = Spring.StiffnessMedium
                     )
-                }
+                )
+            }
+            launch {
+                bounceAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(160)
+                )
             }
         } else if (wasPanelOpen) {
             wasPanelOpen = false
             displayedTrack = currentTrack ?: track
 
-            if (sharedScope == null) {
-                bounceScale.snapTo(0.68f)
-                bounceOffsetY.snapTo(with(density) { 22.dp.toPx() })
-                bounceAlpha.snapTo(0.35f)
+            bounceScale.snapTo(0.68f)
+            bounceOffsetY.snapTo(with(density) { 22.dp.toPx() })
+            bounceAlpha.snapTo(0.35f)
 
-                launch {
-                    bounceAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
+            launch {
+                bounceAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                )
+            }
+            launch {
+                bounceScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
                     )
-                }
-                launch {
-                    bounceScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+                )
+            }
+            launch {
+                bounceOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
                     )
-                }
-                launch {
-                    bounceOffsetY.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
-                }
-            } else {
-                // Wait for the sharedBounds return morph to settle completely before expanding marquee pill
-                delay(48L)
-                withTimeoutOrNull(650L) {
-                    snapshotFlow { sharedScope.isTransitionActive }.first { !it }
-                }
-                delay(60L)
+                )
             }
 
             if (canExpand) {
@@ -567,16 +536,15 @@ internal fun NowPlayingDot(
         Box(
             modifier = Modifier
                 .then(
-                    when {
-                        slotWidthDp.value < 37.5f -> Modifier.width(slotWidthDp.value.dp)
-                        isPanelOpen && sharedScope != null -> Modifier.width(lastMeasuredWidthDp)
-                        else -> Modifier.widthIn(min = 38.dp).wrapContentWidth()
+                    if (slotWidthDp.value < 37.5f) {
+                        Modifier.width(slotWidthDp.value.dp)
+                    } else {
+                        Modifier.wrapContentWidth()
                     }
                 )
                 .height(38.dp)
                 .onGloballyPositioned { coords ->
-                    if (!isPanelOpen && coords.isAttached && coords.size.width > 0 && coords.size.height > 0) {
-                        lastMeasuredWidthDp = with(density) { coords.size.width.toDp() }.coerceAtLeast(38.dp)
+                    if (coords.isAttached && coords.size.width > 0 && coords.size.height > 0) {
                         val bounds = coords.boundsInRoot()
                         if (bounds.width > 0f && bounds.height > 0f) {
                             onPositioned(bounds)
@@ -671,35 +639,10 @@ internal fun NowPlayingDot(
             }
         }
 
-        androidx.compose.animation.AnimatedVisibility(
-            visible = !isPanelOpen || sharedScope == null,
-            enter = if (sharedScope != null) EnterTransition.None else fadeIn(animationSpec = tween(160)),
-            exit = if (sharedScope != null) ExitTransition.None else fadeOut(animationSpec = tween(110))
-        ) {
-            val pillAnimScope = this
-            val sharedPillMod = if (sharedScope != null) {
-                with(sharedScope) {
-                    Modifier.sharedBounds(
-                        sharedContentState = rememberSharedContentState(key = NOW_PLAYING_SHARED_KEY),
-                        animatedVisibilityScope = pillAnimScope,
-                        boundsTransform = { _, _ -> nowPlayingBoundsSpec() },
-                        enter = fadeIn(animationSpec = tween(durationMillis = 200, delayMillis = 60)),
-                        exit = fadeOut(animationSpec = tween(durationMillis = 120)),
-                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
-                            ContentScale.Crop,
-                            Alignment.Center
-                        ),
-                        zIndexInOverlay = 2f,
-                        clipInOverlayDuringTransition = OverlayClip(NOW_PLAYING_SHARED_CLIP_SHAPE)
-                    )
-                }
-            } else Modifier
-
             Surface(
                 shape = CircleShape,
                 color = scheme.surfaceContainerHigh,
                 modifier = Modifier
-                    .then(sharedPillMod)
                     .requiredHeight(38.dp)
                     .then(
                         if (slotWidthDp.value < 37.5f) {
@@ -896,7 +839,6 @@ internal fun NowPlayingDot(
     }
 }
 }
-}
 
 /**
  * Floating morphing dialog for Now Playing.
@@ -917,116 +859,118 @@ internal fun NowPlayingPanelOverlay(
 
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val sharedScope = LocalSharedTransitionScope.current
+
+    val morphProgress = remember { Animatable(0f) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            morphProgress.animateTo(
+                1f,
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 380f
+                )
+            )
+        } else {
+            morphProgress.animateTo(
+                0f,
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 420f
+                )
+            )
+        }
+    }
+
+    val progress = morphProgress.value
+    if (!visible && !morphProgress.isRunning && progress <= 0.005f) return
+
     val playPauseRequester = remember { FocusRequester() }
 
-    AnimatedVisibility(
+    GameSpacePopupContainer(
         visible = visible,
-        enter = if (sharedScope != null) EnterTransition.None else fadeIn(animationSpec = tween(200)),
-        exit = if (sharedScope != null) ExitTransition.None else fadeOut(animationSpec = tween(160)),
-        modifier = Modifier.fillMaxSize()
+        name = "NowPlaying",
+        modifier = Modifier.fillMaxSize(),
+        firstFocusRequester = playPauseRequester
     ) {
-        val panelAnimScope = this
-        GameSpacePopupContainer(
-            visible = visible,
-            name = "NowPlaying",
-            modifier = Modifier.fillMaxSize(),
-            firstFocusRequester = playPauseRequester
-        ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val screenWidth = maxWidth
-                val screenHeight = maxHeight
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val screenWidth = maxWidth
+            val screenHeight = maxHeight
 
-                val margin = 12.dp
-                val dotTopDp = anchor?.let { with(density) { it.bottom.toDp() } } ?: 54.dp
-                val dotRightDp = anchor?.let { with(density) { it.right.toDp() } } ?: (screenWidth - endSafePad)
+            val margin = 12.dp
+            val dotTopDp = anchor?.let { with(density) { it.bottom.toDp() } } ?: 54.dp
+            val dotCenterXDp = anchor?.let { with(density) { it.center.x.toDp() } } ?: (screenWidth - endSafePad - 19.dp)
+            val dotRightDp = anchor?.let { with(density) { it.right.toDp() } } ?: (screenWidth - endSafePad)
 
-                val dialogTop = (dotTopDp + 8.dp).coerceIn(8.dp, screenHeight - 120.dp)
-                val availableHeight = (screenHeight - dialogTop - margin).coerceAtLeast(100.dp)
+            val dialogTop = (dotTopDp + 8.dp).coerceIn(8.dp, screenHeight - 120.dp)
+            val availableHeight = (screenHeight - dialogTop - margin).coerceAtLeast(100.dp)
 
-                // Select adaptive layout mode strictly based on available height in Compose DP
-                val layoutMode = when {
-                    availableHeight < 150.dp -> NowPlayingLayoutMode.ULTRA_COMPACT
-                    availableHeight < 240.dp -> NowPlayingLayoutMode.COMPACT
-                    availableHeight < 350.dp -> NowPlayingLayoutMode.EXPANDED
-                    else -> NowPlayingLayoutMode.LARGE
-                }
+            // Select adaptive layout mode strictly based on available height in Compose DP
+            val layoutMode = when {
+                availableHeight < 150.dp -> NowPlayingLayoutMode.ULTRA_COMPACT
+                availableHeight < 240.dp -> NowPlayingLayoutMode.COMPACT
+                availableHeight < 350.dp -> NowPlayingLayoutMode.EXPANDED
+                else -> NowPlayingLayoutMode.LARGE
+            }
 
-                val dialogWidth = when (layoutMode) {
-                    NowPlayingLayoutMode.LARGE -> minOf(360.dp, screenWidth - 24.dp)
-                    NowPlayingLayoutMode.EXPANDED -> minOf(350.dp, screenWidth - 24.dp)
-                    NowPlayingLayoutMode.COMPACT -> minOf(340.dp, screenWidth - 24.dp)
-                    NowPlayingLayoutMode.ULTRA_COMPACT -> minOf(320.dp, screenWidth - 24.dp)
-                }
+            val dialogWidth = when (layoutMode) {
+                NowPlayingLayoutMode.LARGE -> minOf(360.dp, screenWidth - 24.dp)
+                NowPlayingLayoutMode.EXPANDED -> minOf(350.dp, screenWidth - 24.dp)
+                NowPlayingLayoutMode.COMPACT -> minOf(340.dp, screenWidth - 24.dp)
+                NowPlayingLayoutMode.ULTRA_COMPACT -> minOf(320.dp, screenWidth - 24.dp)
+            }
 
-                val idealRight = dotRightDp
-                val clampedRight = idealRight.coerceIn(dialogWidth + margin, screenWidth - margin)
-                val dialogLeft = clampedRight - dialogWidth
-                val cardShape = NOW_PLAYING_SHARED_CLIP_SHAPE
+            val idealRight = dotRightDp
+            val clampedRight = idealRight.coerceIn(dialogWidth + margin, screenWidth - margin)
+            val dialogLeft = clampedRight - dialogWidth
 
-                val sharedCardMod = if (sharedScope != null) {
-                    with(sharedScope) {
-                        Modifier.sharedBounds(
-                            sharedContentState = rememberSharedContentState(key = NOW_PLAYING_SHARED_KEY),
-                            animatedVisibilityScope = panelAnimScope,
-                            boundsTransform = { _, _ -> nowPlayingBoundsSpec() },
-                            enter = fadeIn(animationSpec = tween(durationMillis = 220, delayMillis = 50)),
-                            exit = fadeOut(animationSpec = tween(durationMillis = 180)),
-                            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
-                                ContentScale.Crop,
-                                Alignment.Center
-                            ),
-                            zIndexInOverlay = 2f,
-                            clipInOverlayDuringTransition = OverlayClip(NOW_PLAYING_SHARED_CLIP_SHAPE)
-                        )
-                    }
-                } else Modifier
+            // Morphing scale and translation origin pivoted at dot
+            val tipFractionX = ((dotCenterXDp - dialogLeft) / dialogWidth).coerceIn(0.1f, 0.9f)
+            val scale = (0.15f + 0.85f * progress).coerceAtLeast(0.01f)
+            val translationY = (1f - progress) * -20f * density.density
+            val contentAlpha = (progress / 0.25f).coerceIn(0f, 1f)
 
-                val isMorphing = sharedScope?.isTransitionActive == true
-                val cardShadowElevation by animateDpAsState(
-                    targetValue = if (visible && !isMorphing) 8.dp else 0.dp,
-                    animationSpec = tween(durationMillis = if (isMorphing) 90 else 180),
-                    label = "NowPlayingCardShadow"
-                )
-
-                // Fully transparent dismiss layer: Outside click closes the modal without darkening the screen
+            // Fully transparent dismiss layer: Outside click closes the modal without darkening the screen
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusProperties { canFocus = false }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClose
+                    )
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .offset(x = dialogLeft, y = dialogTop)
                         .focusProperties { canFocus = false }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onClose
+                            onClick = {}
                         )
                 ) {
-                    Box(
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = scheme.surfaceContainerHigh,
+                        shadowElevation = 10.dp,
                         modifier = Modifier
-                            .offset(x = dialogLeft, y = dialogTop)
-                            .focusProperties { canFocus = false }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
+                            .width(dialogWidth)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = contentAlpha
+                                transformOrigin = TransformOrigin(tipFractionX, 0f)
+                                this.translationY = translationY
+                            }
                     ) {
-                        Surface(
-                            shape = cardShape,
-                            color = scheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.24f)),
-                            shadowElevation = cardShadowElevation,
-                            modifier = Modifier
-                                .then(sharedCardMod)
-                                .width(dialogWidth)
-                        ) {
-                            NowPlayingDialogWindow(
-                                layoutMode = layoutMode,
-                                dialogWidth = dialogWidth,
-                                availableHeight = availableHeight,
-                                playPauseRequester = playPauseRequester,
-                                onNavigateToAudioSettings = onNavigateToAudioSettings
-                            )
-                        }
+                        NowPlayingDialogWindow(
+                            layoutMode = layoutMode,
+                            dialogWidth = dialogWidth,
+                            availableHeight = availableHeight,
+                            playPauseRequester = playPauseRequester,
+                            onNavigateToAudioSettings = onNavigateToAudioSettings
+                        )
                     }
                 }
             }
@@ -1175,7 +1119,7 @@ private fun NowPlayingDialogWindow(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Audio settings",
+                            contentDescription = stringResource(R.string.cd_audio_settings),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1510,14 +1454,14 @@ private fun NowPlayingDialogWindow(
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Manage playlist",
+                                                    text = stringResource(R.string.gamespace_manage_playlist),
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                                     color = scheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "Add custom music in Audio Settings",
+                                                    text = stringResource(R.string.gamespace_manage_playlist_desc),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = scheme.onSurfaceVariant,
                                                     maxLines = 1,

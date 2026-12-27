@@ -24,7 +24,11 @@ import zx.azenith.ui.livemonitor.saveLiveMonitorState
 
 import android.content.SharedPreferences
 import android.os.Build
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.res.stringResource
+import zx.azenith.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,8 +99,16 @@ data class SidePanelWidgetMeta(
     val subtitle: String,
     val icon: String,
     val category: String,
-    val mergeGroup: String? = null
-)
+    val mergeGroup: String? = null,
+    @StringRes val titleRes: Int = 0,
+    @StringRes val subtitleRes: Int = 0
+) {
+    @Composable
+    fun localizedTitle(): String = if (titleRes != 0) stringResource(titleRes) else title
+
+    @Composable
+    fun localizedSubtitle(): String = if (subtitleRes != 0) stringResource(subtitleRes) else subtitle
+}
 
 sealed interface SidePanelFeedBlock {
     val category: String
@@ -147,8 +159,29 @@ data class SidePanelTouchRecordItem(
     val opacity: Int = 85,
     val label: String = "R1",
     val speed: Float = 1.0f,
-    val loopMode: Boolean = false
-)
+    val loopMode: Boolean = false,
+    val enabledPackages: Set<String> = emptySet()
+) {
+    /**
+     * Whether this macro trigger overlay is enabled for [packageName].
+     * When a game package is active, per-app [enabledPackages] is authoritative;
+     * when outside any tracked game package (e.g. force-sidepanel), falls back to [overlayVisible].
+     */
+    fun isEnabledForPackage(packageName: String?): Boolean {
+        val pkg = packageName?.trim().orEmpty()
+        return if (pkg.isNotEmpty()) pkg in enabledPackages else overlayVisible
+    }
+
+    fun withEnabledForPackage(packageName: String?, enabled: Boolean): SidePanelTouchRecordItem {
+        val pkg = packageName?.trim().orEmpty()
+        return if (pkg.isNotEmpty()) {
+            val next = if (enabled) enabledPackages + pkg else enabledPackages - pkg
+            copy(enabledPackages = next, overlayVisible = if (enabled) true else overlayVisible)
+        } else {
+            copy(overlayVisible = enabled)
+        }
+    }
+}
 
 data class ResetConfirmSpec(
     val title: String,
@@ -361,6 +394,8 @@ class ZXSidePanelStateHolder {
     var crosshair by mutableStateOf(SidePanelCrosshairState())
     var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
     var currentRefreshRate by mutableIntStateOf(60)
+    var pendingRefreshRateHz by mutableStateOf<Int?>(null)
+    val isRefreshRateApplying: Boolean get() = pendingRefreshRateHz != null
     val supportedRefreshRates = mutableStateListOf<Int>()
     val touchRecords = mutableStateListOf<SidePanelTouchRecordItem>()
     var touchRecPhase by mutableStateOf(TouchRecPhase.IDLE)
@@ -413,105 +448,135 @@ class ZXSidePanelStateHolder {
             title = "FPS Record",
             subtitle = "Record gameplay FPS data",
             icon = "monitoring",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_fps_record_title,
+            subtitleRes = R.string.sidepanel_widget_fps_record_desc
         ),
         "speedometers" to SidePanelWidgetMeta(
             id = "speedometers",
             title = "CPU & GPU Load",
             subtitle = "Live usage gauges",
             icon = "donut_large",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_cpu_gpu_title,
+            subtitleRes = R.string.sidepanel_widget_cpu_gpu_desc
         ),
         "profileSwitch" to SidePanelWidgetMeta(
             id = "profileSwitch",
             title = "Profile Switch",
             subtitle = "Switch power profile",
             icon = "bolt",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_profile_switch_title,
+            subtitleRes = R.string.sidepanel_widget_profile_switch_desc
         ),
         "refreshRate" to SidePanelWidgetMeta(
             id = "refreshRate",
             title = "Refresh Rate",
             subtitle = "Quick Hz switcher",
             icon = "speed",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_refresh_rate_title,
+            subtitleRes = R.string.sidepanel_widget_refresh_rate_desc
         ),
         "nowPlaying" to SidePanelWidgetMeta(
             id = "nowPlaying",
             title = "Now Playing",
             subtitle = "Media info & playback",
             icon = "music_note",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_now_playing_title,
+            subtitleRes = R.string.sidepanel_widget_now_playing_desc
         ),
         "screenRecord" to SidePanelWidgetMeta(
             id = "screenRecord",
             title = "Screen Record",
             subtitle = "Record screen to MP4",
             icon = "videocam",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.screenrec_widget_title,
+            subtitleRes = R.string.sidepanel_widget_screen_record_desc
         ),
         "sliders" to SidePanelWidgetMeta(
             id = "sliders",
             title = "Brightness & Volume",
             subtitle = "Display & audio sliders",
             icon = "tune",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_sliders_title,
+            subtitleRes = R.string.sidepanel_widget_sliders_desc
         ),
         "quickTools" to SidePanelWidgetMeta(
             id = "quickTools",
             title = "Quick Tools",
             subtitle = "Screenshot, record, bypass, clean",
             icon = "grid_view",
-            category = "quickTools"
+            category = "quickTools",
+            titleRes = R.string.sidepanel_widget_quick_tools_title,
+            subtitleRes = R.string.sidepanel_widget_quick_tools_desc
         ),
         "antiInterference" to SidePanelWidgetMeta(
             id = "antiInterference",
             title = "Do Not Disturb",
             subtitle = "Block calls, notifs & mistouch",
             icon = "do_not_disturb_on",
-            category = "antiInterference"
+            category = "antiInterference",
+            titleRes = R.string.sidepanel_widget_dnd_title,
+            subtitleRes = R.string.sidepanel_widget_dnd_desc
         ),
         "liveMonitor" to SidePanelWidgetMeta(
             id = "liveMonitor",
             title = "Live Monitor",
             subtitle = "Floating telemetry layout & metrics",
             icon = "monitoring",
-            category = "addons"
+            category = "addons",
+            titleRes = R.string.livemonitor_title,
+            subtitleRes = R.string.sidepanel_widget_livemonitor_desc
         ),
         "crosshair" to SidePanelWidgetMeta(
             id = "crosshair",
             title = "Crosshair",
             subtitle = "Custom reticle style, size & color",
             icon = "my_location",
-            category = "addons"
+            category = "addons",
+            titleRes = R.string.crosshair_title,
+            subtitleRes = R.string.sidepanel_widget_crosshair_desc
         ),
         "displayTouch" to SidePanelWidgetMeta(
             id = "displayTouch",
             title = "Color Scheme",
             subtitle = "Color filters, RGB balance & tuning",
             icon = "display_settings",
-            category = "addons"
+            category = "addons",
+            titleRes = R.string.color_scheme,
+            subtitleRes = R.string.sidepanel_widget_color_desc
         ),
         "networkPing" to SidePanelWidgetMeta(
             id = "networkPing",
             title = "Network",
             subtitle = "Latency & Wi-Fi booster",
             icon = "wifi_tethering",
-            category = "addons"
+            category = "addons",
+            titleRes = R.string.sidepanel_widget_network_title,
+            subtitleRes = R.string.sidepanel_widget_network_desc
         ),
         "thermalBattery" to SidePanelWidgetMeta(
             id = "thermalBattery",
             title = "Thermal & Battery",
             subtitle = "Temperature & bypass charge",
             icon = "thermostat",
-            category = "addons"
+            category = "addons",
+            titleRes = R.string.sidepanel_widget_thermal_title,
+            subtitleRes = R.string.sidepanel_widget_thermal_desc
         ),
         "networkClock" to SidePanelWidgetMeta(
             id = "networkClock",
             title = "Status Banner",
             subtitle = "Clock, FPS, ping & battery",
             icon = "schedule",
-            category = "overview"
+            category = "overview",
+            titleRes = R.string.sidepanel_widget_status_banner_title,
+            subtitleRes = R.string.sidepanel_widget_status_banner_desc
         )
     ).filterKeys { it != "screenRecord" || isScreenRecordSupported }
 
@@ -705,8 +770,14 @@ class ZXSidePanelStateHolder {
         editor.apply()
     }
 
+    var stringResolver: ((Int) -> String)? = null
+
     fun showToast(message: String, iconName: String = "check_circle") {
         onShowToastRequest?.invoke(message)
+    }
+
+    fun showToastRes(@StringRes resId: Int, fallback: String, iconName: String = "check_circle") {
+        showToast(stringResolver?.invoke(resId) ?: fallback, iconName)
     }
 
     fun buildFeedBlocks(): List<SidePanelFeedBlock> {
@@ -805,12 +876,12 @@ class ZXSidePanelStateHolder {
             "crosshair" -> {
                 crosshair = SidePanelCrosshairState()
                 saveCurrentAppPreferences()
-                showToast("Crosshair settings reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_crosshair_reset, "Crosshair settings reset", "restart_alt")
             }
             "liveMonitor" -> {
                 liveMonitor = SidePanelLiveMonitorState()
                 saveCurrentAppPreferences()
-                showToast("Live Monitor settings reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_livemonitor_reset, "Live Monitor settings reset", "restart_alt")
             }
             "display" -> {
                 visualFilter = "default"
@@ -824,13 +895,13 @@ class ZXSidePanelStateHolder {
                 touchSensitivity = 7
                 saveCurrentAppPreferences()
                 onDisplayFilterChangedRequest?.invoke()
-                showToast("Display & RGB balance reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_display_reset, "Display & RGB balance reset", "restart_alt")
             }
             "appsManager" -> {
                 quickApps.clear()
                 quickApps.addAll(defaultQuickApps)
                 onQuickAppsChanged?.invoke(quickApps.toList())
-                showToast("App shortcuts reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_shortcuts_reset, "App shortcuts reset", "restart_alt")
             }
         }
     }
@@ -973,7 +1044,9 @@ class ZXSidePanelStateHolder {
     }
 
     fun selectRefreshRate(hz: Int) {
-        currentRefreshRate = hz
+        if (pendingRefreshRateHz != null) return
+        if (kotlin.math.abs(hz - currentRefreshRate) <= 2) return
+        pendingRefreshRateHz = hz
         onRefreshRateSelectedRequest?.invoke(hz)
     }
 
@@ -984,7 +1057,11 @@ class ZXSidePanelStateHolder {
             else -> "1"
         }
         if (isAutoMode && isRootAvailable) {
-            showToast("Auto Mode is active — tap Auto Mode chip to switch manually", "auto_fix_high")
+            showToastRes(
+                R.string.sidepanel_toast_auto_mode_active,
+                "Auto Mode is active — tap Auto Mode chip to switch manually",
+                "auto_fix_high"
+            )
             return
         }
         activeProfile = profileId

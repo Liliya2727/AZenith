@@ -130,9 +130,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -899,7 +904,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.BrightnessAuto,
-                                        contentDescription = "Auto Brightness",
+                                        contentDescription = stringResource(R.string.sidepanel_auto_brightness),
                                         tint = if (autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -1297,22 +1302,7 @@ internal fun BentoSliderCard(
     val haptic = LocalHapticFeedback.current
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
     val clamped = value.coerceIn(0f, 1f)
-
-    val iconTint by animateColorAsState(
-        targetValue = if (clamped >= 0.14f) onAccent else accent,
-        animationSpec = tween(150),
-        label = "BentoSliderIconTint"
-    )
-    val labelTint by animateColorAsState(
-        targetValue = if (clamped >= 0.34f) onAccent else scheme.onSurface,
-        animationSpec = tween(150),
-        label = "BentoSliderLabelTint"
-    )
-    val valueTint by animateColorAsState(
-        targetValue = if (clamped >= 0.84f) onAccent else scheme.onSurfaceVariant,
-        animationSpec = tween(150),
-        label = "BentoSliderValueTint"
-    )
+    val clipPillPath = remember { Path() }
 
     fun emitFromX(x: Float, widthPx: Float) {
         if (widthPx <= 0f) return
@@ -1393,6 +1383,13 @@ internal fun BentoSliderCard(
             )
         }
 
+        val labelStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+        val valueStyle = MaterialTheme.typography.labelLarge.copy(
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum"
+        )
+
+        // Base pass: high-contrast colors on the unfilled track
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -1403,34 +1400,94 @@ internal fun BentoSliderCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = if (onHeaderClick != null) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onHeaderClick
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(
+                        if (onHeaderClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onHeaderClick
+                            )
+                        } else Modifier
                     )
-                } else Modifier
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = iconTint,
+                    tint = accent,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = labelTint,
+                    style = labelStyle,
+                    color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
                 text = "$valuePercent%",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = valueTint,
+                style = valueStyle,
+                color = scheme.onSurfaceVariant,
                 maxLines = 1
             )
+        }
+
+        // Split-contrast pass: onAccent clipped strictly to the active fill pill
+        if (clamped > 0f) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val fillPx = size.width * clamped
+                        if (fillPx > 0f) {
+                            val r = minOf(fillPx, size.height) / 2f
+                            clipPillPath.reset()
+                            clipPillPath.addRoundRect(
+                                RoundRect(
+                                    left = 0f,
+                                    top = 0f,
+                                    right = fillPx,
+                                    bottom = size.height,
+                                    cornerRadius = CornerRadius(r, r)
+                                )
+                            )
+                            clipPath(clipPillPath) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = onAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = title,
+                        style = labelStyle,
+                        color = onAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "$valuePercent%",
+                    style = valueStyle,
+                    color = onAccent,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

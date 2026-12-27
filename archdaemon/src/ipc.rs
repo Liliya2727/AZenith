@@ -25,6 +25,7 @@ use crate::core::{
 use crate::log_info;
 use crate::monitor::{read_system_status, reload_gamelist_cache};
 use crate::profile::apply_balanced_profile;
+use crate::bypass::BYPASS_CMD_PATH;
 use crate::recorder::{Recorder, RECORD_CMD_PATH};
 use crate::screenrec::SCREENREC_CMD_PATH;
 use crate::sysprop::set;
@@ -73,6 +74,7 @@ static WD_API_STATUS: AtomicI32 = AtomicI32::new(-1);
 static WD_API_GAMEINFO: AtomicI32 = AtomicI32::new(-1);
 static WD_REC_CMD: AtomicI32 = AtomicI32::new(-1);
 static WD_SCREENREC_CMD: AtomicI32 = AtomicI32::new(-1);
+static WD_BYPASS_CMD: AtomicI32 = AtomicI32::new(-1);
 
 /// A single atomic applist rewrite produces several inotify events (CREATE +
 /// MODIFY + CLOSE_WRITE + MOVED_TO). One full JSON parse is enough; the
@@ -149,8 +151,13 @@ pub fn setup_inotify_watchers() -> i32 {
     }
     let wd_screenrec_cmd = add_file_watch(fd, SCREENREC_CMD_PATH);
     WD_SCREENREC_CMD.store(wd_screenrec_cmd, Ordering::Relaxed);
+    if !std::path::Path::new(BYPASS_CMD_PATH).exists() {
+        let _ = std::fs::OpenOptions::new().create(true).write(true).open(BYPASS_CMD_PATH);
+    }
+    let wd_bypass_cmd = add_file_watch(fd, BYPASS_CMD_PATH);
+    WD_BYPASS_CMD.store(wd_bypass_cmd, Ordering::Relaxed);
 
-    crate::log_info!("inotify", "watchers setup fd={} watches={} api_file_watches profile={} modes={} status={} gameinfo={} rec_cmd={} screenrec_cmd={}", fd, targets.len() + 6, wd_profile, wd_modes, wd_status, wd_gameinfo, wd_rec_cmd, wd_screenrec_cmd);
+    crate::log_info!("inotify", "watchers setup fd={} watches={} api_file_watches profile={} modes={} status={} gameinfo={} rec_cmd={} screenrec_cmd={} bypass_cmd={}", fd, targets.len() + 7, wd_profile, wd_modes, wd_status, wd_gameinfo, wd_rec_cmd, wd_screenrec_cmd, wd_bypass_cmd);
     fd
 }
 
@@ -372,6 +379,7 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
     let is_gameinfo = wd == WD_API_GAMEINFO.load(Ordering::Relaxed);
     let is_rec_cmd = wd == WD_REC_CMD.load(Ordering::Relaxed);
     let is_screenrec_cmd = wd == WD_SCREENREC_CMD.load(Ordering::Relaxed);
+    let is_bypass_cmd = wd == WD_BYPASS_CMD.load(Ordering::Relaxed);
 
     // Re-add the watch BEFORE reading so any subsequent atomic rename lands on
     // the new watch descriptor rather than slipping between read and re-arm.
@@ -402,6 +410,10 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
                 let nwd = add_file_watch(fd, SCREENREC_CMD_PATH);
                 WD_SCREENREC_CMD.store(nwd, Ordering::Relaxed);
             }
+            if is_bypass_cmd {
+                let nwd = add_file_watch(fd, BYPASS_CMD_PATH);
+                WD_BYPASS_CMD.store(nwd, Ordering::Relaxed);
+            }
         }
     }
 
@@ -427,6 +439,15 @@ fn process_api_file_event(ctx: &mut DaemonContext, wd: i32, mask: u32, rec: &mut
     } else if is_screenrec_cmd {
         if let Ok(s) = crate::fileops::read_string_result(SCREENREC_CMD_PATH) {
             crate::screenrec::handle_cmd(s.trim());
+        }
+    } else if is_bypass_cmd {
+        if let Ok(s) = crate::fileops::read_string_result(BYPASS_CMD_PATH) {
+            match s.trim() {
+                "1" | "true" => crate::bypass::set_session_bypass_override(ctx, Some(true)),
+                "0" | "false" => crate::bypass::set_session_bypass_override(ctx, Some(false)),
+                "clear" | "-1" => crate::bypass::set_session_bypass_override(ctx, None),
+                _ => {}
+            }
         }
     } else if is_status {
         read_system_status(&mut ctx.current_system_cache);

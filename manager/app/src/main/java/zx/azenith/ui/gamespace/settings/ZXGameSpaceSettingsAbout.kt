@@ -205,7 +205,7 @@ internal fun SettingsAboutPane(
                 color = scheme.onSurface
             )
             Text(
-                text = "Project information, credits, open-source licenses, and community links",
+                text = stringResource(R.string.gamespace_about_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
             )

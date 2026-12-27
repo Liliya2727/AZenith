@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.gamespace.settings
 
+import androidx.compose.ui.res.pluralStringResource
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
@@ -535,7 +536,7 @@ private fun AudioMainSubPane(
                 color = scheme.onSurface
             )
             Text(
-                text = "Sound effects, background music, and audio playback settings",
+                text = stringResource(R.string.gamespace_audio_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
@@ -714,7 +715,7 @@ private fun AudioAdvancedSoundEffectsSubPane(
     ) {
         AudioSubTabHeader(
             title = stringResource(R.string.sound_effects_advanced),
-            subtitle = "Customize individual UI feedback sounds and interaction audio",
+            subtitle = stringResource(R.string.gamespace_sfx_subtitle),
             onBackClick = onBackClick
         )
 
@@ -737,7 +738,7 @@ private fun AudioAdvancedSoundEffectsSubPane(
         )
 
         Text(
-            text = "INTERACTION SOUNDS",
+            text = stringResource(R.string.gamespace_interaction_sounds),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp
@@ -833,7 +834,7 @@ private fun AudioAdvancedBgmSubPane(
     ) {
         AudioSubTabHeader(
             title = stringResource(R.string.bgm_advanced),
-            subtitle = "Playlist management, staging area, and floating dot",
+            subtitle = stringResource(R.string.gamespace_bgm_subtitle),
             onBackClick = onBackClick
         )
 
@@ -941,7 +942,7 @@ private fun AudioSubTabHeader(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1197,7 +1198,7 @@ private fun AudioMiniPlayerBar(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Previous",
+                                contentDescription = stringResource(R.string.prev),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1249,7 +1250,7 @@ private fun AudioMiniPlayerBar(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Next",
+                                contentDescription = stringResource(R.string.next),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1369,7 +1370,7 @@ private fun BgmPlaylistStagingSection(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${stagedTracks.size} unplaced track(s)",
+                                            text = pluralStringResource(R.plurals.gamespace_unplaced_tracks, stagedTracks.size, stagedTracks.size),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = scheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1923,12 +1924,12 @@ private fun BgmPlaylistStagingSection(
                                 }
                             }
                             Text(
-                                text = "Playlist is empty",
+                                text = stringResource(R.string.gamespace_playlist_empty),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onSurface
                             )
                             Text(
-                                text = "Restore music from staging or tap Add Music",
+                                text = stringResource(R.string.gamespace_playlist_empty_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 textAlign = TextAlign.Center

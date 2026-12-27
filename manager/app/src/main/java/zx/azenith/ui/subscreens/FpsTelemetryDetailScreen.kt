@@ -1586,7 +1586,10 @@ private fun TelemetryTimelineCard(
                                 )
                             }
                             Text(
-                                text = String.format(Locale.US, "Target %.1f ms", frametimeTargetMs),
+                                text = stringResource(
+                                    R.string.fps_target_frametime,
+                                    String.format(Locale.getDefault(), "%.1f", frametimeTargetMs)
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colorScheme.onSurfaceVariant
                             )
