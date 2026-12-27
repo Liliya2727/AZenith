@@ -1349,4 +1349,19 @@
     <string name="floating_enable_freeform">Enable freeform</string>
     <string name="floating_minimize">Minimize</string>
     <string name="cd_floating_window_options">Window options</string>
+
+    <!-- ===================================================================== -->
+    <!-- Manager Screens (Screen Recorder, Tweaks, Home, Telemetry)            -->
+    <!-- ===================================================================== -->
+    <string name="screenrec_title">Screen Recorder</string>
+    <string name="screenrec_section_video">Video</string>
+    <string name="screenrec_section_overlay">Overlay</string>
+    <string name="tweaks_paused_desc">Profile tweaks, governor, and I/O scheduler overrides are currently paused.</string>
+    <string name="home_cancel_changes">Cancel changes</string>
+    <plurals name="home_pending_reboot_changes">
+        <item quantity="one">%1$d pending change requires a reboot</item>
+        <item quantity="other">%1$d pending changes require a reboot</item>
+    </plurals>
+    <!-- %1$s = formatted target frame time in ms -->
+    <string name="fps_target_frametime">Target %1$s ms</string>
 </resources>
