@@ -1324,7 +1324,7 @@
     <string name="gamespace_show_floating_shapes_desc">Material 3 shapes hovering &amp; morphing on homescreen</string>
     <string name="gamespace_theme_mode">Theme Mode</string>
     <string name="gamespace_app_scale">App Scale</string>
-    <string name="gamespace_app_scale_desc">60% downscale to 100% native scale</string>
+    <string name="gamespace_app_scale_desc" formatted="false">60% downscale to 100% native scale</string>
     <string name="cd_decrease_scale">Decrease scale</string>
     <string name="cd_increase_scale">Increase scale</string>
     <string name="gamespace_app_theme_palette">App Theme Palette</string>
