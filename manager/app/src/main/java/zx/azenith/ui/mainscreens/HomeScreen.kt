@@ -22,6 +22,7 @@
 
 package zx.azenith.ui.mainscreens
 
+import androidx.compose.ui.res.pluralStringResource
 
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -914,8 +915,7 @@ private fun RebootRequiredBanner(
     var displayedDirtyCount by remember { mutableIntStateOf(dirtyCount) }
     if (dirtyCount > 0) displayedDirtyCount = dirtyCount
     val subtitle = if (displayedDirtyCount > 0) {
-        if (displayedDirtyCount == 1) "1 pending change requires a reboot"
-        else "$displayedDirtyCount pending changes require a reboot"
+        pluralStringResource(R.plurals.home_pending_reboot_changes, displayedDirtyCount, displayedDirtyCount)
     } else {
         stringResource(R.string.dialog_reboot_required_content)
     }
@@ -1080,7 +1080,7 @@ private fun PendingRebootDialog(
                                 onActivate = onDismiss
                             )
                     ) {
-                        Text("Later", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.dialog_update_available_dismiss), maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = onRebootNow,
@@ -1091,7 +1091,7 @@ private fun PendingRebootDialog(
                                 onActivate = onRebootNow
                             )
                     ) {
-                        Text("Reboot now", maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.dialog_module_update_confirm), maxLines = 1, softWrap = false)
                     }
                 }
                 if (displayedKeys.isNotEmpty()) {
@@ -1105,7 +1105,7 @@ private fun PendingRebootDialog(
                             )
                     ) {
                         Text(
-                            text = "Cancel changes",
+                            text = stringResource(R.string.home_cancel_changes),
                             color = colorScheme.error,
                             maxLines = 1,
                             softWrap = false

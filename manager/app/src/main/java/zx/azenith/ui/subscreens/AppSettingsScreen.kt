@@ -261,7 +261,7 @@ fun AppSettingsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Dismiss",
+                                                contentDescription = stringResource(R.string.gamespace_dismiss),
                                                 modifier = Modifier.size(18.dp),
                                                 tint = colorScheme.onSurfaceVariant
                                             )
@@ -875,7 +875,7 @@ fun AppHeader(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Reset overrides",
+                        text = stringResource(R.string.gamespace_reset_overrides),
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
