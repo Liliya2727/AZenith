@@ -1016,7 +1016,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                 AppOptSpec(
                                                     icon = Icons.Rounded.Cable,
                                                     title = stringResource(R.string.bcharging),
-                                                    summary = stringResource(R.string.enable_bypass_charge_desc),
+                                                    summary = stringResource(R.string.app_settings_standby_charge_desc),
                                                     valueLabel = booleanModes.getOrElse(bIdx) { defaultLabel },
                                                     isOverridden = bIdx != 0,
                                                     menuState = bypassMenu
