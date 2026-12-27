@@ -106,6 +106,7 @@
     <string name="done">Done</string>
     <string name="enable_bypass_charge">Enable Standby Charge</string>
     <string name="enable_bypass_charge_desc">Enable standby charge while an AZenith app is active</string>
+    <string name="app_settings_standby_charge_desc">Enable Standby Charge while this app is active</string>
     <string name="err_failed_load_changelog">Failed to load changelog</string>
     <string name="err_invalid_backup">Backup file is invalid or corrupted (.zx)</string>
     <string name="experimental_empty_desc">Experimental features show up here as they are ready for testing.</string>
@@ -353,7 +354,7 @@
     <string name="learn_more_desc">Documentation, source code, changelog and AZenith internals. Learn how features work and how to customize safely.</string>
     <string name="lets_go">Let\'s Go</string>
     <string name="master_switch">AZenith Service</string>
-    <string name="master_switch_desc">Enabling this allows the performance profile to be triggered</string>
+    <string name="master_switch_desc">Allow AZenith to configure this app</string>
     <string name="max_val">Max (%1$d)</string>
     <string name="memory_killer">Memory Cleaner</string>
     <string name="memory_killer_desc">Free RAM memory when a game starts</string>
