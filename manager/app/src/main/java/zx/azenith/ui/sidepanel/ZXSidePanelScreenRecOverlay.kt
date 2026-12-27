@@ -199,7 +199,7 @@ fun ScreenRecordWidget(
                             .background(if (isRec) scheme.onError else recAccent)
                     )
                     Text(
-                        text = if (isRec) "Stop" else "Start",
+                        text = stringResource(if (isRec) R.string.common_stop else R.string.common_start),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }
