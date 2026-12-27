@@ -1264,4 +1264,89 @@
     <string name="screenrec_audio_source">Audio source</string>
     <string name="screenrec_floating_indicator">Floating indicator</string>
     <string name="screenrec_floating_indicator_desc">Show recording timer pill over game</string>
+
+    <!-- ===================================================================== -->
+    <!-- ThermalCore Diagnostics & GameSpace Settings (Tweaks/Appearance/Audio)-->
+    <!-- ===================================================================== -->
+    <string name="thermalcore_stopped">Stopped</string>
+    <!-- %1$s = PID gain value -->
+    <string name="thermalcore_gain">Gain %1$s</string>
+    <string name="thermalcore_confidence">Confidence</string>
+    <string name="thermalcore_trust_vs_persistence">Trust vs Persistence</string>
+    <string name="thermalcore_mean_reward">Mean Reward</string>
+    <string name="thermalcore_effectiveness">Effectiveness</string>
+    <string name="thermalcore_forecast_vs_persistence">45s Forecast vs Persistence</string>
+
+    <string name="gamespace_tweaks_subtitle">Kernel governor, scheduling optimizations, and hardware accelerators</string>
+    <string name="gamespace_auto_mode_manual_hint">Turn on \'Disable auto mode\' in General settings to manually change performance profiles.</string>
+    <string name="gamespace_renderer_hwui_desc">HWUI 2D graphics hardware compositing pipeline</string>
+    <string name="gamespace_color_calibration_desc">Display surface color calibration and hardware saturation</string>
+    <string name="gamespace_battery_capacity">CAPACITY</string>
+    <string name="gamespace_power_state">POWER STATE</string>
+    <string name="gamespace_power_plugged_in">Plugged In</string>
+    <string name="gamespace_power_discharging">Discharging</string>
+    <string name="gamespace_hardware_setup_required">Initial Hardware Setup Required</string>
+    <string name="gamespace_hardware_unsupported">Hardware Unsupported</string>
+    <string name="gamespace_hardware_standby_node">Hardware Standby Node</string>
+    <!-- %1$d = detected bypass node count -->
+    <string name="gamespace_standby_nodes_detected">Tap to bind from %1$d detected nodes or scan below</string>
+    <!-- %1$s = node name -->
+    <string name="gamespace_test_cutoff_title">Test Cutoff on [%1$s]</string>
+    <string name="gamespace_test_cutoff_desc">Execute 10-second hardware cutoff test on current node</string>
+    <string name="gamespace_testing">Testing…</string>
+    <string name="gamespace_test_node">Test Node</string>
+    <string name="gamespace_run_diagnostics">Run Compatibility Diagnostics</string>
+    <string name="gamespace_connect_charger_diagnostics">Connect charger to run diagnostic probe</string>
+    <string name="gamespace_governor_subtitle">CPU frequency scaling, I/O schedulers, and GPU driver policies</string>
+    <!-- Automatic / system-chosen governor or scheduler -->
+    <string name="common_auto">Auto</string>
+    <string name="gamespace_io_balanced_desc">Storage queue scheduler applied in Balanced profile</string>
+    <string name="gamespace_io_performance_desc">Storage queue scheduler applied in Performance profile</string>
+    <string name="gamespace_io_powersave_desc">Storage queue scheduler applied in Powersave profile</string>
+    <string name="gamespace_mali_balanced_desc">Mali driver governor applied in Balanced profile</string>
+    <string name="gamespace_mali_performance_desc">Mali driver governor applied in Performance profile</string>
+    <string name="gamespace_mali_powersave_desc">Mali driver governor applied in Powersave profile</string>
+    <string name="gamespace_advanced_tweaks_subtitle">Kernel energy models, latency mitigations, and runtime tunables</string>
+    <string name="gamespace_fpsgo_driver_desc">MediaTek kernel frame rate governor and event driver</string>
+    <string name="gamespace_freq_offset_desc">CPU frequency throttling headroom offset</string>
+
+    <string name="gamespace_appearance_subtitle">Customize wallpaper, theme mode, interface scaling, and color palettes</string>
+    <string name="gamespace_wallpaper_mode_desc">Choose between Standard wallpaper or Dynamic Waves</string>
+    <string name="gamespace_wallpaper_standard_desc">Default or custom home image, dynamic icon &amp; per-app game wallpaper</string>
+    <string name="gamespace_wallpaper_waves_title">Dynamic Waves</string>
+    <string name="gamespace_wallpaper_waves_desc">PS3 XMB silk waves over Material color gradient</string>
+    <string name="gamespace_dimming_intensity">Dimming Intensity</string>
+    <string name="gamespace_dimming_intensity_desc">Adjust wallpaper gradient dimming opacity</string>
+    <string name="gamespace_blur_adjust_desc">Adjust background depth-of-field blur</string>
+    <string name="gamespace_blur_sharp_zero">Sharp (0 dp)</string>
+    <string name="gamespace_show_floating_shapes">Show Floating Shapes</string>
+    <string name="gamespace_show_floating_shapes_desc">Material 3 shapes hovering &amp; morphing on homescreen</string>
+    <string name="gamespace_theme_mode">Theme Mode</string>
+    <string name="gamespace_app_scale">App Scale</string>
+    <string name="gamespace_app_scale_desc">60% downscale to 100% native scale</string>
+    <string name="cd_decrease_scale">Decrease scale</string>
+    <string name="cd_increase_scale">Increase scale</string>
+    <string name="gamespace_app_theme_palette">App Theme Palette</string>
+    <string name="gamespace_palette_dynamic">Dynamic</string>
+    <string name="gamespace_palette_preset">Preset Color</string>
+
+    <string name="gamespace_audio_subtitle">Sound effects, background music, and audio playback settings</string>
+    <string name="gamespace_sfx_subtitle">Customize individual UI feedback sounds and interaction audio</string>
+    <string name="gamespace_interaction_sounds">INTERACTION SOUNDS</string>
+    <string name="gamespace_bgm_subtitle">Playlist management, staging area, and floating dot</string>
+    <string name="gamespace_playlist_empty">Playlist is empty</string>
+    <string name="gamespace_playlist_empty_desc">Restore music from staging or tap Add Music</string>
+    <plurals name="gamespace_unplaced_tracks">
+        <item quantity="one">%1$d unplaced track</item>
+        <item quantity="other">%1$d unplaced tracks</item>
+    </plurals>
+
+    <!-- Floating App Window Controls -->
+    <string name="floating_fullscreen">Full screen</string>
+    <string name="floating_lock_ratio">Lock ratio</string>
+    <string name="floating_freeform">Freeform</string>
+    <string name="floating_lock_aspect_ratio">Lock aspect ratio</string>
+    <string name="floating_enable_freeform">Enable freeform</string>
+    <string name="floating_minimize">Minimize</string>
+    <string name="cd_floating_window_options">Window options</string>
 </resources>
