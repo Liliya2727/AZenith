@@ -443,7 +443,6 @@ fun SettingsScreen(
                                             ExpressiveSwitchItem(
                                                 icon = Icons.Rounded.SportsEsports,
                                                 title = stringResource(R.string.gamespace_enable),
-                                                summary = stringResource(R.string.gamespace_enable_desc),
                                                 checked = isGameSpaceLauncherVisible,
                                                 onCheckedChange = { isChecked ->
                                                     isGameSpaceLauncherVisible = isChecked
