@@ -177,10 +177,12 @@ private fun ProfileSegmentedWidget(
     isMerged: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
-    val perfLabel = if (state.isLiteMode) "Perf Lite" else "Performance"
+    val perfLabel = stringResource(
+        if (state.isLiteMode) R.string.preset_perf_lite else R.string.Profile_Performance
+    )
     val profiles = listOf(
-        "saving" to "Eco",
-        "balanced" to "Balanced",
+        "saving" to stringResource(R.string.preset_eco),
+        "balanced" to stringResource(R.string.Profile_Balanced),
         "performance" to perfLabel
     )
 
@@ -1279,10 +1281,10 @@ private fun CrosshairWidget(
     val scheme = MaterialTheme.colorScheme
     val styles = remember {
         listOf(
-            "dot" to "Dot",
-            "cross" to "Cross",
-            "circle" to "Circle",
-            "chevron" to "Angle"
+            "dot" to R.string.crosshair_style_dot,
+            "cross" to R.string.crosshair_style_cross,
+            "circle" to R.string.crosshair_style_circle,
+            "chevron" to R.string.crosshair_style_angle
         )
     }
 
@@ -1362,7 +1364,7 @@ private fun CrosshairWidget(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            styles.forEach { (id, label) ->
+            styles.forEach { (id, labelRes) ->
                 val isSelected = state.crosshair.style == id
                 val scale by animateFloatAsState(
                     targetValue = if (isSelected) 1.05f else 1f,
@@ -1395,7 +1397,7 @@ private fun CrosshairWidget(
                         .clickable { state.setCrosshairStyle(id) }
                 ) {
                     Text(
-                        text = label,
+                        text = stringResource(labelRes),
                         style = MaterialTheme.typography.labelMedium,
                         color = contentColor,
                         textAlign = TextAlign.Center,
@@ -1414,10 +1416,10 @@ private fun DisplayTouchWidget(
     val scheme = MaterialTheme.colorScheme
     val filters = remember {
         listOf(
-            "standard" to "Standard",
-            "hdr" to "Vivid",
-            "night" to "Night vision",
-            "warm" to "Eye comfort"
+            "standard" to R.string.color_filter_standard,
+            "hdr" to R.string.color_preset_vivid,
+            "night" to R.string.color_filter_night_vision,
+            "warm" to R.string.color_filter_eye_comfort
         )
     }
 
@@ -1489,7 +1491,7 @@ private fun DisplayTouchWidget(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    rowItems.forEach { (id, label) ->
+                    rowItems.forEach { (id, labelRes) ->
                         val isSelected = state.visualFilter == id
                         val containerColor by animateColorAsState(
                             targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
@@ -1520,7 +1522,7 @@ private fun DisplayTouchWidget(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = label,
+                                    text = stringResource(labelRes),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = contentColor,
                                     maxLines = 1,

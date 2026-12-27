@@ -579,6 +579,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        panelState.stringResolver = { getString(it) }
         panelState.bindPreferences(prefs)
 
         // Override global HUD offset with orientation-specific value so the
@@ -1035,7 +1036,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun launchExternalApp(pkg: String) {
         if (pkg == activeGamePackage) {
-            panelState.showToast("Cannot open current game in floating window", "block")
+            panelState.showToast(getString(R.string.sidepanel_toast_cannot_float_current_game), "block")
             return
         }
         collapsePanel()
@@ -3558,7 +3559,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     if (prevSr.startsWith("recording ")) {
                                         showScreenRecSavedFeedback()
                                         if (!panelState.screenRecFloatingIndicator) {
-                                            panelState.showToast("Recording saved", "videocam")
+                                            panelState.showToast(getString(R.string.sidepanel_toast_recording_saved), "videocam")
                                         }
                                     }
                                 }
@@ -3847,7 +3848,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             try {
                 if (PropertyUtils.get("sys.azenith.state", "") != "running") {
                     withContext(Dispatchers.Main) {
-                        panelState.showToast("AZenith daemon is not running", "warning")
+                        panelState.showToast(getString(R.string.sidepanel_toast_daemon_not_running), "warning")
                     }
                     return@launch
                 }
@@ -3884,7 +3885,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val sent = writeScreenRecCmd("start $recW $recH $bitrate $fps $audioFlag $outPath")
                 if (!sent) {
                     withContext(Dispatchers.Main) {
-                        panelState.showToast("Screen record requires root", "warning")
+                        panelState.showToast(getString(R.string.sidepanel_toast_screenrec_requires_root), "warning")
                     }
                     return@launch
                 }
@@ -3894,7 +3895,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     panelState.isScreenRecording = true
                     panelState.setQuickToolActive("record", true)
                     if (!panelState.screenRecFloatingIndicator) {
-                        panelState.showToast("Recording started", "videocam")
+                        panelState.showToast(getString(R.string.sidepanel_toast_recording_started), "videocam")
                     }
                 }
                 serviceScope.launch(Dispatchers.Main) {
@@ -4063,7 +4064,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 activeTouchRecOutPath = null
                 withContext(Dispatchers.Main) {
                     panelState.touchRecPhase = TouchRecPhase.IDLE
-                    panelState.showToast("Root access required for Touch Record", "touch_app")
+                    panelState.showToast(getString(R.string.sidepanel_toast_touchrec_requires_root), "touch_app")
                 }
                 return@launch
             }
@@ -4254,7 +4255,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         if (!File(item.filePath).exists()) {
-            panelState.showToast("Recording file missing", "touch_app")
+            panelState.showToast(getString(R.string.sidepanel_toast_recording_missing), "touch_app")
             return
         }
 

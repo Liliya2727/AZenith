@@ -2277,7 +2277,10 @@ private fun PanelCustomizationCards(
                         modifier = Modifier.padding(start = 2.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("left" to "Left", "right" to "Right").forEach { (value, label) ->
+                        listOf(
+                            "left" to stringResource(R.string.sidepanel_position_left),
+                            "right" to stringResource(R.string.sidepanel_position_right)
+                        ).forEach { (value, label) ->
                             val isSelected = state.panelSide == value
                             val pillShape = RoundedCornerShape(12.dp)
                             Surface(
@@ -2311,7 +2314,10 @@ private fun PanelCustomizationCards(
                         modifier = Modifier.padding(start = 2.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0 to "Rounded", 1 to "Compact").forEach { (value, label) ->
+                        listOf(
+                            0 to stringResource(R.string.pers_corner_rounded),
+                            1 to stringResource(R.string.sidepanel_length_compact)
+                        ).forEach { (value, label) ->
                             val isSelected = state.panelStyle == value
                             val pillShape = RoundedCornerShape(12.dp)
                             Surface(
@@ -2351,10 +2357,10 @@ private fun PanelCustomizationCards(
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 2.dp)
                 )
-                PanelSettingSlider("Opacity", state.panelOpacity, 55..100, "%") {
+                PanelSettingSlider(stringResource(R.string.livemonitor_opacity), state.panelOpacity, 55..100, "%") {
                     state.updatePanelPreference("gamespace_sidepanel_opacity", it)
                 }
-                PanelSettingSlider("Background blur", state.panelBlur, 0..60, "dp", enabled = blurSupported) {
+                PanelSettingSlider(stringResource(R.string.sidepanel_background_blur), state.panelBlur, 0..60, "dp", enabled = blurSupported) {
                     state.updatePanelPreference("gamespace_sidepanel_blur", it)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2365,7 +2371,11 @@ private fun PanelCustomizationCards(
                         modifier = Modifier.padding(start = 2.dp, top = 2.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(30 to "Compact", 50 to "Balance", 80 to "Long").forEach { (value, label) ->
+                        listOf(
+                            30 to stringResource(R.string.sidepanel_length_compact),
+                            50 to stringResource(R.string.sidepanel_length_balanced),
+                            80 to stringResource(R.string.sidepanel_length_long)
+                        ).forEach { (value, label) ->
                             val isSelected = state.panelBarLength == value
                             val pillShape = RoundedCornerShape(12.dp)
                             Surface(

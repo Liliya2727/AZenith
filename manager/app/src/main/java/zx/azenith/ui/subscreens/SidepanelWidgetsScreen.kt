@@ -282,7 +282,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                 customBannerUri = savedUri
                 pendingEditorUri = null
                 scope.launch {
-                    snackbarHostState.showSnackbar("Sidepanel banner updated")
+                    snackbarHostState.showSnackbar(context.getString(R.string.sidepanel_banner_updated_toast))
                 }
             }
         )
@@ -427,7 +427,7 @@ fun SidepanelWidgetsScreen(navController: NavController) {
                                         context.clearSidepanelBannerImage()
                                         customBannerUri = null
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Sidepanel banner reset to default")
+                                            snackbarHostState.showSnackbar(context.getString(R.string.sidepanel_banner_reset_toast))
                                         }
                                     },
                                     leadingContent = {

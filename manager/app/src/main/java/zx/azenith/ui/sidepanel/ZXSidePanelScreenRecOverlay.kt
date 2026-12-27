@@ -312,9 +312,11 @@ fun ScreenRecordSubscreen(
     state: ZXSidePanelStateHolder
 ) {
     val scheme = MaterialTheme.colorScheme
-    val resolutions = remember {
-        listOf("720p" to "720p (Light)", "1080p" to "1080p (HD)", "native" to "Native")
-    }
+    val resolutions = listOf(
+        "720p" to stringResource(R.string.screenrec_res_720p_light),
+        "1080p" to stringResource(R.string.screenrec_res_1080p_hd),
+        "native" to stringResource(R.string.screenrec_res_native)
+    )
     val fpsOptions = remember { listOf(30 to "30 FPS", 60 to "60 FPS", 90 to "90 FPS", 120 to "120 FPS") }
     val bitrateOptions = remember {
         listOf(4 to "4 Mbps", 6 to "6 Mbps", 8 to "8 Mbps", 12 to "12 Mbps", 16 to "16 Mbps", 20 to "20 Mbps")

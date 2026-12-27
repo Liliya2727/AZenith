@@ -840,7 +840,11 @@ fun AppsManagerSubscreen(
                                             .clip(shape)
                                             .clickable {
                                                 if (isActiveGame) {
-                                                    state.showToast("Cannot open current game in floating window", "block")
+                                                    state.showToastRes(
+                                                        R.string.sidepanel_toast_cannot_float_current_game,
+                                                        "Cannot open current game in floating window",
+                                                        "block"
+                                                    )
                                                 } else if (state.appsPickMode) {
                                                     state.toggleQuickApp(app.packageName)
                                                 } else {

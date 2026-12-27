@@ -770,8 +770,14 @@ class ZXSidePanelStateHolder {
         editor.apply()
     }
 
+    var stringResolver: ((Int) -> String)? = null
+
     fun showToast(message: String, iconName: String = "check_circle") {
         onShowToastRequest?.invoke(message)
+    }
+
+    fun showToastRes(@StringRes resId: Int, fallback: String, iconName: String = "check_circle") {
+        showToast(stringResolver?.invoke(resId) ?: fallback, iconName)
     }
 
     fun buildFeedBlocks(): List<SidePanelFeedBlock> {
@@ -870,12 +876,12 @@ class ZXSidePanelStateHolder {
             "crosshair" -> {
                 crosshair = SidePanelCrosshairState()
                 saveCurrentAppPreferences()
-                showToast("Crosshair settings reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_crosshair_reset, "Crosshair settings reset", "restart_alt")
             }
             "liveMonitor" -> {
                 liveMonitor = SidePanelLiveMonitorState()
                 saveCurrentAppPreferences()
-                showToast("Live Monitor settings reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_livemonitor_reset, "Live Monitor settings reset", "restart_alt")
             }
             "display" -> {
                 visualFilter = "default"
@@ -889,13 +895,13 @@ class ZXSidePanelStateHolder {
                 touchSensitivity = 7
                 saveCurrentAppPreferences()
                 onDisplayFilterChangedRequest?.invoke()
-                showToast("Display & RGB balance reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_display_reset, "Display & RGB balance reset", "restart_alt")
             }
             "appsManager" -> {
                 quickApps.clear()
                 quickApps.addAll(defaultQuickApps)
                 onQuickAppsChanged?.invoke(quickApps.toList())
-                showToast("App shortcuts reset", "restart_alt")
+                showToastRes(R.string.sidepanel_toast_shortcuts_reset, "App shortcuts reset", "restart_alt")
             }
         }
     }
@@ -1051,7 +1057,11 @@ class ZXSidePanelStateHolder {
             else -> "1"
         }
         if (isAutoMode && isRootAvailable) {
-            showToast("Auto Mode is active — tap Auto Mode chip to switch manually", "auto_fix_high")
+            showToastRes(
+                R.string.sidepanel_toast_auto_mode_active,
+                "Auto Mode is active — tap Auto Mode chip to switch manually",
+                "auto_fix_high"
+            )
             return
         }
         activeProfile = profileId

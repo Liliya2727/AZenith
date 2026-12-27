@@ -176,10 +176,13 @@ internal fun FpsMeterWidget(
         }
     }
     val elapsedText = String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
-    val lastTap = if (isRecording) "Stop recording" else "Start recording"
+    val lastTap = stringResource(
+        if (isRecording) R.string.sidepanel_stop_recording else R.string.sidepanel_start_recording
+    )
+    val noActiveGameMsg = stringResource(R.string.sidepanel_toast_no_active_game)
     val triggerFpsRecord: () -> Unit = {
         if (!state.recordGameActive && !isRecording) {
-            state.showToast("No active game")
+            state.showToast(noActiveGameMsg)
         } else {
             state.onToggleRecord?.invoke()
         }
@@ -666,7 +669,11 @@ internal fun ThermalBatteryWidget(
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "${state.tempCelsius}°C • Battery ${state.batteryLevel}%",
+                        text = stringResource(
+                            R.string.sidepanel_thermal_battery_status,
+                            state.tempCelsius,
+                            state.batteryLevel
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = scheme.onSurfaceVariant
                     )
@@ -849,7 +856,11 @@ fun NetworkClockWidget(
                         }
                     }
                     Text(
-                        text = "$networkLabel • Battery ${state.batteryLevel}%",
+                        text = stringResource(
+                            R.string.sidepanel_network_battery_status,
+                            networkLabel,
+                            state.batteryLevel
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontFeatureSettings = "tnum"

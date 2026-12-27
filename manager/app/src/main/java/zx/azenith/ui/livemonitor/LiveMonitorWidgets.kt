@@ -83,9 +83,9 @@ fun LiveMonitorWidget(
     val scheme = MaterialTheme.colorScheme
     val styles = remember {
         listOf(
-            "default" to "Default",
-            "minimal" to "Minimal",
-            "stacked" to "Stacked"
+            "default" to R.string.livemonitor_layout_default,
+            "minimal" to R.string.livemonitor_layout_minimal,
+            "stacked" to R.string.livemonitor_layout_stacked
         )
     }
 
@@ -168,7 +168,7 @@ fun LiveMonitorWidget(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val layoutEnabled = state.liveMonitor.enabled
-            styles.forEach { (id, label) ->
+            styles.forEach { (id, labelRes) ->
                 val isSelected = state.liveMonitor.layoutStyle == id
                 val scale by animateFloatAsState(
                     targetValue = if (isSelected) 1.05f else 1f,
@@ -201,7 +201,7 @@ fun LiveMonitorWidget(
                         .clickable(enabled = layoutEnabled) { state.setLiveMonitorLayoutStyle(id) }
                 ) {
                     Text(
-                        text = label,
+                        text = stringResource(labelRes),
                         style = MaterialTheme.typography.labelMedium,
                         color = contentColor,
                         textAlign = TextAlign.Center,
