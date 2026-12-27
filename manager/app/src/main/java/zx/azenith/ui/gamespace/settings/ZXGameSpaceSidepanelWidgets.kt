@@ -250,7 +250,7 @@ internal fun SidepanelWidgetsSubPane(
                 context.saveSidepanelBannerImage(savedUri)
                 customBannerUri = savedUri
                 pendingEditorUri = null
-                Toast.makeText(context, "Sidepanel banner updated", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.sidepanel_banner_updated_toast), Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -428,7 +428,7 @@ internal fun SidepanelWidgetsSubPane(
                             AudioUtil.playOk(context)
                             context.clearSidepanelBannerImage()
                             customBannerUri = null
-                            Toast.makeText(context, "Sidepanel banner reset to default", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.sidepanel_banner_reset_toast), Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -461,9 +461,9 @@ internal fun SidepanelWidgetsSubPane(
                         )
                         Text(
                             text = if (reorderingWidgetId != null) {
-                                "Reordering — D-Pad Up/Down to move, A/B to done"
+                                stringResource(R.string.sidepanel_reorder_gamepad_hint)
                             } else {
-                                "Hold handle to drag, press X or tap handle to reorder/hide"
+                                stringResource(R.string.sidepanel_reorder_idle_hint)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (reorderingWidgetId != null) scheme.primary else scheme.onSurfaceVariant
@@ -488,12 +488,12 @@ internal fun SidepanelWidgetsSubPane(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Reset order",
+                                contentDescription = stringResource(R.string.cd_reset_order),
                                 tint = scheme.onErrorContainer,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = "Reset",
+                                text = stringResource(R.string.common_reset),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = scheme.onErrorContainer
                             )
@@ -1004,20 +1004,20 @@ internal fun SidepanelWidgetsSubPane(
             horizontalArrangement = Arrangement.End
         ) {
             TextButton(onClick = { showResetDialog = false }) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
             Button(
                 onClick = {
                     layoutPair = ZXSidePanelConfigStore.resetWidgetLayout(prefs)
                     showResetDialog = false
-                    Toast.makeText(context, "Widget order restored to default", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.sidepanel_widget_order_restored), Toast.LENGTH_SHORT).show()
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.error,
                     contentColor = scheme.onError
                 )
             ) {
-                Text("Reset")
+                Text(stringResource(R.string.common_reset))
             }
         }
     }

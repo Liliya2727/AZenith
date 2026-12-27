@@ -1608,7 +1608,7 @@ private fun BypassChargingSubPane(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Close",
+                                        contentDescription = stringResource(R.string.common_close),
                                         tint = scheme.onSurface,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -2540,7 +2540,7 @@ private fun TweaksSubTabHeader(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(20.dp)
                 )
             }

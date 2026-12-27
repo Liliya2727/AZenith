@@ -896,7 +896,7 @@ internal fun SidepanelSubTabHeader(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.cd_back),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1427,8 +1427,11 @@ private fun GameSpaceSidepanelEdgePreview(
                 shape = RoundedCornerShape(18.dp)
             )
             .padding(horizontal = 8.dp, vertical = 8.dp)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "Sidepanel edge preview: $statusText"
+            .let { mod ->
+                val edgePreviewCd = stringResource(R.string.cd_sidepanel_edge_preview, statusText)
+                mod.semantics(mergeDescendants = true) {
+                    contentDescription = edgePreviewCd
+                }
             }
     ) {
         // Subtle in-game HUD silhouette for spatial context

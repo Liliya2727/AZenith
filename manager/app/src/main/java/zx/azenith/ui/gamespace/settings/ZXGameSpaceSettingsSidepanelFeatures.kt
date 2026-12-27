@@ -445,13 +445,13 @@ internal fun LiveMonitorSubPane(
                 onClick = { showResetDialog = false },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
             Button(
                 onClick = {
                     lm = ZXSidePanelConfigStore.resetGlobalLiveMonitorConfig(prefs)
                     showResetDialog = false
-                    Toast.makeText(context, "Live Monitor reset to default", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.livemonitor_reset_toast), Toast.LENGTH_SHORT).show()
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.error,
@@ -459,7 +459,7 @@ internal fun LiveMonitorSubPane(
                 ),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Reset")
+                Text(stringResource(R.string.common_reset))
             }
         }
     }
@@ -872,10 +872,10 @@ internal fun TouchMacrosSubPane(
             ZXSidePanelConfigStore.importTouchMacroFromUri(context, uri)
                 .onSuccess { item ->
                     macros = ZXSidePanelConfigStore.loadTouchMacros(context)
-                    Toast.makeText(context, "Imported ${item.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.touchmacro_imported_toast, item.name), Toast.LENGTH_SHORT).show()
                 }
                 .onFailure { err ->
-                    Toast.makeText(context, err.message ?: "Import failed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, err.message ?: context.getString(R.string.touchmacro_import_failed_toast), Toast.LENGTH_SHORT).show()
                 }
         }
     }

@@ -574,7 +574,7 @@ internal fun ZXGameSpaceTopBar(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear",
+                                        contentDescription = stringResource(R.string.cd_clear),
                                         tint = scheme.onSurfaceVariant,
                                         modifier = Modifier.size(15.dp)
                                     )
@@ -683,11 +683,16 @@ internal fun ZXGameSpaceTopBar(
                                 .background(scheme.outlineVariant.copy(alpha = 0.7f))
                         )
 
+                        val batteryCd = if (battery.isCharging) {
+                            stringResource(R.string.cd_battery_level_charging, battery.level)
+                        } else {
+                            stringResource(R.string.cd_battery_level, battery.level)
+                        }
                         Android16BatteryIcon(
                             level = battery.level,
                             isCharging = battery.isCharging,
                             modifier = Modifier.semantics {
-                                contentDescription = "Battery ${battery.level}%${if (battery.isCharging) ", Charging" else ""}"
+                                contentDescription = batteryCd
                             }
                         )
 
@@ -711,7 +716,7 @@ internal fun ZXGameSpaceTopBar(
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.Thermostat,
-                                    contentDescription = "Battery Temperature",
+                                    contentDescription = stringResource(R.string.cd_battery_temperature),
                                     tint = tempColor,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -1440,7 +1445,7 @@ internal fun ZXGameSpaceSearchPane(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Tune,
-                                                    contentDescription = "Tune",
+                                                    contentDescription = stringResource(R.string.gamespace_tune),
                                                     tint = scheme.onSurfaceVariant,
                                                     modifier = Modifier.size(18.dp)
                                                 )

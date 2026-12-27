@@ -1353,7 +1353,7 @@ internal fun HomeWordmark(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Edit Home Wallpaper",
+                        contentDescription = stringResource(R.string.cd_edit_home_wallpaper),
                         modifier = Modifier.size(penSize * 0.54f)
                     )
                 }
@@ -2251,7 +2251,7 @@ internal fun GameHeroStage(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Personalize Wallpaper",
+                                contentDescription = stringResource(R.string.cd_personalize_wallpaper),
                                 modifier = Modifier.size(16.dp)
                             )
                         }

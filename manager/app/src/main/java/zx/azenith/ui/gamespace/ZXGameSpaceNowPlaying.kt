@@ -1119,7 +1119,7 @@ private fun NowPlayingDialogWindow(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Audio settings",
+                            contentDescription = stringResource(R.string.cd_audio_settings),
                             modifier = Modifier.size(16.dp)
                         )
                     }

@@ -413,7 +413,7 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
             value = renameDraft,
             onValueChange = { renameDraft = it.replace("\n", "").take(24) },
             singleLine = true,
-            label = { Text("Macro Name") },
+            label = { Text(stringResource(R.string.touchmacro_name_label)) },
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(20.dp))
@@ -425,7 +425,7 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
                 onClick = { showRenameDialog = false },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
             Button(
                 onClick = {
@@ -435,7 +435,7 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
                 },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Save")
+                Text(stringResource(R.string.common_save))
             }
         }
     }
@@ -447,13 +447,13 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
         spec = DialogSpec.Confirm
     ) {
         Text(
-            text = "Delete Macro?",
+            text = stringResource(R.string.touchmacro_delete_dialog_title),
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = scheme.onSurface
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Delete \"${current.name}\"? This action cannot be undone.",
+            text = stringResource(R.string.touchmacro_delete_dialog_message, current.name),
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant
         )
@@ -466,7 +466,7 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
                 onClick = { showDeleteDialog = false },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.common_cancel))
             }
             Button(
                 onClick = {
@@ -480,7 +480,7 @@ internal fun GameSpaceSidepanelTouchMacroDetail(
                 ),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Delete")
+                Text(stringResource(R.string.common_delete))
             }
         }
     }

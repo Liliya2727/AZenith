@@ -904,7 +904,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.BrightnessAuto,
-                                        contentDescription = "Auto Brightness",
+                                        contentDescription = stringResource(R.string.sidepanel_auto_brightness),
                                         tint = if (autoBrightness) scheme.onTertiaryContainer else scheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )

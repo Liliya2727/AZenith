@@ -1150,7 +1150,7 @@ internal fun ZXGameSpaceAppSettingsOverlay(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.Close,
-                                                            contentDescription = "Dismiss",
+                                                            contentDescription = stringResource(R.string.gamespace_dismiss),
                                                             modifier = Modifier.size(16.dp),
                                                             tint = scheme.onSurfaceVariant
                                                         )
