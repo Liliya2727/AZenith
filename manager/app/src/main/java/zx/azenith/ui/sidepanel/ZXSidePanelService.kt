@@ -28,7 +28,6 @@ import zx.azenith.ui.livemonitor.LiveMonitorSubscreen
 import zx.azenith.ui.util.getSupportedRefreshRatesPicker
 
 import android.app.ActivityManager
-import android.app.LocaleManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -566,19 +565,6 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
         }
-    }
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(wrapWithAppLocale(newBase))
-    }
-
-    private fun wrapWithAppLocale(base: Context): Context {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return base
-        val appLocales = base.getSystemService(LocaleManager::class.java)?.applicationLocales
-        if (appLocales == null || appLocales.isEmpty) return base
-        val config = Configuration(base.resources.configuration)
-        config.setLocales(appLocales)
-        return base.createConfigurationContext(config)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
