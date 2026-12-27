@@ -814,7 +814,7 @@ private fun ThermalHeroPulseCard(snapshot: ThermalLiveSnapshot) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ThermalBadge(
-                    label = if (snapshot.runningPid != null) snapshot.mode else "Stopped",
+                    label = if (snapshot.runningPid != null) snapshot.mode else stringResource(R.string.thermalcore_stopped),
                     containerColor = modeBadgeBg,
                     contentColor = modeBadgeFg,
                     leadingDotColor = accentColor
@@ -1233,7 +1233,7 @@ private fun ThermalProfileEnvelopeCard(activeProfile: String) {
                                 softWrap = false
                             )
                             Text(
-                                text = "Gain $gain",
+                                text = stringResource(R.string.thermalcore_gain, gain),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontFeatureSettings = "tnum"
@@ -1363,7 +1363,7 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
     val motion = MaterialTheme.motionScheme
 
     val gateLabel = when {
-        snapshot.runningPid == null -> "Stopped"
+        snapshot.runningPid == null -> stringResource(R.string.thermalcore_stopped)
         snapshot.predictorConfidence < 0.60f -> "Low Conf"
         snapshot.predictorTrust <= 0f -> "Trust Gate"
         else -> "Active"
@@ -1371,7 +1371,7 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
     val gateActive = gateLabel == "Active"
 
     val banditBadge = when {
-        snapshot.runningPid == null -> "Stopped"
+        snapshot.runningPid == null -> stringResource(R.string.thermalcore_stopped)
         snapshot.banditShielded -> "Shielded"
         snapshot.banditActive -> "Active"
         else -> "Warmup"
@@ -1441,14 +1441,14 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                 }
 
                 ThermalGateMeter(
-                    label = "Confidence",
+                    label = stringResource(R.string.thermalcore_confidence),
                     value = animConf,
                     valueText = String.format(Locale.ROOT, "%.2f", snapshot.predictorConfidence),
                     barColor = if (snapshot.predictorConfidence >= 0.60f) colorScheme.primary else colorScheme.tertiary,
                     thresholdMark = 0.60f
                 )
                 ThermalGateMeter(
-                    label = "Trust vs Persistence",
+                    label = stringResource(R.string.thermalcore_trust_vs_persistence),
                     value = animTrust,
                     valueText = String.format(Locale.ROOT, "%d%%", (snapshot.predictorTrust * 100f).toInt()),
                     barColor = colorScheme.secondary
@@ -1549,13 +1549,13 @@ private fun ThermalPredictorBanditCard(snapshot: ThermalLiveSnapshot) {
                 }
 
                 ThermalGateMeter(
-                    label = "Mean Reward",
+                    label = stringResource(R.string.thermalcore_mean_reward),
                     value = animReward,
                     valueText = String.format(Locale.ROOT, "%.2f", snapshot.banditMeanReward),
                     barColor = colorScheme.secondary
                 )
                 ThermalGateMeter(
-                    label = "Effectiveness",
+                    label = stringResource(R.string.thermalcore_effectiveness),
                     value = animEff,
                     valueText = String.format(Locale.ROOT, "%.2f", snapshot.effectivenessScore),
                     barColor = colorScheme.primary
@@ -1679,7 +1679,7 @@ private fun ThermalReplayDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "45s Forecast vs Persistence",
+                                text = stringResource(R.string.thermalcore_forecast_vs_persistence),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colorScheme.onSurfaceVariant
                             )
