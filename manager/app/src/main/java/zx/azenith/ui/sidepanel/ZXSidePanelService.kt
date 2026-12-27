@@ -780,7 +780,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                         withContext(Dispatchers.Main) {
                             if (isConfigured) {
-                                val fg = currentFg!!
+                                val fg = currentFg
                                 activeGamePackage = fg
                                 panelState.activeGamePackage = fg
                                 activeGameLabel = resolveAppLabel(fg)
