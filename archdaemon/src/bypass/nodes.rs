@@ -109,3 +109,38 @@ pub const BYPASS_LIST: [BypassNode; 78] = [
     BypassNode { name: "XIAOMI_XM_STOP_HANDLE", path: "/sys/class/xm_power/charger/charger_common/stop_handle_charge", on_val: "1", off_val: "0" },
     BypassNode { name: "XIAOMI_XM_CHARGE_ENABLE", path: "/sys/class/xm_power/charger/charge_interface/charge_enable", on_val: "0", off_val: "1" },
 ];
+
+/// Nodes excluded from automatic full-device compatibility scans (`-cbc`).
+///
+/// On Samsung devices (e.g. Galaxy S25 Ultra):
+/// - `SAM_STORE_MODE` (`store_mode`) can latch charging off until reboot even
+///   after rewriting `0`.
+/// - `BATT_SLATE_MODE` (`batt_slate_mode`) can trigger an immediate reboot.
+/// - `BATT_TEST_MODE` (`test_mode`) is a factory diagnostic switch rather than
+///   a safe standby-charge toggle.
+///
+/// They remain in `BYPASS_LIST` so existing configurations and explicit
+/// single-node tests (`--testbypass <name>`) keep working.
+pub const AUTO_SCAN_UNSAFE: &[&str] = &[
+    "SAM_STORE_MODE",
+    "BATT_TEST_MODE",
+    "BATT_SLATE_MODE",
+];
+
+pub fn is_auto_scan_unsafe(name: &str) -> bool {
+    AUTO_SCAN_UNSAFE.contains(&name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samsung_hazardous_nodes_excluded_from_auto_scan() {
+        assert!(is_auto_scan_unsafe("SAM_STORE_MODE"));
+        assert!(is_auto_scan_unsafe("BATT_TEST_MODE"));
+        assert!(is_auto_scan_unsafe("BATT_SLATE_MODE"));
+        assert!(!is_auto_scan_unsafe("SIOP_LEVEL_CTRL"));
+        assert!(!is_auto_scan_unsafe("HMT_TA_CHG"));
+    }
+}

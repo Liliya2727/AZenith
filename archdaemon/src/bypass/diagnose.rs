@@ -79,6 +79,15 @@ pub fn check_bypass_compatibility() -> i32 {
                 "{:<28} path={} verdict=path_not_found",
                 node.name, node.path
             ));
+        } else if super::nodes::is_auto_scan_unsafe(node.name) {
+            println!(
+                "\u{1b}[33m[!] Node {:<25}: Skipped in auto-scan (known latch/reboot risk; use --testbypass {} to test manually)\u{1b}[0m",
+                node.name, node.name
+            );
+            report.push(format!(
+                "{:<28} path={} verdict=skipped_unsafe_auto_scan",
+                node.name, node.path
+            ));
         } else {
             available.push(node);
         }
@@ -134,6 +143,29 @@ pub fn check_bypass_compatibility() -> i32 {
             println!("\n\u{1b}[33m[!] ABORTED\u{1b}[0m {}: {}", node.name, outcome.verdict.describe());
             log_warn!("bypass", "compatibility check aborted node={} reason=signal", node.name);
             let report_path = write_check_report(&report, "aborted");
+            println!("\u{1b}[33m[INFO]\u{1b}[0m Result saved to {}", report_path);
+            return -1;
+        }
+
+        if matches!(
+            outcome.verdict,
+            NodeVerdict::RestoreFailed { .. } | NodeVerdict::NoRecovery { .. }
+        ) {
+            println!(
+                "\n\u{1b}[1;31m[!] HALTED\u{1b}[0m {}: {}",
+                node.name,
+                outcome.verdict.describe()
+            );
+            println!(
+                "\u{1b}[33m[INFO]\u{1b}[0m Stopping scan so remaining nodes are not written while charging is unrecovered. Reboot if charging does not resume."
+            );
+            log_warn!(
+                "bypass",
+                "compatibility check halted node={} verdict={:?}",
+                node.name,
+                outcome.verdict
+            );
+            let report_path = write_check_report(&report, "aborted_restore_failed");
             println!("\u{1b}[33m[INFO]\u{1b}[0m Result saved to {}", report_path);
             return -1;
         }

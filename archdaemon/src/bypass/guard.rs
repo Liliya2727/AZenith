@@ -25,10 +25,35 @@ use super::pending::{
     write_pending,
 };
 
+/// Choose the safest value to write back when restoring a node: prefer the
+/// original pre-test value when readable and distinct from `on_val` (so nodes
+/// like `siop_level=80` or `test_mode=0` return to their actual prior state),
+/// falling back to the table's `off_val` otherwise.
+pub(super) fn choose_restore_value(orig: Option<&str>, on_val: &str, off_val: &str) -> String {
+    match orig.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(v) if v != on_val.trim() => v.to_string(),
+        _ => off_val.to_string(),
+    }
+}
+
+/// True when the node is readable and still reports its `on_val` after we
+/// attempted to restore `restore_val` — catches drivers that accept the write
+/// syscall but keep the node latched (e.g. Samsung `store_mode`).
+fn node_still_latched(path: &str, on_val: &str, restore_val: &str) -> bool {
+    if on_val.trim() == restore_val.trim() {
+        return false;
+    }
+    match fileops::read_first_line(path) {
+        Some(cur) => cur.trim() == on_val.trim(),
+        None => false,
+    }
+}
+
 /// Owns a node for the duration of a test and always puts it back.
 pub struct BypassGuard {
     path: &'static str,
-    off_val: &'static str,
+    on_val: &'static str,
+    restore_val: String,
     active: bool,
 }
 
@@ -53,19 +78,22 @@ impl BypassGuard {
         let orig = fileops::read_first_line(node.path)
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let restore_val = choose_restore_value(orig.as_deref(), node.on_val, node.off_val);
 
         let record = PendingRestore {
             name: node.name.to_string(),
             path: node.path.to_string(),
-            off_val: node.off_val.to_string(),
+            off_val: restore_val.clone(),
             orig,
             pid: std::process::id() as i32,
         };
         write_pending(&record)?;
 
         if echo_to_file(node.path, node.on_val, 0) != 0 {
-            // Keep the record when the rollback also fails: it is replayed later.
-            if echo_to_file(node.path, node.off_val, 0) == 0 {
+            // Keep the record when the rollback also fails or stays latched: it is replayed later.
+            if echo_to_file(node.path, &restore_val, 0) == 0
+                && !node_still_latched(node.path, node.on_val, &restore_val)
+            {
                 remove_pending_file();
             }
             return Err(format!("could not write to {}", node.path));
@@ -73,31 +101,44 @@ impl BypassGuard {
 
         Ok(Self {
             path: node.path,
-            off_val: node.off_val,
+            on_val: node.on_val,
+            restore_val,
             active: true,
         })
     }
 
-    /// Put the node back. Idempotent; the pending record is kept if it fails.
+    /// Put the node back. Idempotent; the pending record is kept if the write
+    /// fails or read-back shows the node remained latched at `on_val`.
     pub fn restore(&mut self) -> bool {
         if !self.active {
             return true;
         }
         self.active = false;
 
-        if echo_to_file(self.path, self.off_val, 0) == 0 {
-            remove_pending_file();
-            log_info!("bypass", "node restored path={} value={}", self.path, self.off_val);
-            true
-        } else {
+        if echo_to_file(self.path, &self.restore_val, 0) != 0 {
             log_error!(
                 "bypass",
                 "node restore failed path={} value={} - pending record kept for replay",
                 self.path,
-                self.off_val
+                self.restore_val
             );
-            false
+            return false;
         }
+
+        if node_still_latched(self.path, self.on_val, &self.restore_val) {
+            log_error!(
+                "bypass",
+                "node remained latched after restore write path={} expected={} still={} - pending record kept",
+                self.path,
+                self.restore_val,
+                self.on_val
+            );
+            return false;
+        }
+
+        remove_pending_file();
+        log_info!("bypass", "node restored path={} value={}", self.path, self.restore_val);
+        true
     }
 }
 
@@ -139,5 +180,43 @@ pub(super) fn sleep_interruptible(ms: u64) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choose_restore_value_prefers_distinct_orig() {
+        assert_eq!(choose_restore_value(Some("80"), "0", "100"), "80");
+        assert_eq!(choose_restore_value(Some("0"), "1", "2"), "0");
+        assert_eq!(choose_restore_value(Some(" 80\n"), "0", "100"), "80");
+    }
+
+    #[test]
+    fn choose_restore_value_falls_back_to_off_val() {
+        assert_eq!(choose_restore_value(None, "1", "0"), "0");
+        assert_eq!(choose_restore_value(Some(""), "1", "0"), "0");
+        assert_eq!(choose_restore_value(Some("1"), "1", "0"), "0");
+    }
+
+    #[test]
+    fn node_still_latched_detects_stuck_on_val() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("azenith_latch_test_{}", std::process::id()));
+        let path_str = path.to_str().unwrap();
+
+        std::fs::write(&path, "1\n").unwrap();
+        assert!(node_still_latched(path_str, "1", "0"));
+
+        std::fs::write(&path, "0\n").unwrap();
+        assert!(!node_still_latched(path_str, "1", "0"));
+
+        std::fs::write(&path, "80\n").unwrap();
+        assert!(!node_still_latched(path_str, "0", "100"));
+
+        let _ = std::fs::remove_file(&path);
+        assert!(!node_still_latched(path_str, "1", "0"));
+    }
 }
 
