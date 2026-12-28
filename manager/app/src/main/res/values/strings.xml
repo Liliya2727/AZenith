@@ -925,8 +925,8 @@
     <!-- Locked proper nouns, brand names, HUD codes & technical identifiers    -->
     <!-- ===================================================================== -->
     <string name="brand_azenith" translatable="false">AZenith</string>
-    <string name="brand_gamespace" translatable="false">GameSpace</string>
-    <string name="brand_sidepanel" translatable="false">Sidepanel</string>
+    <string name="brand_gamespace">GameSpace</string>
+    <string name="brand_sidepanel">Sidepanel</string>
     <string name="brand_thermalcore" translatable="false">ThermalCore</string>
     <string name="brand_surfaceflinger" translatable="false">SurfaceFlinger</string>
     <string name="brand_fpsgo" translatable="false">FPSGO</string>
