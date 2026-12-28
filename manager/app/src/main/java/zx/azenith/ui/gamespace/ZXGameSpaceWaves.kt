@@ -324,27 +324,159 @@ private class Ps3SilkWaveMesh {
 
 /**
  * Hardware-safe 2D `Path` PS3 XMB silk ribbon fallback for Android 13 and below (API <= 33).
- * Avoids `Canvas.drawVertices(TRIANGLES)` which can trigger native Skia/HWUI RenderThread crashes
- * on older vendor GPU drivers (e.g. Mali on Android 11-13) when recorded inside `hazeSource`.
+ * Uses the exact same 3D silk projection & Fresnel math as [SilkSheetLayer], rendered as
+ * thin overlapping translucent `Path` ribbons instead of `Canvas.drawVertices(TRIANGLES)` so
+ * it matches the 3D mesh silhouette & silky folds without triggering native Skia/Mali crashes.
  */
 private class LegacySilkWave2D {
-    private val fillPath = Path()
-    private val crestPath = Path()
-    private val steps = 48
+    private val cols = 56
+    private val strips = 9
+    private val stripPath = Path()
+    private val ridgePath = Path()
+    private val xRows = Array(strips + 1) { FloatArray(cols) }
+    private val yRows = Array(strips + 1) { FloatArray(cols) }
+    private val rowAlpha = FloatArray(strips + 1)
 
-    private fun waveY(
-        u: Float,
+    private fun drawSheet(
+        scope: DrawScope,
+        w: Float,
+        h: Float,
         flowT: Float,
-        phase: Float,
-        speed: Float,
-        centerY: Float,
-        amp: Float
-    ): Float {
-        val t = flowT * speed + phase
-        val h1 = sin(u * 4.4f + t * 0.95f) * 0.52f
-        val h2 = sin(u * 7.8f - t * 0.62f + 1.15f) * 0.30f
-        val h3 = sin(u * 2.3f + t * 0.38f + 2.4f) * 0.18f
-        return centerY + (h1 + h2 + h3) * amp
+        opacity: Float,
+        hm: Float,
+        primary: Color,
+        tertiary: Color,
+        phaseOffset: Float,
+        speedMul: Float,
+        verticalShift: Float,
+        widthScale: Float,
+        opacityScale: Float
+    ) {
+        val t = flowT * speedMul
+        val tiltSlope = 0.058f + (0.030f - 0.058f) * hm
+        val k1 = 5.67726f * 0.306001f
+        val k2 = (2.82755f + (3.20f - 2.82755f) * hm) * 1.05f
+        val g1 = k1 * 1.4f
+        val g2 = 2.82755f + (3.20f - 2.82755f) * hm
+        val gz = 2.88782f
+        val fx = 1.60f
+        val fz = 1.50f
+        val af = 0.145f * widthScale
+        val azAmp = 0.18f * widthScale
+        val perturb = 0.022f + 0.050f * hm
+        val baseVeil = (0.028f + 0.026f * hm) * opacityScale
+        val brightness = (0.80f + 0.18f * hm) * opacityScale
+
+        val phi1 = t * 0.44f + phaseOffset
+        val phi2 = -t * 0.30f - phaseOffset * 0.7f
+        val phiF = t * 0.40f + phaseOffset * 1.3f
+        val psi1 = t * 0.52f + phaseOffset
+        val psi2 = -t * 0.36f + phaseOffset * 0.5f
+        val psiZ = t * 0.42f - phaseOffset
+
+        val camZ = 2.85f
+        val halfW = w * 0.5f
+        val centerY = h * (0.58f + verticalShift)
+        val scaleX = w * 0.62f
+        val scaleY = h * 0.38f
+
+        for (r in 0..strips) {
+            val v = r / strips.toFloat()
+            val az = v * 2f - 1f
+            val env = sin(v * PI.toFloat()).coerceIn(0f, 1f)
+            val edgeFade = (env / 0.16f).coerceIn(0f, 1f)
+            val zCos = cos(az * gz + psiZ)
+            val ffdZ = 0.055f * zCos
+            val xs = xRows[r]
+            val ys = yRows[r]
+            var fresnelSum = 0f
+
+            for (c in 0 until cols) {
+                val u = c / (cols - 1f)
+                val ax = u * 2f - 1f
+                val s1 = sin(ax * k1 + phi1)
+                val s2 = sin(ax * k2 + phi2)
+                val sf = sin(ax * fx + az * fz + phiF)
+                val p1 = sin(ax * g1 + psi1)
+                val p2 = cos(ax * g2 + psi2)
+
+                val spineY = 0.14f * s1 + 0.07f * s2 + tiltSlope * ax
+                val foldY = af * env * sf
+                val ffdY = perturb * (p1 * 0.6f + p2 * 0.4f) + ffdZ
+                val py = spineY + foldY + ffdY
+
+                val pz = azAmp * az + 0.075f * env * cos(ax * fx + az * fz + phiF)
+                val invD = 1f / (camZ - pz)
+                xs[c] = halfW + ax * scaleX * invD * camZ
+                ys[c] = centerY - py * scaleY * invD * camZ
+
+                // Soft Fresnel emphasis near the fold edges (matches 3D normal grazing)
+                val tiltApprox = abs(cos(ax * fx + az * fz + phiF))
+                fresnelSum += (0.28f + 0.72f * tiltApprox)
+            }
+            val avgF = (fresnelSum / cols).coerceIn(0f, 1f)
+            // Higher density near fold edges, softer veil in center (authentic PS3 silk look)
+            val edgeBoost = 0.55f + 0.45f * (1f - env)
+            rowAlpha[r] = ((avgF * 0.34f * edgeBoost + baseVeil) * edgeFade * opacity * brightness)
+                .coerceIn(0f, 0.42f)
+        }
+
+        val leftTint = lerp(primary, Color.White, 0.58f)
+        val rightTint = lerp(tertiary, Color.White, 0.58f)
+
+        // Draw thin horizontal silk strips across the projected 3D sheet (zero hard ribbon edges)
+        for (r in 0 until strips) {
+            val a = ((rowAlpha[r] + rowAlpha[r + 1]) * 0.5f).coerceIn(0f, 0.38f)
+            if (a <= 0.004f) continue
+            val xTop = xRows[r]
+            val yTop = yRows[r]
+            val xBot = xRows[r + 1]
+            val yBot = yRows[r + 1]
+
+            stripPath.reset()
+            stripPath.moveTo(xTop[0], yTop[0])
+            for (c in 1 until cols) {
+                stripPath.lineTo(xTop[c], yTop[c])
+            }
+            for (c in cols - 1 downTo 0) {
+                stripPath.lineTo(xBot[c], yBot[c])
+            }
+            stripPath.close()
+
+            scope.drawPath(
+                path = stripPath,
+                brush = Brush.horizontalGradient(
+                    0.0f to leftTint.copy(alpha = a),
+                    1.0f to rightTint.copy(alpha = a),
+                    startX = 0f,
+                    endX = w
+                )
+            )
+        }
+
+        // Subtle luminous silk fold crests along the upper & lower grazing edges
+        val ridgeRows = intArrayOf(1, strips - 1)
+        for (rr in ridgeRows) {
+            val xs = xRows[rr]
+            val ys = yRows[rr]
+            val a = (opacity * 0.32f * opacityScale).coerceIn(0f, 0.45f)
+            ridgePath.reset()
+            ridgePath.moveTo(xs[0], ys[0])
+            for (c in 1 until cols) {
+                ridgePath.lineTo(xs[c], ys[c])
+            }
+            scope.drawPath(
+                path = ridgePath,
+                brush = Brush.horizontalGradient(
+                    0.0f to leftTint.copy(alpha = a * 0.7f),
+                    0.5f to Color.White.copy(alpha = a),
+                    1.0f to rightTint.copy(alpha = a * 0.7f),
+                    startX = 0f,
+                    endX = w
+                ),
+                style = Stroke(width = 1.6f * scope.density, cap = StrokeCap.Round)
+            )
+        }
     }
 
     fun draw(
@@ -359,82 +491,40 @@ private class LegacySilkWave2D {
     ) {
         val hm = hubMorph.coerceIn(0f, 1f)
         val flowT = timeSec * 0.52f
-        val baseCenterY = h * (0.54f + 0.04f * hm)
-        val baseAmp = h * (0.11f - 0.015f * hm)
-        val ribbonHalfH = h * (0.095f - 0.015f * hm)
-        val crestGlow = lerp(primary, Color.White, 0.72f)
-        val veilGlow = lerp(tertiary, Color.White, 0.58f)
 
-        // 4 layered translucent ribbons + 3 glowing crest highlights (back to front)
-        for (layer in 0 until 4) {
-            val layerFrac = layer / 3f
-            val phase = layer * 1.45f
-            val speed = 0.72f + layer * 0.12f
-            val yShift = (layer - 1.5f) * h * 0.022f
-            val amp = baseAmp * (0.82f + layerFrac * 0.28f)
-            val halfThick = ribbonHalfH * (1.18f - layerFrac * 0.28f)
-            val layerAlpha = (opacity * (0.16f + layerFrac * 0.11f)).coerceIn(0f, 0.45f)
+        // Counter-phase gossamer veil
+        drawSheet(
+            scope = scope,
+            w = w,
+            h = h,
+            flowT = flowT,
+            opacity = opacity,
+            hm = hm,
+            primary = tertiary,
+            tertiary = primary,
+            phaseOffset = 1.85f,
+            speedMul = 0.82f,
+            verticalShift = 0.03f,
+            widthScale = 1.18f,
+            opacityScale = 0.55f
+        )
 
-            fillPath.reset()
-            crestPath.reset()
-
-            // Top edge (left -> right) + crest line
-            for (s in 0..steps) {
-                val u = s / steps.toFloat()
-                val x = u * w
-                val env = sin(u * PI.toFloat()).coerceIn(0f, 1f)
-                val cy = waveY(u, flowT, phase, speed, baseCenterY + yShift, amp)
-                val topY = cy - halfThick * (0.38f + 0.62f * env)
-                if (s == 0) {
-                    fillPath.moveTo(x, topY)
-                    crestPath.moveTo(x, topY)
-                } else {
-                    fillPath.lineTo(x, topY)
-                    crestPath.lineTo(x, topY)
-                }
-            }
-            // Bottom edge (right -> left)
-            for (s in steps downTo 0) {
-                val u = s / steps.toFloat()
-                val x = u * w
-                val env = sin(u * PI.toFloat()).coerceIn(0f, 1f)
-                val cy = waveY(u, flowT, phase, speed, baseCenterY + yShift, amp)
-                val botY = cy + halfThick * (0.32f + 0.68f * env)
-                fillPath.lineTo(x, botY)
-            }
-            fillPath.close()
-
-            val leftCol = if (layer % 2 == 0) primary else tertiary
-            val rightCol = if (layer % 2 == 0) tertiary else primary
-            scope.drawPath(
-                path = fillPath,
-                brush = Brush.horizontalGradient(
-                    0.0f to leftCol.copy(alpha = layerAlpha * 0.25f),
-                    0.35f to lerp(leftCol, Color.White, 0.35f).copy(alpha = layerAlpha),
-                    0.65f to lerp(rightCol, Color.White, 0.35f).copy(alpha = layerAlpha),
-                    1.0f to rightCol.copy(alpha = layerAlpha * 0.25f),
-                    startX = 0f,
-                    endX = w
-                )
-            )
-
-            if (layer >= 1) {
-                val strokeAlpha = (opacity * (0.28f + layerFrac * 0.26f)).coerceIn(0f, 0.65f)
-                val strokeColor = if (layer == 3) crestGlow else veilGlow
-                scope.drawPath(
-                    path = crestPath,
-                    brush = Brush.horizontalGradient(
-                        0.0f to strokeColor.copy(alpha = 0f),
-                        0.2f to strokeColor.copy(alpha = strokeAlpha),
-                        0.8f to strokeColor.copy(alpha = strokeAlpha),
-                        1.0f to strokeColor.copy(alpha = 0f),
-                        startX = 0f,
-                        endX = w
-                    ),
-                    style = Stroke(width = (1.1f + layerFrac * 0.7f) * scope.density, cap = StrokeCap.Round)
-                )
-            }
-        }
+        // Primary silk sheet
+        drawSheet(
+            scope = scope,
+            w = w,
+            h = h,
+            flowT = flowT,
+            opacity = opacity,
+            hm = hm,
+            primary = primary,
+            tertiary = tertiary,
+            phaseOffset = 0f,
+            speedMul = 1.0f,
+            verticalShift = 0f,
+            widthScale = 1.0f,
+            opacityScale = 1.0f
+        )
     }
 }
 
