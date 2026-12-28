@@ -27,8 +27,14 @@ use std::ptr::null_mut;
 
 use crate::log::{debug, warn};
 
-const VDEX_PATH: &str = "/system/framework/boot-framework.vdex";
+const VDEX_PATHS: &[&str] = &[
+    "/system/framework/boot-framework.vdex",
+    "/system/framework/arm64/boot-framework.vdex",
+    "/system/framework/arm/boot-framework.vdex",
+    "/data/misc/apexdata/com.android.art/dalvik-cache/boot-framework.vdex",
+];
 const FRAMEWORK_JAR_PATH: &str = "/system/framework/framework.jar";
+const MAX_DEFLATE_DEX_BYTES: usize = 64 * 1024 * 1024;
 
 /// Read-only memory-mapped file view; unmaps automatically on drop.
 struct MmapFile {
@@ -179,19 +185,34 @@ struct DexView<'a> {
 
 impl<'a> DexView<'a> {
     fn parse(buf: &'a [u8]) -> Option<Self> {
-        if buf.len() < 0x70 {
+        Self::parse_in_container(buf, 0)
+    }
+
+    /// Parses a DEX/CDEX header at `header_off` inside `container`.
+    /// For DEX v041 multi-DEX containers, offsets inside each sub-DEX header
+    /// are relative to the start of `container` (offset 0), not `header_off`.
+    fn parse_in_container(container: &'a [u8], header_off: usize) -> Option<Self> {
+        let hdr = container.get(header_off..)?;
+        if hdr.len() < 0x70 {
             return None;
         }
-        let is_dex = &buf[0..4] == b"dex\n";
-        let is_cdex = &buf[0..4] == b"cdex";
+        let is_dex = &hdr[0..4] == b"dex\n";
+        let is_cdex = &hdr[0..4] == b"cdex";
         if !is_dex && !is_cdex {
             return None;
         }
-        if u32_le(buf, 0x28)? != 0x1234_5678 {
+        if u32_le(hdr, 0x28)? != 0x1234_5678 {
             return None;
         }
-        let file_size = u32_le(buf, 0x20)? as usize;
-        let data = buf.get(0..file_size).unwrap_or(buf);
+        let file_size = u32_le(hdr, 0x20)? as usize;
+        let header_size = u32_le(hdr, 0x24)? as usize;
+        let is_v041_container = is_dex && &hdr[4..7] == b"041" && header_size >= 0x78 && hdr.len() >= 0x78;
+        let data = if is_v041_container {
+            let container_size = u32_le(hdr, 0x70)? as usize;
+            container.get(0..container_size).unwrap_or(container)
+        } else {
+            hdr.get(0..file_size).unwrap_or(hdr)
+        };
         let data_base = if is_cdex && data.len() >= 0x7c {
             u32_le(data, 0x6c)? as usize
         } else {
@@ -201,14 +222,14 @@ impl<'a> DexView<'a> {
         Some(Self {
             data,
             data_base,
-            string_ids_size: u32_le(data, 0x38)?,
-            string_ids_off: u32_le(data, 0x3c)? as usize,
-            type_ids_size: u32_le(data, 0x40)?,
-            type_ids_off: u32_le(data, 0x44)? as usize,
-            field_ids_size: u32_le(data, 0x50)?,
-            field_ids_off: u32_le(data, 0x54)? as usize,
-            class_defs_size: u32_le(data, 0x60)?,
-            class_defs_off: u32_le(data, 0x64)? as usize,
+            string_ids_size: u32_le(hdr, 0x38)?,
+            string_ids_off: u32_le(hdr, 0x3c)? as usize,
+            type_ids_size: u32_le(hdr, 0x40)?,
+            type_ids_off: u32_le(hdr, 0x44)? as usize,
+            field_ids_size: u32_le(hdr, 0x50)?,
+            field_ids_off: u32_le(hdr, 0x54)? as usize,
+            class_defs_size: u32_le(hdr, 0x60)?,
+            class_defs_off: u32_le(hdr, 0x64)? as usize,
         })
     }
 
@@ -333,6 +354,46 @@ fn parse_query(q: &'static str) -> Option<(String, &'static str)> {
     Some((class_slash, field))
 }
 
+/// Scans a single DEX buffer or a DEX v041 multi-DEX container.
+/// Returns the number of DEX headers parsed.
+fn scan_dex_bytes(
+    buf: &[u8],
+    wanted: &HashMap<String, Vec<(&'static str, &'static str)>>,
+    found: &mut HashMap<&'static str, u32>,
+    total_queries: usize,
+) -> usize {
+    if buf.len() < 0x70 {
+        return 0;
+    }
+    let is_v041 = &buf[0..7] == b"dex\n041" && u32_le(buf, 0x24).unwrap_or(0) >= 0x78;
+    if !is_v041 {
+        return if let Some(view) = DexView::parse(buf) {
+            view.resolve_into(wanted, found);
+            1
+        } else {
+            0
+        };
+    }
+
+    let container_size = u32_le(buf, 0x70).unwrap_or(buf.len() as u32) as usize;
+    let container = buf.get(0..container_size).unwrap_or(buf);
+    let mut off = 0usize;
+    let mut count = 0usize;
+    while off + 0x70 <= container.len() && found.len() < total_queries {
+        let Some(view) = DexView::parse_in_container(container, off) else {
+            break;
+        };
+        view.resolve_into(wanted, found);
+        count += 1;
+        let file_size = u32_le(container, off + 0x20).unwrap_or(0) as usize;
+        if file_size == 0 {
+            break;
+        }
+        off = off.saturating_add(file_size);
+    }
+    count
+}
+
 fn scan_vdex(
     path: &Path,
     wanted: &HashMap<String, Vec<(&'static str, &'static str)>>,
@@ -424,7 +485,7 @@ fn scan_jar(
             .unwrap_or("");
         cd_off += 46 + name_len + extra_len + comment_len;
 
-        if !name.ends_with(".dex") || method != 0 {
+        if !name.ends_with(".dex") || (method != 0 && method != 8) {
             continue;
         }
         if lfh_off + 30 > buf.len() || &buf[lfh_off..lfh_off + 4] != b"PK\x03\x04" {
@@ -433,15 +494,18 @@ fn scan_jar(
         let lfh_name_len = u16_le(buf, lfh_off + 26).unwrap_or(0) as usize;
         let lfh_extra_len = u16_le(buf, lfh_off + 28).unwrap_or(0) as usize;
         let data_off = lfh_off + 30 + lfh_name_len + lfh_extra_len;
-        let Some(dex_bytes) = buf.get(data_off..data_off + comp_size) else {
+        let Some(raw_bytes) = buf.get(data_off..data_off + comp_size) else {
             continue;
         };
-        if let Some(view) = DexView::parse(dex_bytes) {
-            view.resolve_into(wanted, found);
-            dex_scanned += 1;
+        if method == 0 {
+            dex_scanned += scan_dex_bytes(raw_bytes, wanted, found, total_queries);
+        } else if let Ok(inflated) =
+            miniz_oxide::inflate::decompress_to_vec_with_limit(raw_bytes, MAX_DEFLATE_DEX_BYTES)
+        {
+            dex_scanned += scan_dex_bytes(&inflated, wanted, found, total_queries);
         }
     }
-    debug!("dex: {} scanned {dex_scanned} stored dex entries", path.display());
+    debug!("dex: {} scanned {dex_scanned} dex entries (cd_entries={cd_entries})", path.display());
 }
 
 /// Resolves all requested `"pkg.Class.Stub::TRANSACTION_name"` queries natively
@@ -455,7 +519,12 @@ pub(crate) fn resolve_queries(queries: &[&'static str]) -> String {
     }
 
     let mut found: HashMap<&'static str, u32> = HashMap::new();
-    scan_vdex(Path::new(VDEX_PATH), &wanted, &mut found);
+    for vdex in VDEX_PATHS {
+        if found.len() >= queries.len() {
+            break;
+        }
+        scan_vdex(Path::new(vdex), &wanted, &mut found);
+    }
     if found.len() < queries.len() {
         scan_jar(Path::new(FRAMEWORK_JAR_PATH), &wanted, &mut found, queries.len());
     }
