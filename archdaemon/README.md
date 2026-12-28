@@ -206,10 +206,11 @@ Pure Rust, zero C build phase.
 
 When launched with `-r` / `--run`:
 
-1. `verify_system_integrity()` — single-instance `flock` on `API/.lock`,
+1. `verify_system_integrity()` — single-instance `fcntl` lock on `API/.lock`,
    `dumpsys` tamper check, `GAMELIST` check, `is_kanged()`,
    `check_module_version()`.
-2. `libc::daemon(0, 0)` + `SIGINT`/`SIGTERM` handlers (`EXIT_SIGNAL`).
+2. `libc::daemon(0, 0)` + reacquire `API/.lock` (POSIX `fcntl` locks are not
+   inherited across fork) + `SIGINT`/`SIGTERM` handlers (`EXIT_SIGNAL`).
 3. `probe_game_capability()` (Android 12–16 `cmd game` support).
 4. `init_daemon_context()`, `bypass::replay_pending_restore()`,
    `restore_daemon_state()`, `Recorder::recover()` (rebuilds
@@ -246,8 +247,13 @@ When launched with `-r` / `--run`:
 
 - **Service**: publishes `azenith.daemon` (`zx.azenith.ipc.IAZenithDaemon`,
   protocol v1) on the default Binder context. Transactions: get protocol
-  version, register/unregister callback, `setProfile`, `setAutoMode`,
+  version, register/unregister callback, `setProfile` (also posts profile
+  notifications and syncs `lite_mode` on manual Performance), `setAutoMode`,
   `sendRecordCmd`, `sendScreenRecCmd`, `reloadConfig`, `reloadApplist`.
+- **Broadcasts (`src/shell.rs`)**: `am_broadcast` sends
+  `FLAG_RECEIVER_FOREGROUND` (`0x01000000`) without
+  `FLAG_INCLUDE_STOPPED_PACKAGES` (`0x20`), so force-stopping `zx.azenith`
+  is respected instead of waking `ZenithReceiver`.
 - **Callbacks**: pushes one-way `IAZenithCallback` events (snapshot, profile
   changed, auto-mode changed, record state changed, screenrec state
   changed) via a dedicated non-blocking dispatcher thread.
@@ -328,7 +334,7 @@ stale legacy mirrors are deleted by `--setup-access` (`cli.rs:565-577`).
 | Path | Purpose |
 |---|---|
 | `<cfg>/config.json`, `<cfg>/.config.lock` | Persistent JSON config + lock (mirrored to `<app>/config.json`) |
-| `<cfg>/API/.lock` | Single-instance `flock` lock file |
+| `<cfg>/API/.lock` | Single-instance `fcntl` lock file (also probed by `sysdaemon` & `thermalcore` for liveness) |
 | `<cfg>/API/current_profile` | Active profile mode (`0`–`3`) |
 | `<cfg>/API/gameinfo` | Active game session `<pkg> <pid> <uid>` or `NULL 0 0`, written by `sysdaemon` |
 | `<cfg>/API/current_modes` | Auto (`1`) / Manual (`0`) mode |
@@ -364,7 +370,7 @@ daemon).
 * **CPU**: `cpu_limit`, `freq_offset`
 * **Governors / I/O / Mali** (12 keys): `{default,custom_default,custom_powersave,custom_performance}_{cpu_gov,io,mali_gov}`
 * **Display / GPU**: `renderer`, `scheme_config`, `sfl`, `mali_sched`
-* **Features**: `app_preload`, `preload_budget`, `clear_bg`, `app_priority`, `dnd`, `fstrim`, `thermalcore`
+* **Features**: `app_preload`, `preload_budget`, `clear_bg`, `app_priority`, `dnd`, `fstrim`, `thermalcore` (enabled by default on fresh configs)
 * **Preferences**: `schedtunes`, `walttunes`, `justintime`, `disable_trace`, `kill_logd`, `disable_thermal`, `use_fpsgo`, `fpsged`
 * **Standby Charge**: `standby_chg` (alias `bypass_chg`), `standby_path` (alias `bypass_path`, default `"NEED_SETUP"`)
 * **Per-game (`azenithApplist.json`)**: `perf_lite_mode`, `dnd_on_gaming`, `app_priority`, `game_preload`, `refresh_rate`, `renderer`, `resolution_downscale`, `resolution_fps`, `bypass_charging`
@@ -400,10 +406,15 @@ cleanup/uninstall scripts remove them when present.
   `predictor_samples`, `predictor_forecast_deg10` (null until the model is
   ready), `bandit_arm`,
   `bandit_context`, `bandit_active`, `bandit_shielded`, `bandit_arm_pulls`,
-  `bandit_arm_mean_reward`, `blended_intensity`, `actuator_mode`.
+  `bandit_arm_mean_reward`, `blended_intensity`, `actuator_mode`,
+  `azenith_profile`.
   Temperatures are deci-degrees C (360 = 36.0°C); timestamps are monotonic
   milliseconds and epoch seconds. Logging failures disable only the logger
-  and never block control.
+  and never block control. ThermalCore runs alongside the stock vendor
+  thermal HAL (it no longer stops vendor thermal services), uses a separate
+  SoC thermal scale with a critical broad-CPU guard, immediately releases
+  broad CPU cooling devices once pressure clears, and ties its lifecycle to
+  the `archdaemon` lock.
 * **Predictor & persistence**: direct-horizon (45 s) physics-inspired
   Huber-SGD model predicts the 45 s temperature delta directly from
   averaged recent features over `PREDICT_FORECAST_AVG_SAMPLES` samples (CPU
@@ -495,8 +506,11 @@ At startup, `validateprop()` calls `migrate_props_to_json_once()`:
 CPU/GPU/I/O/chipset sysfs tuning to the in-binary
 `profiles_bin` submodule (exec-self `--profiles-run <0|1|2|3>`). `archdaemon`
 itself owns game detection, per-app overrides (lite mode, DND, refresh
-rate, renderer, Android 12–16 `cmd game` resolution/FPS downscale, PID
-`nice -20` + RT I/O priority, sidepanel broadcast), and state restoration.
+rate — skipped on single-mode displays, renderer — without overwriting
+global `config.json` and skipping redundant restarts for live game PIDs,
+Android 12–16 `cmd game` resolution/FPS downscale, PID `nice -20` + RT I/O
+priority, sidepanel broadcast), and state restoration (unlocking balanced
+boosts and restoring initial MediaTek state).
 
 ### 9.2 Auto vs Manual mode
 
@@ -539,8 +553,9 @@ warms the page cache using SIGBUS-safe 64 KiB `pread`
 
 ## 10. FPS Recorder (`src/recorder/`)
 
-Triggered via `API/record_cmd` (`start`/`stop`, 500 ms debounce); writes
-`API/record_state` (`idle` / `recording <file>`).
+Trigger via `API/record_cmd` (`start`/`stop`, 500 ms debounce); writes
+`API/record_state` (`idle` / `recording <file>`) without posting system
+notifications.
 Auto-stops on `GameClosed`, `PkgChanged`, or `DaemonStop`.
 
 * **Files**: `frameratedata/<pkg>_<yyyyMMdd_HHmmss>.{csv,json}`.
@@ -569,12 +584,14 @@ Auto-stops on `GameClosed`, `PkgChanged`, or `DaemonStop`.
   `stop` (250 ms debounce); state is written to `API/screenrec_state`
   (`idle`, `recording <pid> <start_ms> <path>`, `saved …`, `error …`),
   child output to `API/screenrec.log`, and finished files are sent to
-  MediaStore via `/system/bin/content … scan_file`. `recover()` cleans
-  up stale sessions; `shutdown()` stops on daemon exit.
+  MediaStore via `/system/bin/content … scan_file`. Muxer writes are
+  decoupled onto a dedicated thread with hardened audio shutdown handling.
+  `recover()` cleans up stale sessions; `shutdown()` stops on daemon exit.
 * **Touch recorder**: `--touchrec record <out.json> [status] [stop_flag]`
   reads the touchscreen evdev device and trims the trailing stop tap;
   `--touchrec play <json> [speed] [loops] [stop_flag]` replays via a
-  uinput virtual touchscreen (speed clamped to 0.25–4.0, loop 0 = until
+  uinput virtual touchscreen with MT slot remapping, `EVIOCGMTSLOTS` stuck-slot
+  healing, and hardened timing (speed clamped to 0.25–4.0, loop 0 = until
   signal/flag).
 
 ---
@@ -587,8 +604,9 @@ Transsion battery/charger sysfs paths.
 * **Dynamic Standby (`handle_dynamic_bypass`)**: active whenever a
   tracked AZenith app is running (`gamestart.is_some()`) and the screen
   is effectively on (respecting the 10 s screen-off grace), independent
-  of the active performance profile (respects per-app `bypass_charging`
-  overrides and falls back to global `standby_chg`). Locks
+  of the active performance profile (respects temporary session overrides,
+  per-app `bypass_charging` overrides, and falls back to global
+  `standby_chg`). Locks
   `target_level = max(battery, 20)` at
   session start (`STANDBY_CHARGE_FLOOR_PCT = 20`,
   `STANDBY_CHARGE_HYSTERESIS_PCT = 2`), pauses charging when
@@ -596,14 +614,21 @@ Transsion battery/charger sysfs paths.
   `battery < 20`, `battery <= target - 2`, unplugged, or session ends.
 * **Write-ahead safety guard**: before any `-cbc`/`-tb` test toggles a
   node ON, `bypasschgconfig/pending_restore` records `(name, path, off,
-  pid)`. `BypassGuard` + `SIGINT`/`SIGTERM`/`SIGHUP` handlers restore it
-  on return/panic/signal, and startup / `--restorepending` replay any
-  leftover record.
+  orig, pid)` where `off` stores the safe pre-test `orig` value when
+  readable and distinct from `on_val` (falling back to table `off_val`).
+  `BypassGuard` + `SIGINT`/`SIGTERM`/`SIGHUP` handlers restore it on
+  return/panic/signal and verify read-back so a node left latched at
+  `on_val` keeps the pending record and fails restore; startup /
+  `--restorepending` replay any leftover record.
 * **Diagnostics (`-cbc` / `-tb`)**: requires plugged charger and
   baseline ≥ 100 mA. A node passes when current stays < 50 mA for 3
   consecutive 500 ms samples after a 2 s settle window without
   discharging, and recovers ≥ `max(100, baseline / 4)` within 5 s.
-  `-cbc` ranks passing nodes by `(steady%, restore%)`, writes verdicts to
+  `-cbc` skips known latching/reboot-risk Samsung nodes (`SAM_STORE_MODE`,
+  `BATT_TEST_MODE`, `BATT_SLATE_MODE`, logged as `skipped_unsafe_auto_scan`
+  and still testable manually via `--testbypass <name>`), halts immediately
+  on `RestoreFailed` / `NoRecovery` (`aborted_restore_failed`), ranks
+  passing nodes by `(steady%, restore%)`, writes verdicts to
   `bypasschgconfig/last_check`, and never mutates `config.json`.
 
 ---
