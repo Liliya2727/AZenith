@@ -45,9 +45,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.WindowRecomposerFactory
 import androidx.compose.ui.platform.WindowRecomposerPolicy
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -308,6 +310,7 @@ class ZXGameSpaceActivity : ComponentActivity() {
                 }
 
                 CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
                     LocalAppHazeState provides hazeState,
                     LocalAppBlurEnabled provides isBlurEnabled,
                     LocalActiveDialogCount provides activeDialogCount,
