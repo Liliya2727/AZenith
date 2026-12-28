@@ -1,3 +1,15 @@
+## AZenith 5.6.0 (MoonShot)
+### • Changelog
+- **Manager Overhaul**: Material 3 Expressive redesign, refined animations, new Personalization options, and full 84-language localization.
+- **New AZenith Space**: Landscape, gamepad-first Game Space with Material 3 Expressive UI, Dynamic Waves, custom wallpapers, BGM/SFX, and floating app windows.
+- **New Game Assistant Sidepanel**: Customizable in-game dashboard featuring Live Monitor, Crosshair, Touch Macro, Screen Recorder, Per-App Color Scheme, and Quick Tools.
+- **New FPS Telemetry**: Track in-game FPS, frametime pacing, 1% / 0.1% Low, and CPU/GPU load via the new multi-source FPS engine.
+- **New Standby Charge**: Holds your battery level during gaming sessions with a 20% safety floor (replaces Bypass Charging).
+- **ThermalCore & Backend Rewrite**: Integrated adaptive ThermalCore and direct Rust Binder IPC (`rsbinder`) for faster, lower-overhead daemon communication.
+- **Removed**: Legacy Bypass Charging and old system QS tiles.
+- Various bug fixes and stability improvements.
+
+
 ## AZenith 5.3
 ### • Changelog
 - Fixed an issue where daemon use 100% of cpu usage
