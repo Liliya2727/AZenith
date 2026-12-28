@@ -135,6 +135,9 @@ const BUILTIN_NO_UPROBE: &[&str] = &["com.tencent.tmgp.dfm"];
 /// A source has to publish a reading within this window, otherwise it counts as broken and the
 /// fallback takes over.
 const CLIENT_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+/// In automatic mode, if an attached binder/uprobe source goes completely silent for this long
+/// after an initial splash/transition burst, treat it as broken for the active game and fall back.
+const SILENCE_FALLBACK_TIMEOUT: Duration = Duration::from_secs(20);
 /// Pause before a source is started again after an ordinary exit. Cut short when the gate closes.
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 /// Poll cadence for the child process. Cut short when the gate closes.
@@ -1340,6 +1343,7 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
     let mut tracked = StreamTracker::new();
     let mut window = Instant::now();
     let mut healthy = false;
+    let mut last_frame_at: Option<Instant> = None;
     let mut last_focus = Instant::now();
     let mut last_scan = Instant::now();
     let mut last_flag_check = Instant::now();
@@ -1397,6 +1401,7 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
                     targets = pids;
                     attached_at = None;
                     frames_since_attach = false;
+                    last_frame_at = None;
                     tracked.reset();
                     window = Instant::now();
 
@@ -1441,6 +1446,7 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
 
         if seen {
             frames_since_attach = true;
+            last_frame_at = Some(Instant::now());
             if !healthy {
                 healthy = true;
                 info!("uprobe fps source is publishing to {FPS_FILE}");
@@ -1473,6 +1479,18 @@ fn run_uprobe(forced: Option<Method>, frametime: &FrameTime) -> bool {
             warn!(
                 "uprobe attached to pids={targets:?} but produced no frames in {}s, giving up",
                 CLIENT_STARTUP_TIMEOUT.as_secs()
+            );
+            return false;
+        }
+
+        if forced.is_none()
+            && frames_since_attach
+            && !targets.is_empty()
+            && last_frame_at.is_some_and(|t| t.elapsed() >= SILENCE_FALLBACK_TIMEOUT)
+        {
+            warn!(
+                "uprobe attached to pids={targets:?} produced no frames for {}s, falling back",
+                SILENCE_FALLBACK_TIMEOUT.as_secs()
             );
             return false;
         }
@@ -1567,6 +1585,7 @@ fn run_binder_loop(
     let mut sf_pid: Option<i32> = None;
     let mut attached_at: Option<Instant> = None;
     let mut frames_since_attach = false;
+    let mut last_frame_at: Option<Instant> = None;
     let mut healthy = false;
     let mut tracked = StreamTracker::new();
     let mut window = Instant::now();
@@ -1617,6 +1636,7 @@ fn run_binder_loop(
                         tracked.reset();
                         window = Instant::now();
                         frames_since_attach = false;
+                        last_frame_at = None;
                         attached_at = if targets.is_empty() || sf_pid.is_none() {
                             None
                         } else {
@@ -1651,6 +1671,7 @@ fn run_binder_loop(
 
         if seen {
             frames_since_attach = true;
+            last_frame_at = Some(Instant::now());
             if !healthy {
                 healthy = true;
                 info!("binder fps backend={backend} is publishing to {FPS_FILE}");
@@ -1674,6 +1695,19 @@ fn run_binder_loop(
             warn!(
                 "binder fps backend={backend} attached targets={targets:?} sf={sf_pid:?} but produced no frames in {}s, giving up",
                 CLIENT_STARTUP_TIMEOUT.as_secs()
+            );
+            return Ok(false);
+        }
+
+        if forced.is_none()
+            && frames_since_attach
+            && !targets.is_empty()
+            && sf_pid.is_some()
+            && last_frame_at.is_some_and(|t| t.elapsed() >= SILENCE_FALLBACK_TIMEOUT)
+        {
+            warn!(
+                "binder fps backend={backend} attached targets={targets:?} sf={sf_pid:?} produced no frames for {}s, falling back",
+                SILENCE_FALLBACK_TIMEOUT.as_secs()
             );
             return Ok(false);
         }
