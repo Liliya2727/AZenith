@@ -40,10 +40,13 @@ Transient state is served over Binder rather than mirrored to
 nothing consumes it since the session moved here.
 An idle daemon does not touch the disk.
 
-It is **observation only**: it applies no CPU governors, kills no
-background apps, and changes no refresh rates. `archdaemon` and the
-manager app consume the published files or Binder callbacks to make
-decisions.
+It is primarily **observation only**: it applies no CPU governors and kills
+no background apps. The one direct control action it exposes is a
+`TX_SET_REFRESH_RATE` transaction on `azenith.sysdaemon` (SurfaceFlinger
+transaction `1035`, matching mode ID from `rr_modes.json` with ±2 Hz
+fallback) for low-latency refresh-rate switches from manager/sidepanel
+clients. `archdaemon` and the manager app consume the published files or
+Binder callbacks to make all other decisions.
 
 It also supervises the FPS client for the focused task. All sources
 publish `<fps> <epoch_ms>` to `<cfg>/API/current_fps`, plus cumulative
@@ -56,7 +59,7 @@ FPS Recorder (`low1` / `low01` / `jank`).
 | **Focus tracking** | `IProcessObserver` + 1 s `getFocusedRootTaskInfo` (`getFocusedStackInfo` on API < 31) |
 | **Recents** | `IActivityTaskManager.getTasks` / `IActivityManager.getRecentTasks` every 2 s |
 | **FPS sources** | `binder` (64-bit eBPF) → `tracefs` fallback → `uprobe` (64-bit) → `surfaceflinger` → `windowmanager` (pure Binder, no `app_process`) |
-| **Binder service** | `azenith.sysdaemon` (`zx.azenith.ipc.IAZenithSysDaemon`) with one-way `IAZenithSysCallback` stream |
+| **Binder service** | `azenith.sysdaemon` (`zx.azenith.ipc.IAZenithSysDaemon`) with one-way `IAZenithSysCallback` stream + `TX_SET_REFRESH_RATE` (SF `1035`) |
 | **Logcat tag** | `daemon` (mirrored from `sysmon.log`) |
 | **Target** | `aarch64-linux-android`, `armv7-linux-androideabi` (Android 10+) |
 | **Root required** | Yes (`getuid() == 0`), single instance via `binder_companion.lock` |
@@ -195,8 +198,9 @@ sources. Pure Rust, no C build phase. No shell forks anywhere in the daemon.
     package and writes `gameinfo`/`system_status`), `binder_ipc::start()`
     (publishes `azenith.sysdaemon` and starts the callback dispatcher),
     `focused::start()` (1 s poll).
-12. Joins the `rsbinder` thread pool — blocks for the lifetime of the
-    daemon.
+12. Monitors `archdaemon`'s `API/.lock` (`fcntl` lock) and exits cleanly
+    when `archdaemon` releases its lock; otherwise joins the `rsbinder`
+    thread pool for the lifetime of the daemon.
 
 ---
 
@@ -261,11 +265,14 @@ so the manager's picker still gets the real list.
 single-`active_game_pid` design:
 
 - **Latch**: when a package listed in `gamelist/azenithApplist.json`
-  comes to the foreground, its pid becomes the session pid and is
+  comes to the foreground (including newly spawned games detected via
+  focused root task info), its pid becomes the session pid and is
   written to `API/gameinfo` (`<pkg> <pid> <uid>` + `Time:` line; no app
   mirror, also delivered over Binder).
-- **Background focus loss is ignored** (the game process hiccuping
-  through `:UnityKillsMe`/wrapper transitions never ends the session).
+- **Background focus loss & helper exits are ignored**: transient focus
+  hiccups (`:UnityKillsMe`/wrapper transitions) and helper/sibling process
+  exits do not end the active game session, and session failover avoids
+  latching onto cached background wrappers.
 - **End**: the session clears (`NULL 0 0`) exactly when that pid dies
   (`onProcessDied`), when another game takes foreground, or — only
   with `drop_foreground=true` in `config.json` — after 30 s out of the
@@ -335,7 +342,7 @@ mode) or retries the same source (pinned mode).
 
 | Source | Mechanism | Frametime |
 |---|---|---|
-| `binder` (64-bit) | `aya` classic tracepoint on `binder_transaction` (`assets/fps_binder.bpf.o`); kernel map filters sender pid ∈ focused package's pids + receiver = SurfaceFlinger, userspace second filter on transaction code `8` (code `3` tracks producer/vsync rate and doubles under the quick-settings shade). Nothing is attached to the game process. Retargeting holds the game target while transient focus (shade/launcher) leaves it. Sync failure or 15 s without a frame → unhealthy, falls back to tracefs | 100 µs intervals per sender stream (`StreamTracker`) |
+| `binder` (64-bit) | `aya` classic tracepoint on `binder_transaction` (`assets/fps_binder.bpf.o`); kernel map filters sender pid ∈ focused package's pids + receiver = SurfaceFlinger, userspace second filter on transaction code `8` (code `3` tracks producer/vsync rate and doubles under the quick-settings shade). Streams are keyed by `tid` so helper threads do not reset the active render stream. Nothing is attached to the game process. Retargeting holds the game target while transient focus (shade/launcher) leaves it. Sync failure or 15 s without a frame → unhealthy, falls back to tracefs | 100 µs intervals per sender `tid` stream (`StreamTracker`) |
 | `tracefs` | `aztracefs` classic tracepoint reader on `binder_transaction` using the same kernel-side filter semantics as `binder`, without loading an eBPF program; works on 32-bit builds and as fallback for `binder` | 100 µs intervals per sender stream |
 | `uprobe` (64-bit) | `aya` eBPF uprobe (`assets/fps_probe.bpf.o`) on `libgui.so` `Surface::queueBuffer` symbols across up to 8 PIDs of the focused app (supports both 64-bit and 32-bit mapped `libgui.so` + dynamic symbol scan); normalizes `Surface*`/`ANativeWindow*` pointers and collapses `< 1 ms` duplicates | 100 µs intervals from the busiest surface per 800 ms window |
 | `surfaceflinger` | Pure-Binder `rbinder::dump_service("SurfaceFlinger", …)` every 800 ms (`--timestats -enable` / `--timestats -dump` for FPS), no shell | Tries `--list` + `--latency [layer]` (`SfLatReducer`) first, falling back to `presentToPresent` histogram diff (`SfHistDiffer`, 1 ms bins) |
@@ -371,6 +378,7 @@ No app-side mirrors are written for transient state; clients read it over
 | `<cfg>/API/system_status` | Focused app (first line) + system state |
 | `<cfg>/rr_modes.json` | Supported display refresh-rate modes |
 | `<cfg>/binder_companion.lock` | Exclusive POSIX instance lock (shared with `archdaemon`) |
+| `<cfg>/API/.lock` | `archdaemon` `fcntl` lock probed for liveness (triggers clean exit when released) |
 | `<cfg>/sysmon.log` (+ `.1`, `.2`) | Daemon log + panic traces (128 KB, keep 2) |
 | `<cfg>/debug/codes.<sdk>.<inc>` | FNV-1a-verified native transaction-code cache |
 | `<cfg>/debug/fps_counter_alwayson` | `"true"` keeps FPS gate open without a game |
