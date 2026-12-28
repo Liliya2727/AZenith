@@ -123,6 +123,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import zx.azenith.R
 import androidx.compose.ui.semantics.Role
@@ -983,13 +985,15 @@ private fun ConnectedFilledSlider(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val pagerLock = LocalSidePanelPagerLock.current
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
     val clamped = value.coerceIn(0f, 1f)
 
     fun emitFromX(x: Float, widthPx: Float) {
         if (widthPx <= 0f) return
-        val next = (x / widthPx).coerceIn(minFraction, 1f)
+        val rawFrac = (x / widthPx).coerceIn(0f, 1f)
+        val next = (if (isRtl) 1f - rawFrac else rawFrac).coerceIn(minFraction, 1f)
         val bucket = (next * 20f).roundToInt()
         if (bucket != lastHapticBucket) {
             lastHapticBucket = bucket
@@ -1069,7 +1073,7 @@ private fun ConnectedFilledSlider(
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .sidePanelSliderDrag(
-                minFraction,
+                minFraction, isRtl,
                 enabled = true,
                 onPagerLock = pagerLock,
                 onDragAt = { x, w -> emitFromX(x, w) },
@@ -1105,7 +1109,9 @@ private fun ConnectedFilledSlider(
             rowModifier = Modifier.drawWithContent {
                 val splitX = size.width * clamped
                 if (splitX > 0f) {
-                    clipRect(left = 0f, top = 0f, right = splitX, bottom = size.height) {
+                    val clipLeft = if (isRtl) size.width - splitX else 0f
+                    val clipRight = if (isRtl) size.width else splitX
+                    clipRect(left = clipLeft, top = 0f, right = clipRight, bottom = size.height) {
                         this@drawWithContent.drawContent()
                     }
                 }

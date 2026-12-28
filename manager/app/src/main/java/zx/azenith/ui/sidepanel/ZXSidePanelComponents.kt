@@ -112,6 +112,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,6 +193,7 @@ fun SidePanelFilledSlider(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val pagerLock = LocalSidePanelPagerLock.current
     val (accent, onAccent) = when (variant) {
         M3SliderVariant.Primary -> scheme.primary to scheme.onPrimary
@@ -205,7 +208,8 @@ fun SidePanelFilledSlider(
 
     fun emitFromX(x: Float, widthPx: Float) {
         if (widthPx <= 0f) return
-        val frac = (x / widthPx).coerceIn(0f, 1f)
+        val rawFrac = (x / widthPx).coerceIn(0f, 1f)
+        val frac = if (isRtl) 1f - rawFrac else rawFrac
         val rawVal = min + frac * range
         val snapped = if (step > 0f) {
             (Math.round((rawVal - min) / step) * step + min).coerceIn(min, max)
@@ -263,7 +267,7 @@ fun SidePanelFilledSlider(
             .clip(CircleShape)
             .background(scheme.surfaceContainerHighest)
             .sidePanelSliderDrag(
-                min, max, step,
+                min, max, step, isRtl,
                 enabled = enabled,
                 onPagerLock = pagerLock,
                 onDragAt = { x, w -> emitFromX(x, w) }
@@ -294,7 +298,9 @@ fun SidePanelFilledSlider(
             rowModifier = Modifier.drawWithContent {
                 val splitX = size.width * clamped
                 if (splitX > 0f) {
-                    clipRect(left = 0f, top = 0f, right = splitX, bottom = size.height) {
+                    val clipLeft = if (isRtl) size.width - splitX else 0f
+                    val clipRight = if (isRtl) size.width else splitX
+                    clipRect(left = clipLeft, top = 0f, right = clipRight, bottom = size.height) {
                         this@drawWithContent.drawContent()
                     }
                 }
@@ -314,6 +320,7 @@ fun M3ExpressiveLinearSlider(
     variant: M3SliderVariant = M3SliderVariant.Primary
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val activeColor = when (variant) {
         M3SliderVariant.Primary -> scheme.primary
         M3SliderVariant.Secondary -> scheme.secondary
@@ -338,7 +345,8 @@ fun M3ExpressiveLinearSlider(
     val fraction = ((value - min) / range).coerceIn(0f, 1f)
 
     fun snapAndEmit(rawFraction: Float) {
-        val clamped = rawFraction.coerceIn(0f, 1f)
+        val directional = if (isRtl) 1f - rawFraction else rawFraction
+        val clamped = directional.coerceIn(0f, 1f)
         val rawVal = min + clamped * range
         val snapped = if (step > 0f) {
             (Math.round((rawVal - min) / step) * step + min).coerceIn(min, max)
@@ -352,7 +360,7 @@ fun M3ExpressiveLinearSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(36.dp)
-            .pointerInput(min, max, step) {
+            .pointerInput(min, max, step, isRtl) {
                 detectTapGestures(
                     onPress = { offset ->
                         isDragging = true
@@ -362,7 +370,7 @@ fun M3ExpressiveLinearSlider(
                     }
                 )
             }
-            .pointerInput(min, max, step) {
+            .pointerInput(min, max, step, isRtl) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
