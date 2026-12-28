@@ -9,6 +9,10 @@
   <img src="https://img.shields.io/github/downloads/Liliya2727/AZenith/total?style=for-the-badge" alt="Downloads">
 </p>
 
+<p align="center">
+  <strong>English</strong> · <a href="README_ZH.md">简体中文</a>
+</p>
+
 ---
 
 ## Overview
