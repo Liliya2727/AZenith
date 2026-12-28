@@ -18,6 +18,7 @@ package zx.azenith.ui.gamespace
 
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint as AndroidPaint
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,6 +33,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -317,6 +322,122 @@ private class Ps3SilkWaveMesh {
     }
 }
 
+/**
+ * Hardware-safe 2D `Path` PS3 XMB silk ribbon fallback for Android 13 and below (API <= 33).
+ * Avoids `Canvas.drawVertices(TRIANGLES)` which can trigger native Skia/HWUI RenderThread crashes
+ * on older vendor GPU drivers (e.g. Mali on Android 11-13) when recorded inside `hazeSource`.
+ */
+private class LegacySilkWave2D {
+    private val fillPath = Path()
+    private val crestPath = Path()
+    private val steps = 48
+
+    private fun waveY(
+        u: Float,
+        flowT: Float,
+        phase: Float,
+        speed: Float,
+        centerY: Float,
+        amp: Float
+    ): Float {
+        val t = flowT * speed + phase
+        val h1 = sin(u * 4.4f + t * 0.95f) * 0.52f
+        val h2 = sin(u * 7.8f - t * 0.62f + 1.15f) * 0.30f
+        val h3 = sin(u * 2.3f + t * 0.38f + 2.4f) * 0.18f
+        return centerY + (h1 + h2 + h3) * amp
+    }
+
+    fun draw(
+        scope: DrawScope,
+        w: Float,
+        h: Float,
+        timeSec: Float,
+        opacity: Float,
+        hubMorph: Float,
+        primary: Color,
+        tertiary: Color
+    ) {
+        val hm = hubMorph.coerceIn(0f, 1f)
+        val flowT = timeSec * 0.52f
+        val baseCenterY = h * (0.54f + 0.04f * hm)
+        val baseAmp = h * (0.11f - 0.015f * hm)
+        val ribbonHalfH = h * (0.095f - 0.015f * hm)
+        val crestGlow = lerp(primary, Color.White, 0.72f)
+        val veilGlow = lerp(tertiary, Color.White, 0.58f)
+
+        // 4 layered translucent ribbons + 3 glowing crest highlights (back to front)
+        for (layer in 0 until 4) {
+            val layerFrac = layer / 3f
+            val phase = layer * 1.45f
+            val speed = 0.72f + layer * 0.12f
+            val yShift = (layer - 1.5f) * h * 0.022f
+            val amp = baseAmp * (0.82f + layerFrac * 0.28f)
+            val halfThick = ribbonHalfH * (1.18f - layerFrac * 0.28f)
+            val layerAlpha = (opacity * (0.16f + layerFrac * 0.11f)).coerceIn(0f, 0.45f)
+
+            fillPath.reset()
+            crestPath.reset()
+
+            // Top edge (left -> right) + crest line
+            for (s in 0..steps) {
+                val u = s / steps.toFloat()
+                val x = u * w
+                val env = sin(u * PI.toFloat()).coerceIn(0f, 1f)
+                val cy = waveY(u, flowT, phase, speed, baseCenterY + yShift, amp)
+                val topY = cy - halfThick * (0.38f + 0.62f * env)
+                if (s == 0) {
+                    fillPath.moveTo(x, topY)
+                    crestPath.moveTo(x, topY)
+                } else {
+                    fillPath.lineTo(x, topY)
+                    crestPath.lineTo(x, topY)
+                }
+            }
+            // Bottom edge (right -> left)
+            for (s in steps downTo 0) {
+                val u = s / steps.toFloat()
+                val x = u * w
+                val env = sin(u * PI.toFloat()).coerceIn(0f, 1f)
+                val cy = waveY(u, flowT, phase, speed, baseCenterY + yShift, amp)
+                val botY = cy + halfThick * (0.32f + 0.68f * env)
+                fillPath.lineTo(x, botY)
+            }
+            fillPath.close()
+
+            val leftCol = if (layer % 2 == 0) primary else tertiary
+            val rightCol = if (layer % 2 == 0) tertiary else primary
+            scope.drawPath(
+                path = fillPath,
+                brush = Brush.horizontalGradient(
+                    0.0f to leftCol.copy(alpha = layerAlpha * 0.25f),
+                    0.35f to lerp(leftCol, Color.White, 0.35f).copy(alpha = layerAlpha),
+                    0.65f to lerp(rightCol, Color.White, 0.35f).copy(alpha = layerAlpha),
+                    1.0f to rightCol.copy(alpha = layerAlpha * 0.25f),
+                    startX = 0f,
+                    endX = w
+                )
+            )
+
+            if (layer >= 1) {
+                val strokeAlpha = (opacity * (0.28f + layerFrac * 0.26f)).coerceIn(0f, 0.65f)
+                val strokeColor = if (layer == 3) crestGlow else veilGlow
+                scope.drawPath(
+                    path = crestPath,
+                    brush = Brush.horizontalGradient(
+                        0.0f to strokeColor.copy(alpha = 0f),
+                        0.2f to strokeColor.copy(alpha = strokeAlpha),
+                        0.8f to strokeColor.copy(alpha = strokeAlpha),
+                        1.0f to strokeColor.copy(alpha = 0f),
+                        startX = 0f,
+                        endX = w
+                    ),
+                    style = Stroke(width = (1.1f + layerFrac * 0.7f) * scope.density, cap = StrokeCap.Round)
+                )
+            }
+        }
+    }
+}
+
 private fun fract(v: Float): Float = v - floor(v)
 
 /**
@@ -381,7 +502,9 @@ fun ZXGameSpaceWaves(
     showParticles: Boolean = true,
     particleCount: Int = WAVE_PARTICLE_DEFAULT_COUNT
 ) {
-    val mesh = remember { Ps3SilkWaveMesh() }
+    val useLegacy2dWaves = Build.VERSION.SDK_INT <= Build.VERSION_CODES.TIRAMISU
+    val mesh = remember(useLegacy2dWaves) { if (useLegacy2dWaves) null else Ps3SilkWaveMesh() }
+    val legacyWave = remember(useLegacy2dWaves) { if (useLegacy2dWaves) LegacySilkWave2D() else null }
     val particles = remember(showParticles, particleCount) {
         if (showParticles) buildWaveParticles(particleCount) else emptyList()
     }
@@ -396,16 +519,29 @@ fun ZXGameSpaceWaves(
         val t = waveTime()
 
         if (wAlpha > 0.002f) {
-            mesh.updateAndDraw(
-                canvas = drawContext.canvas.nativeCanvas,
-                w = w,
-                h = h,
-                timeSec = t,
-                opacity = wAlpha,
-                hubMorph = hubMorph(),
-                primary = primaryColor,
-                tertiary = tertiaryColor
-            )
+            if (legacyWave != null) {
+                legacyWave.draw(
+                    scope = this,
+                    w = w,
+                    h = h,
+                    timeSec = t,
+                    opacity = wAlpha,
+                    hubMorph = hubMorph(),
+                    primary = primaryColor,
+                    tertiary = tertiaryColor
+                )
+            } else {
+                mesh?.updateAndDraw(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    w = w,
+                    h = h,
+                    timeSec = t,
+                    opacity = wAlpha,
+                    hubMorph = hubMorph(),
+                    primary = primaryColor,
+                    tertiary = tertiaryColor
+                )
+            }
         }
 
         if (!showParticles || particles.isEmpty()) return@Canvas
