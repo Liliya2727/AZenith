@@ -165,7 +165,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -354,7 +357,7 @@ fun SidePanelRoot(
                 barWidthDp = state.panelBarThickness.toFloat(),
                 morphProgress = 0f,
                 modifier = Modifier
-                    .align(if (isLeft) Alignment.TopStart else Alignment.TopEnd)
+                    .align(if (isLeft) AbsoluteAlignment.TopLeft else AbsoluteAlignment.TopRight)
                     .graphicsLayer { alpha = handleAlpha }
             )
         }
@@ -368,7 +371,7 @@ fun SidePanelRoot(
             Box(
                 modifier = Modifier
                     .then(if (state.editMode) Modifier.fillMaxSize() else Modifier)
-                    .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .align(if (isLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
                     // Manual safe-area padding (system display cutout safe-area inset is disabled)
                     .padding(horizontal = if (state.editMode) 0.dp else horizPad, vertical = if (state.editMode) 0.dp else 8.dp)
                     .graphicsLayer {
@@ -451,14 +454,15 @@ private fun SwipeEdgeHandle(
 
     val dynamicHeight = (barHeightDp * (1f + morphProgress * 0.45f)).dp
 
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         modifier = modifier
             .width(24.dp)
             .height((barHeightDp + 16f).dp)
             .systemGestureExclusion(),
-        contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
+        contentAlignment = if (isLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
     ) {
-        val pillShape = if (isLeft) {
+        val pillShape = if (isLeft != isRtl) {
             RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
         } else {
             RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
@@ -931,12 +935,14 @@ private fun SidepanelWorkspaceRow(
                     }
                 }
             } else {
+                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val railFirstInRow = isLeft != isRtl
                 Row(
                     modifier = Modifier.fillMaxHeight(),
                     horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isLeft) {
+                    if (railFirstInRow) {
                         DetachedLeftRail(
                             state = state,
                             railWidth = railWidth,
