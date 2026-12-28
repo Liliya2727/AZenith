@@ -22,12 +22,14 @@ Android — built to work across devices and ROMs, and designed to
 respect your preferences: nothing is forced, every tweak is opt-in and
 stays fully under your control.
 
-It pairs two Rust daemons with a Material 3 Expressive manager app:
-**archdaemon** (profiles, bypass charging, FPS Recorder) and
-**sysdaemon** (pure-binder app monitor + FPS client). Together they
-auto-switch performance profiles when a game runs, tune kernel
-scheduling, record real frametime stats, and put an in-game Game Space
-overlay on screen — without shell-forking in the hot path.
+It pairs two Rust daemons with a Material 3 Expressive manager app
+(localized into **84 languages**): **archdaemon** (profiles,
+ThermalCore, Standby Charge, FPS Recorder, Screen Recorder, Touch Macro)
+and **sysdaemon** (pure-binder app monitor + multi-source FPS client).
+Together they auto-switch performance profiles when a game runs, tune
+kernel scheduling, record real frametime stats, and put an in-game
+AZenith Space & Sidepanel overlay on screen — over direct Rust Binder
+IPC without shell-forking in the hot path.
 
 ---
 
@@ -49,18 +51,18 @@ switch tab, no touch required.
 - **Ambient music** — customizable BGM playlist (shuffle / repeat /
   sequential) with volume control and long-press quick actions
 - **Fun interface** — expressive shapes, dynamic Material You
-  theming, spring micro-animations, boot hand-off sequence
-  (linking, scan, tune, ready), quick toggles for profile,
+  theming, PS3 XMB-inspired Dynamic Waves, spring micro-animations,
+  staggered entrance choreography, quick toggles for profile,
   refresh rate and tweaks
-- Settings: appearance (sidepanel side / sensitivity / length /
-  thickness / opacity / blur, custom images), audio, general (boost
-  on launch, renderer, refresh rate, frame-rate target, resolution
+- Settings: appearance (sidepanel side / length / thickness / opacity /
+  blur, Dynamic Waves, custom wallpapers), audio, general (boost on
+  launch, renderer, refresh rate, frame-rate target, resolution
   downscale), tweaks (FPSGO, GED, WAL, SFL, thermal, scheduler),
   and About
 - Floating app windows on top of the game (open from inside the shell)
 - Crosshair reticle overlay
 
-### Sidepanel + FPS Monitor
+### Game Assistant Sidepanel + FPS Monitor
 
 Edge-bar + expandable Material 3 Expressive dock — every control
 you need lives right inside the game: profile switch, battery, temps
@@ -68,20 +70,26 @@ and framerate without ever leaving the session.
 
 - Handle bar (swipe-in to expand, vertical drag to reposition,
   configurable length/thickness/side) — shown only for games in your
-  configured list, app-lunch list, or when force-sidepanel is on
+  configured app list, or when force-sidepanel is on
 - **In-game access control** — switch profile, check battery and
   temps, and watch framerate live, all from the dock
-- **FPS Meter** with small `FPS` badge flush left of the number,
-  frame time (`1000 / fps` ms) and estimated 1% Low
+- **Live Monitor & FPS Telemetry** — floating telemetry HUD with
+  customizable layouts and real-time FPS, frametime (`1000 / fps` ms),
+  1% / 0.1% Low, CPU/GPU load, temperature, ping, and battery
 - **FPS Recorder** — one-tap Start / Stop (record pill with ripple,
   session timer); writes CSV + JSON summaries with real `ft_avg` /
   `ft_max` / `low1` / `low01` / `jank` from the frametime histogram
-- **Customizable layout** — widgets (FPS, CPU, GPU, temp, ping,
-  battery, profile) with HUD offsets, global + per-app layouts
-- **Floating apps** — open other apps in floating windows on top of
-  the game from inside the dock
-- Quick Apps row, brightness/volume sliders, auto-mode toggle,
-  profile switcher, toasts
+- **Touch Macro** — native evdev touch recorder and uinput playback
+  with per-app overlay triggers, rename, share, and import
+- **Screen Recorder** — embedded MP4 recorder with resolution, FPS,
+  and bitrate presets, Internal / Mic / Internal+Mic audio, and a
+  floating timer pill
+- **Crosshair & Per-App Color Scheme** — customizable per-app reticle
+  overlay plus in-game color filters, RGB balance, and saturation
+- **Customizable layout & Floating apps** — drag/gamepad widget
+  reordering, custom banner, quick-launch floating windows,
+  brightness/volume sliders, Standby Charge toggle, screenshot,
+  memory cleanup, and Do Not Disturb
 
 ### Per-App Tuning
 
@@ -97,9 +105,8 @@ falling back to the global values otherwise:
 - Per-app DND (do-not-disturb during gaming)
 - App Priority (process priority boost)
 - Game Preload (libs + page-cache preload, with budget)
+- Per-app Color Scheme (color presets, RGB balance, and saturation)
 - Resolution downscale badge always shows the live divider
-
-_(Display config is not per-app — there is no per-app display filter.)_
 
 ### Profiles
 
@@ -125,19 +132,21 @@ stock defaults:
   can also restore the saved baseline governor
 - `disabletweak` master switch
 
-### Thermalcore
+### ThermalCore
 
-Intelligent thermal throttling — watches CPU/GPU temps and adapts
-limits so you hold a stable FPS floor instead of thermal-crashing.
+Adaptive thermal management — watches CPU/GPU/SoC temperatures with an
+RC/RLS predictor and bounded bandit policy, running safely alongside
+vendor thermal to hold a stable FPS floor without thermal-crashing.
 
-### Bypass Charging
+### Standby Charge
 
-Built-in bypass charging for supported devices:
+Replaces legacy Bypass Charging for supported devices:
 
-- Diagnostic check that tests whether your device actually supports
-  the feature before enabling it
-- Adjustable charging threshold to match your battery health usage
-- Charging-state dynamic bypass while gaming
+- Locks onto your current battery percentage when a game starts
+  (pausing at target and resuming if it drops by 2%)
+- Built-in **20% safety floor** so charging never pauses below 20%
+- Hardware node diagnostic test and per-session toggle right from the
+  Sidepanel
 
 ### Preference Tweaks
 
