@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README_ZH.md">简体中文</a>
+  <strong>English</strong> · <a href="docs/README_ZH.md">简体中文</a> · <a href="docs/README_RU.md">Русский</a>
 </p>
 
 ---

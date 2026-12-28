@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="mainfiles/module.banner.jpg" alt="AZenith 横幅" width="100%">
+  <img src="../mainfiles/module.banner.jpg" alt="AZenith 横幅" width="100%">
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.md">English</a>
+  <strong>简体中文</strong> · <a href="../README.md">English</a> · <a href="README_RU.md">Русский</a>
 </p>
 
 ---
@@ -160,4 +160,4 @@ AZenith 还提供可按需开关的附加优化。在优化页面逐项开启或
 
 ## 许可证
 
-本项目采用 **Apache License, Version 2.0** 许可证。完整条款见 [LICENSE](LICENSE)，第三方声明见 [NOTICE.md](NOTICE.md) 。
+本项目采用 **Apache License, Version 2.0** 许可证。完整条款见 [LICENSE](../LICENSE)，第三方声明见 [NOTICE.md](../NOTICE.md) 。
