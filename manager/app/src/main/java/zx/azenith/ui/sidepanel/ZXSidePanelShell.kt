@@ -1434,12 +1434,12 @@ private fun MainSidepanelContent(
                 ) {
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = !pagerLockedBySlider && !subscreenOpen,
+                        userScrollEnabled = !pagerLockedBySlider && !subscreenOpen && !state.editMode,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
                                 translationX = -pagerParallax * (size.width * 0.06f)
-                                alpha = (1f - pagerParallax * 0.55f) * pagerJumpAlpha.value
+                                alpha = if (state.editMode) 0f else (1f - pagerParallax * 0.55f) * pagerJumpAlpha.value
                             },
                         beyondViewportPageCount = 2
                     ) { page ->
@@ -1691,6 +1691,7 @@ private fun MainSidepanelContent(
                         userScrollEnabled = state.draggingWidgetId == null,
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(panelBg)
                             .padding(horizontal = 10.dp),
                         contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
