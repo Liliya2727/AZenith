@@ -63,6 +63,7 @@ dependencies = [
  "glob",
  "inotify",
  "libc",
+ "miniz_oxide",
  "nix",
  "postcard",
  "rsbinder",
