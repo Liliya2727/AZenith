@@ -354,12 +354,67 @@ fn refresh_rates(why: &str) {
     }
 }
 
+/// Extracts `(width, height)` from a SurfaceFlinger mode block span, supporting
+/// both `resolution=WxH` (Android 12+) and `width=W, height=H` formats.
+fn parse_sf_resolution(span: &str) -> Option<(u32, u32)> {
+    if let Some(pos) = span.find("resolution=") {
+        let rest = &span[pos + "resolution=".len()..];
+        let token = rest
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '}')
+            .next()?;
+        let (w_s, h_s) = token.split_once('x').or_else(|| token.split_once('X'))?;
+        let (w, h) = (w_s.parse::<u32>().ok()?, h_s.parse::<u32>().ok()?);
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+    let w_pos = span.find("width=")?;
+    let h_pos = span.find("height=")?;
+    let w_tok = span[w_pos + "width=".len()..]
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?;
+    let h_tok = span[h_pos + "height=".len()..]
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?;
+    let (w, h) = (w_tok.parse::<u32>().ok()?, h_tok.parse::<u32>().ok()?);
+    if w > 0 && h > 0 { Some((w, h)) } else { None }
+}
+
+/// Extracts an integer active mode/config ID from lines like `activeConfig=0`,
+/// `activeModeId=0`, or `activeMode=0` (ignoring `activeMode={...}`).
+fn parse_active_mode_id(line: &str) -> Option<i32> {
+    for pat in ["activeConfig=", "activeModeId=", "activeMode="] {
+        if let Some(pos) = line.find(pat) {
+            let rest = line[pos + pat.len()..].trim_start();
+            let digits = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+            if !digits.is_empty() {
+                if let Ok(id) = digits.parse::<i32>() {
+                    return Some(id);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Parses `(mode_id, hz)` pairs from a `SurfaceFlinger` `AIBinder_dump` text blob.
+///
+/// On multi-resolution panels (e.g. QHD+ and FHD+ modes exposed in the same
+/// dump), filters modes to the active display resolution so switching refresh
+/// rates never changes the physical resolution and stretches the screen.
 fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
-    let mut modes: Vec<(i32, i32)> = Vec::new();
+    let mut raw: Vec<(i32, i32, Option<(u32, u32)>)> = Vec::new();
+    let mut active_res: Option<(u32, u32)> = None;
+    let mut active_id: Option<i32> = None;
 
     // Pattern 1: "id=X, ... vsyncRate=Y" within the same "{...}" block
     for line in sf_out.lines() {
+        if active_id.is_none() {
+            active_id = parse_active_mode_id(line);
+        }
+        let line_lower = line.to_ascii_lowercase();
+        let is_active_line = line_lower.contains("activemode") || line_lower.contains("active mode");
+
         let mut search_from = line;
         while let Some(pos) = search_from.find("id=") {
             if pos > 0 && search_from.as_bytes()[pos - 1].is_ascii_alphanumeric() {
@@ -381,6 +436,11 @@ fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
                 .unwrap_or(after_id.len());
             let span = &after_id[id_end..span_end];
 
+            let res = parse_sf_resolution(span);
+            if is_active_line && active_res.is_none() && res.is_some() {
+                active_res = res;
+            }
+
             let mut hz: Option<i32> = None;
             for pat in ["vsyncRate=", "refreshRate=", "Hz="] {
                 if let Some(vp) = span.find(pat) {
@@ -395,11 +455,33 @@ fn parse_sf_rr_modes(sf_out: &str) -> Vec<(i32, i32)> {
                 }
             }
             if let Some(hz) = hz {
-                if !modes.iter().any(|&(_, existing)| existing == hz) && modes.len() < RR_MODES_MAX {
-                    modes.push((id, hz));
-                }
+                raw.push((id, hz, res));
             }
             search_from = &after_id[span_end..];
+        }
+    }
+
+    let target_res = active_res
+        .or_else(|| {
+            active_id.and_then(|aid| {
+                raw.iter()
+                    .find(|&&(id, _, _)| id == aid)
+                    .and_then(|&(_, _, res)| res)
+            })
+        })
+        .or_else(|| raw.iter().find_map(|&(_, _, res)| res));
+
+    let has_matching_res = target_res
+        .map(|tr| raw.iter().any(|&(_, _, res)| res == Some(tr)))
+        .unwrap_or(false);
+
+    let mut modes: Vec<(i32, i32)> = Vec::new();
+    for &(id, hz, res) in &raw {
+        if has_matching_res && res != target_res {
+            continue;
+        }
+        if !modes.iter().any(|&(_, existing)| existing == hz) && modes.len() < RR_MODES_MAX {
+            modes.push((id, hz));
         }
     }
 
@@ -525,5 +607,33 @@ mod tests {
             {id=1, hwcId=1, resolution=1080x2400, vsyncRate=60.00 Hz, dpi=400}\n\
             {id=2, hwcId=2, resolution=1080x2400, vsyncRate=90.00 Hz, dpi=400}\n";
         assert_eq!(parse_sf_rr_modes(sample), vec![(1, 60), (2, 90), (0, 120)]);
+    }
+
+    #[test]
+    fn filters_multi_resolution_modes_to_active_resolution() {
+        let sample = "\
+            activeMode={id=0, hwcId=0, resolution=1440x3136, vsyncRate=120.00 Hz, dpi=510}\n\
+            {id=0, hwcId=0, resolution=1440x3136, vsyncRate=120.00 Hz, dpi=510}\n\
+            {id=1, hwcId=1, resolution=1080x2352, vsyncRate=60.00 Hz, dpi=382}\n\
+            {id=2, hwcId=2, resolution=1080x2352, vsyncRate=90.00 Hz, dpi=382}\n\
+            {id=3, hwcId=3, resolution=1440x3136, vsyncRate=60.00 Hz, dpi=510}\n\
+            {id=4, hwcId=4, resolution=1080x2352, vsyncRate=144.00 Hz, dpi=382}\n\
+            {id=5, hwcId=5, resolution=1440x3136, vsyncRate=90.00 Hz, dpi=510}\n\
+            {id=6, hwcId=6, resolution=1440x3136, vsyncRate=144.00 Hz, dpi=510}\n";
+        assert_eq!(
+            parse_sf_rr_modes(sample),
+            vec![(3, 60), (5, 90), (0, 120), (6, 144)]
+        );
+    }
+
+    #[test]
+    fn filters_multi_resolution_modes_using_active_config_id() {
+        let sample = "\
+            activeConfig=1\n\
+            {id=0, hwcId=0, resolution=1440x3136, vsyncRate=120.00 Hz}\n\
+            {id=1, hwcId=1, resolution=1080x2352, vsyncRate=60.00 Hz}\n\
+            {id=2, hwcId=2, resolution=1080x2352, vsyncRate=120.00 Hz}\n\
+            {id=3, hwcId=3, resolution=1440x3136, vsyncRate=60.00 Hz}\n";
+        assert_eq!(parse_sf_rr_modes(sample), vec![(1, 60), (2, 120)]);
     }
 }
