@@ -44,6 +44,33 @@ static INITIAL_PPM_POLICIES: OnceLock<Vec<(String, bool)>> = OnceLock::new();
 /// Performance lifts them, so Balanced/Powersave can restore stock values.
 static INITIAL_FPSGO_LIMITS: OnceLock<Vec<(String, String)>> = OnceLock::new();
 
+/// Initial `/proc/gpufreqv2/limit_table` (or v1) entries captured once before
+/// Performance disables throttle rows, so Balanced/Powersave can restore stock values.
+static INITIAL_GPU_LIMITS: OnceLock<(String, Vec<(usize, u8, u8)>)> = OnceLock::new();
+
+const GPU_POWER_LIMITED_PATHS: [&str; 3] = [
+    "/proc/gpufreq/gpufreq_power_limited",
+    "/proc/gpufreqv2/power_limited",
+    "/proc/gpufreqv2/gpufreq_power_limited",
+];
+
+const GPU_LIMIT_TABLE_PATHS: [&str; 2] = [
+    "/proc/gpufreqv2/limit_table",
+    "/proc/gpufreq/gpufreq_limit_table",
+];
+
+const GPU_LIMIT_DISABLE_NAMES: [&str; 9] = [
+    "THERMAL_AP",
+    "THERMAL_EB",
+    "THERMAL_PROTECT",
+    "BATT_OC",
+    "BATT_PERCENT",
+    "LOW_BATT",
+    "PBM",
+    "POWERHAL",
+    "PEAK_POWER",
+];
+
 /// PPM policies that act as frequency limiters and must be disabled in Performance
 /// (adopted from Uperf's `disable_kernel_boost`: keep only `HARD_USER_LIMIT` active).
 const PPM_LIMIT_POLICIES: [&str; 9] = [
@@ -184,16 +211,137 @@ fn apply_gpu_opp_limit(max_freq: Option<u64>, fix_index: &str, lock: bool) {
 
 /// `1` = ignore limits (performance), `0` = respect limits (balanced/eco).
 fn apply_gpu_power_limited(value: &str, lock: bool) {
-    if !Path::new("/proc/gpufreq/gpufreq_power_limited").exists() {
+    for path in GPU_POWER_LIMITED_PATHS {
+        if !Path::new(path).exists() {
+            continue;
+        }
+        for knob in GPU_POWER_LIMITED_KNOBS {
+            write_unlock_core(&format!("{} {}", knob, value), path, lock);
+        }
+    }
+}
+
+fn parse_gpu_limit_table(content: &str) -> Vec<(usize, String, u8, u8)> {
+    let mut rows = Vec::new();
+    for line in content.lines() {
+        let Some(bracket_start) = line.find('[') else { continue };
+        let Some(bracket_end) = line[bracket_start + 1..].find(']') else { continue };
+        let id_str = line[bracket_start + 1..bracket_start + 1 + bracket_end].trim();
+        let Ok(id) = id_str.parse::<usize>() else { continue };
+        let rest = &line[bracket_start + 1 + bracket_end + 1..];
+        let mut tokens = rest.split_whitespace();
+        let Some(name_tok) = tokens.next() else { continue };
+        let name = name_tok.trim_end_matches(':').trim().to_string();
+        let mut nums = Vec::new();
+        for tok in rest.split(|c: char| !c.is_ascii_digit()) {
+            if !tok.is_empty() {
+                if let Ok(n) = tok.parse::<u8>() {
+                    nums.push(n);
+                }
+            }
+        }
+        let (c_en, f_en) = if nums.len() >= 2 {
+            (nums[nums.len() - 2], nums[nums.len() - 1])
+        } else {
+            (1, 1)
+        };
+        rows.push((id, name, c_en, f_en));
+    }
+    rows
+}
+
+fn apply_gpu_limit_table(disable: bool) {
+    let Some(path) = GPU_LIMIT_TABLE_PATHS.iter().copied().find(|p| Path::new(p).exists()) else {
+        return;
+    };
+    let Ok(content) = fs::read_to_string(path) else {
+        return;
+    };
+    let rows = parse_gpu_limit_table(&content);
+    if rows.is_empty() {
         return;
     }
 
-    for knob in GPU_POWER_LIMITED_KNOBS {
-        write_unlock_core(
-            &format!("{} {}", knob, value),
-            "/proc/gpufreq/gpufreq_power_limited",
-            lock,
-        );
+    let (saved_path, saved_entries) = INITIAL_GPU_LIMITS.get_or_init(|| {
+        let targets = rows
+            .iter()
+            .filter(|(_, name, _, _)| GPU_LIMIT_DISABLE_NAMES.iter().any(|k| name == k))
+            .map(|(id, _, c_en, f_en)| (*id, *c_en, *f_en))
+            .collect();
+        (path.to_string(), targets)
+    });
+
+    if disable {
+        for (id, _, _) in saved_entries {
+            write_unlock(&format!("{} 0 0", id), saved_path);
+        }
+    } else {
+        for (id, c_en, f_en) in saved_entries {
+            write_unlock(&format!("{} {} {}", id, c_en, f_en), saved_path);
+        }
+    }
+}
+
+fn apply_mtk_extra_limiters(perf: bool, lock: bool) {
+    let dis = if perf { "1" } else { "0" };
+    let en = if perf { "0" } else { "1" };
+    write_unlock_core(dis, "/proc/perfmgr/syslimiter/syslimiter_force_disable", lock);
+    write_unlock_core(en, "/proc/ppm/cobra_limit_to_budget", lock);
+    write_unlock_core(en, "/proc/ppm/cobra_budget_to_limit", lock);
+    write_unlock_core(
+        if perf { "enable 0" } else { "enable 1" },
+        "/proc/perfmgr/tchbst/user/usrtch",
+        lock,
+    );
+}
+
+fn apply_fpsgo_deep_tuning(perf: bool, eco: bool, lock: bool) {
+    let on = if perf { "1" } else { "0" };
+    let off = if perf { "0" } else { "1" };
+    let bhr = if perf { "1" } else if eco { "8" } else { "5" };
+
+    write_unlock_core(if perf { "100" } else { "0" }, "/sys/kernel/fpsgo/common/gpu_block_boost", lock);
+    for (node, val) in [
+        ("enable_ceiling", off),
+        ("engine_cooler_enable", off),
+        ("boost_ta", on),
+        ("boost_VIP", on),
+        ("ultra_rescue", on),
+        ("rescue_enhance_f", on),
+        ("bhr_opp", bhr),
+        ("switch_idleprefer", off),
+    ] {
+        write_unlock_core(val, &format!("/sys/kernel/fpsgo/fbt/{node}"), lock);
+    }
+    write_unlock_core(off, "/sys/kernel/fpsgo/fstb/adopt_low_fps", lock);
+    write_unlock_core(on, "/sys/kernel/fpsgo/xgf/xgf_uboost", lock);
+}
+
+fn apply_ged_parameters(perf: bool, eco: bool, lock: bool) {
+    let boost = if perf { "1" } else { "0" };
+    let smart = if eco { "0" } else { "1" };
+    for (node, val) in [
+        ("gx_game_mode", boost),
+        ("gx_3D_benchmark_on", boost),
+        ("ged_boost_enable", boost),
+        ("boost_gpu_enable", boost),
+        ("enable_gpu_boost", boost),
+        ("boost_extra", boost),
+        ("ged_smart_boost", smart),
+        ("gpu_dvfs_enable", "1"),
+    ] {
+        write_unlock_core(val, &format!("/sys/module/ged/parameters/{node}"), lock);
+    }
+}
+
+fn apply_sugov_ext(up_us: &str, down_us: &str, lock: bool) {
+    if let Ok(paths) = glob::glob("/sys/devices/system/cpu/cpufreq/policy*/sugov_ext") {
+        for path in paths.flatten() {
+            if let Some(base) = path.to_str() {
+                write_unlock_core(up_us, &format!("{base}/up_rate_limit_us"), lock);
+                write_unlock_core(down_us, &format!("{base}/down_rate_limit_us"), lock);
+            }
+        }
     }
 }
 
@@ -252,6 +400,11 @@ pub fn mediatek_balance() {
     apply_gpu_opp_limit(Some(0), "-1", false);
     write_unlock("1", "/sys/devices/system/cpu/eas/enable");
     apply_gpu_power_limited("0", false);
+    apply_gpu_limit_table(false);
+    apply_mtk_extra_limiters(false, false);
+    apply_fpsgo_deep_tuning(false, false, false);
+    apply_ged_parameters(false, false, false);
+    apply_sugov_ext("1000", "1000", false);
 
     write_unlock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
     write_unlock("1", "/sys/kernel/eara_thermal/enable");
@@ -300,6 +453,11 @@ pub fn mediatek_performance() {
     apply_gpu_opp_limit(get_mtk_gpu_max_freq(), "0", true);
     write_lock("0", "/sys/devices/system/cpu/eas/enable");
     apply_gpu_power_limited("1", true);
+    apply_gpu_limit_table(true);
+    apply_mtk_extra_limiters(true, true);
+    apply_fpsgo_deep_tuning(true, false, true);
+    apply_ged_parameters(true, false, true);
+    apply_sugov_ext("0", "4000", true);
 
     write_lock("stop 1", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
     write_lock("0", "/sys/kernel/eara_thermal/enable");
@@ -339,6 +497,11 @@ pub fn mediatek_powersave() {
     apply_gpu_opp_limit(Some(0), "-1", false);
     write_unlock("1", "/sys/devices/system/cpu/eas/enable");
     apply_gpu_power_limited("0", false);
+    apply_gpu_limit_table(false);
+    apply_mtk_extra_limiters(false, false);
+    apply_fpsgo_deep_tuning(false, true, false);
+    apply_ged_parameters(false, true, false);
+    apply_sugov_ext("4000", "500", false);
 
     write_unlock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
     write_unlock("1", "/sys/kernel/eara_thermal/enable");
