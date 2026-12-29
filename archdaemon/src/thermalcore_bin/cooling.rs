@@ -51,10 +51,7 @@ impl CoolingDevice {
         devices
     }
 
-    pub fn load_device(path: &Path, logger: &Logger) -> Option<Self> {
-        let device_type = fs::read_to_string(path.join("type")).ok()?.trim().to_string();
-        let max_state = fs::read_to_string(path.join("max_state")).ok()?.trim().parse().ok()?;
-
+    pub fn is_acceptable_type(device_type: &str) -> bool {
         let lower = device_type.to_lowercase();
 
         let acceptable_types = [
@@ -80,14 +77,32 @@ impl CoolingDevice {
             "shutdown",
             "sysrst",
             "mdoff",
+            // Qualcomm / Android core-isolation and hotplug cooling devices
+            // (e.g. cpu-isolate*, thermal-pause-cpu*, cpu-hotplug*). Driving
+            // these to max_state pauses or offlines CPU cores and freezes UI.
+            "isolate",
+            "pause",
+            "hotplug",
+            "offline",
+            "halt",
+            "reset",
         ];
 
         let is_acceptable = acceptable_types.iter().any(|t| lower.contains(t));
         let is_unacceptable = unacceptable_sub_strings.iter().any(|s| lower.contains(s));
 
-        if !(is_acceptable && !is_unacceptable) {
+        is_acceptable && !is_unacceptable
+    }
+
+    pub fn load_device(path: &Path, logger: &Logger) -> Option<Self> {
+        let device_type = fs::read_to_string(path.join("type")).ok()?.trim().to_string();
+        let max_state: i32 = fs::read_to_string(path.join("max_state")).ok()?.trim().parse().ok()?;
+
+        if max_state <= 0 || !Self::is_acceptable_type(&device_type) {
             return None;
         }
+
+        let lower = device_type.to_lowercase();
 
         // Soft-safe: a device that gently limits frequency/voltage without
         // hotplugging individual cores or racing the vendor HAL. Bare "cpuNN"
@@ -223,5 +238,47 @@ mod tests {
         assert_eq!(fs::read_to_string(&cur_path).unwrap().trim(), "0");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_destructive_cpu_isolation_and_hotplug_cooling_devices() {
+        for rejected in [
+            "cpu-isolate0",
+            "cpu-isolate7",
+            "thermal-pause-cpu0",
+            "cpu-pause-1",
+            "cpu-hotplug-0",
+            "cpu_hotplug",
+            "cpu-offline",
+            "cpu-halt",
+            "gpu-reset",
+            "backlight",
+            "sysrst",
+            "shutdown",
+        ] {
+            assert!(
+                !CoolingDevice::is_acceptable_type(rejected),
+                "expected '{}' to be rejected",
+                rejected
+            );
+        }
+
+        for accepted in [
+            "thermal-cpufreq-0",
+            "cpufreq-cpu0",
+            "thermal-devfreq-0",
+            "gpu",
+            "cpu_adaptive",
+            "vcore",
+            "bcl_perf",
+            "Processor",
+            "cpu00",
+        ] {
+            assert!(
+                CoolingDevice::is_acceptable_type(accepted),
+                "expected '{}' to be accepted",
+                accepted
+            );
+        }
     }
 }
