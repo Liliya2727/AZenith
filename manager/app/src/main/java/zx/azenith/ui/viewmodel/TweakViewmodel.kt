@@ -600,7 +600,7 @@ class TweakViewModel : ViewModel() {
     fun updateThermalCore(checked: Boolean) {
         thermalState = checked
         viewModelScope.launch(Dispatchers.IO) {
-            ConfigUtils.setBool("thermalcore", checked)
+            ConfigUtils.setMany(mapOf("thermalcore" to checked.toString()))
             Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-thermalcore ${if (checked) "1" else "0"}").exec()
         }
     }

@@ -349,10 +349,12 @@ fun ThermalCoreScreen(navController: NavController) {
         enabled = checked
         toggling = true
         scope.launch(Dispatchers.IO) {
-            ConfigUtils.setBool("thermalcore", checked)
-            if (!checked) {
-                ConfigUtils.setBool("disable_thermal", false)
+            val updates = if (checked) {
+                mapOf("thermalcore" to "true")
+            } else {
+                mapOf("thermalcore" to "false", "disable_thermal" to "false")
             }
+            ConfigUtils.setMany(updates)
             Shell.cmd("$THERMAL_BIN --set-thermalcore ${if (checked) "1" else "0"}").exec()
             val updated = readThermalLiveSnapshot()
             withContext(Dispatchers.Main) {
