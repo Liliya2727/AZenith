@@ -342,6 +342,21 @@ impl ThermalMonitor {
         self.broad_guard_active = false;
     }
 
+    fn release_all_actuators(&mut self) {
+        self.release_broad_devices();
+        for device in &mut self.soft_devices {
+            if let Err(e) = device.release_immediate() {
+                self.logger.warn(&format!("Soft cooling release failed ({}): {}", device.device_type, e));
+            }
+        }
+        if self.dvfsrc_actuator.available {
+            if let Err(e) = self.dvfsrc_actuator.apply(0.0, &self.logger) {
+                self.logger.warn(&format!("DVFSRC release failed: {}", e));
+            }
+        }
+        self.current_intensity = 0.0;
+    }
+
     fn save_bandit(&self) {
         if let Err(e) = self.policy_manager.bandit.save(&self.data_path) {
             self.logger.error(&format!("Failed to save bandit data: {}", e));
@@ -642,7 +657,7 @@ impl ThermalMonitor {
 
         loop {
             if term_flag.load(Ordering::Relaxed) {
-                self.release_broad_devices();
+                self.release_all_actuators();
                 self.save_bandit();
                 return Ok(());
             }
