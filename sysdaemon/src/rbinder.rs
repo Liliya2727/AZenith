@@ -39,7 +39,15 @@ pub(crate) fn init() -> bool {
         if ProcessState::is_initialized() {
             return true;
         }
-        match ProcessState::init_default() {
+        // Match AOSP libbinder: always prefer `/dev/binder` (symlink to
+        // `/dev/binderfs/binder` on modern kernels, and the real char device
+        // hosting `servicemanager` on 4.14 kernels where binderfs is separate).
+        let res = if std::path::Path::new("/dev/binder").exists() {
+            ProcessState::init("/dev/binder", rsbinder::DEFAULT_MAX_BINDER_THREADS)
+        } else {
+            ProcessState::init_default()
+        };
+        match res {
             Ok(_) => {
                 ProcessState::start_thread_pool();
                 info!("rsbinder transport initialized");
