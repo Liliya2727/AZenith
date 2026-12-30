@@ -401,11 +401,31 @@ fn flush_session_gameinfo() {
     };
     write_gameinfo(&session);
     match &session {
-        Some((pkg, pid, _)) => info!("gameinfo session: {pkg} pid={pid}"),
+        Some((pkg, pid, _)) => {
+            info!("gameinfo session: {pkg} pid={pid}");
+            crate::binder_ipc::on_game_session_started();
+            if crate::fps::is_sidepanel_enabled() {
+                crate::procs::protect_sidepanel_oom(true);
+            }
+        }
         None => {
             info!("gameinfo session: NULL");
+            crate::procs::protect_sidepanel_oom(false);
             crate::procs::kill_sidepanel_root_procs();
         }
+    }
+}
+
+/// Package name of the active game session, if any.
+pub(crate) fn active_session_pkg() -> Option<String> {
+    st().session.as_ref().map(|(pkg, _, _)| pkg.clone())
+}
+
+/// Re-assert LMKD protection on `zx.azenith` while a game session is active
+/// (ActivityManager may reset `oom_score_adj` on process state transitions).
+pub(crate) fn maintain_sidepanel_oom() {
+    if active_session_pkg().is_some() && crate::fps::is_sidepanel_enabled() {
+        crate::procs::protect_sidepanel_oom(true);
     }
 }
 

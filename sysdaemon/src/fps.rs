@@ -251,6 +251,11 @@ fn active() -> bool {
     lock_gate().active()
 }
 
+/// Whether the manager's sidepanel preference is currently enabled.
+pub(crate) fn is_sidepanel_enabled() -> bool {
+    lock_gate().sidepanel
+}
+
 fn set_game(running: bool) {
     let changed = {
         let mut gate = lock_gate();

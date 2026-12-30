@@ -15,9 +15,15 @@
 // ---------------- /proc scan: app process table + initial foreground guess ----------------
 use std::fs;
 use std::os::unix::fs::MetadataExt;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 
-use crate::log::info;
+use crate::log::{info, warn};
 use crate::state::is_app;
+
+const SIDEPANEL_APP_PKG: &str = "zx.azenith";
+const SIDEPANEL_PROTECTED_ADJ: i32 = -800;
+static CACHED_APP_PID: AtomicI32 = AtomicI32::new(0);
 
 pub(crate) struct AppProc {
     pub(crate) pid: i32,
@@ -104,6 +110,77 @@ pub(crate) fn kill_sidepanel_root_procs() {
             if rc == 0 {
                 info!("killed lingering sidepanel root process: {trimmed} pid={pid}");
             }
+        }
+    }
+}
+
+/// Find the main `zx.azenith` app process PID, using a cached PID fast-path.
+fn find_sidepanel_app_pid() -> Option<i32> {
+    let cached = CACHED_APP_PID.load(Ordering::Relaxed);
+    if cached > 0 && process_name(cached).as_deref().map(str::trim) == Some(SIDEPANEL_APP_PKG) {
+        return Some(cached);
+    }
+    let Ok(rd) = fs::read_dir("/proc") else { return None; };
+    for e in rd.flatten() {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
+        let Ok(md) = e.metadata() else { continue };
+        if !is_app(md.uid() as i32) { continue; }
+        if process_name(pid).as_deref().map(str::trim) == Some(SIDEPANEL_APP_PKG) {
+            CACHED_APP_PID.store(pid, Ordering::Relaxed);
+            return Some(pid);
+        }
+    }
+    CACHED_APP_PID.store(0, Ordering::Relaxed);
+    None
+}
+
+/// Protect (`protect = true`) or release (`protect = false`) the `zx.azenith`
+/// process from LMKD by adjusting `/proc/<pid>/oom_score_adj`.
+pub(crate) fn protect_sidepanel_oom(protect: bool) {
+    if protect {
+        let Some(pid) = find_sidepanel_app_pid() else { return; };
+        let current = adj_of(pid);
+        if current > SIDEPANEL_PROTECTED_ADJ {
+            let path = format!("/proc/{pid}/oom_score_adj");
+            if fs::write(&path, format!("{SIDEPANEL_PROTECTED_ADJ}")).is_ok() {
+                info!("protected sidepanel oom_score_adj: pid={pid} ({current} -> {SIDEPANEL_PROTECTED_ADJ})");
+            }
+        }
+    } else {
+        let cached = CACHED_APP_PID.swap(0, Ordering::Relaxed);
+        if cached > 0 && process_name(cached).as_deref().map(str::trim) == Some(SIDEPANEL_APP_PKG) {
+            let current = adj_of(cached);
+            if current < 0 {
+                let _ = fs::write(format!("/proc/{cached}/oom_score_adj"), "200");
+                info!("released sidepanel oom_score_adj: pid={cached} ({current} -> 200)");
+            }
+        }
+    }
+}
+
+/// Ask `ZenithReceiver` to re-show the sidepanel for an active game package.
+pub(crate) fn broadcast_show_sidepanel(pkg: &str) -> bool {
+    let status = Command::new("/system/bin/am")
+        .args([
+            "broadcast",
+            "-a", "zx.azenith.ACTION_SHOW_SIDEPANEL",
+            "-n", "zx.azenith/zx.azenith.receiver.ZenithReceiver",
+            "--es", "sidepanel_package", pkg,
+            "--es", "sidepanel_pkg", pkg,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    match status {
+        Ok(s) if s.success() => true,
+        Ok(s) => {
+            warn!("sidepanel respawn broadcast exited with {s} pkg={pkg}");
+            false
+        }
+        Err(e) => {
+            warn!("sidepanel respawn broadcast failed: {e} pkg={pkg}");
+            false
         }
     }
 }

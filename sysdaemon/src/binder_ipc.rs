@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rsbinder::{
     Binder, DeathRecipient, FLAG_ONEWAY, Interface, Parcel, Remotable, SIBinder, Status,
@@ -97,24 +97,109 @@ enum DispatchEvent {
 
 struct ClientEntry {
     binder: SIBinder,
+    uid: u32,
     want_fps: bool,
     _death: Arc<CallbackDeathRecipient>,
+}
+
+struct RespawnGuard {
+    count: u32,
+    last_attempt: Option<Instant>,
+    pending: bool,
+}
+
+const RESPAWN_DELAY: Duration = Duration::from_secs(2);
+const RESPAWN_COOLDOWN: Duration = Duration::from_secs(10);
+const MAX_RESPAWNS_PER_SESSION: u32 = 5;
+
+static RESPAWN_GUARD: Mutex<RespawnGuard> = Mutex::new(RespawnGuard {
+    count: 0,
+    last_attempt: None,
+    pending: false,
+});
+
+pub(crate) fn on_game_session_started() {
+    let mut guard = RESPAWN_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    guard.count = 0;
+    guard.last_attempt = None;
+    guard.pending = false;
+}
+
+fn schedule_sidepanel_respawn_if_needed() {
+    if crate::state::active_session_pkg().is_none() || !crate::fps::is_sidepanel_enabled() {
+        return;
+    }
+    {
+        let mut guard = RESPAWN_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.pending || guard.count >= MAX_RESPAWNS_PER_SESSION {
+            return;
+        }
+        if let Some(last) = guard.last_attempt {
+            if last.elapsed() < RESPAWN_COOLDOWN {
+                return;
+            }
+        }
+        guard.pending = true;
+    }
+
+    thread::spawn(|| {
+        thread::sleep(RESPAWN_DELAY);
+        let Some(hub) = HUB.get() else {
+            RESPAWN_GUARD.lock().unwrap_or_else(|e| e.into_inner()).pending = false;
+            return;
+        };
+        let app_connected = {
+            let clients = hub.clients.lock().unwrap_or_else(|e| e.into_inner());
+            clients.iter().any(|c| c.uid != 0)
+        };
+        let pkg = crate::state::active_session_pkg();
+        let enabled = crate::fps::is_sidepanel_enabled();
+
+        let should_broadcast = {
+            let mut guard = RESPAWN_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+            guard.pending = false;
+            if app_connected || !enabled || pkg.is_none() || guard.count >= MAX_RESPAWNS_PER_SESSION {
+                false
+            } else {
+                guard.count += 1;
+                guard.last_attempt = Some(Instant::now());
+                true
+            }
+        };
+
+        if should_broadcast {
+            if let Some(pkg) = pkg {
+                info!("sidepanel client died mid-game ({pkg}), broadcasting respawn");
+                crate::procs::broadcast_show_sidepanel(&pkg);
+            }
+        }
+    });
 }
 
 struct CallbackDeathRecipient;
 
 impl DeathRecipient for CallbackDeathRecipient {
     fn binder_died(&self, who: &WIBinder) {
+        let mut app_client_died = false;
         if let Some(hub) = HUB.get() {
             let mut clients = hub.clients.lock().unwrap_or_else(|e| e.into_inner());
             let before = clients.len();
-            clients.retain(|c| *who != c.binder);
+            clients.retain(|c| {
+                let dead = *who == c.binder;
+                if dead && c.uid != 0 {
+                    app_client_died = true;
+                }
+                !dead
+            });
             if clients.len() != before {
                 info!(
                     "sysdaemon binder client died, evicted (remaining={})",
                     clients.len()
                 );
             }
+        }
+        if app_client_died {
+            schedule_sidepanel_respawn_if_needed();
         }
     }
 }
@@ -209,7 +294,8 @@ impl Remotable for SysDaemonStub {
             TX_REGISTER_CALLBACK => {
                 let cb: SIBinder = reader.read()?;
                 let want_fps = reader.read_i32()? != 0;
-                register_client(hub, cb, want_fps);
+                let calling_uid = rsbinder::get_calling_uid();
+                register_client(hub, cb, calling_uid, want_fps);
                 reply.write(&Status::ok())?;
                 Ok(())
             }
@@ -242,7 +328,7 @@ impl Remotable for SysDaemonStub {
     }
 }
 
-fn register_client(hub: &SysIpcHub, cb: SIBinder, want_fps: bool) {
+fn register_client(hub: &SysIpcHub, cb: SIBinder, uid: u32, want_fps: bool) {
     let recipient = Arc::new(CallbackDeathRecipient);
     let _ = cb.link_to_death_arc(&recipient);
 
@@ -253,6 +339,7 @@ fn register_client(hub: &SysIpcHub, cb: SIBinder, want_fps: bool) {
         } else {
             clients.push(ClientEntry {
                 binder: cb.clone(),
+                uid,
                 want_fps,
                 _death: recipient,
             });
@@ -263,6 +350,10 @@ fn register_client(hub: &SysIpcHub, cb: SIBinder, want_fps: bool) {
         }
         hub.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
     };
+
+    if uid != 0 && crate::state::active_session_pkg().is_some() && crate::fps::is_sidepanel_enabled() {
+        crate::procs::protect_sidepanel_oom(true);
+    }
 
     let _ = hub.tx.try_send(DispatchEvent::SnapshotTo { target: cb, snap });
 }
