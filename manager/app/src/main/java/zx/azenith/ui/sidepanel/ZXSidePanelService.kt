@@ -287,6 +287,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             "com.android.vending",
             "com.android.packageinstaller",
             "com.google.android.packageinstaller",
+            "com.android.providers.media.module",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.android.htmlviewer",
         )
 
         const val PROP_FORCE_SIDEPANEL_DEBUG = "debug.azenith.force_sidepanel"
@@ -396,6 +400,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var floatingAppManager: ZXFloatingAppManager? = null
     private var wasFloatingWindowsOpen = false
     private var floatingTeardownGraceUntilMs = 0L
+    @Volatile
+    private var pendingFloatingLaunchPkg: String? = null
+    @Volatile
+    private var pendingFloatingLaunchGraceUntilMs: Long = 0L
     private var rootOverlayView: View? = null
     private var crosshairView: ComposeView? = null
     private var hudView: View? = null
@@ -749,17 +757,22 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val now = System.currentTimeMillis()
                     pendingLaunchGraceUntilMs = now + 6_000L
                     val matchedPkg = panelState.installedApps.firstOrNull {
-                        it.name.equals(label, ignoreCase = true)
-                    }?.packageName
+                        it.packageName == label || it.name.equals(label, ignoreCase = true)
+                    }?.packageName ?: label.takeIf { candidate ->
+                        candidate.contains('.') &&
+                            candidate != packageName &&
+                            runCatching { packageManager.getApplicationInfo(candidate, 0) != null }.getOrDefault(false)
+                    }
                     if (matchedPkg != null) {
                         registerAppOpenedFromAzenith(matchedPkg)
                         pendingLaunchPkg = matchedPkg
                         lastUsageForegroundPkg = matchedPkg
                         lastUsageEventTs = now
+                        val resolvedLabel = if (label == matchedPkg) resolveAppLabel(matchedPkg) else label
                         if (activeGamePackage != matchedPkg) {
                             activeGamePackage = matchedPkg
                             panelState.activeGamePackage = matchedPkg
-                            activeGameLabel = label
+                            activeGameLabel = resolvedLabel
                             panelState.loadForApp(matchedPkg)
                         }
                     } else {
@@ -1043,6 +1056,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             panelState.showToast(getString(R.string.sidepanel_toast_cannot_float_current_game), "block")
             return
         }
+        pendingFloatingLaunchPkg = pkg
+        pendingFloatingLaunchGraceUntilMs = System.currentTimeMillis() + 3_000L
         collapsePanel()
         serviceScope.launch {
             delay(140)
@@ -2391,6 +2406,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         val isHostedFloatingApp = sidepanelEnabled &&
                             (floatingAppManager?.isPackageHosted(focusedPkg) == true ||
                                 floatingAppManager?.sessions?.any { it.packageName == focusedPkg } == true)
+                        val isPendingFloatingLaunch = sidepanelEnabled &&
+                            nowMs < pendingFloatingLaunchGraceUntilMs &&
+                            focusedPkg == pendingFloatingLaunchPkg
                         val isHomeLauncher = isLauncherPackage(focusedPkg)
                         val isConfiguredGame = focusedPkg != packageName &&
                             !isHomeLauncher &&
@@ -2402,7 +2420,15 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         val isTransientOverlay = (isHandleVisible || isViewAttached || hasFloatingWindows) &&
                             isTransientOverlayPackage(focusedPkg)
 
-                        if (screenAwake && (isHostedFloatingApp || isTransientOverlay)) {
+                        val hasVisibleFloatingWindows = hasFloatingWindows &&
+                            floatingAppManager?.isOverlaysHidden() != true
+                        val isActiveFloatingContext = sidepanelEnabled &&
+                            hasVisibleFloatingWindows &&
+                            !isHomeLauncher &&
+                            focusedPkg != packageName &&
+                            isGameActiveInGameInfo(rootGranted)
+
+                        if (screenAwake && (isHostedFloatingApp || isPendingFloatingLaunch || isTransientOverlay || isActiveFloatingContext)) {
                             withContext(Dispatchers.Main) {
                                 floatingAppManager?.setOverlaysHidden(false)
                                 attachOverlayIfNeeded()
