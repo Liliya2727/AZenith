@@ -153,7 +153,6 @@ fun EditModeWidgetCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
             .onGloballyPositioned { coords ->
                 cardBounds = coords.boundsInRoot()
                 onReportBounds(cardBounds, removeBtnBounds)

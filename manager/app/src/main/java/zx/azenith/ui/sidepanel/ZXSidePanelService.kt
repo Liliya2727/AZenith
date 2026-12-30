@@ -1203,12 +1203,34 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
 
             override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-                // Consume system cutout/bar insets so WindowManager does not create a safe-area gap on the left/right edge
-                return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    WindowInsets.CONSUMED
+                // Capture system bars + display cutout insets for full-screen edit mode,
+                // while consuming them so WindowManager does not create a safe-area gap on the edge.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val safe = insets.getInsets(
+                        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                    )
+                    if (panelState.safeInsetLeftPx != safe.left) panelState.safeInsetLeftPx = safe.left
+                    if (panelState.safeInsetTopPx != safe.top) panelState.safeInsetTopPx = safe.top
+                    if (panelState.safeInsetRightPx != safe.right) panelState.safeInsetRightPx = safe.right
+                    if (panelState.safeInsetBottomPx != safe.bottom) panelState.safeInsetBottomPx = safe.bottom
+                    return WindowInsets.CONSUMED
                 } else {
                     @Suppress("DEPRECATION")
-                    insets.consumeSystemWindowInsets()
+                    val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) insets.displayCutout else null
+                    @Suppress("DEPRECATION")
+                    val left = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
+                    @Suppress("DEPRECATION")
+                    val top = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0)
+                    @Suppress("DEPRECATION")
+                    val right = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
+                    @Suppress("DEPRECATION")
+                    val bottom = maxOf(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
+                    if (panelState.safeInsetLeftPx != left) panelState.safeInsetLeftPx = left
+                    if (panelState.safeInsetTopPx != top) panelState.safeInsetTopPx = top
+                    if (panelState.safeInsetRightPx != right) panelState.safeInsetRightPx = right
+                    if (panelState.safeInsetBottomPx != bottom) panelState.safeInsetBottomPx = bottom
+                    @Suppress("DEPRECATION")
+                    return insets.consumeSystemWindowInsets()
                 }
             }
 

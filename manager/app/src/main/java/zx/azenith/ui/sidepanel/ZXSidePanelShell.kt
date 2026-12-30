@@ -502,6 +502,7 @@ private fun SidepanelWorkspaceRow(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val feedListState = rememberLazyListState()
+    val editListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val dashboardBlocks by remember {
         derivedStateOf {
@@ -616,11 +617,11 @@ private fun SidepanelWorkspaceRow(
                 val maxStepPx = 7f * density.density
 
                 val scrollDelta = when {
-                    pointerRootY < topZone && feedListState.canScrollBackward -> {
+                    pointerRootY < topZone && editListState.canScrollBackward -> {
                         val intensity = ((topZone - pointerRootY) / edgeZonePx).coerceIn(0.15f, 1.0f)
                         -maxStepPx * intensity
                     }
-                    pointerRootY > bottomZone && feedListState.canScrollForward -> {
+                    pointerRootY > bottomZone && editListState.canScrollForward -> {
                         val intensity = ((pointerRootY - bottomZone) / edgeZonePx).coerceIn(0.15f, 1.0f)
                         maxStepPx * intensity
                     }
@@ -628,7 +629,7 @@ private fun SidepanelWorkspaceRow(
                 }
 
                 if (abs(scrollDelta) > 0.5f) {
-                    feedListState.scrollBy(scrollDelta)
+                    editListState.scrollBy(scrollDelta)
                     updateDragFromRootPointer(workspaceRootOrigin + state.dragPointerInWorkspace)
                 }
             }
@@ -769,6 +770,7 @@ private fun SidepanelWorkspaceRow(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == pointerId } ?: event.changes.firstOrNull()
                         if (change == null || !change.pressed) {
+                            change?.consume()
                             state.commitWidgetDrag()
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             break
@@ -797,6 +799,10 @@ private fun SidepanelWorkspaceRow(
             libraryCardBoundsMap[wId] = cardRect
             libraryAddBtnBoundsMap[wId] = addBtnRect
         }
+        val clearLibraryCardBounds: (String) -> Unit = { wId ->
+            libraryCardBoundsMap.remove(wId)
+            libraryAddBtnBoundsMap.remove(wId)
+        }
 
         AnimatedContent(
             targetState = state.editMode,
@@ -807,6 +813,12 @@ private fun SidepanelWorkspaceRow(
             label = "EditModeWorkspaceTransition"
         ) { inEditMode ->
             if (inEditMode) {
+                val padH = if (isCompactPortrait) 12.dp else 16.dp
+                val padV = if (isCompactPortrait) 10.dp else 12.dp
+                val safeLeft = with(density) { state.safeInsetLeftPx.toDp() }
+                val safeTop = with(density) { state.safeInsetTopPx.toDp() }
+                val safeRight = with(density) { state.safeInsetRightPx.toDp() }
+                val safeBottom = with(density) { state.safeInsetBottomPx.toDp() }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     shape = RoundedCornerShape(0.dp),
@@ -815,10 +827,13 @@ private fun SidepanelWorkspaceRow(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .statusBarsPadding()
                             .padding(
-                                horizontal = if (isCompactPortrait) 12.dp else 16.dp,
-                                vertical = if (isCompactPortrait) 10.dp else 12.dp
+                                PaddingValues.Absolute(
+                                    left = safeLeft + padH,
+                                    top = safeTop + padV,
+                                    right = safeRight + padH,
+                                    bottom = safeBottom + padV
+                                )
                             )
                     ) {
                         Row(
@@ -876,12 +891,9 @@ private fun SidepanelWorkspaceRow(
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                MainSidepanelContent(
+                                EditModeActivePanel(
                                     state = state,
-                                    clockTime = clockTime,
-                                    panelWidth = availableWidthDp - 24.dp,
-                                    dashboardBlocks = dashboardBlocks,
-                                    feedListState = feedListState,
+                                    editListState = editListState,
                                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                                     onReportActiveCardBounds = reportActiveCardBounds,
                                     onClearActiveCardBounds = clearActiveCardBounds,
@@ -895,6 +907,7 @@ private fun SidepanelWorkspaceRow(
                                     drawerWidth = availableWidthDp - 24.dp,
                                     onDrawerBoundsChanged = { rightDrawerRootBounds = it },
                                     onReportLibraryCardBounds = reportLibraryCardBounds,
+                                    onClearLibraryCardBounds = clearLibraryCardBounds,
                                     modifier = Modifier
                                         .weight(0.65f)
                                         .fillMaxWidth()
@@ -907,12 +920,9 @@ private fun SidepanelWorkspaceRow(
                                     .fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                MainSidepanelContent(
+                                EditModeActivePanel(
                                     state = state,
-                                    clockTime = clockTime,
-                                    panelWidth = availableWidthDp * 0.55f,
-                                    dashboardBlocks = dashboardBlocks,
-                                    feedListState = feedListState,
+                                    editListState = editListState,
                                     onFeedBoundsChanged = { mainFeedRootBounds = it },
                                     onReportActiveCardBounds = reportActiveCardBounds,
                                     onClearActiveCardBounds = clearActiveCardBounds,
@@ -926,6 +936,7 @@ private fun SidepanelWorkspaceRow(
                                     drawerWidth = availableWidthDp * 0.45f,
                                     onDrawerBoundsChanged = { rightDrawerRootBounds = it },
                                     onReportLibraryCardBounds = reportLibraryCardBounds,
+                                    onClearLibraryCardBounds = clearLibraryCardBounds,
                                     modifier = Modifier
                                         .weight(0.95f)
                                         .fillMaxHeight()
@@ -1295,21 +1306,16 @@ private fun MergedSidePanelWidgetContent(
 }
 
 @Composable
-private fun MainSidepanelContent(
+private fun EditModeActivePanel(
     state: ZXSidePanelStateHolder,
-    clockTime: String,
-    panelWidth: Dp,
-    dashboardBlocks: List<SidePanelFeedBlock>,
-    feedListState: androidx.compose.foundation.lazy.LazyListState,
+    editListState: androidx.compose.foundation.lazy.LazyListState,
     onFeedBoundsChanged: (Rect) -> Unit,
     onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect) -> Unit,
-    onClearActiveCardBounds: (widgetId: String) -> Unit = {},
-    onPlaceholderBoundsChanged: (Rect) -> Unit = {},
+    onClearActiveCardBounds: (widgetId: String) -> Unit,
+    onPlaceholderBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-
-    // Build dynamic Edit Mode entries that visualize the live drop landing slot while dragging
     val editEntries by remember {
         derivedStateOf {
             val dragId = state.draggingWidgetId
@@ -1327,7 +1333,6 @@ private fun MainSidepanelContent(
                 }
                 base
             } else {
-                // Reordering an existing active widget: remove from sourceIndex and show landing placeholder at dropTargetIndex
                 val remaining = mutableListOf<EditFeedRenderEntry.ActiveCard>()
                 state.activeWidgets.forEachIndexed { idx, wId ->
                     if (wId != dragId) {
@@ -1343,6 +1348,139 @@ private fun MainSidepanelContent(
             }
         }
     }
+
+    val panelShape = if (state.panelStyle == 0) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.small
+    val panelBg = scheme.surfaceContainerLow.copy(alpha = (state.panelOpacity / 100f).coerceIn(0.1f, 1f))
+
+    Surface(
+        shape = panelShape,
+        color = Color.Transparent,
+        shadowElevation = 12.dp,
+        modifier = modifier.onGloballyPositioned { coords ->
+            onFeedBoundsChanged(coords.boundsInRoot())
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(panelBg)
+        ) {
+            if (editEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SidePanelPolygonBadge(
+                            shape = SidePanelExpressiveShapes.SoftBurst,
+                            containerColor = scheme.secondaryContainer,
+                            size = 44.dp
+                        ) {
+                            Icon(
+                                imageVector = ZXSidePanelIcons.get("widgets"),
+                                contentDescription = null,
+                                tint = scheme.onSecondaryContainer,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.sidepanel_drop_here),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stringResource(R.string.sidepanel_drag_or_tap_add),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = editListState,
+                    userScrollEnabled = state.draggingWidgetId == null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = editEntries,
+                        key = { it.key }
+                    ) { entry ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(
+                                    placementSpec = spring(
+                                        dampingRatio = 0.78f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                        ) {
+                            when (entry) {
+                                is EditFeedRenderEntry.DropPlaceholder -> {
+                                    Box(
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            onPlaceholderBoundsChanged(coords.boundsInRoot())
+                                        }
+                                    ) {
+                                        WidgetDropLandingPlaceholder(
+                                            widgetId = entry.widgetId,
+                                            state = state
+                                        )
+                                    }
+                                }
+                                is EditFeedRenderEntry.ActiveCard -> {
+                                    DisposableEffect(entry.widgetId) {
+                                        onDispose {
+                                            onClearActiveCardBounds(entry.widgetId)
+                                        }
+                                    }
+                                    EditModeWidgetCard(
+                                        widgetId = entry.widgetId,
+                                        index = entry.originalIndex,
+                                        state = state,
+                                        onReportBounds = { cardBounds, removeBtnBounds ->
+                                            onReportActiveCardBounds(
+                                                entry.widgetId,
+                                                cardBounds,
+                                                removeBtnBounds
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainSidepanelContent(
+    state: ZXSidePanelStateHolder,
+    clockTime: String,
+    panelWidth: Dp,
+    dashboardBlocks: List<SidePanelFeedBlock>,
+    feedListState: androidx.compose.foundation.lazy.LazyListState,
+    onFeedBoundsChanged: (Rect) -> Unit,
+    onReportActiveCardBounds: (widgetId: String, cardBoundsInRoot: Rect, removeBtnBoundsInRoot: Rect) -> Unit,
+    onClearActiveCardBounds: (widgetId: String) -> Unit = {},
+    onPlaceholderBoundsChanged: (Rect) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
 
     val mainPanelWidth by animateDpAsState(
         targetValue = panelWidth,
@@ -1684,67 +1822,6 @@ private fun MainSidepanelContent(
                             showTop = false,
                             showBottom = showBottomFade
                         )
-                    }
-                } else if (state.editMode) {
-                    LazyColumn(
-                        state = feedListState,
-                        userScrollEnabled = state.draggingWidgetId == null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(panelBg)
-                            .padding(horizontal = 10.dp),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(
-                            items = editEntries,
-                            key = { it.key }
-                        ) { entry ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateItem(
-                                        placementSpec = spring(
-                                            dampingRatio = 0.78f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                            ) {
-                                when (entry) {
-                                    is EditFeedRenderEntry.DropPlaceholder -> {
-                                        Box(
-                                            modifier = Modifier.onGloballyPositioned { coords ->
-                                                onPlaceholderBoundsChanged(coords.boundsInRoot())
-                                            }
-                                        ) {
-                                            WidgetDropLandingPlaceholder(
-                                                widgetId = entry.widgetId,
-                                                state = state
-                                            )
-                                        }
-                                    }
-                                    is EditFeedRenderEntry.ActiveCard -> {
-                                        DisposableEffect(entry.widgetId) {
-                                            onDispose {
-                                                onClearActiveCardBounds(entry.widgetId)
-                                            }
-                                        }
-                                        EditModeWidgetCard(
-                                            widgetId = entry.widgetId,
-                                            index = entry.originalIndex,
-                                            state = state,
-                                            onReportBounds = { cardBounds, removeBtnBounds ->
-                                                onReportActiveCardBounds(
-                                                    entry.widgetId,
-                                                    cardBounds,
-                                                    removeBtnBounds
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -2505,6 +2582,7 @@ private fun RightWidgetDrawer(
     drawerWidth: Dp,
     onDrawerBoundsChanged: (Rect) -> Unit,
     onReportLibraryCardBounds: (widgetId: String, cardBoundsInRoot: Rect, addBtnBoundsInRoot: Rect) -> Unit,
+    onClearLibraryCardBounds: (widgetId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -2659,6 +2737,11 @@ private fun RightWidgetDrawer(
                         items = state.libraryWidgets,
                         key = { it }
                     ) { widgetId ->
+                        DisposableEffect(widgetId) {
+                            onDispose {
+                                onClearLibraryCardBounds(widgetId)
+                            }
+                        }
                         val meta = state.widgetCatalog[widgetId] ?: return@items
                         val cardShape = RoundedCornerShape(20.dp)
                         var cardBounds by remember { mutableStateOf(Rect.Zero) }

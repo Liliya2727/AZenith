@@ -225,6 +225,10 @@ class ZXSidePanelStateHolder {
         private set
 
     var editMode by mutableStateOf(false)
+    var safeInsetLeftPx by mutableIntStateOf(0)
+    var safeInsetTopPx by mutableIntStateOf(0)
+    var safeInsetRightPx by mutableIntStateOf(0)
+    var safeInsetBottomPx by mutableIntStateOf(0)
     var activeDestination by mutableStateOf("dashboard")
     var activeSubscreen by mutableStateOf<String?>(null)
     var appsPickMode by mutableStateOf(false)
@@ -968,7 +972,6 @@ class ZXSidePanelStateHolder {
             } else if (srcIdx in activeWidgets.indices && dstIdx in activeWidgets.indices) {
                 if (srcIdx != dstIdx) {
                     moveActiveWidget(srcIdx, dstIdx)
-                    saveWidgetLayoutPreferences()
                 }
                 droppingWidgetId = wId
                 droppingWidgetOffset = finalOffset
