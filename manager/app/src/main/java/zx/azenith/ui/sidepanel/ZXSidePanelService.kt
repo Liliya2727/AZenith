@@ -771,8 +771,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 } else {
                     serviceScope.launch(Dispatchers.IO) {
                         val forceSidepanel = isForceSidepanelEnabled()
-                        val currentFg = lastUsageForegroundPkg ?: queryForegroundPackageFromUsageStats(System.currentTimeMillis())
                         val rootGranted = checkRootGranted()
+                        val currentFg = resolveActiveGameFromDaemon(rootGranted)
+                            ?: lastUsageForegroundPkg
+                            ?: queryForegroundPackageFromUsageStats(System.currentTimeMillis())
                         val isConfigured = !currentFg.isNullOrBlank() &&
                             currentFg != packageName &&
                             !isLauncherPackage(currentFg) &&
@@ -786,6 +788,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                 activeGameLabel = resolveAppLabel(fg)
                                 panelState.loadForApp(fg)
                                 attachOverlayIfNeeded()
+                                restoreHandlePositionForCurrentOrientation()
+                                windowManager?.let { restoreHudPositionForCurrentOrientation(it) }
                                 isHandleVisible = true
                                 startFpsChoreographer()
                             } else {
@@ -1996,6 +2000,36 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return true
         }
         return false
+    }
+
+    private fun resolveActiveGameFromDaemon(rootGranted: Boolean): String? {
+        if (AZenithIpcClient.sysDaemonConnected.value) {
+            val info = AZenithIpcClient.gameInfo.value
+            if (info.isActive && info.packageName.isNotBlank()) {
+                val alive = (info.pid > 0 && runCatching { File("/proc/${info.pid}").exists() }.getOrDefault(false)) ||
+                    isPackageRunning(info.packageName, rootGranted)
+                if (alive) return info.packageName
+            }
+        }
+        for ((path, allowSu) in listOf(APP_GAMEINFO_PATH to false, DAEMON_GAMEINFO_PATH to rootGranted)) {
+            val raw = telemetryCollector.readFileTextDirectOrSu(path, allowSu) ?: continue
+            val firstLine = raw.lineSequence().firstOrNull()?.trim().orEmpty()
+            if (firstLine.isEmpty() || firstLine.equals("NULL", ignoreCase = true)) continue
+            val parts = firstLine.split(Regex("\\s+"))
+            val pkg = parts.getOrNull(0)?.trim().orEmpty()
+            if (pkg.isEmpty() || pkg.equals("NULL", ignoreCase = true)) continue
+            val pid = parts.getOrNull(1)?.toIntOrNull() ?: -1
+            val alive = (pid > 0 && runCatching { File("/proc/$pid").exists() }.getOrDefault(false)) ||
+                isPackageRunning(pkg, rootGranted)
+            if (alive) return pkg
+        }
+        val statusText = AZenithIpcClient.systemStatusRaw.value
+            .takeIf { AZenithIpcClient.sysDaemonConnected.value && it.isNotBlank() }
+            ?: telemetryCollector.readFileTextDirectOrSu(APP_STATUS_MIRROR_PATH, false)
+            ?: telemetryCollector.readFileTextDirectOrSu(APP_STATUS_PATH, rootGranted)
+        val focusedLine = statusText?.lineSequence()?.firstOrNull { it.startsWith("focused_app ") }
+        return focusedLine?.substringAfter("focused_app ")?.substringBefore(" ")?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "unknown" && it != "none" }
     }
 
     private fun isGameActiveInGameInfo(rootGranted: Boolean): Boolean {

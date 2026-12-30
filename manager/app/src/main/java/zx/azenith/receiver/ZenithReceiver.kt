@@ -56,8 +56,12 @@ class ZenithReceiver : BroadcastReceiver() {
 
         when (action) {
             ACTION_SHOW_SIDEPANEL -> {
-                val appLabel = intent.getStringExtra("sidepanel_pkg") ?: ""
-                if (appLabel.isNotBlank()) {
+                val pkgExtra = intent.getStringExtra("sidepanel_package")?.trim().orEmpty()
+                val appLabel = intent.getStringExtra("sidepanel_pkg")?.trim().orEmpty()
+                if (pkgExtra.isNotBlank()) {
+                    val label = appLabel.takeIf { it.isNotBlank() && it != pkgExtra }
+                    zx.azenith.ui.sidepanel.ZXSidePanelService.show(context, pkgExtra, label)
+                } else if (appLabel.isNotBlank()) {
                     zx.azenith.ui.sidepanel.ZXSidePanelService.show(context, null, appLabel)
                 }
             }
