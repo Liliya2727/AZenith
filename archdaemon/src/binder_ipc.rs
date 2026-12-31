@@ -1113,6 +1113,12 @@ fn handle_rpc_get_daemon_info_json() -> String {
     } else {
         "Superuser"
     };
+    let full_mode = fs::read_to_string("/data/adb/.config/AZenith/debug/FullMode")
+        .map(|s| {
+            let t = s.trim();
+            !t.is_empty() && t != "0"
+        })
+        .unwrap_or(false);
 
     serde_json::json!({
         "pid": std::process::id(),
@@ -1123,6 +1129,7 @@ fn handle_rpc_get_daemon_info_json() -> String {
         "updateApkAvailable": update_apk_available,
         "moduleUpdatePendingReboot": module_update_pending,
         "rootManager": root_manager,
+        "fullMode": full_mode,
     })
     .to_string()
 }
