@@ -141,6 +141,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            AZenithIpcClient.daemonConnected.collect { connected ->
+                val cur = _uiState.value
+                if (connected && cur.rootStatusState != RootStatusState.Granted) {
+                    refreshStatus()
+                } else if (!connected && cur.rootStatusState == RootStatusState.Granted) {
+                    refreshStatus()
+                }
+            }
+        }
     }
 
 
