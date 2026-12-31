@@ -23,6 +23,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.topjohnwu.superuser.io.SuFile
 import com.topjohnwu.superuser.io.SuFileInputStream
+import zx.azenith.ipc.AZenithIpcClient
 import org.json.JSONArray
 import org.json.JSONObject
 import zx.azenith.ui.livemonitor.SidePanelLiveMonitorState
@@ -368,7 +369,7 @@ object ZXSidePanelConfigStore {
         val inMemory = ApplistViewmodel.apps.filter { it.isEnabledInConfig }
         inMemory.forEach { result.add(it.packageName) }
 
-        val raw = runCatching {
+        val raw = AZenithIpcClient.readApplistJson()?.takeIf { it.isNotBlank() } ?: runCatching {
             val apiFile = File(APP_APPLIST_PATH)
             if (apiFile.exists() && apiFile.canRead()) {
                 apiFile.readText()
