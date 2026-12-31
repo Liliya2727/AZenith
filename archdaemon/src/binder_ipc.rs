@@ -1104,6 +1104,15 @@ fn handle_rpc_get_daemon_info_json() -> String {
     };
     let update_apk_available = std::path::Path::new(UPDATE_APK_PATH).exists();
     let module_update_pending = std::path::Path::new(UPDATE_PENDING_PATH).exists();
+    let root_manager = if std::path::Path::new("/data/adb/ksu").exists() {
+        "KernelSU"
+    } else if std::path::Path::new("/data/adb/magisk").exists() {
+        "Magisk"
+    } else if std::path::Path::new("/data/adb/ap").exists() {
+        "APatch"
+    } else {
+        "Superuser"
+    };
 
     serde_json::json!({
         "pid": std::process::id(),
@@ -1113,6 +1122,7 @@ fn handle_rpc_get_daemon_info_json() -> String {
         "selinuxEnforcing": selinux_enforcing,
         "updateApkAvailable": update_apk_available,
         "moduleUpdatePendingReboot": module_update_pending,
+        "rootManager": root_manager,
     })
     .to_string()
 }
