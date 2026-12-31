@@ -1766,9 +1766,9 @@ fn handle_rpc_delete_macro_file(path: &str) -> bool {
     }
 }
 
-const THERMAL_DECISION_LOG_PATH: &str = "/data/adb/.config/AZenith/thermalcore/thermal-decisions.jsonl";
-const THERMAL_LEARNING_DAT_PATH: &str = "/data/adb/.config/AZenith/thermalcore/learning.dat";
-const THERMAL_BANDIT_DAT_PATH: &str = "/data/adb/.config/AZenith/thermalcore/bandit.dat";
+const THERMAL_DECISION_LOG_PATH: &str = "/data/adb/.config/AZenith/debug/thermal-decisions.jsonl";
+const THERMAL_LEARNING_DAT_PATH: &str = "/data/adb/.config/AZenith/debug/learning.dat";
+const THERMAL_BANDIT_DAT_PATH: &str = "/data/adb/.config/AZenith/debug/bandit.dat";
 const FRAMERATEDATA_DIR: &str = "/data/adb/.config/AZenith/frameratedata";
 
 fn self_exe_path() -> std::path::PathBuf {
