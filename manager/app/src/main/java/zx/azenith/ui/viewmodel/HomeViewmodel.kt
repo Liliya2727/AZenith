@@ -144,10 +144,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             AZenithIpcClient.daemonConnected.collect { connected ->
                 val cur = _uiState.value
-                if (connected && cur.rootStatusState != RootStatusState.Granted) {
-                    refreshStatus()
+                if (connected && cur.rootStatusState == RootStatusState.NotGranted) {
+                    fetchInitialSystemData()
                 } else if (!connected && cur.rootStatusState == RootStatusState.Granted) {
-                    refreshStatus()
+                    _uiState.update {
+                        it.copy(
+                            rootStatus = false,
+                            rootStatusState = RootStatusState.NotGranted,
+                            moduleInstalled = false,
+                            startupStage = StartupStage.RootUnavailable
+                        )
+                    }
                 }
             }
         }
@@ -204,11 +211,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val isModuleInstalled = RootUtils.isModuleInstalled()
             val before = _uiState.value
             val afterState = if (isRooted) RootStatusState.Granted else RootStatusState.NotGranted
+            val afterStage = when {
+                !isRooted -> StartupStage.RootUnavailable
+                before.startupStage == StartupStage.RootUnavailable ||
+                    before.startupStage == StartupStage.WaitingForRoot -> StartupStage.Ready
+                else -> before.startupStage
+            }
             _uiState.update {
                 it.copy(
                     rootStatus = isRooted,
                     rootStatusState = afterState,
-                    moduleInstalled = isModuleInstalled
+                    moduleInstalled = isModuleInstalled,
+                    startupStage = afterStage
                 )
             }
             viewModelScope.launch(Dispatchers.Main) {
