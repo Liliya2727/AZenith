@@ -269,6 +269,12 @@
     <string name="root_access">Akses Root</string>
     <string name="root_access_found">Akses Root telah diperoleh</string>
     <string name="root_access_not_found">Akses Root tidak ditemukan</string>
+    <string name="ipc_service">Jembatan IPC</string>
+    <string name="ipc_connected">Terhubung</string>
+    <string name="ipc_disconnected">Terputus</string>
+    <string name="str_connect_daemon_title">Hubungkan ke Daemon AZenith</string>
+    <string name="str_daemon_connected">Daemon terhubung lewat AIDL. Siap dipakai!</string>
+    <string name="str_daemon_not_found">Daemon AZenith tidak ditemukan. Pasang modul dan reboot dulu.</string>
     <string name="root_granted">Diperoleh</string>
     <string name="root_not_granted">Tidak diperoleh</string>
     <string name="RefreshRatePicker_Select">Pilih refresh rate</string>
