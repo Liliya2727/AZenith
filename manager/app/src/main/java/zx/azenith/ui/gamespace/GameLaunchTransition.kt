@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.topjohnwu.superuser.Shell
+import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -216,7 +217,9 @@ object StatusBarGuard {
     /** Blocking restore: call off the main thread. */
     fun restoreNow(context: Context) {
         runCatching {
-            Shell.cmd("cmd statusbar send-disable-flag none").exec()
+            if (!AZenithIpcClient.setStatusBarDisabled(false, 0)) {
+                Shell.cmd("cmd statusbar send-disable-flag none").exec()
+            }
             marker(context).delete()
         }.onFailure { Log.e(TAG, "Status bar restore failed", it) }
     }
@@ -226,7 +229,13 @@ object StatusBarGuard {
         if (!isPending(context)) return
         val path = marker(context).absolutePath
         Log.w(TAG, "Pending status bar marker found; restoring")
-        Shell.cmd("cmd statusbar send-disable-flag none", "rm -f $path").submit()
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            if (AZenithIpcClient.setStatusBarDisabled(false, 0)) {
+                runCatching { marker(context).delete() }
+            } else {
+                Shell.cmd("cmd statusbar send-disable-flag none", "rm -f $path").submit()
+            }
+        }
     }
 }
 
@@ -252,7 +261,13 @@ object GameLauncher {
      * charging BEFORE `am start` spawns the game process (avoiding any app restart).
      */
     fun prelaunchViaRoot(packageName: String) {
-        if (packageName.isBlank() || !isRootShellAvailable()) return
+        if (packageName.isBlank()) return
+        if (AZenithIpcClient.prelaunchGame(packageName)) {
+            lastPrelaunchedPkg = packageName
+            lastPrelaunchedAtMs = android.os.SystemClock.elapsedRealtime()
+            return
+        }
+        if (!isRootShellAvailable()) return
         runCatching {
             Shell.cmd("$SERVICE_BIN --prelaunch ${shellSingleQuote(packageName)} >/dev/null 2>&1").exec()
             lastPrelaunchedPkg = packageName

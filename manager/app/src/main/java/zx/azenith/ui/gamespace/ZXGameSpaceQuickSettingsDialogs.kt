@@ -89,6 +89,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.io.SuFileInputStream
+import org.json.JSONObject
+import zx.azenith.ipc.AZenithIpcClient
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
 import kotlinx.coroutines.Dispatchers
@@ -130,9 +132,14 @@ internal data class QuickBtDeviceEntry(
 private fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
 private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry> = withContext(Dispatchers.IO) {
+    val ipcWifiObj = AZenithIpcClient.getWifiStateJson()?.let { raw ->
+        runCatching { JSONObject(raw) }.getOrNull()
+    }
+
     // 1. Read saved networks ONLY as metadata lookup (networkId + security) for in-range networks.
     val savedBySsid = LinkedHashMap<String, Pair<Int, String>>()
-    val savedOut = Shell.cmd("cmd wifi list-networks 2>/dev/null").exec().out
+    val savedOut = ipcWifiObj?.optString("networks")?.lines()
+        ?: Shell.cmd("cmd wifi list-networks 2>/dev/null").exec().out
     val savedRegex = Regex("^(\\d+)\\s+(.+?)\\s{2,}(\\S+)\\s*$")
     for (raw in savedOut) {
         val line = raw.trim()
@@ -150,7 +157,8 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
 
     // 2. Read live connected SSID + RSSI + Frequency directly from `cmd wifi status` FIRST
     // so a stale `connectedSsid` parameter can never shadow a freshly switched network.
-    val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+    val statusOut = ipcWifiObj?.optString("status")?.lines()
+        ?: Shell.cmd("cmd wifi status 2>/dev/null").exec().out
     var liveConnectedSsid: String? = null
     var liveConnectedRssi: Int? = null
     var liveConnectedFreq: Int? = null
@@ -208,7 +216,8 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
 
     // Primary: `cmd wifi list-scan-results`
     // AOSP columns: BSSID  Frequency  RSSI  Age(sec)  SSID  Flags
-    val scanOut = Shell.cmd("cmd wifi list-scan-results 2>/dev/null").exec().out
+    val scanOut = ipcWifiObj?.optString("scan")?.lines()
+        ?: Shell.cmd("cmd wifi list-scan-results 2>/dev/null").exec().out
     val scanPrefixRegex = Regex("^([0-9a-fA-F:]{17})\\s+(\\d+)\\s+(-?\\d+)\\s+([0-9.]+)\\s+(.*)$")
     for (raw in scanOut) {
         val line = raw.trim()
@@ -227,7 +236,8 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
 
     // Fallback: `wpa_cli -i wlan0 scan_results` (tab-separated: bssid \t freq \t rssi \t flags \t ssid)
     if (entriesBySsid.isEmpty()) {
-        val wpaOut = Shell.cmd("wpa_cli -i wlan0 scan_results 2>/dev/null").exec().out
+        val wpaOut = ipcWifiObj?.optString("wpaScan")?.takeIf { it.isNotBlank() }?.lines()
+            ?: Shell.cmd("wpa_cli -i wlan0 scan_results 2>/dev/null").exec().out
         for (raw in wpaOut) {
             val parts = raw.split('\t')
             if (parts.size < 5) continue
@@ -268,7 +278,9 @@ private suspend fun loadWifiEntries(connectedSsid: String?): List<QuickWifiEntry
 }
 
 private suspend fun readConnectedWifiSsid(): String? = withContext(Dispatchers.IO) {
-    val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+    val statusOut = AZenithIpcClient.getWifiStateJson()?.let { raw ->
+        runCatching { JSONObject(raw).optString("status").lines() }.getOrNull()
+    } ?: Shell.cmd("cmd wifi status 2>/dev/null").exec().out
     statusOut.firstNotNullOfOrNull { line ->
         Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
     }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
@@ -351,6 +363,9 @@ private fun readSavedWifiCredentials(targetSsid: String): SavedWifiCred? {
 
 private suspend fun connectWifiEntry(entry: QuickWifiEntry) =
     withContext(Dispatchers.IO) {
+        if (AZenithIpcClient.connectWifi(entry.ssid, entry.isSecured, entry.networkId ?: -1)) {
+            return@withContext
+        }
         val quotedSsid = shellQuote(entry.ssid)
         val saved = readSavedWifiCredentials(entry.ssid)
         when {
@@ -503,7 +518,9 @@ internal fun QuickSettingsWifiDialog(
             }
 
             withContext(Dispatchers.IO) {
-                Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                if (!AZenithIpcClient.triggerWifiScan()) {
+                    Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                }
             }
             delay(1800L)
             var loaded = loadWifiEntries(connectedSsid)
@@ -566,7 +583,9 @@ internal fun QuickSettingsWifiDialog(
     LaunchedEffect(visible, isWifiOn, isSettlingWifi) {
         if (!visible || !isWifiOn || isSettlingWifi) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+            if (!AZenithIpcClient.triggerWifiScan()) {
+                Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+            }
         }
         delay(1500L)
         if (visible && isWifiOn && !isSettlingWifi) {
@@ -629,7 +648,9 @@ internal fun QuickSettingsWifiDialog(
                         val refreshAction: () -> Unit = {
                             AudioUtil.playOk(context)
                             scope.launch(Dispatchers.IO) {
-                                Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                                if (!AZenithIpcClient.triggerWifiScan()) {
+                                    Shell.cmd("cmd wifi start-scan 2>/dev/null").exec()
+                                }
                                 delay(900L)
                                 refreshTick++
                             }

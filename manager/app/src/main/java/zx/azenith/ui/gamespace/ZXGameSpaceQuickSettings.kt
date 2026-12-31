@@ -156,6 +156,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import zx.azenith.ipc.AZenithIpcClient
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlin.math.roundToInt
@@ -260,9 +265,16 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val setDndEnabled: (Boolean) -> Unit = { next ->
         dndOverride = next
         playGameSpaceToggleSfx(context, next)
-        Shell.cmd("cmd notification set_dnd ${if (next) "priority" else "off"}").submit {
-            systemDndOn = readSystemDndOn()
-            if (dndOverride == systemDndOn) dndOverride = null
+        val mode = if (next) "priority" else "off"
+        CoroutineScope(Dispatchers.IO).launch {
+            if (!AZenithIpcClient.setDnd(mode)) {
+                Shell.cmd("cmd notification set_dnd $mode").exec()
+            }
+            val actual = readSystemDndOn()
+            withContext(Dispatchers.Main) {
+                systemDndOn = actual
+                if (dndOverride == systemDndOn) dndOverride = null
+            }
         }
     }
 
@@ -477,11 +489,19 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
 
     val setWifiEnabled: (Boolean) -> Unit = { next ->
         wifiOverride = next
-        Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
+        CoroutineScope(Dispatchers.IO).launch {
+            if (!AZenithIpcClient.setWifiEnabled(next)) {
+                Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
+            }
+        }
     }
     val setBluetoothEnabled: (Boolean) -> Unit = { next ->
         btOverride = next
-        Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
+        CoroutineScope(Dispatchers.IO).launch {
+            if (!AZenithIpcClient.setBluetoothEnabled(next)) {
+                Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
+            }
+        }
     }
 
     val cutoutInsets = WindowInsets.displayCutout.asPaddingValues()
@@ -849,7 +869,11 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                         val setAutoBrightnessEnabled: (Boolean) -> Unit = { next ->
                             autoBrightness = next
                             playGameSpaceToggleSfx(context, next)
-                            Shell.cmd("settings put system screen_brightness_mode ${if (next) 1 else 0}").submit()
+                            CoroutineScope(Dispatchers.IO).launch {
+                                if (!AZenithIpcClient.setAutoBrightness(next)) {
+                                    Shell.cmd("settings put system screen_brightness_mode ${if (next) 1 else 0}").submit()
+                                }
+                            }
                             activity?.window?.let { window ->
                                 val attrs = window.attributes
                                 attrs.screenBrightness = if (next) {
@@ -881,7 +905,11 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                 onValueChange = { newFraction ->
                                     if (autoBrightness) {
                                         autoBrightness = false
-                                        Shell.cmd("settings put system screen_brightness_mode 0").submit()
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            if (!AZenithIpcClient.setAutoBrightness(false)) {
+                                                Shell.cmd("settings put system screen_brightness_mode 0").submit()
+                                            }
+                                        }
                                     }
                                     brightnessFraction = newFraction
                                     activity?.window?.let { window ->
