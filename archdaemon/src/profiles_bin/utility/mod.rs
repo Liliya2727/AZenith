@@ -158,21 +158,13 @@ pub fn fstrim() {
 }
 
 fn set_dnd(filter: i32) -> bool {
-    // INTERRUPTION_FILTER_ALL = 1, INTERRUPTION_FILTER_PRIORITY = 2
-    // (android.app.NotificationManager). Binder first, `cmd` fallback.
-    let code = crate::codes::code(crate::codes::Q_NOTIF_SET_DND);
-    if code != 0 {
-        if let Some(svc) = crate::rbinder::service("notification") {
-            if crate::rbinder::transact("notification", &svc, code, |p| {
-                let _ = p.write_i32(filter);
-            })
-            .is_some()
-            {
-                return true;
-            }
-        }
-    }
+    // Use NotificationManager's SHELL_COMMAND_TRANSACTION (`set_dnd`) directly
+    // over Binder (zero-fork, version-agnostic across A10-A16), falling back to
+    // spawning `cmd` only if Binder is unavailable.
     let arg = if filter == 2 { "priority" } else { "off" };
+    if crate::rbinder::shell_command("notification", &["set_dnd", arg]) {
+        return true;
+    }
     crate::shell::run_tool("cmd", &["notification", "set_dnd", arg])
 }
 
