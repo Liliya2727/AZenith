@@ -1385,10 +1385,12 @@ fn handle_rpc_set_dnd(mode: &str) -> bool {
         "none" => "none",
         _ => return false,
     };
-    if crate::rbinder::shell_command("notification", &["set_dnd", clean]) {
-        return true;
+    let ok = crate::rbinder::shell_command("notification", &["set_dnd", clean])
+        || crate::shell::run_tool("cmd", &["notification", "set_dnd", clean]);
+    if ok {
+        crate::profile::note_session_dnd_toggle(clean != "off");
     }
-    crate::shell::run_tool("cmd", &["notification", "set_dnd", clean])
+    ok
 }
 
 fn handle_rpc_set_wifi_enabled(enabled: bool) -> bool {
