@@ -211,14 +211,27 @@ object RootUtils {
         AZenithIpcClient.ensureConnected()
 
         val ipcJob = launch {
+            var lastActivePkg: String? = null
+            var fallbackStartTime: String? = null
             combine(AZenithIpcClient.sysDaemonConnected, AZenithIpcClient.gameInfo) { connected, info ->
                 connected to info
             }.collect { (connected, info) ->
                 if (!connected) return@collect
                 if (info.isActive) {
-                    val startTime = readGameInfoFromDisk().takeIf { it.pkg == info.packageName }?.startTime
+                    if (info.packageName != lastActivePkg) {
+                        lastActivePkg = info.packageName
+                        fallbackStartTime = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                            .format(java.util.Date())
+                    }
+                    val startTime = readGameInfoFromDisk()
+                        .takeIf { it.pkg == info.packageName }
+                        ?.startTime
+                        ?.takeIf { it.isNotBlank() }
+                        ?: fallbackStartTime
                     trySend(GameInfo(info.packageName, startTime))
                 } else {
+                    lastActivePkg = null
+                    fallbackStartTime = null
                     trySend(GameInfo(null, null))
                 }
             }

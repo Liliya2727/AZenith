@@ -249,12 +249,12 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
                 val showGameCard = !uiState.runningGamePkg.isNullOrEmpty()
 
                 var retainedPkg by remember { mutableStateOf("") }
-                var retainedStartTime by remember { mutableStateOf("00:00:00") }
+                var retainedStartTime by remember { mutableStateOf("") }
 
                 LaunchedEffect(uiState.runningGamePkg, uiState.runningGameStartTime) {
                     if (!uiState.runningGamePkg.isNullOrEmpty()) {
                         retainedPkg = uiState.runningGamePkg!!
-                        retainedStartTime = uiState.runningGameStartTime ?: "00:00:00"
+                        retainedStartTime = uiState.runningGameStartTime.orEmpty()
                     }
                 }
 
