@@ -69,6 +69,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OfflineBolt
@@ -666,8 +668,8 @@ internal fun HubBentoGrid(
             progress = expandProgress,
             compactHeight = compactHeight,
             order = 2,
-            icon = if (rootGranted == true) Icons.Rounded.VerifiedUser else Icons.Rounded.Security,
-            label = stringResource(R.string.root_access),
+            icon = if (rootGranted == true) Icons.Rounded.Link else Icons.Rounded.LinkOff,
+            label = stringResource(R.string.ipc_service),
             value = rootValue,
             badge = null,
             shape = if (rootDenied) BentoShapes.Slanted else BentoShapes.Clover4,

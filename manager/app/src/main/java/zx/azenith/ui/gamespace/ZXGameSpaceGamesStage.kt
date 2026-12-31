@@ -898,8 +898,9 @@ internal fun WelcomeHubStage(
         }
     }
 
-    val rootGranted by produceState<Boolean?>(initialValue = null) {
-        value = withContext(Dispatchers.IO) { RootUtils.isRootGranted() }
+    val daemonConnected by zx.azenith.ipc.AZenithIpcClient.daemonConnected.collectAsState()
+    val rootGranted by produceState<Boolean?>(initialValue = null, key1 = daemonConnected) {
+        value = if (daemonConnected) true else withContext(Dispatchers.IO) { RootUtils.isRootGranted() }
     }
     val moduleInstalled by produceState<Boolean?>(initialValue = null) {
         value = withContext(Dispatchers.IO) { RootUtils.isModuleInstalled() }
@@ -950,8 +951,8 @@ internal fun WelcomeHubStage(
     }
 
     val rootValue = when (rootGranted) {
-        true -> stringResource(R.string.root_granted)
-        false -> stringResource(R.string.root_not_granted)
+        true -> stringResource(R.string.ipc_connected)
+        false -> stringResource(R.string.ipc_disconnected)
         else -> stringResource(R.string.status_checking)
     }
     val moduleValue = when (moduleInstalled) {
