@@ -1440,7 +1440,7 @@ class ZXFloatingAppManager(
                             if (component != null && hasPrivileged && !session.hasLaunchedApp) {
                                 session.hasLaunchedApp = true
                                 scope.launch(Dispatchers.IO) {
-                                    rootClient?.launchApp(displayId, session.packageName, session.lockPortrait)
+                                    rootClient?.launchAppOnDisplay(session.packageName, displayId, allowLandscape = !session.lockPortrait)
                                 }
                             }
                         }

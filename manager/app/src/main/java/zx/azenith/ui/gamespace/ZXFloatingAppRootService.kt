@@ -679,12 +679,12 @@ class ZXFloatingAppRootService {
         Log.i("ZXFloatRoot", "launchPackageOnDisplay: pkg=$pkg displayId=$displayId")
         ioExecutor.execute {
             try {
-                val pm = packageManager
-                val launchIntent = pm.getLaunchIntentForPackage(pkg)?.apply {
+                val pm = sysContext?.packageManager
+                val launchIntent = pm?.getLaunchIntentForPackage(pkg)?.apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 }
                 var component = launchIntent?.component?.flattenToShortString()
-                if (component == null) {
+                if (component == null && pm != null) {
                     val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
                     val resolve = pm.queryIntentActivities(query, 0).firstOrNull()
                     if (resolve != null) {
