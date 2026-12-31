@@ -217,18 +217,19 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
         ctx.display.saved_zen_mode = ctx.current_system_cache.zen_mode;
     }
 
-    if IS_TRUE!(ctx.opts_dnd_on_gaming()) {
+    let want_dnd = IS_TRUE!(ctx.opts_dnd_on_gaming())
+        || (!IS_FALSE!(ctx.opts_dnd_on_gaming()) && ctx.config.dnd);
+
+    if want_dnd && !ctx.dnd_enabled {
         if ctx.display.saved_zen_mode == 0 {
             crate::profiles_bin::utility::enable_dnd();
         }
         ctx.dnd_enabled = true;
-    } else if !IS_FALSE!(ctx.opts_dnd_on_gaming()) {
-        if ctx.config.dnd {
-            if ctx.display.saved_zen_mode == 0 {
-                crate::profiles_bin::utility::enable_dnd();
-            }
-            ctx.dnd_enabled = true;
+    } else if !want_dnd && ctx.dnd_enabled {
+        if ctx.display.saved_zen_mode == 0 {
+            crate::profiles_bin::utility::disable_dnd();
         }
+        ctx.dnd_enabled = false;
     }
 
     // per-game refresh rate
