@@ -53,7 +53,7 @@ use crate::{log_debug, log_info, log_warn};
 
 pub const SERVICE_NAME: &str = "azenith.daemon";
 pub const SYS_SERVICE_NAME: &str = "azenith.sysdaemon";
-pub const PROTOCOL_VERSION: i32 = 5;
+pub const PROTOCOL_VERSION: i32 = 6;
 const APP_DATA_DIR: &str = "/data/data/zx.azenith";
 const MODULE_DIR: &str = "/data/adb/modules/AZenith";
 const UPDATE_APK_PATH: &str = "/data/adb/modules/AZenith/AZenith.apk";
@@ -132,6 +132,12 @@ const TX_RUN_BYPASS_RESTORE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION 
 const TX_LIST_BYPASS_PATHS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 61;
 const TX_RUN_BYPASS_CHECK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 62;
 const TX_READ_SYSFS_FILE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 63;
+const TX_REGISTER_FLOATING_DISPLAY_BINDER: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 64;
+const TX_GET_FLOATING_DISPLAY_BINDER: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 65;
+const TX_STOP_FLOATING_DISPLAY: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 66;
+const TX_RERUN_DAEMON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 67;
+const TX_UNINSTALL_MODULE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 68;
+const TX_GET_BLUETOOTH_MANAGER_DUMP: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 69;
 
 // IAZenithCallback oneway transaction codes (must match AZenithIpcClient.kt).
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -223,6 +229,11 @@ struct MacroProcState {
     status_path: Option<String>,
 }
 
+struct FloatingDisplayState {
+    binder: Option<SIBinder>,
+    child: Option<std::process::Child>,
+}
+
 struct IpcHub {
     snapshot: Mutex<DaemonSnapshot>,
     sys_cache: Mutex<SysTelemetryCache>,
@@ -231,6 +242,8 @@ struct IpcHub {
     cached_app_uid: AtomicU32,
     macro_record: Mutex<MacroProcState>,
     macro_play: Mutex<MacroProcState>,
+    floating: Mutex<FloatingDisplayState>,
+    floating_ready: Condvar,
     _service_binder: Mutex<Option<SIBinder>>,
     _sys_cb_binder: Mutex<Option<SIBinder>>,
 }
@@ -774,6 +787,47 @@ impl Remotable for DaemonStub {
                 let content = handle_rpc_read_sysfs_file(&path);
                 reply.write(&Status::ok())?;
                 reply.write(content.as_str())?;
+                Ok(())
+            }
+            TX_REGISTER_FLOATING_DISPLAY_BINDER => {
+                if rsbinder::get_calling_uid() != 0 {
+                    return Err(StatusCode::PermissionDenied);
+                }
+                let binder: SIBinder = reader.read()?;
+                handle_rpc_register_floating_display(hub, binder);
+                reply.write(&Status::ok())?;
+                reply.write_i32(1)?;
+                Ok(())
+            }
+            TX_GET_FLOATING_DISPLAY_BINDER => {
+                let binder = handle_rpc_get_floating_display(hub);
+                reply.write(&Status::ok())?;
+                reply.write(&binder)?;
+                Ok(())
+            }
+            TX_STOP_FLOATING_DISPLAY => {
+                handle_rpc_stop_floating_display(hub);
+                reply.write(&Status::ok())?;
+                reply.write_i32(1)?;
+                Ok(())
+            }
+            TX_RERUN_DAEMON => {
+                let ok = handle_rpc_rerun_daemon();
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_UNINSTALL_MODULE => {
+                let ok = handle_rpc_uninstall_module();
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_GET_BLUETOOTH_MANAGER_DUMP => {
+                let dump = crate::shell::capture_tool("dumpsys", &["bluetooth_manager"])
+                    .unwrap_or_default();
+                reply.write(&Status::ok())?;
+                reply.write(dump.as_str())?;
                 Ok(())
             }
             _ => Err(StatusCode::UnknownTransaction),
@@ -2215,6 +2269,117 @@ fn handle_rpc_read_sysfs_file(path: &str) -> String {
     String::from_utf8_lossy(capped).to_string()
 }
 
+fn resolve_manager_apk_path() -> Option<String> {
+    let out = crate::shell::capture_tool("pm", &["path", "zx.azenith"])?;
+    for line in out.lines() {
+        if let Some(p) = line.trim().strip_prefix("package:") {
+            let trimmed = p.trim();
+            if trimmed.ends_with(".apk") && std::path::Path::new(trimmed).exists() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn handle_rpc_register_floating_display(hub: &IpcHub, binder: SIBinder) {
+    let mut state = hub.floating.lock().unwrap_or_else(|e| e.into_inner());
+    state.binder = Some(binder);
+    hub.floating_ready.notify_all();
+    log_info!("binder_ipc", "floating display helper binder registered");
+}
+
+fn handle_rpc_get_floating_display(hub: &IpcHub) -> Option<SIBinder> {
+    let mut state = hub.floating.lock().unwrap_or_else(|e| e.into_inner());
+    // Reap exited child if any.
+    if let Some(child) = state.child.as_mut() {
+        if let Ok(Some(_)) = child.try_wait() {
+            state.child = None;
+            state.binder = None;
+        }
+    }
+    if let Some(ref b) = state.binder {
+        if b.ping_binder().is_ok() {
+            return Some(b.clone());
+        }
+        state.binder = None;
+    }
+
+    let apk_path = resolve_manager_apk_path()?;
+    if let Some(mut prev) = state.child.take() {
+        let _ = prev.kill();
+        let _ = prev.wait();
+    }
+    let spawn_res = std::process::Command::new("/system/bin/app_process")
+        .args([
+            "/system/bin",
+            "zx.azenith.ui.gamespace.ZXFloatingDisplayMain",
+        ])
+        .env("CLASSPATH", &apk_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawn_res {
+        Ok(child) => {
+            state.child = Some(child);
+        }
+        Err(e) => {
+            log_warn!("binder_ipc", "failed to spawn ZXFloatingDisplayMain: {e}");
+            return None;
+        }
+    }
+
+    let deadline = std::time::Instant::now() + Duration::from_millis(4000);
+    while state.binder.is_none() {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let (guard, timeout) = hub
+            .floating_ready
+            .wait_timeout(state, deadline - now)
+            .unwrap_or_else(|e| e.into_inner());
+        state = guard;
+        if timeout.timed_out() {
+            break;
+        }
+    }
+    state.binder.clone()
+}
+
+fn handle_rpc_stop_floating_display(hub: &IpcHub) {
+    let mut state = hub.floating.lock().unwrap_or_else(|e| e.into_inner());
+    state.binder = None;
+    if let Some(mut child) = state.child.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn handle_rpc_rerun_daemon() -> bool {
+    let _ = thread::Builder::new()
+        .name("az-rerun".into())
+        .spawn(|| {
+            thread::sleep(Duration::from_millis(120));
+            let _ = handle_rpc_run_self(&["--rerun"]);
+        });
+    true
+}
+
+fn handle_rpc_uninstall_module() -> bool {
+    const UNINSTALL_SH: &str = "/data/adb/modules/AZenith/uninstall.sh";
+    if !std::path::Path::new(UNINSTALL_SH).exists() {
+        return false;
+    }
+    let _ = thread::Builder::new()
+        .name("az-uninstall".into())
+        .spawn(|| {
+            let _ = crate::shell::run_tool("sh", &[UNINSTALL_SH]);
+        });
+    true
+}
+
 fn send_oneway(binder: &SIBinder, code: TransactionCode, fill: impl FnOnce(&mut Parcel)) -> bool {
     let Some(proxy) = binder.as_proxy() else {
         return false;
@@ -2321,6 +2486,11 @@ pub fn start() {
             out_path: None,
             status_path: None,
         }),
+        floating: Mutex::new(FloatingDisplayState {
+            binder: None,
+            child: None,
+        }),
+        floating_ready: Condvar::new(),
         _service_binder: Mutex::new(None),
         _sys_cb_binder: Mutex::new(None),
     };
