@@ -3491,9 +3491,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
      * - JSON missing but CSV exists → "incomplete" (crash path)
      */
     private fun readRecordOutcomeFor(sessionBase: String): String {
-        val jsonName = "$sessionBase.json"
-        val csvName = "$sessionBase.csv"
-        val jsonText = telemetryCollector.readFileTextDirectOrSu("$FRAMERATEDATA_DIR/$jsonName", checkRootGranted())
+        val jsonText = AZenithIpcClient.readFpsSessionFile(sessionBase, false)
         if (jsonText != null) {
             val incomplete = runCatching {
                 val o = JSONObject(jsonText)
@@ -3501,7 +3499,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }.getOrDefault(false)
             return if (incomplete) "incomplete" else "saved"
         }
-        val csvExists = AZenithIpcClient.readFpsSessionFile(csvName.removeSuffix(".csv"), true) != null
+        val csvExists = AZenithIpcClient.readFpsSessionFile(sessionBase, true) != null
         return if (csvExists) "incomplete" else "too_short"
     }
 
