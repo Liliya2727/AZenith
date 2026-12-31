@@ -61,7 +61,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import com.topjohnwu.superuser.Shell
 import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import java.util.Locale
@@ -217,9 +216,7 @@ object StatusBarGuard {
     /** Blocking restore: call off the main thread. */
     fun restoreNow(context: Context) {
         runCatching {
-            if (!AZenithIpcClient.setStatusBarDisabled(false, 0)) {
-                Shell.cmd("cmd statusbar send-disable-flag none").exec()
-            }
+            AZenithIpcClient.setStatusBarDisabled(false, 0)
             marker(context).delete()
         }.onFailure { Log.e(TAG, "Status bar restore failed", it) }
     }
@@ -227,14 +224,10 @@ object StatusBarGuard {
     /** Non-blocking safety net for GameSpace onCreate/onStart/onResume. */
     fun restoreIfPending(context: Context) {
         if (!isPending(context)) return
-        val path = marker(context).absolutePath
         Log.w(TAG, "Pending status bar marker found; restoring")
-        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            if (AZenithIpcClient.setStatusBarDisabled(false, 0)) {
-                runCatching { marker(context).delete() }
-            } else {
-                Shell.cmd("cmd statusbar send-disable-flag none", "rm -f $path").submit()
-            }
+        CoroutineScope(Dispatchers.IO).launch {
+            AZenithIpcClient.setStatusBarDisabled(false, 0)
+            runCatching { marker(context).delete() }
         }
     }
 }
@@ -265,15 +258,6 @@ object GameLauncher {
         if (AZenithIpcClient.prelaunchGame(packageName)) {
             lastPrelaunchedPkg = packageName
             lastPrelaunchedAtMs = android.os.SystemClock.elapsedRealtime()
-            return
-        }
-        if (!isRootShellAvailable()) return
-        runCatching {
-            Shell.cmd("$SERVICE_BIN --prelaunch ${shellSingleQuote(packageName)} >/dev/null 2>&1").exec()
-            lastPrelaunchedPkg = packageName
-            lastPrelaunchedAtMs = android.os.SystemClock.elapsedRealtime()
-        }.onFailure { t ->
-            Log.w(TAG, "Prelaunch command failed for $packageName", t)
         }
     }
 
@@ -283,38 +267,7 @@ object GameLauncher {
         else -> null
     }
 
-    private fun currentUserId(): Int = Process.myUid() / 100000
-
-    private fun isRootShellAvailable(): Boolean = runCatching {
-        Shell.isAppGrantedRoot() == true || Shell.getShell().isRoot
-    }.getOrDefault(false)
-
-    private fun resolveLaunchComponent(context: Context, packageName: String): String? {
-        val fromPm = runCatching {
-            context.packageManager.getLaunchIntentForPackage(packageName)?.component?.flattenToShortString()
-        }.getOrNull()
-        if (!fromPm.isNullOrBlank()) return fromPm
-
-        val out = mutableListOf<String>()
-        val err = mutableListOf<String>()
-        val res = runCatching {
-            Shell.cmd("cmd package resolve-activity --brief ${shellSingleQuote(packageName)}")
-                .to(out, err)
-                .exec()
-        }.getOrNull() ?: return null
-
-        val candidate = out.asReversed().firstOrNull { line ->
-            val trimmed = line.trim()
-            trimmed.contains('/') && !trimmed.startsWith("priority=") && !trimmed.startsWith("No activity")
-        }?.trim()
-
-        return candidate?.takeIf { res.code == 0 && it.isNotEmpty() }
-    }
-
-    private fun hasLaunchErrorText(text: String): Boolean =
-        text.contains("Error") ||
-            text.contains("Exception") ||
-            text.contains("does not exist", ignoreCase = true)
+    private fun isRootShellAvailable(): Boolean = AZenithIpcClient.daemonConnected.value
 
     private fun launchViaInAppFallback(context: Context, packageName: String): GameLaunchResult {
         val intent = runCatching {
@@ -345,65 +298,19 @@ object GameLauncher {
         }
     }
 
-    /** Root path: hide status bar + am start + detached restore in ONE shell invocation. */
+    /** Daemon IPC pre-launch + status bar hide before standard activity launch. */
     private fun launchViaRoot(appContext: Context, packageName: String): GameLaunchResult? {
-        val component = resolveLaunchComponent(appContext, packageName)
-        if (component == null) {
-            val msg = "Unable to resolve launcher component for $packageName"
-            Log.e(TAG, msg)
-            return GameLaunchResult.Failure(msg)
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        val alreadyPrelaunched = lastPrelaunchedPkg == packageName && (nowElapsed - lastPrelaunchedAtMs) < 4_000L
+        if (!alreadyPrelaunched) {
+            prelaunchViaRoot(packageName)
         }
         val hide = isGameLaunchHideStatusBarEnabled(appContext)
-        val userId = currentUserId()
-        // -f MUST precede --activity-no-animation: -f replaces the intent flags, so the other
-        // order loses FLAG_ACTIVITY_NO_ANIMATION (verified: flg=0x10210000 only with this order).
-        val amCmd = "am start --user $userId " +
-            "-a android.intent.action.MAIN " +
-            "-c android.intent.category.LAUNCHER " +
-            "-f 0x10200000 " +
-            "--activity-no-animation " +
-            "-n ${shellSingleQuote(component)}"
-
-        val script = buildString {
-            val nowElapsed = android.os.SystemClock.elapsedRealtime()
-            val alreadyPrelaunched = lastPrelaunchedPkg == packageName && (nowElapsed - lastPrelaunchedAtMs) < 4_000L
-            if (!alreadyPrelaunched) {
-                appendLine("$SERVICE_BIN --prelaunch ${shellSingleQuote(packageName)} >/dev/null 2>&1")
-            }
-            if (hide) appendLine(StatusBarGuard.hideCommand())
-            appendLine(amCmd)
-            appendLine("RC=\$?")
-            if (hide) appendLine(StatusBarGuard.detachedRestoreCommand(appContext, POST_LAUNCH_RESTORE_DELAY_MS))
-            append("(exit \$RC)")
+        if (hide) {
+            StatusBarGuard.markPending(appContext)
+            AZenithIpcClient.setStatusBarDisabled(true, POST_LAUNCH_RESTORE_DELAY_MS.toInt())
         }
-        // The marker is written BEFORE the hide so a lost restore can always be repaired.
-        if (hide) StatusBarGuard.markPending(appContext)
-
-        val stdout = mutableListOf<String>()
-        val stderr = mutableListOf<String>()
-        val execResult = runCatching { Shell.cmd(script).to(stdout, stderr).exec() }
-            .getOrElse { t ->
-                Log.e(TAG, "Root shell execution threw for $packageName", t)
-                null
-            }
-
-        if (execResult == null) {
-            if (hide) StatusBarGuard.restoreNow(appContext)
-            return null // shell lost: caller tries the in-app fallback
-        }
-
-        val combined = (stdout + stderr).joinToString("\n")
-        if (execResult.code != 0 || hasLaunchErrorText(combined)) {
-            Log.e(TAG, "am start failed pkg=$packageName component=$component rc=${execResult.code} out=$combined")
-            if (hide) StatusBarGuard.restoreNow(appContext)
-            return if (hasLaunchErrorText(combined)) {
-                GameLaunchResult.Failure("am start error (rc=${execResult.code}): $combined")
-            } else {
-                null // plain non-zero rc: try the in-app fallback
-            }
-        }
-        Log.d(TAG, "am start succeeded pkg=$packageName component=$component hide=$hide out=$combined")
-        return GameLaunchResult.Success
+        return null
     }
 
     /**

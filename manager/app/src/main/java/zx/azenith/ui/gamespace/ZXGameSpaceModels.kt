@@ -77,8 +77,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.io.SuFileInputStream
 import org.json.JSONObject
 import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.Dispatchers
@@ -542,15 +540,9 @@ internal fun rememberQuickWifiSsid(
         val resolved = withContext(Dispatchers.IO) {
             val statusOut = AZenithIpcClient.getWifiStateJson()?.let { raw ->
                 runCatching { JSONObject(raw).optString("status").lines() }.getOrNull()
-            } ?: Shell.cmd("cmd wifi status 2>/dev/null").exec().out
-            val fromCmd = statusOut.firstNotNullOfOrNull { line ->
+            } ?: emptyList()
+            statusOut.firstNotNullOfOrNull { line ->
                 Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
-            }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
-            if (fromCmd != null) return@withContext fromCmd
-
-            val dumpOut = Shell.cmd("dumpsys wifi 2>/dev/null | grep -m1 'mWifiInfo SSID:'").exec().out
-            dumpOut.firstNotNullOfOrNull { line ->
-                Regex("SSID:\\s*\"?([^\",]+)\"?").find(line)?.groupValues?.getOrNull(1)?.trim()
             }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
         }
         rootSsid = resolved
@@ -626,7 +618,7 @@ internal suspend fun loadBondedBluetoothDevices(
     // 1. Parse Bluedroid bt_config.conf (works without runtime BT permission; includes offline devices).
     for (path in BT_CONFIG_PATHS) {
         val parsed = runCatching {
-            SuFileInputStream.open(path).bufferedReader().useLines { lines ->
+            java.io.File(path).bufferedReader().useLines { lines ->
                 val list = mutableListOf<BondedBtDevice>()
                 var curMac: String? = null
                 var curName: String? = null
@@ -706,8 +698,7 @@ internal suspend fun loadBondedBluetoothDevices(
     }
 
     // 3. Enrich / fallback from `dumpsys bluetooth_manager` (Bonded devices + Alias lines).
-    val out = AZenithIpcClient.getBluetoothManagerDump()?.lines()
-        ?: Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val out = AZenithIpcClient.getBluetoothManagerDump()?.lines() ?: emptyList()
     val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
     val aliasLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}).*?(?:alias|Alias)\\s*[:=]\\s*\"?([^\",}\\]]+)\"?")
     var inBonded = false
@@ -750,8 +741,7 @@ internal suspend fun loadBondedBluetoothDevices(
 }
 
 internal suspend fun loadConnectedBluetoothMacs(): Set<String> = withContext(Dispatchers.IO) {
-    val out = AZenithIpcClient.getBluetoothManagerDump()?.lines()
-        ?: Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val out = AZenithIpcClient.getBluetoothManagerDump()?.lines() ?: emptyList()
     val connected = LinkedHashSet<String>()
     for (raw in out) {
         val line = raw.trim()

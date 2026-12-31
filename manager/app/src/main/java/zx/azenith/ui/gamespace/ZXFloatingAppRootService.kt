@@ -39,7 +39,6 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
-import com.topjohnwu.superuser.ipc.RootService
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -47,7 +46,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @SuppressLint("BlockedPrivateApi", "DiscouragedPrivateApi")
-class ZXFloatingAppRootService : RootService() {
+class ZXFloatingAppRootService {
 
     companion object {
         private const val DESCRIPTOR = "zx.azenith.ui.gamespace.IZXFloatingDisplayRoot"
@@ -94,25 +93,12 @@ class ZXFloatingAppRootService : RootService() {
     private var injectInputMethod: java.lang.reflect.Method? = null
     private var setDisplayIdMethod: java.lang.reflect.Method? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        initInternal(standalone = false)
-    }
-
     internal fun initStandalone() {
-        initInternal(standalone = true)
-    }
-
-    private fun initInternal(standalone: Boolean) {
         runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
         runCatching {
-            val ctx: Context = if (standalone) {
-                val atClass = Class.forName("android.app.ActivityThread")
-                val at = atClass.getDeclaredMethod("systemMain").invoke(null)
-                atClass.getDeclaredMethod("getSystemContext").invoke(at) as Context
-            } else {
-                createPackageContext("android", Context.CONTEXT_IGNORE_SECURITY)
-            }
+            val atClass = Class.forName("android.app.ActivityThread")
+            val at = atClass.getDeclaredMethod("systemMain").invoke(null)
+            val ctx = atClass.getDeclaredMethod("getSystemContext").invoke(at) as Context
             // Patch ContextImpl fields so DisplayManager transactions pass "android" matching UID 1000
             runCatching {
                 val fOp = ctx.javaClass.getDeclaredField("mOpPackageName").apply { isAccessible = true }
@@ -136,11 +122,7 @@ class ZXFloatingAppRootService : RootService() {
         runCatching {
             val imClass = InputManager::class.java
             inputManagerInstance = runCatching {
-                if (standalone) {
-                    sysContext?.getSystemService(Context.INPUT_SERVICE)
-                } else {
-                    getSystemService(Context.INPUT_SERVICE)
-                }
+                sysContext?.getSystemService(Context.INPUT_SERVICE)
             }.getOrNull() ?: runCatching {
                 imClass.getDeclaredMethod("getInstance").invoke(null)
             }.getOrNull()
@@ -155,8 +137,6 @@ class ZXFloatingAppRootService : RootService() {
             ).apply { isAccessible = true }
         }
     }
-
-    override fun onBind(intent: Intent): IBinder = createDisplayBinder()
 
     internal fun createDisplayBinder(): IBinder {
         return object : Binder() {
@@ -268,7 +248,7 @@ class ZXFloatingAppRootService : RootService() {
         }
     }
 
-    override fun onDestroy() {
+    fun destroy() {
         // Drop queued surface/resize/release posts first: they retain Surface
         // and callback proxies and would otherwise outlive the service.
         mainHandler.removeCallbacksAndMessages(null)
@@ -278,7 +258,6 @@ class ZXFloatingAppRootService : RootService() {
         virtualDisplays.clear()
         displayCallbacks.clear()
         ioExecutor.shutdownNow()
-        super.onDestroy()
     }
 
     private fun getIDisplayManager(): Any? {
@@ -448,7 +427,7 @@ class ZXFloatingAppRootService : RootService() {
         }
 
         // 2. Fallback via DisplayManager with patched sysContext
-        val dm = (sysContext ?: this).getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val dm = sysContext?.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null) {
             for (flags in flagCandidates) {
                 val vd = runCatching {
@@ -761,7 +740,7 @@ class ZXFloatingAppRootService : RootService() {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                     }
                     runCatching {
-                        (sysContext ?: this@ZXFloatingAppRootService).startActivity(intent, opts.toBundle())
+                        sysContext?.startActivity(intent, opts.toBundle())
                     }
                 }
             } catch (e: Exception) {

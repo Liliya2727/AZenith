@@ -155,7 +155,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -267,9 +266,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
         playGameSpaceToggleSfx(context, next)
         val mode = if (next) "priority" else "off"
         CoroutineScope(Dispatchers.IO).launch {
-            if (!AZenithIpcClient.setDnd(mode)) {
-                Shell.cmd("cmd notification set_dnd $mode").exec()
-            }
+            AZenithIpcClient.setDnd(mode)
             val actual = readSystemDndOn()
             withContext(Dispatchers.Main) {
                 systemDndOn = actual
@@ -490,17 +487,13 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
     val setWifiEnabled: (Boolean) -> Unit = { next ->
         wifiOverride = next
         CoroutineScope(Dispatchers.IO).launch {
-            if (!AZenithIpcClient.setWifiEnabled(next)) {
-                Shell.cmd("svc wifi ${if (next) "enable" else "disable"}").submit()
-            }
+            AZenithIpcClient.setWifiEnabled(next)
         }
     }
     val setBluetoothEnabled: (Boolean) -> Unit = { next ->
         btOverride = next
         CoroutineScope(Dispatchers.IO).launch {
-            if (!AZenithIpcClient.setBluetoothEnabled(next)) {
-                Shell.cmd("svc bluetooth ${if (next) "enable" else "disable"}").submit()
-            }
+            AZenithIpcClient.setBluetoothEnabled(next)
         }
     }
 
@@ -870,9 +863,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                             autoBrightness = next
                             playGameSpaceToggleSfx(context, next)
                             CoroutineScope(Dispatchers.IO).launch {
-                                if (!AZenithIpcClient.setAutoBrightness(next)) {
-                                    Shell.cmd("settings put system screen_brightness_mode ${if (next) 1 else 0}").submit()
-                                }
+                                AZenithIpcClient.setAutoBrightness(next)
                             }
                             activity?.window?.let { window ->
                                 val attrs = window.attributes
@@ -906,9 +897,7 @@ internal fun ZXGameSpaceQuickSettingsOverlay(
                                     if (autoBrightness) {
                                         autoBrightness = false
                                         CoroutineScope(Dispatchers.IO).launch {
-                                            if (!AZenithIpcClient.setAutoBrightness(false)) {
-                                                Shell.cmd("settings put system screen_brightness_mode 0").submit()
-                                            }
+                                            AZenithIpcClient.setAutoBrightness(false)
                                         }
                                     }
                                     brightnessFraction = newFraction

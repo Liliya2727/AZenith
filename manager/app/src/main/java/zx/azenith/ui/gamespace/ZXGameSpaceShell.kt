@@ -180,12 +180,7 @@ fun ZXGameSpaceShell(
                     allApps = userApps,
                     onApplyProfile = { id ->
                         scope.launch(Dispatchers.IO) {
-                            val modeInt = id.toIntOrNull()
-                            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
-                                com.topjohnwu.superuser.Shell.cmd(
-                                    "/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $id"
-                                ).submit()
-                            }
+                            id.toIntOrNull()?.let { AZenithIpcClient.setProfile(it) }
                         }
                     },
                     onLaunch = { app -> GameLauncher.launchAsync(scope, context, app.packageName, app.label) },

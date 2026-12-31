@@ -141,8 +141,6 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import android.util.Log
-import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.ipc.RootService
 import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -374,17 +372,8 @@ class ZXFloatingAppManager(
             val ipcBinder = AZenithIpcClient.getFloatingDisplayBinder()
             if (ipcBinder != null && ipcBinder.isBinderAlive) {
                 rootClient = ZXFloatingDisplayRootClient(ipcBinder)
-                rootBindingInFlight = false
-                return@launch
             }
-            withContext(Dispatchers.Main) {
-                runCatching {
-                    val intent = Intent(context, ZXFloatingAppRootService::class.java)
-                    RootService.bind(intent, rootConnection)
-                }.onFailure {
-                    rootBindingInFlight = false
-                }
-            }
+            rootBindingInFlight = false
         }
     }
 
@@ -620,13 +609,6 @@ class ZXFloatingAppManager(
         rootClient = null
         scope.launch(Dispatchers.IO) {
             AZenithIpcClient.stopFloatingDisplay()
-        }
-        runCatching {
-            RootService.unbind(rootConnection)
-        }
-        runCatching {
-            val intent = Intent(context, ZXFloatingAppRootService::class.java)
-            RootService.stop(intent)
         }
     }
 
@@ -1458,25 +1440,7 @@ class ZXFloatingAppManager(
                             if (component != null && hasPrivileged && !session.hasLaunchedApp) {
                                 session.hasLaunchedApp = true
                                 scope.launch(Dispatchers.IO) {
-                                    runCatching {
-                                        val orientationCmds = if (session.lockPortrait) {
-                                            arrayOf(
-                                                "cmd window set-ignore-orientation-request -d $displayId true",
-                                                "cmd window fixed-to-user-rotation -d $displayId enabled",
-                                                "cmd window user-rotation -d $displayId lock 0"
-                                            )
-                                        } else {
-                                            arrayOf(
-                                                "cmd window set-ignore-orientation-request -d $displayId false",
-                                                "cmd window fixed-to-user-rotation -d $displayId disabled",
-                                                "cmd window user-rotation -d $displayId lock 0"
-                                            )
-                                        }
-                                        Shell.cmd(
-                                            *orientationCmds,
-                                            "cmd activity start-activity --user 0 --display $displayId --windowingMode 1 --activity-reorder-to-front -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10000000 -n $component"
-                                        ).exec()
-                                    }
+                                    rootClient?.launchApp(displayId, session.packageName, session.lockPortrait)
                                 }
                             }
                         }
@@ -1618,10 +1582,6 @@ class ZXFloatingAppManager(
             val client = rootClient
             if (client != null && client.isBinderAlive) {
                 client.injectBack(displayId)
-            } else {
-                scope.launch(Dispatchers.IO) {
-                    runCatching { Shell.cmd("input -d $displayId keyevent 4").exec() }
-                }
             }
         }
     }
