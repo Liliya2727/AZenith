@@ -19,6 +19,7 @@ package zx.azenith.ui.util
 import android.app.NotificationManager
 import android.content.Context
 import com.topjohnwu.superuser.Shell
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,10 +124,13 @@ object RebootManager {
 
     private fun persistFlagAsync(keys: List<String>) {
         ioScope.launch {
-            if (keys.isNotEmpty()) {
-                RootUtils.writeRootFile(FLAG_PATH, keys.joinToString("\n") + "\n")
-            } else {
-                RootUtils.deleteRootFile(FLAG_PATH)
+            val payload = if (keys.isNotEmpty()) keys.joinToString("\n") + "\n" else ""
+            if (!AZenithIpcClient.setPendingRebootKeys(payload)) {
+                if (keys.isNotEmpty()) {
+                    RootUtils.writeRootFile(FLAG_PATH, payload)
+                } else {
+                    RootUtils.deleteRootFile(FLAG_PATH)
+                }
             }
         }
     }
@@ -137,16 +141,29 @@ object RebootManager {
     }
 
     suspend fun refreshModuleFlag() = withContext(Dispatchers.IO) {
-        val exists = RootUtils.rootFileExists(FLAG_PATH)
-        if (!exists) {
-            synchronized(lock) {
-                dirtyKeySet.clear()
-                moduleFlagWithoutKeys = false
-                recomputeLocked()
+        val ipcRaw = AZenithIpcClient.getPendingRebootKeys()
+        val raw = if (ipcRaw != null) {
+            if (ipcRaw.isEmpty()) {
+                synchronized(lock) {
+                    dirtyKeySet.clear()
+                    moduleFlagWithoutKeys = false
+                    recomputeLocked()
+                }
+                return@withContext
             }
-            return@withContext
+            ipcRaw
+        } else {
+            val exists = RootUtils.rootFileExists(FLAG_PATH)
+            if (!exists) {
+                synchronized(lock) {
+                    dirtyKeySet.clear()
+                    moduleFlagWithoutKeys = false
+                    recomputeLocked()
+                }
+                return@withContext
+            }
+            RootUtils.readRootFile(FLAG_PATH).orEmpty()
         }
-        val raw = RootUtils.readRootFile(FLAG_PATH).orEmpty()
         val parsed = raw.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -185,7 +202,9 @@ object RebootManager {
         for ((cfgKey, value) in toRevert) {
             ConfigUtils.setBool(cfgKey, value)
         }
-        RootUtils.deleteRootFile(FLAG_PATH)
+        if (!AZenithIpcClient.setPendingRebootKeys("")) {
+            RootUtils.deleteRootFile(FLAG_PATH)
+        }
         cancelConfigUpdatedNotification()
         synchronized(lock) {
             dirtyKeySet.clear()
@@ -197,7 +216,9 @@ object RebootManager {
 
     fun rebootNow() {
         ioScope.launch {
-            Shell.cmd("svc power reboot || reboot").submit()
+            if (!AZenithIpcClient.reboot(0)) {
+                Shell.cmd("svc power reboot || reboot").submit()
+            }
         }
     }
 

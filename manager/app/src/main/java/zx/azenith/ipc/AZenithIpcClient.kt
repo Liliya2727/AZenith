@@ -17,10 +17,9 @@
 package zx.azenith.ipc
 
 import android.annotation.SuppressLint
-import android.os.Binder
 import android.os.Build
+import android.os.DeadObjectException
 import android.os.IBinder
-import android.os.Parcel
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -48,14 +48,25 @@ data class DaemonFpsSample(
     val timestampMs: Long = 0L
 )
 
+data class DaemonInfo(
+    val pid: Int = 0,
+    val moduleInstalled: Boolean = false,
+    val moduleVersion: String = "",
+    val moduleVersionCode: Int = -1,
+    val selinuxEnforcing: Int = -1,
+    val updateApkAvailable: Boolean = false,
+    val moduleUpdatePendingReboot: Boolean = false
+)
+
 /**
- * Pure-Kotlin AIDL-wire-compatible Binder client managing two independent
- * single-owner daemon services:
+ * AIDL Binder client managing two independent single-owner daemon services:
  *
- * - **`azenith.daemon`** (`zx.azenith.ipc.IAZenithDaemon` + `IAZenithCallback`):
- *   `profileMode`, `autoMode`, `recordState`, `screenRecState`, and control RPCs.
- * - **`azenith.sysdaemon`** (`zx.azenith.ipc.IAZenithSysDaemon` + `IAZenithSysCallback`):
- *   `gameInfo`, `fps` (gated by `setFpsStreamWanted`), `systemStatusRaw`, `rrModesJson`.
+ * - **`azenith.daemon`** (`IAZenithDaemon` + `IAZenithCallback`):
+ *   `profileMode`, `autoMode`, `recordState`, `screenRecState`, `bypassActive`,
+ *   plus core bootstrap, config, applist, prop, and reboot RPCs.
+ * - **`azenith.sysdaemon`** (`IAZenithSysDaemon` + `IAZenithSysCallback`):
+ *   `gameInfo`, `fps` (gated by `setFpsStreamWanted`), `systemStatusRaw`, `rrModesJson`,
+ *   and `setRefreshRate`.
  *
  * Each service has its own [IBinder.DeathRecipient], backoff reconnect loop,
  * and connection [StateFlow] so partial connectivity works cleanly when either
@@ -64,45 +75,8 @@ data class DaemonFpsSample(
 object AZenithIpcClient {
     private const val TAG = "AZenithIpcClient"
 
-    // --- Service 1: archdaemon (azenith.daemon) ---
     private const val DAEMON_SERVICE = "azenith.daemon"
-    private const val DAEMON_DESCRIPTOR = "zx.azenith.ipc.IAZenithDaemon"
-    private const val DAEMON_CB_DESCRIPTOR = "zx.azenith.ipc.IAZenithCallback"
-
-    private const val TX_GET_PROTOCOL_VERSION = IBinder.FIRST_CALL_TRANSACTION
-    private const val TX_REGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 1
-    private const val TX_UNREGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 2
-    private const val TX_SET_PROFILE = IBinder.FIRST_CALL_TRANSACTION + 3
-    private const val TX_SET_AUTO_MODE = IBinder.FIRST_CALL_TRANSACTION + 4
-    private const val TX_SEND_RECORD_CMD = IBinder.FIRST_CALL_TRANSACTION + 5
-    private const val TX_SEND_SCREENREC_CMD = IBinder.FIRST_CALL_TRANSACTION + 6
-    private const val TX_RELOAD_CONFIG = IBinder.FIRST_CALL_TRANSACTION + 7
-    private const val TX_RELOAD_APPLIST = IBinder.FIRST_CALL_TRANSACTION + 8
-    private const val TX_SET_SESSION_BYPASS = IBinder.FIRST_CALL_TRANSACTION + 9
-
-    private const val CB_ON_SNAPSHOT = IBinder.FIRST_CALL_TRANSACTION
-    private const val CB_ON_PROFILE_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 1
-    private const val CB_ON_AUTO_MODE_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 2
-    private const val CB_ON_RECORD_STATE_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 3
-    private const val CB_ON_SCREENREC_STATE_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 4
-    private const val CB_ON_BYPASS_STATE_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 5
-
-    // --- Service 2: sysdaemon (azenith.sysdaemon) ---
     private const val SYS_SERVICE = "azenith.sysdaemon"
-    private const val SYS_DESCRIPTOR = "zx.azenith.ipc.IAZenithSysDaemon"
-    private const val SYS_CB_DESCRIPTOR = "zx.azenith.ipc.IAZenithSysCallback"
-
-    private const val SYS_TX_GET_PROTOCOL_VERSION = IBinder.FIRST_CALL_TRANSACTION
-    private const val SYS_TX_REGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 1
-    private const val SYS_TX_UNREGISTER_CALLBACK = IBinder.FIRST_CALL_TRANSACTION + 2
-    private const val SYS_TX_SET_WANT_FPS_STREAM = IBinder.FIRST_CALL_TRANSACTION + 3
-    private const val SYS_TX_SET_REFRESH_RATE = IBinder.FIRST_CALL_TRANSACTION + 4
-
-    private const val SYS_CB_ON_SNAPSHOT = IBinder.FIRST_CALL_TRANSACTION
-    private const val SYS_CB_ON_GAME_INFO_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 1
-    private const val SYS_CB_ON_FPS_UPDATED = IBinder.FIRST_CALL_TRANSACTION + 2
-    private const val SYS_CB_ON_SYSTEM_STATUS_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 3
-    private const val SYS_CB_ON_RR_MODES_CHANGED = IBinder.FIRST_CALL_TRANSACTION + 4
 
     private const val INITIAL_BACKOFF_MS = 500L
     private const val MAX_BACKOFF_MS = 5_000L
@@ -116,7 +90,16 @@ object AZenithIpcClient {
     private var daemonBinder: IBinder? = null
 
     @Volatile
+    private var daemonProxy: IAZenithDaemon? = null
+
+    @Volatile
+    private var daemonProtocolVersion: Int = 0
+
+    @Volatile
     private var sysBinder: IBinder? = null
+
+    @Volatile
+    private var sysProxy: IAZenithSysDaemon? = null
 
     private var daemonReconnectJob: Job? = null
     private var sysReconnectJob: Job? = null
@@ -158,110 +141,72 @@ object AZenithIpcClient {
     private val _rrModesJson = MutableStateFlow("[]")
     val rrModesJson: StateFlow<String> = _rrModesJson.asStateFlow()
 
-    private val daemonCallbackStub: Binder = object : Binder(DAEMON_CB_DESCRIPTOR) {
-        init {
-            attachInterface(null, DAEMON_CB_DESCRIPTOR)
+    private val daemonCallbackStub: IAZenithCallback.Stub = object : IAZenithCallback.Stub() {
+        override fun onSnapshot(
+            protocolVersion: Int,
+            profileMode: Int,
+            autoMode: Int,
+            recordState: String?,
+            screenRecState: String?
+        ) {
+            _profileMode.value = profileMode
+            _autoMode.value = autoMode
+            _recordState.value = recordState?.ifBlank { "idle" } ?: "idle"
+            _screenRecState.value = screenRecState?.ifBlank { "idle" } ?: "idle"
         }
 
-        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code == INTERFACE_TRANSACTION) {
-                reply?.writeString(DAEMON_CB_DESCRIPTOR)
-                return true
-            }
-            when (code) {
-                CB_ON_SNAPSHOT -> {
-                    data.enforceInterface(DAEMON_CB_DESCRIPTOR)
-                    val _proto = data.readInt()
-                    _profileMode.value = data.readInt()
-                    _autoMode.value = data.readInt()
-                    _recordState.value = data.readString()?.ifBlank { "idle" } ?: "idle"
-                    _screenRecState.value = data.readString()?.ifBlank { "idle" } ?: "idle"
-                    return true
-                }
-                CB_ON_PROFILE_CHANGED -> {
-                    data.enforceInterface(DAEMON_CB_DESCRIPTOR)
-                    _profileMode.value = data.readInt()
-                    return true
-                }
-                CB_ON_AUTO_MODE_CHANGED -> {
-                    data.enforceInterface(DAEMON_CB_DESCRIPTOR)
-                    _autoMode.value = data.readInt()
-                    return true
-                }
-                CB_ON_RECORD_STATE_CHANGED -> {
-                    data.enforceInterface(DAEMON_CB_DESCRIPTOR)
-                    _recordState.value = data.readString()?.ifBlank { "idle" } ?: "idle"
-                    return true
-                }
-                CB_ON_SCREENREC_STATE_CHANGED -> {
-                    data.enforceInterface(DAEMON_CB_DESCRIPTOR)
-                    _screenRecState.value = data.readString()?.ifBlank { "idle" } ?: "idle"
-                    return true
-                }
-                CB_ON_BYPASS_STATE_CHANGED -> {
-                    data.enforceInterface(DAEMON_CB_DESCRIPTOR)
-                    _bypassActive.value = data.readInt() != 0
-                    return true
-                }
-                else -> return super.onTransact(code, data, reply, flags)
-            }
+        override fun onProfileChanged(profileMode: Int) {
+            _profileMode.value = profileMode
+        }
+
+        override fun onAutoModeChanged(autoMode: Int) {
+            _autoMode.value = autoMode
+        }
+
+        override fun onRecordStateChanged(state: String?) {
+            _recordState.value = state?.ifBlank { "idle" } ?: "idle"
+        }
+
+        override fun onScreenRecStateChanged(state: String?) {
+            _screenRecState.value = state?.ifBlank { "idle" } ?: "idle"
+        }
+
+        override fun onBypassStateChanged(enabled: Boolean) {
+            _bypassActive.value = enabled
         }
     }
 
-    private val sysCallbackStub: Binder = object : Binder(SYS_CB_DESCRIPTOR) {
-        init {
-            attachInterface(null, SYS_CB_DESCRIPTOR)
+    private val sysCallbackStub: IAZenithSysCallback.Stub = object : IAZenithSysCallback.Stub() {
+        override fun onSnapshot(
+            protocolVersion: Int,
+            gamePackage: String?,
+            gamePid: Int,
+            gameUid: Int,
+            fps: Int,
+            fpsTimestampMs: Long,
+            systemStatusRaw: String?,
+            rrModesJson: String?
+        ) {
+            _gameInfo.value = DaemonGameInfo(gamePackage.orEmpty(), gamePid, gameUid)
+            _fps.value = DaemonFpsSample(fps, fpsTimestampMs)
+            _systemStatusRaw.value = systemStatusRaw.orEmpty()
+            _rrModesJson.value = rrModesJson?.ifBlank { "[]" } ?: "[]"
         }
 
-        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code == INTERFACE_TRANSACTION) {
-                reply?.writeString(SYS_CB_DESCRIPTOR)
-                return true
-            }
-            when (code) {
-                SYS_CB_ON_SNAPSHOT -> {
-                    data.enforceInterface(SYS_CB_DESCRIPTOR)
-                    val _proto = data.readInt()
-                    val pkg = data.readString().orEmpty()
-                    val pid = data.readInt()
-                    val uid = data.readInt()
-                    val fps = data.readInt()
-                    val fpsTsMs = data.readLong()
-                    val status = data.readString().orEmpty()
-                    val rr = data.readString()?.ifBlank { "[]" } ?: "[]"
-                    _gameInfo.value = DaemonGameInfo(pkg, pid, uid)
-                    _fps.value = DaemonFpsSample(fps, fpsTsMs)
-                    _systemStatusRaw.value = status
-                    _rrModesJson.value = rr
-                    return true
-                }
-                SYS_CB_ON_GAME_INFO_CHANGED -> {
-                    data.enforceInterface(SYS_CB_DESCRIPTOR)
-                    val pkg = data.readString().orEmpty()
-                    val pid = data.readInt()
-                    val uid = data.readInt()
-                    _gameInfo.value = DaemonGameInfo(pkg, pid, uid)
-                    return true
-                }
-                SYS_CB_ON_FPS_UPDATED -> {
-                    data.enforceInterface(SYS_CB_DESCRIPTOR)
-                    val fps = data.readInt()
-                    val tsMs = data.readLong()
-                    _fps.value = DaemonFpsSample(fps, tsMs)
-                    return true
-                }
-                SYS_CB_ON_SYSTEM_STATUS_CHANGED -> {
-                    data.enforceInterface(SYS_CB_DESCRIPTOR)
-                    _systemStatusRaw.value = data.readString().orEmpty()
-                    return true
-                }
-                SYS_CB_ON_RR_MODES_CHANGED -> {
-                    data.enforceInterface(SYS_CB_DESCRIPTOR)
-                    _rrModesJson.value = data.readString()?.ifBlank { "[]" } ?: "[]"
-                    return true
-                }
-                else -> return super.onTransact(code, data, reply, flags)
-            }
+        override fun onGameInfoChanged(gamePackage: String?, gamePid: Int, gameUid: Int) {
+            _gameInfo.value = DaemonGameInfo(gamePackage.orEmpty(), gamePid, gameUid)
+        }
+
+        override fun onFpsUpdated(fps: Int, timestampMs: Long) {
+            _fps.value = DaemonFpsSample(fps, timestampMs)
+        }
+
+        override fun onSystemStatusChanged(systemStatusRaw: String?) {
+            _systemStatusRaw.value = systemStatusRaw.orEmpty()
+        }
+
+        override fun onRrModesChanged(rrModesJson: String?) {
+            _rrModesJson.value = rrModesJson?.ifBlank { "[]" } ?: "[]"
         }
     }
 
@@ -283,36 +228,41 @@ object AZenithIpcClient {
         if (!_sysDaemonConnected.value) scheduleSysReconnect(immediate = true)
     }
 
+    /**
+     * Best-effort synchronous connect helper for background callers (such as
+     * BroadcastReceivers or ViewModels) that need `azenith.daemon` immediately.
+     */
+    private fun getOrConnectDaemon(): IAZenithDaemon? {
+        daemonProxy?.let { return it }
+        tryConnectDaemonOnce()
+        return daemonProxy
+    }
+
+    // --- SysDaemon RPCs (azenith.sysdaemon) ---
+
     fun setFpsStreamWanted(tag: String, wanted: Boolean) {
         val changed = if (wanted) fpsStreamHolders.add(tag) else fpsStreamHolders.remove(tag)
         if (!changed) return
         val wantNow = fpsStreamHolders.isNotEmpty()
-        val binder = sysBinder ?: return
+        val proxy = sysProxy ?: return
         scope.launch {
-            val ok = transactVoid(binder, SYS_DESCRIPTOR, SYS_TX_SET_WANT_FPS_STREAM) { p ->
-                p.writeStrongBinder(sysCallbackStub)
-                p.writeInt(if (wantNow) 1 else 0)
-            }
-            if (!ok) {
+            try {
+                proxy.setWantFpsStream(sysCallbackStub, wantNow)
+            } catch (e: DeadObjectException) {
+                Log.w(TAG, "$SYS_SERVICE setWantFpsStream dead binder: ${e.message}")
                 handleSysDisconnected()
                 scheduleSysReconnect()
+            } catch (t: Throwable) {
+                Log.d(TAG, "$SYS_SERVICE setWantFpsStream failed: ${t.message}")
             }
         }
     }
 
     fun setRefreshRate(fps: Int): Boolean {
-        val binder = sysBinder ?: return false
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
+        val proxy = sysProxy ?: return false
         return try {
-            data.writeInterfaceToken(SYS_DESCRIPTOR)
-            data.writeInt(fps)
-            if (!binder.transact(SYS_TX_SET_REFRESH_RATE, data, reply, 0)) {
-                return false
-            }
-            reply.readException()
-            reply.readInt() != 0
-        } catch (e: android.os.DeadObjectException) {
+            proxy.setRefreshRate(fps)
+        } catch (e: DeadObjectException) {
             Log.w(TAG, "$SYS_SERVICE setRefreshRate($fps) dead binder: ${e.message}")
             handleSysDisconnected()
             scheduleSysReconnect()
@@ -320,121 +270,117 @@ object AZenithIpcClient {
         } catch (t: Throwable) {
             Log.d(TAG, "$SYS_SERVICE setRefreshRate($fps) unavailable: ${t.message}")
             false
-        } finally {
-            data.recycle()
-            reply.recycle()
         }
     }
 
-    // --- Control RPCs (archdaemon / azenith.daemon) ---
+    // --- ArchDaemon RPCs (azenith.daemon) ---
+
     fun setProfile(mode: Int): Boolean =
-        transactDaemonBool(TX_SET_PROFILE) { it.writeInt(mode) }
+        callDaemonBool("setProfile($mode)") { it.setProfile(mode) }
 
     fun setAutoMode(mode: Int): Boolean =
-        transactDaemonBool(TX_SET_AUTO_MODE) { it.writeInt(mode) }
+        callDaemonBool("setAutoMode($mode)") { it.setAutoMode(mode) }
 
     fun sendRecordCmd(cmd: String): Boolean =
-        transactDaemonBool(TX_SEND_RECORD_CMD) { it.writeString(cmd) }
+        callDaemonBool("sendRecordCmd") { it.sendRecordCmd(cmd) }
 
     fun sendScreenRecCmd(cmd: String): Boolean =
-        transactDaemonBool(TX_SEND_SCREENREC_CMD) { it.writeString(cmd) }
+        callDaemonBool("sendScreenRecCmd") { it.sendScreenRecCmd(cmd) }
 
     fun reloadConfig(): Boolean =
-        transactDaemonBool(TX_RELOAD_CONFIG) {}
+        callDaemonBool("reloadConfig") { it.reloadConfig() }
 
     fun reloadApplist(): Boolean =
-        transactDaemonBool(TX_RELOAD_APPLIST) {}
+        callDaemonBool("reloadApplist") { it.reloadApplist() }
 
     /**
      * Set temporary session-only standby charge override on `archdaemon`
      * without modifying global `config.json` or per-app `applist.json`.
      */
-    fun setSessionBypass(enabled: Boolean): Boolean {
-        val binder = daemonBinder ?: return false
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
+    fun setSessionBypass(enabled: Boolean): Boolean =
+        callDaemonBool("setSessionBypass($enabled)") { it.setSessionBypass(if (enabled) 1 else 0) }
+
+    // --- Phase 1 Core RPCs (protocol v2+) ---
+
+    fun getDaemonInfo(): DaemonInfo? {
+        val raw = callDaemonString("getDaemonInfoJson") { it.getDaemonInfoJson() } ?: return null
+        if (raw.isBlank()) return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            DaemonInfo(
+                pid = obj.optInt("pid", 0),
+                moduleInstalled = obj.optBoolean("moduleInstalled", false),
+                moduleVersion = obj.optString("moduleVersion", ""),
+                moduleVersionCode = obj.optInt("moduleVersionCode", -1),
+                selinuxEnforcing = obj.optInt("selinuxEnforcing", -1),
+                updateApkAvailable = obj.optBoolean("updateApkAvailable", false),
+                moduleUpdatePendingReboot = obj.optBoolean("moduleUpdatePendingReboot", false)
+            )
+        }.getOrNull()
+    }
+
+    fun ensureManagerPermissions(): Boolean =
+        callDaemonBool("ensureManagerPermissions") { it.ensureManagerPermissions() }
+
+    fun readConfigJson(): String? =
+        callDaemonString("readConfigJson") { it.readConfigJson() }?.takeIf { it.isNotBlank() }
+
+    fun setConfigValue(key: String, value: String): Boolean =
+        callDaemonBool("setConfigValue($key)") { it.setConfigValue(key, value) }
+
+    fun setConfigManyJson(updatesJson: String): Boolean =
+        callDaemonBool("setConfigManyJson") { it.setConfigManyJson(updatesJson) }
+
+    fun readApplistJson(): String? =
+        callDaemonString("readApplistJson") { it.readApplistJson() }
+
+    fun writeApplistJson(json: String): Boolean =
+        callDaemonBool("writeApplistJson") { it.writeApplistJson(json) }
+
+    fun upsertApplistEntry(packageName: String, entryJson: String): Boolean =
+        callDaemonBool("upsertApplistEntry($packageName)") {
+            it.upsertApplistEntry(packageName, entryJson)
+        }
+
+    fun setProp(key: String, value: String): Boolean =
+        callDaemonBool("setProp($key)") { it.setProp(key, value) }
+
+    fun getPendingRebootKeys(): String? =
+        callDaemonString("getPendingRebootKeys") { it.getPendingRebootKeys() }
+
+    fun setPendingRebootKeys(keysNewline: String): Boolean =
+        callDaemonBool("setPendingRebootKeys") { it.setPendingRebootKeys(keysNewline) }
+
+    fun reboot(mode: Int = 0): Boolean =
+        callDaemonBool("reboot($mode)") { it.reboot(mode) }
+
+    private inline fun callDaemonBool(label: String, block: (IAZenithDaemon) -> Boolean): Boolean {
+        val proxy = getOrConnectDaemon() ?: return false
         return try {
-            data.writeInterfaceToken(DAEMON_DESCRIPTOR)
-            data.writeInt(if (enabled) 1 else 0)
-            if (!binder.transact(TX_SET_SESSION_BYPASS, data, reply, 0)) {
-                return false
-            }
-            reply.readException()
-            reply.readInt() != 0
-        } catch (e: android.os.DeadObjectException) {
-            Log.w(TAG, "$DAEMON_SERVICE setSessionBypass($enabled) dead binder: ${e.message}")
+            block(proxy)
+        } catch (e: DeadObjectException) {
+            Log.w(TAG, "$DAEMON_SERVICE $label dead binder: ${e.message}")
             handleDaemonDisconnected()
             scheduleDaemonReconnect()
             false
         } catch (t: Throwable) {
-            Log.d(TAG, "$DAEMON_SERVICE setSessionBypass($enabled) unavailable: ${t.message}")
+            Log.d(TAG, "$DAEMON_SERVICE $label failed: ${t.message}")
             false
-        } finally {
-            data.recycle()
-            reply.recycle()
         }
     }
 
-    private fun transactDaemonBool(code: Int, writeArgs: (Parcel) -> Unit): Boolean {
-        val binder = daemonBinder ?: return false
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
+    private inline fun callDaemonString(label: String, block: (IAZenithDaemon) -> String?): String? {
+        val proxy = getOrConnectDaemon() ?: return null
         return try {
-            data.writeInterfaceToken(DAEMON_DESCRIPTOR)
-            writeArgs(data)
-            if (!binder.transact(code, data, reply, 0)) {
-                throw IllegalStateException("transact returned false")
-            }
-            reply.readException()
-            reply.readInt() != 0
-        } catch (t: Throwable) {
-            Log.w(TAG, "$DAEMON_SERVICE RPC code=$code failed: ${t.message}")
+            block(proxy)
+        } catch (e: DeadObjectException) {
+            Log.w(TAG, "$DAEMON_SERVICE $label dead binder: ${e.message}")
             handleDaemonDisconnected()
             scheduleDaemonReconnect()
-            false
-        } finally {
-            data.recycle()
-            reply.recycle()
-        }
-    }
-
-    private fun transactVoid(
-        binder: IBinder,
-        descriptor: String,
-        code: Int,
-        writeArgs: (Parcel) -> Unit
-    ): Boolean {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(descriptor)
-            writeArgs(data)
-            if (!binder.transact(code, data, reply, 0)) return false
-            reply.readException()
-            true
-        } catch (t: Throwable) {
-            Log.d(TAG, "transactVoid($descriptor, code=$code) failed: ${t.message}")
-            false
-        } finally {
-            data.recycle()
-            reply.recycle()
-        }
-    }
-
-    private fun queryProtocolVersion(binder: IBinder, descriptor: String, code: Int): Int? {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(descriptor)
-            if (!binder.transact(code, data, reply, 0)) return null
-            reply.readException()
-            reply.readInt()
-        } catch (t: Throwable) {
-            Log.d(TAG, "getProtocolVersion($descriptor) failed: ${t.message}")
             null
-        } finally {
-            data.recycle()
-            reply.recycle()
+        } catch (t: Throwable) {
+            Log.d(TAG, "$DAEMON_SERVICE $label failed: ${t.message}")
+            null
         }
     }
 
@@ -442,6 +388,8 @@ object AZenithIpcClient {
         synchronized(daemonLock) {
             val old = daemonBinder
             daemonBinder = null
+            daemonProxy = null
+            daemonProtocolVersion = 0
             _daemonConnected.value = false
             if (old != null) runCatching { old.unlinkToDeath(daemonDeathRecipient, 0) }
         }
@@ -451,6 +399,7 @@ object AZenithIpcClient {
         synchronized(sysLock) {
             val old = sysBinder
             sysBinder = null
+            sysProxy = null
             _sysDaemonConnected.value = false
             if (old != null) runCatching { old.unlinkToDeath(sysDeathRecipient, 0) }
         }
@@ -491,18 +440,15 @@ object AZenithIpcClient {
     private fun tryConnectDaemonOnce(): Boolean {
         val binder = checkService(DAEMON_SERVICE) ?: return false
         if (!binder.isBinderAlive) return false
+        val proxy = IAZenithDaemon.Stub.asInterface(binder) ?: return false
         return try {
-            val version = queryProtocolVersion(binder, DAEMON_DESCRIPTOR, TX_GET_PROTOCOL_VERSION) ?: return false
+            val version = proxy.getProtocolVersion()
             binder.linkToDeath(daemonDeathRecipient, 0)
-            val registered = transactVoid(binder, DAEMON_DESCRIPTOR, TX_REGISTER_CALLBACK) { p ->
-                p.writeStrongBinder(daemonCallbackStub)
-            }
-            if (!registered) {
-                runCatching { binder.unlinkToDeath(daemonDeathRecipient, 0) }
-                return false
-            }
+            proxy.registerCallback(daemonCallbackStub)
             synchronized(daemonLock) {
                 daemonBinder = binder
+                daemonProxy = proxy
+                daemonProtocolVersion = version
                 _daemonConnected.value = true
             }
             Log.i(TAG, "Connected to $DAEMON_SERVICE (protocol v$version)")
@@ -517,19 +463,14 @@ object AZenithIpcClient {
     private fun tryConnectSysOnce(): Boolean {
         val binder = checkService(SYS_SERVICE) ?: return false
         if (!binder.isBinderAlive) return false
+        val proxy = IAZenithSysDaemon.Stub.asInterface(binder) ?: return false
         return try {
-            val version = queryProtocolVersion(binder, SYS_DESCRIPTOR, SYS_TX_GET_PROTOCOL_VERSION) ?: return false
+            val version = proxy.getProtocolVersion()
             binder.linkToDeath(sysDeathRecipient, 0)
-            val registered = transactVoid(binder, SYS_DESCRIPTOR, SYS_TX_REGISTER_CALLBACK) { p ->
-                p.writeStrongBinder(sysCallbackStub)
-                p.writeInt(if (fpsStreamHolders.isNotEmpty()) 1 else 0)
-            }
-            if (!registered) {
-                runCatching { binder.unlinkToDeath(sysDeathRecipient, 0) }
-                return false
-            }
+            proxy.registerCallback(sysCallbackStub, fpsStreamHolders.isNotEmpty())
             synchronized(sysLock) {
                 sysBinder = binder
+                sysProxy = proxy
                 _sysDaemonConnected.value = true
             }
             Log.i(TAG, "Connected to $SYS_SERVICE (protocol v$version)")

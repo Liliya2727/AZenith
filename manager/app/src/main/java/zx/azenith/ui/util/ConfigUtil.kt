@@ -22,6 +22,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
+import zx.azenith.ipc.AZenithIpcClient
 
 @Serializable
 data class AZenithConfig(
@@ -138,7 +140,8 @@ object ConfigUtils {
             cachedConfig?.let { return it }
         }
 
-        val rootRaw = RootUtils.readRootFile(DAEMON_CONFIG_PATH)
+        val rootRaw = AZenithIpcClient.readConfigJson()
+            ?: RootUtils.readRootFile(DAEMON_CONFIG_PATH)
         if (!rootRaw.isNullOrBlank()) {
             try {
                 val parsed = json.decodeFromString<AZenithConfig>(rootRaw)
@@ -185,9 +188,11 @@ object ConfigUtils {
         cachedConfig = updated
         writeMirrorLocal(updated)
 
-        val safeKey = escapeShellArg(key)
-        val safeVal = escapeShellArg(value)
-        Shell.cmd("$DAEMON_BIN --config-set $safeKey $safeVal").submit()
+        if (!AZenithIpcClient.setConfigValue(key, value)) {
+            val safeKey = escapeShellArg(key)
+            val safeVal = escapeShellArg(value)
+            Shell.cmd("$DAEMON_BIN --config-set $safeKey $safeVal").submit()
+        }
     }
 
     fun setBool(key: String, value: Boolean) {
@@ -204,16 +209,21 @@ object ConfigUtils {
     fun setMany(updates: Map<String, String>) {
         if (updates.isEmpty()) return
         var cfg = load()
+        val canonicalUpdates = linkedMapOf<String, String>()
         val cmds = mutableListOf<String>()
         for ((k, v) in updates) {
             val canonicalKey = mapLegacyOrNewKey(k) ?: continue
             cfg = applyKeyToConfig(cfg, canonicalKey, v)
+            canonicalUpdates[canonicalKey] = v
             cmds.add("$DAEMON_BIN --config-set ${escapeShellArg(canonicalKey)} ${escapeShellArg(v)}")
         }
         cachedConfig = cfg
         writeMirrorLocal(cfg)
-        if (cmds.isNotEmpty()) {
-            Shell.cmd(*cmds.toTypedArray()).exec()
+        if (canonicalUpdates.isNotEmpty()) {
+            val payload = JSONObject(canonicalUpdates as Map<*, *>).toString()
+            if (!AZenithIpcClient.setConfigManyJson(payload)) {
+                Shell.cmd(*cmds.toTypedArray()).exec()
+            }
         }
     }
 
