@@ -1,4 +1,4 @@
-## AZenith 5.6.1 (MoonShot)
+## AZenith 5.6.1
 ### • Changelog
 - **Zero-`libsu` Manager (100% AIDL / Binder)**: Removed `libsu` completely — AZenith Manager, Game Space, Sidepanel, and Floating Apps now communicate exclusively with `azenith.daemon` & `azenith.sysdaemon` over Binder IPC (no root grant required for the Manager app), with updated `IPC Bridge` status UI across all 84 locales.
 - **Auto-Add Games**: Newly installed games are now automatically added to the AZenith gamelist.
@@ -8,7 +8,7 @@
 - **ThermalCore Reliability**: Guarded against bogus SoC thermal zones and CPU isolation cdevs, released all cooling actuators cleanly on exit, and flushed config synchronously on toggle.
 
 
-## AZenith 5.6.0 (MoonShot)
+## AZenith 5.6.0
 ### • Changelog
 - **Manager Overhaul**: Material 3 Expressive redesign, refined animations, new Personalization options, and full 84-language localization.
 - **New AZenith Space**: Landscape, gamepad-first Game Space with Material 3 Expressive UI, Dynamic Waves, custom wallpapers, BGM/SFX, and floating app windows.
