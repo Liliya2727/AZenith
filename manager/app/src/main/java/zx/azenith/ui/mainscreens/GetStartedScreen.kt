@@ -263,7 +263,12 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
         if (currentPage == 1 && rootAccessGranted == null) {
             isCheckingRoot = true
             delay(500)
-            rootAccessGranted = RootUtils.requestRootAccess()
+            val connected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val ok = RootUtils.requestRootAccess()
+                if (ok) zx.azenith.ipc.AZenithIpcClient.ensureManagerPermissions()
+                ok
+            }
+            rootAccessGranted = connected
             isCheckingRoot = false
         }
     }
@@ -276,7 +281,12 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                 isCheckingRoot = true
                 coroutineScope.launch {
                     delay(300)
-                    rootAccessGranted = RootUtils.requestRootAccess()
+                    val connected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val ok = RootUtils.requestRootAccess()
+                        if (ok) zx.azenith.ipc.AZenithIpcClient.ensureManagerPermissions()
+                        ok
+                    }
+                    rootAccessGranted = connected
                     isCheckingRoot = false
                 }
             }
@@ -322,7 +332,12 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
         isCheckingRoot = true
         coroutineScope.launch {
             delay(500)
-            rootAccessGranted = RootUtils.requestRootAccess()
+            val connected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val ok = RootUtils.requestRootAccess()
+                if (ok) zx.azenith.ipc.AZenithIpcClient.ensureManagerPermissions()
+                ok
+            }
+            rootAccessGranted = connected
             isCheckingRoot = false
         }
     }
@@ -537,7 +552,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                         }
                         1 -> {
                             Text(
-                                text = stringResource(R.string.str_let_s_grant_azenith_a_root_acc),
+                                text = stringResource(R.string.str_connect_daemon_title),
                                 style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 textAlign = TextAlign.Center,
@@ -611,7 +626,7 @@ fun GetStartedScreen(navController: NavController, onCompleted: () -> Unit = {})
                                             }
                                             Spacer(modifier = Modifier.width(16.dp))
                                             Text(
-                                                text = if (rootAccessGranted == true) stringResource(R.string.str_root_access_granted) else stringResource(R.string.str_root_access_denied),
+                                                text = if (rootAccessGranted == true) stringResource(R.string.str_daemon_connected) else stringResource(R.string.str_daemon_not_found),
                                                 color = if (rootAccessGranted == true) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 fontWeight = FontWeight.SemiBold

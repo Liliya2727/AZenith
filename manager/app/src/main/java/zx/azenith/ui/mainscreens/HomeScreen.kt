@@ -340,9 +340,9 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                                 InfoTile(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    icon = Icons.Rounded.Security,
+                                    icon = Icons.Rounded.Link,
                                     iconOverride = rootIcon(uiState.rootStatusState),
-                                    label = stringResource(R.string.root_access),
+                                    label = stringResource(R.string.ipc_service),
                                     value = stringResource(rootValueRes(uiState.rootStatusState)),
                                     tone = rootTone(uiState.rootStatusState),
                                     highlight = false,
@@ -522,9 +522,9 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
                             InfoTile(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                icon = Icons.Rounded.Security,
+                                icon = Icons.Rounded.Link,
                                 iconOverride = rootIcon(uiState.rootStatusState),
-                                label = stringResource(R.string.root_access),
+                                label = stringResource(R.string.ipc_service),
                                 value = stringResource(rootValueRes(uiState.rootStatusState)),
                                 tone = rootTone(uiState.rootStatusState),
                                 highlight = false,
@@ -638,14 +638,14 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
 
 private fun rootValueRes(state: RootStatusState): Int = when (state) {
     RootStatusState.Checking -> R.string.status_checking
-    RootStatusState.Granted -> R.string.root_granted
-    RootStatusState.NotGranted -> R.string.root_not_granted
+    RootStatusState.Granted -> R.string.ipc_connected
+    RootStatusState.NotGranted -> R.string.ipc_disconnected
 }
 
 private fun rootIcon(state: RootStatusState) = when (state) {
-    RootStatusState.Checking -> Icons.Rounded.Security
-    RootStatusState.Granted -> Icons.Rounded.VerifiedUser
-    RootStatusState.NotGranted -> Icons.Rounded.LockPerson
+    RootStatusState.Checking -> Icons.Rounded.Link
+    RootStatusState.Granted -> Icons.Rounded.Link
+    RootStatusState.NotGranted -> Icons.Rounded.LinkOff
 }
 
 private fun rootTone(state: RootStatusState) = when (state) {
