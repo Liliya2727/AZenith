@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith ඩීමන් වෙත සම්බන්ධ වන්න</string>
     <string name="str_daemon_connected">AIDL හරහා ඩීමන් සම්බන්ධ විය. සියල්ල සූදානම්!</string>
     <string name="str_daemon_not_found">AZenith ඩීමන් හමු නොවීය. පළමුව මොඩියුලය ස්ථාපනය කර නැවත අරඹන්න.</string>
+    <string name="status_connecting_daemon">ඩීමන් වෙත සම්බන්ධ වෙමින්...</string>
+    <string name="status_daemon_unavailable">ඩීමන් ලබා ගත නොහැක</string>
 </resources>

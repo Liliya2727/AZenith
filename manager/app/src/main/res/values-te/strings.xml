@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith డీమన్‌కు కనెక్ట్ చేయండి</string>
     <string name="str_daemon_connected">AIDL ద్వారా డీమన్ కనెక్ట్ అయింది. అంతా సిద్ధం!</string>
     <string name="str_daemon_not_found">AZenith డీమన్ కనుగొనబడలేదు. ముందుగా మాడ్యూల్ ఇన్‌స్టాల్ చేసి రీబూట్ చేయండి.</string>
+    <string name="status_connecting_daemon">డీమన్‌కు కనెక్ట్ అవుతోంది...</string>
+    <string name="status_daemon_unavailable">డీమన్ అందుబాటులో లేదు</string>
 </resources>

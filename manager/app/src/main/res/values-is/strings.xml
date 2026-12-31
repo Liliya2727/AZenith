@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Tengjast AZenith-púka</string>
     <string name="str_daemon_connected">Púki tengdur í gegnum AIDL. Allt tilbúið!</string>
     <string name="str_daemon_not_found">AZenith-púki fannst ekki. Settu eininguna upp og endurræstu fyrst.</string>
+    <string name="status_connecting_daemon">Tengist púka...</string>
+    <string name="status_daemon_unavailable">Púki er ekki tiltækur</string>
 </resources>

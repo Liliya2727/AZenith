@@ -1434,4 +1434,6 @@
     <string name="str_connect_daemon_title">AZenith ডেমনের সাথে সংযুক্ত করুন</string>
     <string name="str_daemon_connected">AIDL এর মাধ্যমে ডেমন সংযুক্ত হয়েছে। সব প্রস্তুত!</string>
     <string name="str_daemon_not_found">AZenith ডেমন পাওয়া যায়নি। প্রথমে মডিউলটি ইনস্টল করে রিবুট করুন।</string>
+    <string name="status_connecting_daemon">ডেমনের সাথে সংযুক্ত হচ্ছে...</string>
+    <string name="status_daemon_unavailable">ডেমন উপলব্ধ নয়</string>
 </resources>

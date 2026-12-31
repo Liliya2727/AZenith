@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith демонтой холбогдох</string>
     <string name="str_daemon_connected">Демон AIDL-ээр холбогдлоо. Бүх зүйл бэлэн!</string>
     <string name="str_daemon_not_found">AZenith демон олдсонгүй. Эхлээд модулийг суулгаад дахин ачаална уу.</string>
+    <string name="status_connecting_daemon">Демонтой холбогдож байна...</string>
+    <string name="status_daemon_unavailable">Демон боломжгүй байна</string>
 </resources>

@@ -1427,4 +1427,6 @@
     <string name="str_connect_daemon_title">AZenith デーモンに接続</string>
     <string name="str_daemon_connected">AIDL 経由でデーモンに接続しました。準備完了です！</string>
     <string name="str_daemon_not_found">AZenith デーモンが見つかりません。先にモジュールをインストールして再起動してください。</string>
+    <string name="status_connecting_daemon">デーモンに接続中...</string>
+    <string name="status_daemon_unavailable">デーモンが利用できません</string>
 </resources>

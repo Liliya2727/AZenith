@@ -1427,4 +1427,6 @@
     <string name="sidepanel_tile_cleanup">Bersihkan</string>
     <string name="sidepanel_tile_no_calls">Tolak Panggilan</string>
     <string name="sidepanel_tile_lock_bright">Kunci Kecerahan</string>
+    <string name="status_connecting_daemon">Menghubungkan ke daemon...</string>
+    <string name="status_daemon_unavailable">Daemon tidak tersedia</string>
 </resources>

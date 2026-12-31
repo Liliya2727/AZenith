@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith демонына қосылу</string>
     <string name="str_daemon_connected">Демон AIDL арқылы қосылды. Барлығы дайын!</string>
     <string name="str_daemon_not_found">AZenith демоны табылмады. Алдымен модульді орнатып, құрылғыны қайта жүктеңіз.</string>
+    <string name="status_connecting_daemon">Демонға қосылуда...</string>
+    <string name="status_daemon_unavailable">Демон қолжетімсіз</string>
 </resources>

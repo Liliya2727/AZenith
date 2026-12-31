@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith ڈیمن سے جڑیں</string>
     <string name="str_daemon_connected">ڈیمن AIDL کے ذریعے منسلک ہو گیا۔ سب تیار ہے!</string>
     <string name="str_daemon_not_found">AZenith ڈیمن نہیں ملا۔ پہلے ماڈیول انسٹال کریں اور ریبوٹ کریں۔</string>
+    <string name="status_connecting_daemon">ڈیمن سے جڑ رہا ہے...</string>
+    <string name="status_daemon_unavailable">ڈیمن دستیاب نہیں ہے</string>
 </resources>

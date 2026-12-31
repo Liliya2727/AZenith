@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Connect to AZenith Daemon</string>
     <string name="str_daemon_connected">Daemon connected via AIDL. All set!</string>
     <string name="str_daemon_not_found">AZenith daemon not found. Install the module and reboot first.</string>
+    <string name="status_connecting_daemon">Connecting to daemon...</string>
+    <string name="status_daemon_unavailable">Daemon is unavailable</string>
 </resources>

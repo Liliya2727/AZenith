@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Csatlakozás az AZenith démonhoz</string>
     <string name="str_daemon_connected">A démon csatlakozott AIDL-en keresztül. Minden kész!</string>
     <string name="str_daemon_not_found">Az AZenith démon nem található. Először telepítsd a modult, majd indítsd újra a készüléket.</string>
+    <string name="status_connecting_daemon">Csatlakozás a démonhoz...</string>
+    <string name="status_daemon_unavailable">A démon nem elérhető</string>
 </resources>

@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Поврзи се со AZenith демон</string>
     <string name="str_daemon_connected">Демонот е поврзан преку AIDL. Сè е подготвено!</string>
     <string name="str_daemon_not_found">AZenith демонот не е пронајден. Прво инсталирајте го модулот и рестартирајте.</string>
+    <string name="status_connecting_daemon">Се поврзува со демонот...</string>
+    <string name="status_daemon_unavailable">Демонот не е достапен</string>
 </resources>

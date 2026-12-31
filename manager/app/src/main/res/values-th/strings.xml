@@ -1427,4 +1427,6 @@
     <string name="str_connect_daemon_title">เชื่อมต่อกับ AZenith Daemon</string>
     <string name="str_daemon_connected">เชื่อมต่อ Daemon ผ่าน AIDL แล้ว พร้อมใช้งาน!</string>
     <string name="str_daemon_not_found">ไม่พบ AZenith daemon โปรดติดตั้งโมดูลและรีบูตเครื่องก่อน</string>
+    <string name="status_connecting_daemon">กำลังเชื่อมต่อกับ daemon...</string>
+    <string name="status_daemon_unavailable">Daemon ไม่พร้อมใช้งาน</string>
 </resources>

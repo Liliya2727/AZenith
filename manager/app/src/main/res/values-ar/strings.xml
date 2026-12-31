@@ -1458,4 +1458,6 @@
     <string name="str_connect_daemon_title">الاتصال بخدمة AZenith</string>
     <string name="str_daemon_connected">تم الاتصال بالخدمة عبر AIDL. كل شيء جاهز!</string>
     <string name="str_daemon_not_found">لم يتم العثور على خدمة AZenith. قم بتثبيت الوحدة وأعد التشغيل أولاً.</string>
+    <string name="status_connecting_daemon">جارٍ الاتصال بالخدمة...</string>
+    <string name="status_daemon_unavailable">الخدمة غير متوفرة</string>
 </resources>

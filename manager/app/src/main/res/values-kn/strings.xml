@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith ಡೀಮನ್‌ಗೆ ಸಂಪರ್ಕಿಸಿ</string>
     <string name="str_daemon_connected">AIDL ಮೂಲಕ ಡೀಮನ್ ಸಂಪರ್ಕಗೊಂಡಿದೆ. ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ!</string>
     <string name="str_daemon_not_found">AZenith ಡೀಮನ್ ಕಂಡುಬಂದಿಲ್ಲ. ಮೊದಲು ಮಾಡ್ಯೂಲ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ ರೀಬೂಟ್ ಮಾಡಿ.</string>
+    <string name="status_connecting_daemon">ಡೀಮನ್‌ಗೆ ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ...</string>
+    <string name="status_daemon_unavailable">ಡೀಮನ್ ಲಭ್ಯವಿಲ್ಲ</string>
 </resources>

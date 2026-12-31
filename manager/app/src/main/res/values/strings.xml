@@ -1598,4 +1598,6 @@
     <string name="sidepanel_tile_cleanup">Cleanup</string>
     <string name="sidepanel_tile_no_calls">No Calls</string>
     <string name="sidepanel_tile_lock_bright">Lock Bright</string>
+    <string name="status_connecting_daemon">Connecting to daemon...</string>
+    <string name="status_daemon_unavailable">Daemon is unavailable</string>
 </resources>

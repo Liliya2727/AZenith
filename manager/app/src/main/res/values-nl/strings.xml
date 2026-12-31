@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Verbinden met AZenith-daemon</string>
     <string name="str_daemon_connected">Daemon verbonden via AIDL. Helemaal klaar!</string>
     <string name="str_daemon_not_found">AZenith-daemon niet gevonden. Installeer eerst de module en start opnieuw op.</string>
+    <string name="status_connecting_daemon">Verbinden met daemon...</string>
+    <string name="status_daemon_unavailable">Daemon is niet beschikbaar</string>
 </resources>

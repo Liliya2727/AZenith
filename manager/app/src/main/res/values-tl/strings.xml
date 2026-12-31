@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Kumonekta sa AZenith Daemon</string>
     <string name="str_daemon_connected">Nakakonekta na ang daemon sa pamamagitan ng AIDL. Handa na ang lahat!</string>
     <string name="str_daemon_not_found">Hindi makita ang AZenith daemon. I-install muna ang module at mag-reboot.</string>
+    <string name="status_connecting_daemon">Kumokonekta sa daemon...</string>
+    <string name="status_daemon_unavailable">Hindi magamit ang daemon</string>
 </resources>

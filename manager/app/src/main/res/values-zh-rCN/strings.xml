@@ -1430,4 +1430,6 @@
     <string name="str_connect_daemon_title">连接到 AZenith 守护进程</string>
     <string name="str_daemon_connected">已通过 AIDL 连接到守护进程，准备就绪！</string>
     <string name="str_daemon_not_found">未找到 AZenith 守护进程。请先安装模块并重启设备。</string>
+    <string name="status_connecting_daemon">正在连接守护进程...</string>
+    <string name="status_daemon_unavailable">守护进程不可用</string>
 </resources>

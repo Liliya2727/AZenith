@@ -1434,4 +1434,6 @@
     <string name="str_connect_daemon_title">Koppel aan AZenith-daemoon</string>
     <string name="str_daemon_connected">Daemoon gekoppel via AIDL. Alles reg!</string>
     <string name="str_daemon_not_found">AZenith-daemoon nie gevind nie. Installeer die module en herbegin eers.</string>
+    <string name="status_connecting_daemon">Koppel aan daemoon...</string>
+    <string name="status_daemon_unavailable">Daemoon is onbeskikbaar</string>
 </resources>

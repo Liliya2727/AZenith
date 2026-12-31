@@ -1445,4 +1445,6 @@
     <string name="str_connect_daemon_title">Підключитися до демона AZenith</string>
     <string name="str_daemon_connected">Демон підключено через AIDL. Усе готово!</string>
     <string name="str_daemon_not_found">Демон AZenith не знайдено. Спочатку встановіть модуль і перезавантажте пристрій.</string>
+    <string name="status_connecting_daemon">Підключення до демона...</string>
+    <string name="status_daemon_unavailable">Демон недоступний</string>
 </resources>

@@ -1439,4 +1439,6 @@
     <string name="str_connect_daemon_title">Conectare la daemonul AZenith</string>
     <string name="str_daemon_connected">Daemon conectat prin AIDL. Totul este pregătit!</string>
     <string name="str_daemon_not_found">Daemonul AZenith nu a fost găsit. Instalează modulul și repornește mai întâi.</string>
+    <string name="status_connecting_daemon">Se conectează la daemon...</string>
+    <string name="status_daemon_unavailable">Daemonul nu este disponibil</string>
 </resources>

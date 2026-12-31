@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith डेमनशी कनेक्ट करा</string>
     <string name="str_daemon_connected">AIDL द्वारे डेमन कनेक्ट झाले. सर्व तयार आहे!</string>
     <string name="str_daemon_not_found">AZenith डेमन सापडले नाही. प्रथम मॉड्यूल इन्स्टॉल करा आणि रीबूट करा.</string>
+    <string name="status_connecting_daemon">डेमनशी कनेक्ट होत आहे...</string>
+    <string name="status_daemon_unavailable">डेमन उपलब्ध नाही</string>
 </resources>

@@ -1434,4 +1434,6 @@
     <string name="str_connect_daemon_title">Σύνδεση με το AZenith Daemon</string>
     <string name="str_daemon_connected">Το daemon συνδέθηκε μέσω AIDL. Όλα έτοιμα!</string>
     <string name="str_daemon_not_found">Το AZenith daemon δεν βρέθηκε. Εγκαταστήστε πρώτα τη μονάδα και κάντε επανεκκίνηση.</string>
+    <string name="status_connecting_daemon">Σύνδεση με το daemon...</string>
+    <string name="status_daemon_unavailable">Το daemon δεν είναι διαθέσιμο</string>
 </resources>

@@ -1445,4 +1445,6 @@
     <string name="str_connect_daemon_title">Pripojiť k démonovi AZenith</string>
     <string name="str_daemon_connected">Démon pripojený cez AIDL. Všetko je pripravené!</string>
     <string name="str_daemon_not_found">Démon AZenith sa nenašiel. Najprv nainštalujte modul a reštartujte zariadenie.</string>
+    <string name="status_connecting_daemon">Pripájanie k démonovi...</string>
+    <string name="status_daemon_unavailable">Démon nie je dostupný</string>
 </resources>

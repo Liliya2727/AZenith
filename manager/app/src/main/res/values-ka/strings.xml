@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith დემონთან დაკავშირება</string>
     <string name="str_daemon_connected">დემონი დაკავშირებულია AIDL-ით. ყველაფერი მზადაა!</string>
     <string name="str_daemon_not_found">AZenith დემონი ვერ მოიძებნა. ჯერ დააინსტალირეთ მოდული და გადატვირთეთ.</string>
+    <string name="status_connecting_daemon">დემონთან დაკავშირება...</string>
+    <string name="status_daemon_unavailable">დემონი მიუწვდომელია</string>
 </resources>

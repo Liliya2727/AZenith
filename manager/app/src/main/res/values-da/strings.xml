@@ -1434,4 +1434,6 @@
     <string name="str_connect_daemon_title">Opret forbindelse til AZenith-dæmon</string>
     <string name="str_daemon_connected">Dæmon forbundet via AIDL. Alt er klar!</string>
     <string name="str_daemon_not_found">AZenith-dæmon blev ikke fundet. Installer modulet og genstart først.</string>
+    <string name="status_connecting_daemon">Opretter forbindelse til dæmon...</string>
+    <string name="status_daemon_unavailable">Dæmon er ikke tilgængelig</string>
 </resources>

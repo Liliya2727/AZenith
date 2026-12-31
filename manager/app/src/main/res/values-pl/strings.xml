@@ -1445,4 +1445,6 @@
     <string name="str_connect_daemon_title">Połącz z demonem AZenith</string>
     <string name="str_daemon_connected">Demon połączony przez AIDL. Wszystko gotowe!</string>
     <string name="str_daemon_not_found">Nie znaleziono demona AZenith. Najpierw zainstaluj moduł i uruchom ponownie.</string>
+    <string name="status_connecting_daemon">Łączenie z demonem...</string>
+    <string name="status_daemon_unavailable">Demon jest niedostępny</string>
 </resources>

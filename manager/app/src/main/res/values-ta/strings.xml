@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith டீமனுடன் இணைக்கவும்</string>
     <string name="str_daemon_connected">AIDL வழியாக டீமன் இணைக்கப்பட்டது. எல்லாம் தயார்!</string>
     <string name="str_daemon_not_found">AZenith டீமன் கிடைக்கவில்லை. முதலில் மாட்யூலை நிறுவி மறுதொடக்கம் செய்யவும்.</string>
+    <string name="status_connecting_daemon">டீமனுடன் இணைக்கிறது...</string>
+    <string name="status_daemon_unavailable">டீமன் கிடைக்கவில்லை</string>
 </resources>

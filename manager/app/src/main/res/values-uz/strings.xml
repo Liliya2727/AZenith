@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith daemoniga ulanish</string>
     <string name="str_daemon_connected">Daemon AIDL orqali ulandi. Hammasi tayyor!</string>
     <string name="str_daemon_not_found">AZenith daemoni topilmadi. Avval modulni o\'rnating va qayta ishga tushiring.</string>
+    <string name="status_connecting_daemon">Daemonga ulanmoqda...</string>
+    <string name="status_daemon_unavailable">Daemon mavjud emas</string>
 </resources>

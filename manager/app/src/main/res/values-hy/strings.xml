@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Միանալ AZenith դեմոնին</string>
     <string name="str_daemon_connected">Դեմոնը միացված է AIDL-ով։ Ամեն ինչ պատրաստ է։</string>
     <string name="str_daemon_not_found">AZenith դեմոնը չի գտնվել։ Նախ տեղադրեք մոդուլը և վերագործարկեք սարքը։</string>
+    <string name="status_connecting_daemon">Միանում է դեմոնին...</string>
+    <string name="status_daemon_unavailable">Դեմոնը հասանելի չէ</string>
 </resources>

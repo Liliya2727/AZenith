@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">اتصال به سرویس AZenith</string>
     <string name="str_daemon_connected">سرویس از طریق AIDL متصل شد. همه چیز آماده است!</string>
     <string name="str_daemon_not_found">سرویس AZenith پیدا نشد. ابتدا ماژول را نصب کرده و دستگاه را ریستارت کنید.</string>
+    <string name="status_connecting_daemon">در حال اتصال به سرویس...</string>
+    <string name="status_daemon_unavailable">سرویس در دسترس نیست</string>
 </resources>

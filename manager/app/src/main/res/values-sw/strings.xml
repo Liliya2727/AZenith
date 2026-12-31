@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">Unganisha na Daemon ya AZenith</string>
     <string name="str_daemon_connected">Daemon imeunganishwa kupitia AIDL. Kila kitu kiko tayari!</string>
     <string name="str_daemon_not_found">Daemon ya AZenith haikupatikana. Sakinisha moduli na uwashe upya kwanza.</string>
+    <string name="status_connecting_daemon">Inaunganisha na daemon...</string>
+    <string name="status_daemon_unavailable">Daemon haipatikani</string>
 </resources>

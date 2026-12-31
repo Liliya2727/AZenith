@@ -1434,4 +1434,6 @@
     <string name="str_connect_daemon_title">ከAZenith ዴመን ጋር ይገናኙ</string>
     <string name="str_daemon_connected">ዴመን በAIDL ተገናኝቷል። ሁሉም ዝግጁ ነው!</string>
     <string name="str_daemon_not_found">የAZenith ዴመን አልተገኘም። መጀመሪያ ሞጁሉን ይጫኑ እና መሣሪያውን እንደገና ያስጀምሩ።</string>
+    <string name="status_connecting_daemon">ከዴመን ጋር በመገናኘት ላይ...</string>
+    <string name="status_daemon_unavailable">ዴመን አይገኝም</string>
 </resources>

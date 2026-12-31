@@ -1427,4 +1427,6 @@
     <string name="str_connect_daemon_title">連線至 AZenith 背景服務</string>
     <string name="str_daemon_connected">已透過 AIDL 連線至背景服務，準備就緒！</string>
     <string name="str_daemon_not_found">找不到 AZenith 背景服務。請先安裝模組並重新啟動裝置。</string>
+    <string name="status_connecting_daemon">正在連線至背景服務...</string>
+    <string name="status_daemon_unavailable">背景服務無法使用</string>
 </resources>

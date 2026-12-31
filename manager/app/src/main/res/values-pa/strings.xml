@@ -1433,4 +1433,6 @@
     <string name="str_connect_daemon_title">AZenith ਡੈਮਨ ਨਾਲ ਕਨੈਕਟ ਕਰੋ</string>
     <string name="str_daemon_connected">AIDL ਰਾਹੀਂ ਡੈਮਨ ਕਨੈਕਟ ਹੋ ਗਿਆ। ਸਭ ਤਿਆਰ ਹੈ!</string>
     <string name="str_daemon_not_found">AZenith ਡੈਮਨ ਨਹੀਂ ਮਿਲਿਆ। ਪਹਿਲਾਂ ਮੋਡੀਊਲ ਇੰਸਟਾਲ ਕਰਕੇ ਰੀਬੂਟ ਕਰੋ।</string>
+    <string name="status_connecting_daemon">ਡੈਮਨ ਨਾਲ ਕਨੈਕਟ ਹੋ ਰਿਹਾ ਹੈ...</string>
+    <string name="status_daemon_unavailable">ਡੈਮਨ ਉਪਲਬਧ ਨਹੀਂ ਹੈ</string>
 </resources>

@@ -1434,4 +1434,6 @@
     <string name="str_connect_daemon_title">AZenith Daemon-a qoşulun</string>
     <string name="str_daemon_connected">Daemon AIDL vasitəsilə qoşuldu. Hər şey hazırdır!</string>
     <string name="str_daemon_not_found">AZenith daemon tapılmadı. Əvvəlcə modulu quraşdırın və cihazı yenidən başladın.</string>
+    <string name="status_connecting_daemon">Daemon-a qoşulur...</string>
+    <string name="status_daemon_unavailable">Daemon əlçatan deyil</string>
 </resources>
