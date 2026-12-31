@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Usafishaji</string>
     <string name="sidepanel_tile_no_calls">Hakuna Simu</string>
     <string name="sidepanel_tile_lock_bright">Funga Mwangaza</string>
+    <string name="ipc_service">Daraja la IPC</string>
+    <string name="ipc_connected">Imeunganishwa</string>
+    <string name="ipc_disconnected">Imekatishwa</string>
+    <string name="str_connect_daemon_title">Unganisha na Daemon ya AZenith</string>
+    <string name="str_daemon_connected">Daemon imeunganishwa kupitia AIDL. Kila kitu kiko tayari!</string>
+    <string name="str_daemon_not_found">Daemon ya AZenith haikupatikana. Sakinisha moduli na uwashe upya kwanza.</string>
 </resources>

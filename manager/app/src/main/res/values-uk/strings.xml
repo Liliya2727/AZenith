@@ -1439,4 +1439,10 @@
     <string name="sidepanel_tile_cleanup">Очищення</string>
     <string name="sidepanel_tile_no_calls">Без дзвінків</string>
     <string name="sidepanel_tile_lock_bright">Блок яскравості</string>
+    <string name="ipc_service">Міст IPC</string>
+    <string name="ipc_connected">Підключено</string>
+    <string name="ipc_disconnected">Відключено</string>
+    <string name="str_connect_daemon_title">Підключитися до демона AZenith</string>
+    <string name="str_daemon_connected">Демон підключено через AIDL. Усе готово!</string>
+    <string name="str_daemon_not_found">Демон AZenith не знайдено. Спочатку встановіть модуль і перезавантажте пристрій.</string>
 </resources>

@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Цэвэрлэх</string>
     <string name="sidepanel_tile_no_calls">Дуудлага хаах</string>
     <string name="sidepanel_tile_lock_bright">Гэрэл түгжих</string>
+    <string name="ipc_service">IPC гүүр</string>
+    <string name="ipc_connected">Холбогдсон</string>
+    <string name="ipc_disconnected">Салсан</string>
+    <string name="str_connect_daemon_title">AZenith демонтой холбогдох</string>
+    <string name="str_daemon_connected">Демон AIDL-ээр холбогдлоо. Бүх зүйл бэлэн!</string>
+    <string name="str_daemon_not_found">AZenith демон олдсонгүй. Эхлээд модулийг суулгаад дахин ачаална уу.</string>
 </resources>

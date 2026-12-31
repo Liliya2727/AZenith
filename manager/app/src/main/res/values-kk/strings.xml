@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Тазалау</string>
     <string name="sidepanel_tile_no_calls">Қоңыраусыз</string>
     <string name="sidepanel_tile_lock_bright">Жарықтық құлпы</string>
+    <string name="ipc_service">IPC көпірі</string>
+    <string name="ipc_connected">Қосылған</string>
+    <string name="ipc_disconnected">Ажыратылған</string>
+    <string name="str_connect_daemon_title">AZenith демонына қосылу</string>
+    <string name="str_daemon_connected">Демон AIDL арқылы қосылды. Барлығы дайын!</string>
+    <string name="str_daemon_not_found">AZenith демоны табылмады. Алдымен модульді орнатып, құрылғыны қайта жүктеңіз.</string>
 </resources>

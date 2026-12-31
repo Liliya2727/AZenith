@@ -1428,4 +1428,10 @@
     <string name="sidepanel_tile_cleanup">ማጽዳት</string>
     <string name="sidepanel_tile_no_calls">ጥሪ የለም</string>
     <string name="sidepanel_tile_lock_bright">ብሩህነት ቆልፍ</string>
+    <string name="ipc_service">IPC ድልድይ</string>
+    <string name="ipc_connected">ተገናኝቷል</string>
+    <string name="ipc_disconnected">ተቋርጧል</string>
+    <string name="str_connect_daemon_title">ከAZenith ዴመን ጋር ይገናኙ</string>
+    <string name="str_daemon_connected">ዴመን በAIDL ተገናኝቷል። ሁሉም ዝግጁ ነው!</string>
+    <string name="str_daemon_not_found">የAZenith ዴመን አልተገኘም። መጀመሪያ ሞጁሉን ይጫኑ እና መሣሪያውን እንደገና ያስጀምሩ።</string>
 </resources>

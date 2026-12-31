@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Tisztítás</string>
     <string name="sidepanel_tile_no_calls">Nincs hívás</string>
     <string name="sidepanel_tile_lock_bright">Fényerő zárolása</string>
+    <string name="ipc_service">IPC-híd</string>
+    <string name="ipc_connected">Csatlakozva</string>
+    <string name="ipc_disconnected">Leválasztva</string>
+    <string name="str_connect_daemon_title">Csatlakozás az AZenith démonhoz</string>
+    <string name="str_daemon_connected">A démon csatlakozott AIDL-en keresztül. Minden kész!</string>
+    <string name="str_daemon_not_found">Az AZenith démon nem található. Először telepítsd a modult, majd indítsd újra a készüléket.</string>
 </resources>

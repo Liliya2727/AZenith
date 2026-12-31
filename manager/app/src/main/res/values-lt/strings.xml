@@ -1439,4 +1439,10 @@
     <string name="sidepanel_tile_cleanup">Valymas</string>
     <string name="sidepanel_tile_no_calls">Be skambučių</string>
     <string name="sidepanel_tile_lock_bright">Užrakinti ryškumą</string>
+    <string name="ipc_service">IPC tiltas</string>
+    <string name="ipc_connected">Prisijungta</string>
+    <string name="ipc_disconnected">Atsijungta</string>
+    <string name="str_connect_daemon_title">Prisijungti prie AZenith demono</string>
+    <string name="str_daemon_connected">Demonas prijungtas per AIDL. Viskas paruošta!</string>
+    <string name="str_daemon_not_found">AZenith demonas nerastas. Pirmiausia įdiekite modulį ir paleiskite iš naujo.</string>
 </resources>

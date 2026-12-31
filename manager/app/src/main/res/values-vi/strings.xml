@@ -1421,4 +1421,10 @@
     <string name="sidepanel_tile_cleanup">Dọn dẹp</string>
     <string name="sidepanel_tile_no_calls">Chặn cuộc gọi</string>
     <string name="sidepanel_tile_lock_bright">Khóa độ sáng</string>
+    <string name="ipc_service">Cầu nối IPC</string>
+    <string name="ipc_connected">Đã kết nối</string>
+    <string name="ipc_disconnected">Đã ngắt kết nối</string>
+    <string name="str_connect_daemon_title">Kết nối tới AZenith Daemon</string>
+    <string name="str_daemon_connected">Đã kết nối daemon qua AIDL. Mọi thứ đã sẵn sàng!</string>
+    <string name="str_daemon_not_found">Không tìm thấy AZenith daemon. Hãy cài đặt mô-đun và khởi động lại trước.</string>
 </resources>

@@ -1439,4 +1439,10 @@
     <string name="sidepanel_tile_cleanup">Czyszczenie</string>
     <string name="sidepanel_tile_no_calls">Bez połączeń</string>
     <string name="sidepanel_tile_lock_bright">Blokuj jasność</string>
+    <string name="ipc_service">Most IPC</string>
+    <string name="ipc_connected">Połączono</string>
+    <string name="ipc_disconnected">Rozłączono</string>
+    <string name="str_connect_daemon_title">Połącz z demonem AZenith</string>
+    <string name="str_daemon_connected">Demon połączony przez AIDL. Wszystko gotowe!</string>
+    <string name="str_daemon_not_found">Nie znaleziono demona AZenith. Najpierw zainstaluj moduł i uruchom ponownie.</string>
 </resources>

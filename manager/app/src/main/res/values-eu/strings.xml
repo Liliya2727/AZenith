@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Garbitu</string>
     <string name="sidepanel_tile_no_calls">Deirik ez</string>
     <string name="sidepanel_tile_lock_bright">Blokeatu distira</string>
+    <string name="ipc_service">IPC zubia</string>
+    <string name="ipc_connected">Konektatuta</string>
+    <string name="ipc_disconnected">Deskonektatuta</string>
+    <string name="str_connect_daemon_title">Konektatu AZenith daemon-era</string>
+    <string name="str_daemon_connected">Daemon-a AIDL bidez konektatuta. Dena prest!</string>
+    <string name="str_daemon_not_found">Ez da AZenith daemon-a aurkitu. Instalatu modulua eta berrabiarazi lehenik.</string>
 </resources>

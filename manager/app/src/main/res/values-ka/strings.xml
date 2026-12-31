@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">გაწმენდა</string>
     <string name="sidepanel_tile_no_calls">ზარების გარეშე</string>
     <string name="sidepanel_tile_lock_bright">სიკაშკაშის ჩაკეტვა</string>
+    <string name="ipc_service">IPC ხიდი</string>
+    <string name="ipc_connected">დაკავშირებულია</string>
+    <string name="ipc_disconnected">გათიშულია</string>
+    <string name="str_connect_daemon_title">AZenith დემონთან დაკავშირება</string>
+    <string name="str_daemon_connected">დემონი დაკავშირებულია AIDL-ით. ყველაფერი მზადაა!</string>
+    <string name="str_daemon_not_found">AZenith დემონი ვერ მოიძებნა. ჯერ დააინსტალირეთ მოდული და გადატვირთეთ.</string>
 </resources>

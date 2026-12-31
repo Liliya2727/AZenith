@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Limpar</string>
     <string name="sidepanel_tile_no_calls">Sen chamadas</string>
     <string name="sidepanel_tile_lock_bright">Bloquear brillo</string>
+    <string name="ipc_service">Ponte IPC</string>
+    <string name="ipc_connected">Conectado</string>
+    <string name="ipc_disconnected">Desconectado</string>
+    <string name="str_connect_daemon_title">Conectar co daemon de AZenith</string>
+    <string name="str_daemon_connected">Daemon conectado mediante AIDL. Todo listo!</string>
+    <string name="str_daemon_not_found">Non se atopou o daemon de AZenith. Instala o módulo e reinicia primeiro.</string>
 </resources>

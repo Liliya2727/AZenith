@@ -1440,4 +1440,10 @@
     <string name="sidepanel_tile_cleanup">Ачыстка</string>
     <string name="sidepanel_tile_no_calls">Без выклікаў</string>
     <string name="sidepanel_tile_lock_bright">Блок яркасці</string>
+    <string name="ipc_service">Мост IPC</string>
+    <string name="ipc_connected">Падключана</string>
+    <string name="ipc_disconnected">Адключана</string>
+    <string name="str_connect_daemon_title">Падключыцца да дэмана AZenith</string>
+    <string name="str_daemon_connected">Дэман падключаны праз AIDL. Усё гатова!</string>
+    <string name="str_daemon_not_found">Дэман AZenith не знойдзены. Спачатку ўсталюйце модуль і перазагрузіце прыладу.</string>
 </resources>

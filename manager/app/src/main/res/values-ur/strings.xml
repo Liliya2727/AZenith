@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">صفائی</string>
     <string name="sidepanel_tile_no_calls">کوئی کال نہیں</string>
     <string name="sidepanel_tile_lock_bright">چمک لاک</string>
+    <string name="ipc_service">IPC برج</string>
+    <string name="ipc_connected">منسلک</string>
+    <string name="ipc_disconnected">منقطع</string>
+    <string name="str_connect_daemon_title">AZenith ڈیمن سے جڑیں</string>
+    <string name="str_daemon_connected">ڈیمن AIDL کے ذریعے منسلک ہو گیا۔ سب تیار ہے!</string>
+    <string name="str_daemon_not_found">AZenith ڈیمن نہیں ملا۔ پہلے ماڈیول انسٹال کریں اور ریبوٹ کریں۔</string>
 </resources>

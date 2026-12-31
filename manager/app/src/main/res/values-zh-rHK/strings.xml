@@ -1421,4 +1421,10 @@
     <string name="sidepanel_tile_cleanup">清理</string>
     <string name="sidepanel_tile_no_calls">拒接來電</string>
     <string name="sidepanel_tile_lock_bright">鎖定亮度</string>
+    <string name="ipc_service">IPC 橋接</string>
+    <string name="ipc_connected">已連線</string>
+    <string name="ipc_disconnected">已中斷連線</string>
+    <string name="str_connect_daemon_title">連線至 AZenith 背景服務</string>
+    <string name="str_daemon_connected">已透過 AIDL 連線至背景服務，準備就緒！</string>
+    <string name="str_daemon_not_found">找不到 AZenith 背景服務。請先安裝模組並重新啟動裝置。</string>
 </resources>

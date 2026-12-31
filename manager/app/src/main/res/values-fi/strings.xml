@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Siivous</string>
     <string name="sidepanel_tile_no_calls">Ei puheluita</string>
     <string name="sidepanel_tile_lock_bright">Lukitse kirkkaus</string>
+    <string name="ipc_service">IPC-silta</string>
+    <string name="ipc_connected">Yhdistetty</string>
+    <string name="ipc_disconnected">Katkaistu</string>
+    <string name="str_connect_daemon_title">Yhdistä AZenith-taustapalveluun</string>
+    <string name="str_daemon_connected">Taustapalvelu yhdistetty AIDL:n kautta. Kaikki valmista!</string>
+    <string name="str_daemon_not_found">AZenith-taustapalvelua ei löytynyt. Asenna moduuli ja käynnistä uudelleen ensin.</string>
 </resources>

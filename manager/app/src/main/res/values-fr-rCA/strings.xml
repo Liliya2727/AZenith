@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Nettoyer</string>
     <string name="sidepanel_tile_no_calls">Sans appels</string>
     <string name="sidepanel_tile_lock_bright">Verr. luminosité</string>
+    <string name="ipc_service">Pont IPC</string>
+    <string name="ipc_connected">Connecté</string>
+    <string name="ipc_disconnected">Déconnecté</string>
+    <string name="str_connect_daemon_title">Connexion au démon AZenith</string>
+    <string name="str_daemon_connected">Démon connecté via AIDL. Tout est prêt !</string>
+    <string name="str_daemon_not_found">Démon AZenith introuvable. Installez d\'abord le module et redémarrez.</string>
 </resources>

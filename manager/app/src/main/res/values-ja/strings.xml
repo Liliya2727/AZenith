@@ -1421,4 +1421,10 @@
     <string name="sidepanel_tile_cleanup">クリーンアップ</string>
     <string name="sidepanel_tile_no_calls">着信拒否</string>
     <string name="sidepanel_tile_lock_bright">輝度ロック</string>
+    <string name="ipc_service">IPC ブリッジ</string>
+    <string name="ipc_connected">接続済み</string>
+    <string name="ipc_disconnected">未接続</string>
+    <string name="str_connect_daemon_title">AZenith デーモンに接続</string>
+    <string name="str_daemon_connected">AIDL 経由でデーモンに接続しました。準備完了です！</string>
+    <string name="str_daemon_not_found">AZenith デーモンが見つかりません。先にモジュールをインストールして再起動してください。</string>
 </resources>

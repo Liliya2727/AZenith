@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Opprydding</string>
     <string name="sidepanel_tile_no_calls">Ingen anrop</string>
     <string name="sidepanel_tile_lock_bright">Lås lysstyrke</string>
+    <string name="ipc_service">IPC-bro</string>
+    <string name="ipc_connected">Tilkoblet</string>
+    <string name="ipc_disconnected">Frakoblet</string>
+    <string name="str_connect_daemon_title">Koble til AZenith-daemon</string>
+    <string name="str_daemon_connected">Daemon tilkoblet via AIDL. Alt er klart!</string>
+    <string name="str_daemon_not_found">AZenith-daemon ble ikke funnet. Installer modulen og start på nytt først.</string>
 </resources>

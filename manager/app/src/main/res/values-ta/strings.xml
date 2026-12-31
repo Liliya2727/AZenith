@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">சுத்தம்</string>
     <string name="sidepanel_tile_no_calls">அழைப்புகள் இல்லை</string>
     <string name="sidepanel_tile_lock_bright">பிரகாசம் பூட்டு</string>
+    <string name="ipc_service">IPC பாலம்</string>
+    <string name="ipc_connected">இணைக்கப்பட்டது</string>
+    <string name="ipc_disconnected">துண்டிக்கப்பட்டது</string>
+    <string name="str_connect_daemon_title">AZenith டீமனுடன் இணைக்கவும்</string>
+    <string name="str_daemon_connected">AIDL வழியாக டீமன் இணைக்கப்பட்டது. எல்லாம் தயார்!</string>
+    <string name="str_daemon_not_found">AZenith டீமன் கிடைக்கவில்லை. முதலில் மாட்யூலை நிறுவி மறுதொடக்கம் செய்யவும்.</string>
 </resources>

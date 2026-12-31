@@ -1439,4 +1439,10 @@
     <string name="sidepanel_tile_cleanup">ניקוי</string>
     <string name="sidepanel_tile_no_calls">ללא שיחות</string>
     <string name="sidepanel_tile_lock_bright">נעילת בהירות</string>
+    <string name="ipc_service">גשר IPC</string>
+    <string name="ipc_connected">מחובר</string>
+    <string name="ipc_disconnected">מנותק</string>
+    <string name="str_connect_daemon_title">התחבר ל-AZenith Daemon</string>
+    <string name="str_daemon_connected">השירות מחובר דרך AIDL. הכל מוכן!</string>
+    <string name="str_daemon_not_found">שירות AZenith לא נמצא. התקן תחילה את המודול והפעל מחדש.</string>
 </resources>

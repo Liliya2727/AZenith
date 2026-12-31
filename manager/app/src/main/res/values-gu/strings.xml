@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">ક્લીનઅપ</string>
     <string name="sidepanel_tile_no_calls">કોઈ કૉલ નહીં</string>
     <string name="sidepanel_tile_lock_bright">બ્રાઇટનેસ લૉક</string>
+    <string name="ipc_service">IPC બ્રિજ</string>
+    <string name="ipc_connected">કનેક્ટેડ</string>
+    <string name="ipc_disconnected">ડિસ્કનેક્ટેડ</string>
+    <string name="str_connect_daemon_title">AZenith ડેમન સાથે કનેક્ટ કરો</string>
+    <string name="str_daemon_connected">AIDL દ્વારા ડેમન કનેક્ટ થયું. બધું તૈયાર છે!</string>
+    <string name="str_daemon_not_found">AZenith ડેમન મળ્યું નથી. પહેલા મોડ્યુલ ઇન્સ્ટોલ કરીને રીબૂટ કરો.</string>
 </resources>

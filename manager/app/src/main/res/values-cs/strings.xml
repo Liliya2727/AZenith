@@ -1440,4 +1440,10 @@
     <string name="sidepanel_tile_cleanup">Vyčištění</string>
     <string name="sidepanel_tile_no_calls">Bez hovorů</string>
     <string name="sidepanel_tile_lock_bright">Zamknout jas</string>
+    <string name="ipc_service">IPC most</string>
+    <string name="ipc_connected">Připojeno</string>
+    <string name="ipc_disconnected">Odpojeno</string>
+    <string name="str_connect_daemon_title">Připojit k démonu AZenith</string>
+    <string name="str_daemon_connected">Démon připojen přes AIDL. Vše je připraveno!</string>
+    <string name="str_daemon_not_found">Démon AZenith nebyl nalezen. Nejprve nainstalujte modul a restartujte zařízení.</string>
 </resources>

@@ -1452,4 +1452,10 @@
     <string name="sidepanel_tile_cleanup">تنظيف</string>
     <string name="sidepanel_tile_no_calls">بلا مكالمات</string>
     <string name="sidepanel_tile_lock_bright">قفل السطوع</string>
+    <string name="ipc_service">جسر IPC</string>
+    <string name="ipc_connected">متصل</string>
+    <string name="ipc_disconnected">غير متصل</string>
+    <string name="str_connect_daemon_title">الاتصال بخدمة AZenith</string>
+    <string name="str_daemon_connected">تم الاتصال بالخدمة عبر AIDL. كل شيء جاهز!</string>
+    <string name="str_daemon_not_found">لم يتم العثور على خدمة AZenith. قم بتثبيت الوحدة وأعد التشغيل أولاً.</string>
 </resources>

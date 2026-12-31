@@ -1421,4 +1421,10 @@
     <string name="sidepanel_tile_cleanup">정리</string>
     <string name="sidepanel_tile_no_calls">통화 차단</string>
     <string name="sidepanel_tile_lock_bright">밝기 잠금</string>
+    <string name="ipc_service">IPC 브리지</string>
+    <string name="ipc_connected">연결됨</string>
+    <string name="ipc_disconnected">연결 끊김</string>
+    <string name="str_connect_daemon_title">AZenith 데몬에 연결</string>
+    <string name="str_daemon_connected">AIDL을 통해 데몬에 연결되었습니다. 모든 준비가 끝났습니다!</string>
+    <string name="str_daemon_not_found">AZenith 데몬을 찾을 수 없습니다. 먼저 모듈을 설치하고 재부팅하세요.</string>
 </resources>

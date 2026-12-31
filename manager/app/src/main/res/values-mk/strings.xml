@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Чистење</string>
     <string name="sidepanel_tile_no_calls">Без повици</string>
     <string name="sidepanel_tile_lock_bright">Заклучи светлина</string>
+    <string name="ipc_service">IPC мост</string>
+    <string name="ipc_connected">Поврзано</string>
+    <string name="ipc_disconnected">Исклучено</string>
+    <string name="str_connect_daemon_title">Поврзи се со AZenith демон</string>
+    <string name="str_daemon_connected">Демонот е поврзан преку AIDL. Сè е подготвено!</string>
+    <string name="str_daemon_not_found">AZenith демонот не е пронајден. Прво инсталирајте го модулот и рестартирајте.</string>
 </resources>

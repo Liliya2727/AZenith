@@ -1428,4 +1428,10 @@
     <string name="sidepanel_tile_cleanup">পৰিষ্কাৰ</string>
     <string name="sidepanel_tile_no_calls">কল বন্ধ</string>
     <string name="sidepanel_tile_lock_bright">উজ্জ্বলতা লক</string>
+    <string name="ipc_service">IPC ব্ৰিজ</string>
+    <string name="ipc_connected">সংযুক্ত</string>
+    <string name="ipc_disconnected">বিচ্ছিন্ন</string>
+    <string name="str_connect_daemon_title">AZenith ডেমনৰ সৈতে সংযোগ কৰক</string>
+    <string name="str_daemon_connected">AIDL-ৰ জৰিয়তে ডেমন সংযুক্ত হৈছে। সকলো সাজু!</string>
+    <string name="str_daemon_not_found">AZenith ডেমন পোৱা নগ’ল। প্ৰথমে মডিউলটো ইনষ্টল কৰি ৰিবুট কৰক।</string>
 </resources>

@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">پاکسازی</string>
     <string name="sidepanel_tile_no_calls">بدون تماس</string>
     <string name="sidepanel_tile_lock_bright">قفل روشنایی</string>
+    <string name="ipc_service">پل IPC</string>
+    <string name="ipc_connected">متصل</string>
+    <string name="ipc_disconnected">قطع شده</string>
+    <string name="str_connect_daemon_title">اتصال به سرویس AZenith</string>
+    <string name="str_daemon_connected">سرویس از طریق AIDL متصل شد. همه چیز آماده است!</string>
+    <string name="str_daemon_not_found">سرویس AZenith پیدا نشد. ابتدا ماژول را نصب کرده و دستگاه را ریستارت کنید.</string>
 </resources>

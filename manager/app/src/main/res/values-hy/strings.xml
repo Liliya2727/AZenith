@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Մաքրում</string>
     <string name="sidepanel_tile_no_calls">Առանց զանգերի</string>
     <string name="sidepanel_tile_lock_bright">Կողպել պայծ.</string>
+    <string name="ipc_service">IPC կամուրջ</string>
+    <string name="ipc_connected">Միացված է</string>
+    <string name="ipc_disconnected">Անջատված է</string>
+    <string name="str_connect_daemon_title">Միանալ AZenith դեմոնին</string>
+    <string name="str_daemon_connected">Դեմոնը միացված է AIDL-ով։ Ամեն ինչ պատրաստ է։</string>
+    <string name="str_daemon_not_found">AZenith դեմոնը չի գտնվել։ Նախ տեղադրեք մոդուլը և վերագործարկեք սարքը։</string>
 </resources>

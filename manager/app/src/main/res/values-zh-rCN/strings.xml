@@ -1424,4 +1424,10 @@
     <string name="sidepanel_tile_cleanup">清理</string>
     <string name="sidepanel_tile_no_calls">禁止来电</string>
     <string name="sidepanel_tile_lock_bright">锁定亮度</string>
+    <string name="ipc_service">IPC 桥接</string>
+    <string name="ipc_connected">已连接</string>
+    <string name="ipc_disconnected">未连接</string>
+    <string name="str_connect_daemon_title">连接到 AZenith 守护进程</string>
+    <string name="str_daemon_connected">已通过 AIDL 连接到守护进程，准备就绪！</string>
+    <string name="str_daemon_not_found">未找到 AZenith 守护进程。请先安装模块并重启设备。</string>
 </resources>

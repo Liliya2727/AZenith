@@ -1439,4 +1439,10 @@
     <string name="sidepanel_tile_cleanup">Čiščenje</string>
     <string name="sidepanel_tile_no_calls">Brez klicev</string>
     <string name="sidepanel_tile_lock_bright">Zakleni svetlost</string>
+    <string name="ipc_service">Most IPC</string>
+    <string name="ipc_connected">Povezano</string>
+    <string name="ipc_disconnected">Prekinjeno</string>
+    <string name="str_connect_daemon_title">Poveži z demonom AZenith</string>
+    <string name="str_daemon_connected">Demon povezan prek AIDL. Vse je pripravljeno!</string>
+    <string name="str_daemon_not_found">Demona AZenith ni bilo mogoče najti. Najprej namestite modul in znova zaženite napravo.</string>
 </resources>

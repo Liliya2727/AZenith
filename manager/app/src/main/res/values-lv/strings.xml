@@ -1433,4 +1433,10 @@
     <string name="sidepanel_tile_cleanup">Tīrīšana</string>
     <string name="sidepanel_tile_no_calls">Bez zvaniem</string>
     <string name="sidepanel_tile_lock_bright">Bloķēt spilgtumu</string>
+    <string name="ipc_service">IPC tilts</string>
+    <string name="ipc_connected">Savienots</string>
+    <string name="ipc_disconnected">Atvienots</string>
+    <string name="str_connect_daemon_title">Savienoties ar AZenith dēmonu</string>
+    <string name="str_daemon_connected">Dēmons savienots, izmantojot AIDL. Viss gatavs!</string>
+    <string name="str_daemon_not_found">AZenith dēmons nav atrasts. Vispirms instalējiet moduli un restartējiet ierīci.</string>
 </resources>

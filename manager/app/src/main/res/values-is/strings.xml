@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Hreinsun</string>
     <string name="sidepanel_tile_no_calls">Engin símtöl</string>
     <string name="sidepanel_tile_lock_bright">Læsa birtu</string>
+    <string name="ipc_service">IPC-brú</string>
+    <string name="ipc_connected">Tengt</string>
+    <string name="ipc_disconnected">Ótengt</string>
+    <string name="str_connect_daemon_title">Tengjast AZenith-púka</string>
+    <string name="str_daemon_connected">Púki tengdur í gegnum AIDL. Allt tilbúið!</string>
+    <string name="str_daemon_not_found">AZenith-púki fannst ekki. Settu eininguna upp og endurræstu fyrst.</string>
 </resources>

@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">පිරිසිදු කිරීම</string>
     <string name="sidepanel_tile_no_calls">ඇමතුම් නැත</string>
     <string name="sidepanel_tile_lock_bright">දීප්තිය අගුළු</string>
+    <string name="ipc_service">IPC පාලම</string>
+    <string name="ipc_connected">සම්බන්ධයි</string>
+    <string name="ipc_disconnected">විසන්ධි විය</string>
+    <string name="str_connect_daemon_title">AZenith ඩීමන් වෙත සම්බන්ධ වන්න</string>
+    <string name="str_daemon_connected">AIDL හරහා ඩීමන් සම්බන්ධ විය. සියල්ල සූදානම්!</string>
+    <string name="str_daemon_not_found">AZenith ඩීමන් හමු නොවීය. පළමුව මොඩියුලය ස්ථාපනය කර නැවත අරඹන්න.</string>
 </resources>

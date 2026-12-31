@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">ସଫା</string>
     <string name="sidepanel_tile_no_calls">କଲ୍ ବନ୍ଦ</string>
     <string name="sidepanel_tile_lock_bright">ଉଜ୍ଜ୍ୱଳତା ଲକ୍</string>
+    <string name="ipc_service">IPC ବ୍ରିଜ୍</string>
+    <string name="ipc_connected">ସଂଯୁକ୍ତ</string>
+    <string name="ipc_disconnected">ବିଚ୍ଛିନ୍ନ</string>
+    <string name="str_connect_daemon_title">AZenith ଡେମନ୍ ସହିତ ସଂଯୋଗ କରନ୍ତୁ</string>
+    <string name="str_daemon_connected">AIDL ମାଧ୍ୟମରେ ଡେମନ୍ ସଂଯୁକ୍ତ ହୋଇଛି। ସବୁ ପ୍ରସ୍ତୁତ!</string>
+    <string name="str_daemon_not_found">AZenith ଡେମନ୍ ମିଳିଲା ନାହିଁ। ପ୍ରଥମେ ମଡ୍ୟୁଲ୍ ଇନଷ୍ଟଲ୍ କରି ରିବୁଟ୍ କରନ୍ତୁ।</string>
 </resources>

@@ -1421,4 +1421,10 @@
     <string name="sidepanel_tile_cleanup">ရှင်းလင်း</string>
     <string name="sidepanel_tile_no_calls">ဖုန်းပိတ်</string>
     <string name="sidepanel_tile_lock_bright">အလင်းလော့ခ်</string>
+    <string name="ipc_service">IPC တံတား</string>
+    <string name="ipc_connected">ချိတ်ဆက်ပြီး</string>
+    <string name="ipc_disconnected">ချိတ်ဆက်မှုပြတ်တောက်</string>
+    <string name="str_connect_daemon_title">AZenith Daemon နှင့် ချိတ်ဆက်ပါ</string>
+    <string name="str_daemon_connected">AIDL မှတစ်ဆင့် Daemon ချိတ်ဆက်ပြီးပါပြီ။ အားလုံးအသင့်ဖြစ်ပါပြီ!</string>
+    <string name="str_daemon_not_found">AZenith daemon ကို ရှာမတွေ့ပါ။ မော်ဂျူးကို ဦးစွာထည့်သွင်းပြီး ပြန်လည်စတင်ပါ။</string>
 </resources>

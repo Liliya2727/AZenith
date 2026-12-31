@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">శుభ్రపరచు</string>
     <string name="sidepanel_tile_no_calls">కాల్స్ వద్దు</string>
     <string name="sidepanel_tile_lock_bright">బ్రైట్‌నెస్ లాక్</string>
+    <string name="ipc_service">IPC బ్రిడ్జ్</string>
+    <string name="ipc_connected">కనెక్ట్ అయింది</string>
+    <string name="ipc_disconnected">డిస్‌కనెక్ట్ అయింది</string>
+    <string name="str_connect_daemon_title">AZenith డీమన్‌కు కనెక్ట్ చేయండి</string>
+    <string name="str_daemon_connected">AIDL ద్వారా డీమన్ కనెక్ట్ అయింది. అంతా సిద్ధం!</string>
+    <string name="str_daemon_not_found">AZenith డీమన్ కనుగొనబడలేదు. ముందుగా మాడ్యూల్ ఇన్‌స్టాల్ చేసి రీబూట్ చేయండి.</string>
 </resources>

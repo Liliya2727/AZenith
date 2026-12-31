@@ -1433,4 +1433,10 @@
     <string name="sidepanel_tile_cleanup">Curățare</string>
     <string name="sidepanel_tile_no_calls">Fără apeluri</string>
     <string name="sidepanel_tile_lock_bright">Blocare luminozitate</string>
+    <string name="ipc_service">Punte IPC</string>
+    <string name="ipc_connected">Conectat</string>
+    <string name="ipc_disconnected">Deconectat</string>
+    <string name="str_connect_daemon_title">Conectare la daemonul AZenith</string>
+    <string name="str_daemon_connected">Daemon conectat prin AIDL. Totul este pregătit!</string>
+    <string name="str_daemon_not_found">Daemonul AZenith nu a fost găsit. Instalează modulul și repornește mai întâi.</string>
 </resources>

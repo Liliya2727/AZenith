@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Pastrim</string>
     <string name="sidepanel_tile_no_calls">Pa thirrje</string>
     <string name="sidepanel_tile_lock_bright">Kyç ndriçimin</string>
+    <string name="ipc_service">Ura IPC</string>
+    <string name="ipc_connected">Lidhur</string>
+    <string name="ipc_disconnected">Shkëputur</string>
+    <string name="str_connect_daemon_title">Lidhu me daemon-in AZenith</string>
+    <string name="str_daemon_connected">Daemon-i u lidh përmes AIDL. Gjithçka gati!</string>
+    <string name="str_daemon_not_found">Daemon-i AZenith nuk u gjet. Instaloni fillimisht modulin dhe rinisni pajisjen.</string>
 </resources>

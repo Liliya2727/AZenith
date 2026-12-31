@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Linisin</string>
     <string name="sidepanel_tile_no_calls">Walang Tawag</string>
     <string name="sidepanel_tile_lock_bright">I-lock ang Liwanag</string>
+    <string name="ipc_service">IPC Bridge</string>
+    <string name="ipc_connected">Nakakonekta</string>
+    <string name="ipc_disconnected">Nakadiskonekta</string>
+    <string name="str_connect_daemon_title">Kumonekta sa AZenith Daemon</string>
+    <string name="str_daemon_connected">Nakakonekta na ang daemon sa pamamagitan ng AIDL. Handa na ang lahat!</string>
+    <string name="str_daemon_not_found">Hindi makita ang AZenith daemon. I-install muna ang module at mag-reboot.</string>
 </resources>

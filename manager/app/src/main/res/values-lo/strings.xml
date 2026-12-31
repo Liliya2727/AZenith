@@ -1421,4 +1421,10 @@
     <string name="sidepanel_tile_cleanup">ລ້າງຂໍ້ມູນ</string>
     <string name="sidepanel_tile_no_calls">ບໍ່ຮັບສາຍ</string>
     <string name="sidepanel_tile_lock_bright">ລັອກຄວາມສະຫວ່າງ</string>
+    <string name="ipc_service">ຂົວ IPC</string>
+    <string name="ipc_connected">ເຊື່ອມຕໍ່ແລ້ວ</string>
+    <string name="ipc_disconnected">ຕັດການເຊື່ອມຕໍ່</string>
+    <string name="str_connect_daemon_title">ເຊື່ອມຕໍ່ຫາ AZenith Daemon</string>
+    <string name="str_daemon_connected">ເຊື່ອມຕໍ່ Daemon ຜ່ານ AIDL ແລ້ວ. ພ້ອມໃຊ້ງານ!</string>
+    <string name="str_daemon_not_found">ບໍ່ພົບ AZenith daemon. ກະລຸນາຕິດຕັ້ງໂມດູນ ແລະ ຣີບູດກ່ອນ.</string>
 </resources>

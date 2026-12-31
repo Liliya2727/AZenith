@@ -1428,4 +1428,10 @@
     <string name="sidepanel_tile_cleanup">Neteja</string>
     <string name="sidepanel_tile_no_calls">Sense trucades</string>
     <string name="sidepanel_tile_lock_bright">Bloq. brillantor</string>
+    <string name="ipc_service">Pont IPC</string>
+    <string name="ipc_connected">Connectat</string>
+    <string name="ipc_disconnected">Desconnectat</string>
+    <string name="str_connect_daemon_title">Connecta al dimoni AZenith</string>
+    <string name="str_daemon_connected">Dimoni connectat via AIDL. Tot a punt!</string>
+    <string name="str_daemon_not_found">No s\'ha trobat el dimoni AZenith. Instal·la primer el mòdul i reinicia.</string>
 </resources>

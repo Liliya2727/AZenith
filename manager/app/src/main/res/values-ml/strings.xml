@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">ക്ലീനപ്പ്</string>
     <string name="sidepanel_tile_no_calls">കോളുകളില്ല</string>
     <string name="sidepanel_tile_lock_bright">തെളിച്ചം ലോക്ക്</string>
+    <string name="ipc_service">IPC ബ്രിഡ്ജ്</string>
+    <string name="ipc_connected">കണക്റ്റുചെയ്തു</string>
+    <string name="ipc_disconnected">വിച്ഛേദിച്ചു</string>
+    <string name="str_connect_daemon_title">AZenith ഡീമണുമായി ബന്ധിപ്പിക്കുക</string>
+    <string name="str_daemon_connected">AIDL വഴി ഡീമൺ ബന്ധിപ്പിച്ചു. എല്ലാം സജ്ജമായി!</string>
+    <string name="str_daemon_not_found">AZenith ഡീമൺ കണ്ടെത്താനായില്ല. ആദ്യം മൊഡ്യൂൾ ഇൻസ്റ്റാൾ ചെയ്ത് റീബൂട്ട് ചെയ്യുക.</string>
 </resources>

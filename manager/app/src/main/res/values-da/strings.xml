@@ -1428,4 +1428,10 @@
     <string name="sidepanel_tile_cleanup">Oprydning</string>
     <string name="sidepanel_tile_no_calls">Ingen opkald</string>
     <string name="sidepanel_tile_lock_bright">Lås lysstyrke</string>
+    <string name="ipc_service">IPC-bro</string>
+    <string name="ipc_connected">Forbundet</string>
+    <string name="ipc_disconnected">Afbrudt</string>
+    <string name="str_connect_daemon_title">Opret forbindelse til AZenith-dæmon</string>
+    <string name="str_daemon_connected">Dæmon forbundet via AIDL. Alt er klar!</string>
+    <string name="str_daemon_not_found">AZenith-dæmon blev ikke fundet. Installer modulet og genstart først.</string>
 </resources>

@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Hlanza</string>
     <string name="sidepanel_tile_no_calls">Azikho Izingcingo</string>
     <string name="sidepanel_tile_lock_bright">Khiya Ukukhanya</string>
+    <string name="ipc_service">Ibhuloho le-IPC</string>
+    <string name="ipc_connected">Kuxhunyiwe</string>
+    <string name="ipc_disconnected">Kunqanyuliwe</string>
+    <string name="str_connect_daemon_title">Xhuma ku-AZenith Daemon</string>
+    <string name="str_daemon_connected">I-Daemon ixhunyiwe nge-AIDL. Konke kulungile!</string>
+    <string name="str_daemon_not_found">I-AZenith daemon ayitholakali. Faka imojuli bese uqala kabusha kuqala.</string>
 </resources>

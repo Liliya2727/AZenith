@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">ਸਫ਼ਾਈ</string>
     <string name="sidepanel_tile_no_calls">ਕੋਈ ਕਾਲ ਨਹੀਂ</string>
     <string name="sidepanel_tile_lock_bright">ਚਮਕ ਲੌਕ</string>
+    <string name="ipc_service">IPC ਬ੍ਰਿਜ</string>
+    <string name="ipc_connected">ਕਨੈਕਟ ਕੀਤਾ</string>
+    <string name="ipc_disconnected">ਡਿਸਕਨੈਕਟ ਕੀਤਾ</string>
+    <string name="str_connect_daemon_title">AZenith ਡੈਮਨ ਨਾਲ ਕਨੈਕਟ ਕਰੋ</string>
+    <string name="str_daemon_connected">AIDL ਰਾਹੀਂ ਡੈਮਨ ਕਨੈਕਟ ਹੋ ਗਿਆ। ਸਭ ਤਿਆਰ ਹੈ!</string>
+    <string name="str_daemon_not_found">AZenith ਡੈਮਨ ਨਹੀਂ ਮਿਲਿਆ। ਪਹਿਲਾਂ ਮੋਡੀਊਲ ਇੰਸਟਾਲ ਕਰਕੇ ਰੀਬੂਟ ਕਰੋ।</string>
 </resources>

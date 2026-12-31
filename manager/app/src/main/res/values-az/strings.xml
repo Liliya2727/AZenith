@@ -1428,4 +1428,10 @@
     <string name="sidepanel_tile_cleanup">Təmizləmə</string>
     <string name="sidepanel_tile_no_calls">Zəngsiz</string>
     <string name="sidepanel_tile_lock_bright">Parlaqlığı kilidlə</string>
+    <string name="ipc_service">IPC Körpüsü</string>
+    <string name="ipc_connected">Qoşuludur</string>
+    <string name="ipc_disconnected">Bağlantı kəsilib</string>
+    <string name="str_connect_daemon_title">AZenith Daemon-a qoşulun</string>
+    <string name="str_daemon_connected">Daemon AIDL vasitəsilə qoşuldu. Hər şey hazırdır!</string>
+    <string name="str_daemon_not_found">AZenith daemon tapılmadı. Əvvəlcə modulu quraşdırın və cihazı yenidən başladın.</string>
 </resources>

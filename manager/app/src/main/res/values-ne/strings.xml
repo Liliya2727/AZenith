@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">सफाइ</string>
     <string name="sidepanel_tile_no_calls">कल छैन</string>
     <string name="sidepanel_tile_lock_bright">उज्यालो लक</string>
+    <string name="ipc_service">IPC ब्रिज</string>
+    <string name="ipc_connected">जडान भयो</string>
+    <string name="ipc_disconnected">विच्छेद भयो</string>
+    <string name="str_connect_daemon_title">AZenith डेमनमा जडान गर्नुहोस्</string>
+    <string name="str_daemon_connected">AIDL मार्फत डेमन जडान भयो। सबै तयार छ!</string>
+    <string name="str_daemon_not_found">AZenith डेमन फेला परेन। पहिले मोड्युल स्थापना गरी रिबुट गर्नुहोस्।</string>
 </resources>

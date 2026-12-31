@@ -1428,4 +1428,10 @@
     <string name="sidepanel_tile_cleanup">Εκκαθάριση</string>
     <string name="sidepanel_tile_no_calls">Χωρίς κλήσεις</string>
     <string name="sidepanel_tile_lock_bright">Κλείδ. φωτειν.</string>
+    <string name="ipc_service">Γέφυρα IPC</string>
+    <string name="ipc_connected">Συνδεδεμένο</string>
+    <string name="ipc_disconnected">Αποσυνδεδεμένο</string>
+    <string name="str_connect_daemon_title">Σύνδεση με το AZenith Daemon</string>
+    <string name="str_daemon_connected">Το daemon συνδέθηκε μέσω AIDL. Όλα έτοιμα!</string>
+    <string name="str_daemon_not_found">Το AZenith daemon δεν βρέθηκε. Εγκαταστήστε πρώτα τη μονάδα και κάντε επανεκκίνηση.</string>
 </resources>

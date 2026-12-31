@@ -1427,4 +1427,10 @@
     <string name="sidepanel_tile_cleanup">Rensning</string>
     <string name="sidepanel_tile_no_calls">Inga samtal</string>
     <string name="sidepanel_tile_lock_bright">Lås ljusstyrka</string>
+    <string name="ipc_service">IPC-brygga</string>
+    <string name="ipc_connected">Ansluten</string>
+    <string name="ipc_disconnected">Frånkopplad</string>
+    <string name="str_connect_daemon_title">Anslut till AZenith-daemon</string>
+    <string name="str_daemon_connected">Daemon ansluten via AIDL. Allt klart!</string>
+    <string name="str_daemon_not_found">AZenith-daemon hittades inte. Installera modulen och starta om först.</string>
 </resources>
