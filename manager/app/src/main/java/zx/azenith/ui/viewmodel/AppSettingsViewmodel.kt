@@ -22,8 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,14 +49,7 @@ class AppSettingsViewModel : ViewModel() {
             try {
                 val mirrorFile = java.io.File(mirrorPath)
                 val content = AZenithIpcClient.readApplistJson()?.takeIf { it.isNotBlank() }
-                    ?: if (mirrorFile.exists()) {
-                        mirrorFile.readText()
-                    } else {
-                        val file = SuFile(configPath)
-                        if (file.exists()) {
-                            SuFileInputStream.open(file).bufferedReader().use { it.readText() }
-                        } else ""
-                    }
+                    ?: if (mirrorFile.exists()) mirrorFile.readText() else ""
                 if (content.isNotEmpty()) {
                     val decoded = jsonHandler.decodeFromString<Map<String, AppConfig>>(content)
                     withContext(Dispatchers.Main) { fullConfig = decoded }

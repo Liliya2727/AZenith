@@ -20,7 +20,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,37 +38,13 @@ class RefreshRateReceiver : BroadcastReceiver() {
          */
         fun applyRefreshRateDirect(fps: Int): Boolean {
             if (fps <= 0) return false
-            if (AZenithIpcClient.setRefreshRate(fps)) {
+            val ok = AZenithIpcClient.setRefreshRate(fps)
+            if (ok) {
                 Log.d(TAG, "Refresh rate locked via sysdaemon binder → ${fps}Hz ✓")
-                return true
-            }
-            return applyRefreshRateShell(fps)
-        }
-
-        private fun applyRefreshRateShell(fps: Int): Boolean {
-            val script = """
-                id=""
-                if [ -f "$RR_MODES_FILE" ]; then
-                    id=$(grep -o '{"id":[0-9]*,"hz":$fps}' "$RR_MODES_FILE" | head -n1 | grep -o '[0-9]*' | head -n1)
-                fi
-                if [ -z "${'$'}id" ]; then
-                    id=$(dumpsys SurfaceFlinger | grep -oE 'id=[0-9]+,[^}]*vsyncRate=[0-9.]+' | grep "vsyncRate=$fps\." | head -n1 | sed -E 's/.*id=([0-9]+).*/\1/')
-                fi
-                [ -n "${'$'}id" ] || exit 2
-                service call SurfaceFlinger 1035 i32 "${'$'}id" >/dev/null
-                echo "${'$'}id" > "$MOD_DIR/current_rr.txt"
-                setprop persist.vendor.display.refresh_rate $fps
-                setprop persist.sys.display.refresh_rate $fps
-            """.trimIndent()
-
-            val result = Shell.cmd(script).exec()
-            return if (result.isSuccess) {
-                Log.d(TAG, "Refresh rate locked via shell → ${fps}Hz ✓")
-                true
             } else {
-                Log.w(TAG, "Failed to lock refresh rate (${fps}Hz): ${result.err}")
-                false
+                Log.w(TAG, "Failed to lock refresh rate (${fps}Hz) via sysdaemon binder")
             }
+            return ok
         }
     }
 

@@ -21,7 +21,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
 import androidx.core.content.FileProvider
-import com.topjohnwu.superuser.Shell
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,105 +75,7 @@ suspend fun dumpDiagnosticLogs(context: Context, saveToDownloads: Boolean): File
             return@withContext finalFileForApp
         }
     }
-    
-    val d = "$" 
-    
-    val script = """
-        TMP_DIR="/data/local/tmp/az_logs_tmp"
-        rm -rf ${d}TMP_DIR
-        
-        # PERBAIKAN: Bikin sub-folder nya sekalian
-        mkdir -p ${d}TMP_DIR/AZenithConfig
-        mkdir -p ${d}TMP_DIR/log
-        
-        cp -r /data/adb/.config/AZenith/* ${d}TMP_DIR/AZenithConfig/ 2>/dev/null
-        
-        INFO_FILE="${d}TMP_DIR/log/AZenith.log"
-        
-        MODULE_VER=${d}(grep '^version=' /data/adb/modules/AZenith/module.prop 2>/dev/null | cut -d= -f2)
-        [ -z "${d}MODULE_VER" ] && MODULE_VER="Unknown"
-        
-        KERNEL_INFO=${d}(uname -r -m)
-        ANDROID_VER=${d}(getprop ro.build.version.release)
-        API_LEVEL=${d}(getprop ro.build.version.sdk)
-        FINGERPRINT=${d}(getprop ro.build.fingerprint)
-        SELINUX_STATUS=${d}(getenforce 2>/dev/null)
-        
-        echo "################################################################" > "${d}INFO_FILE"
-        echo "                       AZenith Diagnostics                      " >> "${d}INFO_FILE"
-        echo "################################################################" >> "${d}INFO_FILE"
-        echo "" >> "${d}INFO_FILE"
-        echo "  [Device Information]" >> "${d}INFO_FILE"
-        echo "    Device Name   : $realDeviceName" >> "${d}INFO_FILE"
-        echo "    Chipset       : $chipsetName" >> "${d}INFO_FILE"
-        echo "    Android Ver   : ${d}ANDROID_VER (API ${d}API_LEVEL)" >> "${d}INFO_FILE"
-        echo "    Kernel        : ${d}KERNEL_INFO" >> "${d}INFO_FILE"
-        echo "    SELinux Status: ${d}SELINUX_STATUS" >> "${d}INFO_FILE"
-        echo "    Fingerprint   : ${d}FINGERPRINT" >> "${d}INFO_FILE"
-        echo "" >> "${d}INFO_FILE"
-        echo "  [AZenith]" >> "${d}INFO_FILE"
-        echo "    App Version   : $appVersion" >> "${d}INFO_FILE"
-        echo "    Module Version: ${d}MODULE_VER" >> "${d}INFO_FILE"
-        echo "" >> "${d}INFO_FILE"
-        echo "################################################################" >> "${d}INFO_FILE"
-        echo "" >> "${d}INFO_FILE"
-        
-        if [ -f "/data/adb/.config/AZenith/debug/AZenith.log" ]; then
-            echo "--- START OF AZENITH SERVICE ---" >> "${d}INFO_FILE"
-            cat /data/adb/.config/AZenith/debug/AZenith.log >> "${d}INFO_FILE"
-        fi
-
-        cp -r /sys/fs/pstore ${d}TMP_DIR/ 2>/dev/null
-        
-        # PERBAIKAN: Gunakan >> (append) untuk log APatch/Magisk agar tidak menimpa log KSU jika foldernya beririsan
-        cat /data/adb/ksu/log/logcat.log > ${d}TMP_DIR/log/logcat.log 2>/dev/null
-        cat /data/adb/ap/log/logcat.log >> ${d}TMP_DIR/log/logcat.log 2>/dev/null
-        
-        cat /data/adb/ksu/log/logcat.old.log > ${d}TMP_DIR/log/logcat.old.log 2>/dev/null
-        cat /data/adb/ap/log/logcat.old.log >> ${d}TMP_DIR/log/logcat.old.log 2>/dev/null
-        
-        cat /data/adb/ksu/log/dmesg.log > ${d}TMP_DIR/log/dmesg.log 2>/dev/null
-        cat /data/adb/ap/log/dmesg.log >> ${d}TMP_DIR/log/dmesg.log 2>/dev/null
-        
-        cat /data/adb/ksu/log/dmesg.old.log > ${d}TMP_DIR/log/dmesg.old.log 2>/dev/null
-        cat /data/adb/ap/log/dmesg.old.log >> ${d}TMP_DIR/log/dmesg.old.log 2>/dev/null
-        
-        cat /cache/magisk.log > ${d}TMP_DIR/log/magisk.log 2>/dev/null
-        cat /data/adb/magisk.log >> ${d}TMP_DIR/log/magisk.log 2>/dev/null
-        cat /data/adb/apatch/log/* >> ${d}TMP_DIR/log/apatch.log 2>/dev/null
-        
-        cd /data/local/tmp
-        tar -czf "$fileName" -C az_logs_tmp .
-        
-        mkdir -p "${d}(dirname "$targetPath")"
-        cp "$fileName" "$targetPath"
-        
-        if [ "$saveToDownloads" = "true" ]; then
-            chmod 666 "$targetPath"
-        else
-            chown $appUid:$appUid "$targetPath"
-            chmod 600 "$targetPath"
-            restorecon "$targetPath" 2>/dev/null
-        fi
-        
-        rm -rf az_logs_tmp
-        rm -f "$fileName"
-        [ -s "$targetPath" ] || exit 1
-    """.trimIndent()
-
-
-    val result = Shell.cmd(script).exec()
-
-    val finalFileForApp = File(targetPath)
-
-    if (result.isSuccess && (saveToDownloads || finalFileForApp.exists())) {
-        if (saveToDownloads) {
-            MediaScannerConnection.scanFile(context, arrayOf(finalFileForApp.absolutePath), null, null)
-        }
-        finalFileForApp
-    } else {
-        null
-    }
+    null
 }
 
 

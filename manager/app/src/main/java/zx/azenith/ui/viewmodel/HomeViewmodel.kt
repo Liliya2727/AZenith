@@ -22,7 +22,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -229,10 +228,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            val modeInt = profileReason.toIntOrNull()
-            if (modeInt == null || !AZenithIpcClient.setProfile(modeInt)) {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -p $profileReason").submit()
-            }
+            profileReason.toIntOrNull()?.let { AZenithIpcClient.setProfile(it) }
             viewModelScope.launch(Dispatchers.Main) { onSuccess() }
         }
     }
@@ -246,16 +242,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 "soft_reboot" -> 3
                 "edl" -> 4
                 "fastboot" -> 5
-                else -> -1
+                else -> 0
             }
-            if (ipcMode >= 0 && AZenithIpcClient.reboot(ipcMode)) return@launch
-            val cmd = when (reason) {
-                "" -> "svc power reboot"
-                "soft_reboot" -> "killall system_server"
-                "recovery" -> "/system/bin/input keyevent 26 && svc power reboot $reason || reboot $reason"
-                else -> "svc power reboot $reason || reboot $reason"
-            }
-            Shell.cmd(cmd).submit()
+            AZenithIpcClient.reboot(ipcMode)
         }
     }
 

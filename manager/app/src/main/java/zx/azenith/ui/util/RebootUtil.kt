@@ -18,7 +18,6 @@ package zx.azenith.ui.util
 
 import android.app.NotificationManager
 import android.content.Context
-import com.topjohnwu.superuser.Shell
 import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -216,9 +215,7 @@ object RebootManager {
 
     fun rebootNow() {
         ioScope.launch {
-            if (!AZenithIpcClient.reboot(0)) {
-                Shell.cmd("svc power reboot || reboot").submit()
-            }
+            AZenithIpcClient.reboot(0)
         }
     }
 

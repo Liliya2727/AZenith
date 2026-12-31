@@ -17,7 +17,6 @@
 package zx.azenith.ui.util
 
 import android.annotation.SuppressLint
-import com.topjohnwu.superuser.Shell
 import zx.azenith.ipc.AZenithIpcClient
 
 @SuppressLint("PrivateApi")
@@ -45,12 +44,7 @@ object PropertyUtils {
 
     fun set(key: String, value: String) {
         if (AZenithIpcClient.setProp(key, value)) return
-        try {
-            setMethod.invoke(null, key, value)
-        } catch (e: Exception) {
-            val safeValue = value.replace("'", "'\\''")
-            Shell.cmd("setprop $key '$safeValue'").submit()
-        }
+        runCatching { setMethod.invoke(null, key, value) }
     }
 }
 

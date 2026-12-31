@@ -83,7 +83,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavController
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import zx.azenith.BuildConfig

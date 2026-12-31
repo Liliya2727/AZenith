@@ -82,7 +82,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
-import com.topjohnwu.superuser.Shell
 import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import java.text.SimpleDateFormat
@@ -192,14 +191,7 @@ private fun parseReplaySummary(raw: String): ParsedReplaySummary {
  * the last 60 lines of `thermal-decisions.jsonl`.
  */
 private fun readThermalLiveSnapshot(): ThermalLiveSnapshot {
-    val lines = AZenithIpcClient.getThermalLiveSnapshot(CHART_HISTORY_SAMPLES)?.lines()
-        ?: Shell.cmd(
-            "pid=''; for p in \$(pidof az-thermalcore sys.azenith-service 2>/dev/null); do " +
-                "cmd=\$(tr '\\0' ' ' < \"/proc/\$p/cmdline\" 2>/dev/null); " +
-                "case \" \$cmd \" in *\" --thermal-run \"*) pid=\"\$p\"; break ;; esac; " +
-                "done; echo \"PID:\$pid\"; " +
-                "tail -n $CHART_HISTORY_SAMPLES '$DECISION_LOG_PATH' 2>/dev/null"
-        ).exec().out
+    val lines = AZenithIpcClient.getThermalLiveSnapshot(CHART_HISTORY_SAMPLES)?.lines() ?: emptyList()
 
     if (lines.isEmpty()) return ThermalLiveSnapshot()
 
@@ -311,9 +303,7 @@ fun ThermalCoreScreen(navController: NavController) {
         scope.launch(Dispatchers.IO) {
             val ok = runCatching {
                 val cacheCopy = File(context.cacheDir, "thermal-decisions-export.jsonl")
-                val copied = AZenithIpcClient.exportThermalLog(cacheCopy.absolutePath) || Shell.cmd(
-                    "cp '$DECISION_LOG_PATH' '${cacheCopy.absolutePath}' && chmod 0644 '${cacheCopy.absolutePath}'"
-                ).exec().isSuccess
+                val copied = AZenithIpcClient.exportThermalLog(cacheCopy.absolutePath)
                 if (!copied || !cacheCopy.exists()) return@runCatching false
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     cacheCopy.inputStream().use { input -> input.copyTo(out) }
@@ -357,9 +347,7 @@ fun ThermalCoreScreen(navController: NavController) {
                 mapOf("thermalcore" to "false", "disable_thermal" to "false")
             }
             ConfigUtils.setMany(updates)
-            if (!AZenithIpcClient.setThermalCore(checked)) {
-                Shell.cmd("$THERMAL_BIN --set-thermalcore ${if (checked) "1" else "0"}").exec()
-            }
+            AZenithIpcClient.setThermalCore(checked)
             val updated = readThermalLiveSnapshot()
             withContext(Dispatchers.Main) {
                 snapshot = updated
@@ -373,12 +361,7 @@ fun ThermalCoreScreen(navController: NavController) {
             runningReplay = true
             scope.launch(Dispatchers.IO) {
                 val ipcOut = AZenithIpcClient.replayThermalLog()
-                val text = if (ipcOut != null) {
-                    ipcOut.ifBlank { "No decision log data available." }
-                } else {
-                    val res = Shell.cmd("$THERMAL_BIN --thermal-replay '$DECISION_LOG_PATH' 2>&1").exec()
-                    (res.out + res.err).joinToString("\n").ifBlank { "No decision log data available." }
-                }
+                val text = ipcOut?.ifBlank { "No decision log data available." } ?: "No decision log data available."
                 val parsed = parseReplaySummary(text)
                 withContext(Dispatchers.Main) {
                     replaySummary = parsed
@@ -392,9 +375,7 @@ fun ThermalCoreScreen(navController: NavController) {
         scope.launch(Dispatchers.IO) {
             val sharedFile = runCatching {
                 val outFile = File(context.cacheDir, "AZenith-thermal-decisions.jsonl")
-                val copied = AZenithIpcClient.exportThermalLog(outFile.absolutePath) || Shell.cmd(
-                    "cp '$DECISION_LOG_PATH' '${outFile.absolutePath}' && chmod 0644 '${outFile.absolutePath}'"
-                ).exec().isSuccess
+                val copied = AZenithIpcClient.exportThermalLog(outFile.absolutePath)
                 if (copied && outFile.exists()) outFile else null
             }.getOrNull()
             withContext(Dispatchers.Main) {
@@ -441,19 +422,7 @@ fun ThermalCoreScreen(navController: NavController) {
                 ThermalResetTarget.Learning -> 0
                 ThermalResetTarget.Bandit -> 1
             }
-            if (!AZenithIpcClient.resetThermalState(targetId, wasRunning)) {
-                if (wasRunning) {
-                    Shell.cmd("$THERMAL_BIN --set-thermalcore 0").exec()
-                }
-                val path = when (target) {
-                    ThermalResetTarget.Learning -> LEARNING_DAT_PATH
-                    ThermalResetTarget.Bandit -> BANDIT_DAT_PATH
-                }
-                Shell.cmd("rm -f '$path'").exec()
-                if (wasRunning) {
-                    Shell.cmd("$THERMAL_BIN --set-thermalcore 1").exec()
-                }
-            }
+            AZenithIpcClient.resetThermalState(targetId, wasRunning)
             val updated = readThermalLiveSnapshot()
             withContext(Dispatchers.Main) { snapshot = updated }
         }

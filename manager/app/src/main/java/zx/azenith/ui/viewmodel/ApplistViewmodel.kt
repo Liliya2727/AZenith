@@ -32,8 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileInputStream
 import zx.azenith.ipc.AZenithIpcClient
 import java.text.Collator
 import java.util.Locale
@@ -243,13 +241,7 @@ class ApplistViewmodel : ViewModel() {
     private fun getEnabledPackages(): Set<String> {
         val set = mutableSetOf<String>()
         try {
-            val content = AZenithIpcClient.readApplistJson()?.takeIf { it.isNotBlank() }
-                ?: run {
-                    val file = SuFile(configPath)
-                    if (file.exists()) {
-                        SuFileInputStream.open(file).bufferedReader().use { it.readText() }
-                    } else ""
-                }
+            val content = AZenithIpcClient.readApplistJson().orEmpty()
             if (content.isNotBlank()) {
                 val json = JSONObject(content)
                 json.keys().forEach { set.add(it) }

@@ -21,8 +21,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.util.Log
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -88,42 +86,6 @@ class PackageInstallReceiver : BroadcastReceiver() {
             Log.i(TAG, "Auto-added newly installed game via IPC: $pkg")
             return
         }
-
-        val existingContent = runCatching {
-            val rootFile = SuFile(CONFIG_PATH)
-            if (rootFile.exists()) {
-                SuFileInputStream.open(rootFile).bufferedReader().use { it.readText() }
-            } else {
-                val mirrorFile = File(MIRROR_PATH)
-                if (mirrorFile.exists()) mirrorFile.readText() else ""
-            }
-        }.getOrDefault("")
-
-        val currentMap: MutableMap<String, AppConfig> = if (existingContent.isNotBlank()) {
-            runCatching {
-                jsonHandler.decodeFromString<Map<String, AppConfig>>(existingContent).toMutableMap()
-            }.getOrElse {
-                Log.w(TAG, "Could not parse existing gamelist; skipping auto-add for $pkg")
-                return
-            }
-        } else {
-            mutableMapOf()
-        }
-
-        if (currentMap.containsKey(pkg)) return
-
-        currentMap[pkg] = AppConfig()
-        val encoded = jsonHandler.encodeToString(currentMap)
-
-        runCatching {
-            val mirrorFile = File(MIRROR_PATH)
-            mirrorFile.parentFile?.mkdirs()
-            val tmp = File(mirrorFile.parentFile, "azenithApplist.json.tmp")
-            tmp.writeText(encoded)
-            tmp.renameTo(mirrorFile)
-        }
-
-        RootUtils.writeRootFile(CONFIG_PATH, encoded)
-        Log.i(TAG, "Auto-added newly installed game: $pkg")
+        Log.w(TAG, "Daemon IPC unavailable; skipped auto-add for $pkg")
     }
 }

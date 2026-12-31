@@ -85,7 +85,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.topjohnwu.superuser.Shell
 import org.json.JSONObject
 import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.Dispatchers
@@ -147,9 +146,7 @@ fun SearchScreen(
             val bypassPath = ConfigUtils.load().standbyPath
             val hasMali = AZenithIpcClient.getTweakCapabilitiesJson()?.let { raw ->
                 runCatching { JSONObject(raw).optBoolean("hasMaliGpu", false) }.getOrNull()
-            } ?: (Shell.cmd(
-                "/data/adb/modules/AZenith/system/bin/sys.azenith-service --check-mali-path"
-            ).exec().out.joinToString("").trim() == "true")
+            } ?: false
             SearchCapabilities(
                 vendor = getChipsetVendor(context),
                 fullMode = DebugUtils.isFullModeEnabled(),

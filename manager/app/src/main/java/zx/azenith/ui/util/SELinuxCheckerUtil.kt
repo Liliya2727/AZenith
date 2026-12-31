@@ -18,35 +18,15 @@ package zx.azenith.ui.util
 
 
 import android.content.Context
-import com.topjohnwu.superuser.io.SuFile
 import zx.azenith.R
 import zx.azenith.ipc.AZenithIpcClient
 
 
 fun getSELinuxStatus(context: Context): String {
-    AZenithIpcClient.getDaemonInfo()?.let { info ->
-        return when (info.selinuxEnforcing) {
-            1 -> context.getString(R.string.selinux_enforcing)
-            0 -> context.getString(R.string.selinux_permissive)
-            else -> context.getString(R.string.status_unknown)
-        }
-    }
-    return SuFile("/sys/fs/selinux/enforce").run {
-        when {
-            !exists() -> context.getString(R.string.selinux_disabled)
-            !isFile -> context.getString(R.string.status_unknown)
-            !canRead() -> context.getString(R.string.selinux_enforcing)
-            else -> {
-                val content = runCatching {
-                    newInputStream().bufferedReader().use { it.readLine()?.trim() }
-                }.getOrNull()
-
-                when (content) {
-                    "1" -> context.getString(R.string.selinux_enforcing)
-                    "0" -> context.getString(R.string.selinux_permissive)
-                    else -> context.getString(R.string.status_unknown)
-                }
-            }
-        }
+    val info = AZenithIpcClient.getDaemonInfo() ?: return context.getString(R.string.status_unknown)
+    return when (info.selinuxEnforcing) {
+        1 -> context.getString(R.string.selinux_enforcing)
+        0 -> context.getString(R.string.selinux_permissive)
+        else -> context.getString(R.string.status_unknown)
     }
 }

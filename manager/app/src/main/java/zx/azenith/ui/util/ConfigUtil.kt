@@ -16,7 +16,6 @@
 
 package zx.azenith.ui.util
 
-import com.topjohnwu.superuser.Shell
 import java.io.File
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -188,11 +187,7 @@ object ConfigUtils {
         cachedConfig = updated
         writeMirrorLocal(updated)
 
-        if (!AZenithIpcClient.setConfigValue(key, value)) {
-            val safeKey = escapeShellArg(key)
-            val safeVal = escapeShellArg(value)
-            Shell.cmd("$DAEMON_BIN --config-set $safeKey $safeVal").submit()
-        }
+        AZenithIpcClient.setConfigValue(key, value)
     }
 
     fun setBool(key: String, value: Boolean) {
@@ -210,20 +205,16 @@ object ConfigUtils {
         if (updates.isEmpty()) return
         var cfg = load()
         val canonicalUpdates = linkedMapOf<String, String>()
-        val cmds = mutableListOf<String>()
         for ((k, v) in updates) {
             val canonicalKey = mapLegacyOrNewKey(k) ?: continue
             cfg = applyKeyToConfig(cfg, canonicalKey, v)
             canonicalUpdates[canonicalKey] = v
-            cmds.add("$DAEMON_BIN --config-set ${escapeShellArg(canonicalKey)} ${escapeShellArg(v)}")
         }
         cachedConfig = cfg
         writeMirrorLocal(cfg)
         if (canonicalUpdates.isNotEmpty()) {
             val payload = JSONObject(canonicalUpdates as Map<*, *>).toString()
-            if (!AZenithIpcClient.setConfigManyJson(payload)) {
-                Shell.cmd(*cmds.toTypedArray()).exec()
-            }
+            AZenithIpcClient.setConfigManyJson(payload)
         }
     }
 

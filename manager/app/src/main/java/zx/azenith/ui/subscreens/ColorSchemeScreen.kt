@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
-import com.topjohnwu.superuser.Shell
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,22 +192,16 @@ fun ColorSchemeSettings(navController: NavController) {
     LaunchedEffect(isLoading, redVal, greenVal, blueVal) {
         if (isLoading) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
-        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             AZenithIpcClient.setColorScheme(true, redVal / 1000f, greenVal / 1000f, blueVal / 1000f, satVal / 1000f)
-        }
-        if (!ok) {
-            Shell.cmd("service call SurfaceFlinger 1015 i32 1 f ${redVal / 1000f} f 0 f 0 f 0 f 0 f ${greenVal / 1000f} f 0 f 0 f 0 f 0 f ${blueVal / 1000f} f 0 f 0 f 0 f 0 f 1").submit()
         }
     }
 
     LaunchedEffect(isLoading, satVal) {
         if (isLoading) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
-        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             AZenithIpcClient.setColorScheme(true, redVal / 1000f, greenVal / 1000f, blueVal / 1000f, satVal / 1000f)
-        }
-        if (!ok) {
-            Shell.cmd("service call SurfaceFlinger 1022 f ${satVal / 1000f}").submit()
         }
     }
 

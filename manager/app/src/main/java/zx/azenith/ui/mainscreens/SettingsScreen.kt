@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.topjohnwu.superuser.Shell
 import zx.azenith.ipc.AZenithIpcClient
 import dev.jeziellago.compose.markdowntext.MarkdownText
 import java.io.File
@@ -169,9 +168,7 @@ fun SettingsScreen(
     val uninstallDialog = rememberConfirmDialog(
         onConfirm = {
             coroutineScope.launch(Dispatchers.IO) {
-                if (!AZenithIpcClient.uninstallModule()) {
-                    Shell.cmd("sh /data/adb/modules/AZenith/uninstall.sh").submit()
-                }
+                AZenithIpcClient.uninstallModule()
             }
         },
         onDismiss = {}
@@ -466,8 +463,7 @@ fun SettingsScreen(
                                                     if (!isRestarting) {
                                                         isRestarting = true
                                                         coroutineScope.launch(Dispatchers.IO) {
-                                                            val ok = AZenithIpcClient.rerunDaemon() ||
-                                                                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --rerun").exec().isSuccess
+                                                            val ok = AZenithIpcClient.rerunDaemon()
                                                             withContext(Dispatchers.Main) {
                                                                 isRestarting = false
                                                                 if (ok) {

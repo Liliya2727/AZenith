@@ -129,9 +129,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.fox2code.androidansi.ktx.parseAsAnsiAnnotatedString
-import com.topjohnwu.superuser.CallbackList
-import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.io.SuFileInputStream
 import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -315,7 +312,6 @@ private fun readFirstLineDirect(path: String): String? = try {
 
 private fun readFirstLineRoot(path: String): String? = try {
     AZenithIpcClient.readSysfsFile(path)?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-        ?: SuFileInputStream.open(path).bufferedReader().use { it.readLine()?.trim() }?.takeIf { it.isNotEmpty() }
 } catch (_: Exception) {
     null
 }
@@ -514,12 +510,10 @@ fun BypassChargeCheckScreen(navController: NavController) {
             // shell process dies and nobody restores the node. The daemon records
             // that intent on disk, so replay it here and the user does not have
             // to reboot just to charge again.
-            val restoreOut = AZenithIpcClient.runBypassRestore()?.lines()
-                ?: Shell.cmd("$BYPASS_BINARY_PATH -rp").exec().out
+            val restoreOut = AZenithIpcClient.runBypassRestore()?.lines() ?: emptyList()
             val restored = restoreOut.any { it.contains("Restored a charge node") }
 
-            val output = AZenithIpcClient.listBypassPaths()?.lines()
-                ?: Shell.cmd("$BYPASS_BINARY_PATH -bpl").exec().out
+            val output = AZenithIpcClient.listBypassPaths()?.lines() ?: emptyList()
             val parsedList = output
                 .map { stripAnsi(it) }
                 .filter { it.contains("FOUND") && !it.contains("NOT FOUND") }
@@ -755,22 +749,7 @@ fun BypassChargeCheckScreen(navController: NavController) {
             )
             if (started) return
         }
-
-        val callbackList = object : CallbackList<String>() {
-            override fun onAddElement(line: String) {
-                if (!isScreenActive) return
-                scope.launch(Dispatchers.Main.immediate) {
-                    if (isScreenActive) {
-                        logs.add(ShellOutput(line))
-                        telemetry = reduceTelemetry(telemetry, line)
-                    }
-                }
-            }
-        }
-
-        Shell.cmd("$command 2>&1").to(callbackList).submit {
-            finishRun()
-        }
+        finishRun()
     }
 
     fun runSingleNodeTest(nodeName: String) {
