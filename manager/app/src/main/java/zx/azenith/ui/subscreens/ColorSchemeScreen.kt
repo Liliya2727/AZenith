@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.subscreens
 
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.theme.azShape
 
 import zx.azenith.ui.navigation.safePopBackStack
@@ -192,13 +193,23 @@ fun ColorSchemeSettings(navController: NavController) {
     LaunchedEffect(isLoading, redVal, greenVal, blueVal) {
         if (isLoading) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
-        Shell.cmd("service call SurfaceFlinger 1015 i32 1 f ${redVal / 1000f} f 0 f 0 f 0 f 0 f ${greenVal / 1000f} f 0 f 0 f 0 f 0 f ${blueVal / 1000f} f 0 f 0 f 0 f 0 f 1").submit()
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AZenithIpcClient.setColorScheme(true, redVal / 1000f, greenVal / 1000f, blueVal / 1000f, satVal / 1000f)
+        }
+        if (!ok) {
+            Shell.cmd("service call SurfaceFlinger 1015 i32 1 f ${redVal / 1000f} f 0 f 0 f 0 f 0 f ${greenVal / 1000f} f 0 f 0 f 0 f 0 f ${blueVal / 1000f} f 0 f 0 f 0 f 0 f 1").submit()
+        }
     }
 
     LaunchedEffect(isLoading, satVal) {
         if (isLoading) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
-        Shell.cmd("service call SurfaceFlinger 1022 f ${satVal / 1000f}").submit()
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AZenithIpcClient.setColorScheme(true, redVal / 1000f, greenVal / 1000f, blueVal / 1000f, satVal / 1000f)
+        }
+        if (!ok) {
+            Shell.cmd("service call SurfaceFlinger 1022 f ${satVal / 1000f}").submit()
+        }
     }
 
     val saveToProp = {

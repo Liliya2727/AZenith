@@ -47,4 +47,26 @@ interface IAZenithDaemon {
     String getPendingRebootKeys();
     boolean setPendingRebootKeys(String keysNewline);
     boolean reboot(int mode);
+
+    // Phase 2 system controls, connectivity, game launch, and touch macro RPCs (TX +22..+41)
+    boolean setBrightness(float fraction);
+    boolean setAutoBrightness(boolean enabled);
+    boolean setVolume(int stream, int index);
+    boolean setDnd(String mode);
+    boolean setWifiEnabled(boolean enabled);
+    String getWifiStateJson();
+    boolean triggerWifiScan();
+    boolean connectWifi(String ssid, boolean isSecured, int networkId);
+    boolean setBluetoothEnabled(boolean enabled);
+    boolean takeScreenshot(String outPath);
+    boolean setColorScheme(boolean enabled, float r, float g, float b, float sat);
+    boolean clearBackgroundApps();
+    boolean prelaunchGame(String packageName);
+    boolean setStatusBarDisabled(boolean disabled, int autoRestoreDelayMs);
+    boolean startMacroRecord(String outPath, String statusPath, String stopPath);
+    boolean stopMacroRecord(boolean cancel);
+    boolean startMacroPlay(String filePath, float speed, boolean loopMode, String stopPath);
+    boolean stopMacroPlay();
+    boolean isMacroRunning(boolean isRecord);
+    boolean deleteMacroFile(String path);
 }

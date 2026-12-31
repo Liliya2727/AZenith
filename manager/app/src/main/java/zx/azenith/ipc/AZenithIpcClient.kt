@@ -354,6 +354,70 @@ object AZenithIpcClient {
     fun reboot(mode: Int = 0): Boolean =
         callDaemonBool("reboot($mode)") { it.reboot(mode) }
 
+    // --- Phase 2 System Controls, Connectivity, Launch, and Touch Macro RPCs (protocol v3+) ---
+
+    fun setBrightness(fraction: Float): Boolean =
+        callDaemonBool("setBrightness") { it.setBrightness(fraction) }
+
+    fun setAutoBrightness(enabled: Boolean): Boolean =
+        callDaemonBool("setAutoBrightness($enabled)") { it.setAutoBrightness(enabled) }
+
+    fun setVolume(stream: Int, index: Int): Boolean =
+        callDaemonBool("setVolume($stream,$index)") { it.setVolume(stream, index) }
+
+    fun setDnd(mode: String): Boolean =
+        callDaemonBool("setDnd($mode)") { it.setDnd(mode) }
+
+    fun setWifiEnabled(enabled: Boolean): Boolean =
+        callDaemonBool("setWifiEnabled($enabled)") { it.setWifiEnabled(enabled) }
+
+    fun getWifiStateJson(): String? =
+        callDaemonString("getWifiStateJson") { it.getWifiStateJson() }?.takeIf { it.isNotBlank() }
+
+    fun triggerWifiScan(): Boolean =
+        callDaemonBool("triggerWifiScan") { it.triggerWifiScan() }
+
+    fun connectWifi(ssid: String, isSecured: Boolean, networkId: Int = -1): Boolean =
+        callDaemonBool("connectWifi") { it.connectWifi(ssid, isSecured, networkId) }
+
+    fun setBluetoothEnabled(enabled: Boolean): Boolean =
+        callDaemonBool("setBluetoothEnabled($enabled)") { it.setBluetoothEnabled(enabled) }
+
+    fun takeScreenshot(outPath: String): Boolean =
+        callDaemonBool("takeScreenshot") { it.takeScreenshot(outPath) }
+
+    fun setColorScheme(enabled: Boolean, r: Float, g: Float, b: Float, sat: Float): Boolean =
+        callDaemonBool("setColorScheme($enabled)") { it.setColorScheme(enabled, r, g, b, sat) }
+
+    fun clearBackgroundApps(): Boolean =
+        callDaemonBool("clearBackgroundApps") { it.clearBackgroundApps() }
+
+    fun prelaunchGame(packageName: String): Boolean =
+        callDaemonBool("prelaunchGame($packageName)") { it.prelaunchGame(packageName) }
+
+    fun setStatusBarDisabled(disabled: Boolean, autoRestoreDelayMs: Int = 0): Boolean =
+        callDaemonBool("setStatusBarDisabled($disabled)") {
+            it.setStatusBarDisabled(disabled, autoRestoreDelayMs)
+        }
+
+    fun startMacroRecord(outPath: String, statusPath: String, stopPath: String): Boolean =
+        callDaemonBool("startMacroRecord") { it.startMacroRecord(outPath, statusPath, stopPath) }
+
+    fun stopMacroRecord(cancel: Boolean): Boolean =
+        callDaemonBool("stopMacroRecord($cancel)") { it.stopMacroRecord(cancel) }
+
+    fun startMacroPlay(filePath: String, speed: Float, loopMode: Boolean, stopPath: String): Boolean =
+        callDaemonBool("startMacroPlay") { it.startMacroPlay(filePath, speed, loopMode, stopPath) }
+
+    fun stopMacroPlay(): Boolean =
+        callDaemonBool("stopMacroPlay") { it.stopMacroPlay() }
+
+    fun isMacroRunning(isRecord: Boolean): Boolean =
+        callDaemonBool("isMacroRunning($isRecord)") { it.isMacroRunning(isRecord) }
+
+    fun deleteMacroFile(path: String): Boolean =
+        callDaemonBool("deleteMacroFile") { it.deleteMacroFile(path) }
+
     private inline fun callDaemonBool(label: String, block: (IAZenithDaemon) -> Boolean): Boolean {
         val proxy = getOrConnectDaemon() ?: return false
         return try {
