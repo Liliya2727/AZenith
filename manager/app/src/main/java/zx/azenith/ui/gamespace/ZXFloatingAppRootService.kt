@@ -96,9 +96,23 @@ class ZXFloatingAppRootService : RootService() {
 
     override fun onCreate() {
         super.onCreate()
+        initInternal(standalone = false)
+    }
+
+    internal fun initStandalone() {
+        initInternal(standalone = true)
+    }
+
+    private fun initInternal(standalone: Boolean) {
         runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
         runCatching {
-            val ctx = createPackageContext("android", Context.CONTEXT_IGNORE_SECURITY)
+            val ctx: Context = if (standalone) {
+                val atClass = Class.forName("android.app.ActivityThread")
+                val at = atClass.getDeclaredMethod("systemMain").invoke(null)
+                atClass.getDeclaredMethod("getSystemContext").invoke(at) as Context
+            } else {
+                createPackageContext("android", Context.CONTEXT_IGNORE_SECURITY)
+            }
             // Patch ContextImpl fields so DisplayManager transactions pass "android" matching UID 1000
             runCatching {
                 val fOp = ctx.javaClass.getDeclaredField("mOpPackageName").apply { isAccessible = true }
@@ -122,7 +136,11 @@ class ZXFloatingAppRootService : RootService() {
         runCatching {
             val imClass = InputManager::class.java
             inputManagerInstance = runCatching {
-                getSystemService(Context.INPUT_SERVICE)
+                if (standalone) {
+                    sysContext?.getSystemService(Context.INPUT_SERVICE)
+                } else {
+                    getSystemService(Context.INPUT_SERVICE)
+                }
             }.getOrNull() ?: runCatching {
                 imClass.getDeclaredMethod("getInstance").invoke(null)
             }.getOrNull()
@@ -138,7 +156,9 @@ class ZXFloatingAppRootService : RootService() {
         }
     }
 
-    override fun onBind(intent: Intent): IBinder {
+    override fun onBind(intent: Intent): IBinder = createDisplayBinder()
+
+    internal fun createDisplayBinder(): IBinder {
         return object : Binder() {
             override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 when (code) {
@@ -992,6 +1012,52 @@ class ZXFloatingDisplayRootClient(private val remote: IBinder) {
         } finally {
             reply.recycle()
             data.recycle()
+        }
+    }
+}
+
+/**
+ * Standalone `app_process` entry point spawned on-demand by `archdaemon`
+ * (`CLASSPATH=<manager.apk> /system/bin/app_process /system/bin zx.azenith.ui.gamespace.ZXFloatingDisplayMain`).
+ * Registers its `IZXFloatingDisplayRoot` binder with `azenith.daemon` (UID 0 only)
+ * so AZenith Manager can host trusted virtual displays without `libsu`.
+ */
+object ZXFloatingDisplayMain {
+    @SuppressLint("PrivateApi")
+    @JvmStatic
+    fun main(args: Array<String>) {
+        try {
+            Looper.prepareMainLooper()
+            runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
+            val service = ZXFloatingAppRootService()
+            service.initStandalone()
+            val displayBinder = service.createDisplayBinder()
+
+            val smClass = Class.forName("android.os.ServiceManager")
+            val checkMethod = smClass.getDeclaredMethod("checkService", String::class.java)
+            var daemonBinder: IBinder? = null
+            for (i in 0 until 20) {
+                daemonBinder = checkMethod.invoke(null, "azenith.daemon") as? IBinder
+                if (daemonBinder != null && daemonBinder.isBinderAlive) break
+                Thread.sleep(100L)
+            }
+            if (daemonBinder == null) {
+                Log.e("ZXFloatMain", "azenith.daemon not available; exiting")
+                android.os.Process.killProcess(android.os.Process.myPid())
+                return
+            }
+            runCatching {
+                daemonBinder.linkToDeath(
+                    { android.os.Process.killProcess(android.os.Process.myPid()) },
+                    0
+                )
+            }
+            val daemon = zx.azenith.ipc.IAZenithDaemon.Stub.asInterface(daemonBinder)
+            daemon?.registerFloatingDisplayBinder(displayBinder)
+            Looper.loop()
+        } catch (t: Throwable) {
+            Log.e("ZXFloatMain", "Floating display helper crashed", t)
+            android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
 }

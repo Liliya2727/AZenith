@@ -143,6 +143,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import android.util.Log
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.ipc.RootService
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -358,7 +359,7 @@ class ZXFloatingAppManager(
 
     fun prebindRootServiceIfPossible() {
         scope.launch(Dispatchers.IO) {
-            if (checkRootGranted()) {
+            if (AZenithIpcClient.daemonConnected.value || checkRootGranted()) {
                 withContext(Dispatchers.Main) {
                     bindRootServiceIfNeeded()
                 }
@@ -369,11 +370,21 @@ class ZXFloatingAppManager(
     private fun bindRootServiceIfNeeded() {
         if (rootClient?.isBinderAlive == true || rootBindingInFlight) return
         rootBindingInFlight = true
-        runCatching {
-            val intent = Intent(context, ZXFloatingAppRootService::class.java)
-            RootService.bind(intent, rootConnection)
-        }.onFailure {
-            rootBindingInFlight = false
+        scope.launch(Dispatchers.IO) {
+            val ipcBinder = AZenithIpcClient.getFloatingDisplayBinder()
+            if (ipcBinder != null && ipcBinder.isBinderAlive) {
+                rootClient = ZXFloatingDisplayRootClient(ipcBinder)
+                rootBindingInFlight = false
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                runCatching {
+                    val intent = Intent(context, ZXFloatingAppRootService::class.java)
+                    RootService.bind(intent, rootConnection)
+                }.onFailure {
+                    rootBindingInFlight = false
+                }
+            }
         }
     }
 
@@ -607,6 +618,9 @@ class ZXFloatingAppManager(
     fun unbindRootService() {
         rootBindingInFlight = false
         rootClient = null
+        scope.launch(Dispatchers.IO) {
+            AZenithIpcClient.stopFloatingDisplay()
+        }
         runCatching {
             RootService.unbind(rootConnection)
         }
@@ -1378,13 +1392,13 @@ class ZXFloatingAppManager(
         session.renderSurface = surface
 
         scope.launch(Dispatchers.IO) {
-            val hasRoot = checkRootGranted()
-            if (hasRoot && rootClient == null) {
+            val hasPrivileged = AZenithIpcClient.daemonConnected.value || checkRootGranted()
+            if (hasPrivileged && rootClient == null) {
                 withContext(Dispatchers.Main) {
                     bindRootServiceIfNeeded()
                 }
                 var waitTicks = 0
-                while (rootClient == null && waitTicks < 35) {
+                while (rootClient == null && waitTicks < 45) {
                     delay(100)
                     waitTicks++
                 }

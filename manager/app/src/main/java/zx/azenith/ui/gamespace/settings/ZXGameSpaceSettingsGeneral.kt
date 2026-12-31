@@ -89,6 +89,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.topjohnwu.superuser.Shell
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -415,11 +416,15 @@ internal fun SettingsGeneralPane(
                     title = stringResource(R.string.restart_service),
                     summary = stringResource(R.string.restart_service_desc),
                     onClick = {
-                        Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --rerun").submit { res ->
-                            statusFeedback = if (res.isSuccess) {
-                                context.getString(R.string.toast_restarting_service)
-                            } else {
-                                context.getString(R.string.gamespace_restart_failed)
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val ok = AZenithIpcClient.rerunDaemon() ||
+                                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --rerun").exec().isSuccess
+                            withContext(Dispatchers.Main) {
+                                statusFeedback = if (ok) {
+                                    context.getString(R.string.toast_restarting_service)
+                                } else {
+                                    context.getString(R.string.gamespace_restart_failed)
+                                }
                             }
                         }
                     }

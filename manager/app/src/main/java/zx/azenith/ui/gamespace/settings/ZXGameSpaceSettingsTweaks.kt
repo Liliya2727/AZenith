@@ -157,6 +157,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fox2code.androidansi.ktx.parseAsAnsiAnnotatedString
 import com.topjohnwu.superuser.CallbackList
 import com.topjohnwu.superuser.Shell
+import zx.azenith.ipc.AZenithIpcClient
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -902,9 +903,13 @@ private fun TweaksMainSubPane(
                         return@produceState
                     }
                     value = withContext(Dispatchers.IO) {
-                        val line = Shell.cmd(
-                            "tail -n 1 '/data/adb/.config/AZenith/debug/thermal-decisions.jsonl' 2>/dev/null"
-                        ).exec().out.firstOrNull()?.trim()
+                        val line = AZenithIpcClient.getThermalLiveSnapshot(1)
+                            ?.lines()
+                            ?.lastOrNull { it.trim().startsWith("{") }
+                            ?.trim()
+                            ?: Shell.cmd(
+                                "tail -n 1 '/data/adb/.config/AZenith/debug/thermal-decisions.jsonl' 2>/dev/null"
+                            ).exec().out.firstOrNull()?.trim()
                         if (line.isNullOrEmpty() || !line.startsWith("{")) return@withContext null
                         runCatching {
                             val obj = org.json.JSONObject(line)
@@ -1136,7 +1141,8 @@ private fun BypassChargingSubPane(
     fun refreshNodes() {
         isLoadingNodes = true
         scope.launch(Dispatchers.IO) {
-            val output = Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -bpl").exec().out
+            val output = AZenithIpcClient.listBypassPaths()?.lines()
+                ?: Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -bpl").exec().out
             val parsedList = output
                 .map { it.replace("\\u001B\\[[;\\d]*m".toRegex(), "") }
                 .filter { it.contains("FOUND") && !it.contains("NOT FOUND") }
@@ -1239,8 +1245,7 @@ private fun BypassChargingSubPane(
                 }
             }
 
-            val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
-            Shell.cmd("$binaryPath -cbc 2>&1").to(callbackList).submit {
+            fun finishDiag() {
                 isRunningDiagnostic = false
                 refreshNodes()
 
@@ -1255,6 +1260,28 @@ private fun BypassChargingSubPane(
                     }
                 } else if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
                     telemetry = telemetry.copy(phase = TelemetryPhase.NoCompatible)
+                }
+            }
+
+            val startedIpc = AZenithIpcClient.runBypassCheck(
+                flagArg = "-cbc",
+                nodeArg = "",
+                onLine = { line ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        diagnosticLogs.add(line)
+                        telemetry = reduceTelemetry(telemetry, line)
+                    }
+                },
+                onDone = {
+                    scope.launch(Dispatchers.Main.immediate) {
+                        finishDiag()
+                    }
+                }
+            )
+            if (!startedIpc) {
+                val binaryPath = "/data/adb/modules/AZenith/system/bin/sys.azenith-service"
+                Shell.cmd("$binaryPath -cbc 2>&1").to(callbackList).submit {
+                    finishDiag()
                 }
             }
         }
@@ -1513,31 +1540,52 @@ private fun BypassChargingSubPane(
                                 currentNodeIndex = 1,
                                 totalNodes = 1
                             )
-                            val nodeCallback = object : CallbackList<String>() {
-                                override fun onAddElement(line: String) {
+                            val nodeLines = mutableListOf<String>()
+                            fun finishNodeTest(success: Boolean) {
+                                isTestingActiveNode = false
+                                activeNodeTestFeedback = if (success) {
+                                    "Cutoff verified on $bypassPath (0 mA achieved)"
+                                } else {
+                                    "Cutoff test failed or current didn't stop"
+                                }
+                                if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
+                                    telemetry = telemetry.copy(
+                                        phase = if (success) TelemetryPhase.Compatible else TelemetryPhase.NoCompatible,
+                                        bestNodeName = if (success) bypassPath else telemetry.bestNodeName
+                                    )
+                                }
+                            }
+                            val startedNodeIpc = AZenithIpcClient.runBypassCheck(
+                                flagArg = "-tb",
+                                nodeArg = bypassPath,
+                                onLine = { line ->
+                                    nodeLines.add(line)
                                     scope.launch(Dispatchers.Main.immediate) {
                                         diagnosticLogs.add(line)
                                         telemetry = reduceTelemetry(telemetry, line)
                                     }
+                                },
+                                onDone = {
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        finishNodeTest(nodeLines.any { it.contains("[SUCCESS]") })
+                                    }
                                 }
+                            )
+                            if (!startedNodeIpc) {
+                                val nodeCallback = object : CallbackList<String>() {
+                                    override fun onAddElement(line: String) {
+                                        scope.launch(Dispatchers.Main.immediate) {
+                                            diagnosticLogs.add(line)
+                                            telemetry = reduceTelemetry(telemetry, line)
+                                        }
+                                    }
+                                }
+                                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -tb $bypassPath 2>&1")
+                                    .to(nodeCallback)
+                                    .submit { res ->
+                                        finishNodeTest(res.out.any { it.contains("[SUCCESS]") })
+                                    }
                             }
-                            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service -tb $bypassPath 2>&1")
-                                .to(nodeCallback)
-                                .submit { res ->
-                                    isTestingActiveNode = false
-                                    val success = res.out.any { it.contains("[SUCCESS]") }
-                                    activeNodeTestFeedback = if (success) {
-                                        "Cutoff verified on $bypassPath (0 mA achieved)"
-                                    } else {
-                                        "Cutoff test failed or current didn't stop"
-                                    }
-                                    if (telemetry.phase == TelemetryPhase.Initializing || telemetry.phase == TelemetryPhase.Testing) {
-                                        telemetry = telemetry.copy(
-                                            phase = if (success) TelemetryPhase.Compatible else TelemetryPhase.NoCompatible,
-                                            bestNodeName = if (success) bypassPath else telemetry.bestNodeName
-                                        )
-                                    }
-                                }
                         },
                         shape = blockBottomShape
                     )
@@ -2300,7 +2348,9 @@ private fun DisplayColorSubPane(
         rgbJob?.cancel()
         rgbJob = applyScope.launch(Dispatchers.IO) {
             delay(80)
-            Shell.cmd("service call SurfaceFlinger 1015 i32 1 f ${r / 1000f} f 0 f 0 f 0 f 0 f ${g / 1000f} f 0 f 0 f 0 f 0 f ${b / 1000f} f 0 f 0 f 0 f 0 f 1").submit()
+            if (!AZenithIpcClient.setColorScheme(true, r / 1000f, g / 1000f, b / 1000f, satVal / 1000f)) {
+                Shell.cmd("service call SurfaceFlinger 1015 i32 1 f ${r / 1000f} f 0 f 0 f 0 f 0 f ${g / 1000f} f 0 f 0 f 0 f 0 f ${b / 1000f} f 0 f 0 f 0 f 0 f 1").submit()
+            }
         }
     }
 
@@ -2308,7 +2358,9 @@ private fun DisplayColorSubPane(
         satJob?.cancel()
         satJob = applyScope.launch(Dispatchers.IO) {
             delay(80)
-            Shell.cmd("service call SurfaceFlinger 1022 f ${s / 1000f}").submit()
+            if (!AZenithIpcClient.setColorScheme(true, redVal / 1000f, greenVal / 1000f, blueVal / 1000f, s / 1000f)) {
+                Shell.cmd("service call SurfaceFlinger 1022 f ${s / 1000f}").submit()
+            }
         }
     }
 

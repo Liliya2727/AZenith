@@ -79,6 +79,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.io.SuFileInputStream
+import org.json.JSONObject
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -538,7 +540,9 @@ internal fun rememberQuickWifiSsid(
             return@LaunchedEffect
         }
         val resolved = withContext(Dispatchers.IO) {
-            val statusOut = Shell.cmd("cmd wifi status 2>/dev/null").exec().out
+            val statusOut = AZenithIpcClient.getWifiStateJson()?.let { raw ->
+                runCatching { JSONObject(raw).optString("status").lines() }.getOrNull()
+            } ?: Shell.cmd("cmd wifi status 2>/dev/null").exec().out
             val fromCmd = statusOut.firstNotNullOfOrNull { line ->
                 Regex("Wifi is connected to \"([^\"]+)\"").find(line)?.groupValues?.getOrNull(1)
             }?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
@@ -702,7 +706,8 @@ internal suspend fun loadBondedBluetoothDevices(
     }
 
     // 3. Enrich / fallback from `dumpsys bluetooth_manager` (Bonded devices + Alias lines).
-    val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val out = AZenithIpcClient.getBluetoothManagerDump()?.lines()
+        ?: Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
     val bondedLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s+\\[[^]]*]\\s+(.+)$")
     val aliasLineRegex = Regex("([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}).*?(?:alias|Alias)\\s*[:=]\\s*\"?([^\",}\\]]+)\"?")
     var inBonded = false
@@ -745,7 +750,8 @@ internal suspend fun loadBondedBluetoothDevices(
 }
 
 internal suspend fun loadConnectedBluetoothMacs(): Set<String> = withContext(Dispatchers.IO) {
-    val out = Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
+    val out = AZenithIpcClient.getBluetoothManagerDump()?.lines()
+        ?: Shell.cmd("dumpsys bluetooth_manager 2>/dev/null").exec().out
     val connected = LinkedHashSet<String>()
     for (raw in out) {
         val line = raw.trim()
