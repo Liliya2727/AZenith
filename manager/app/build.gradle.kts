@@ -72,6 +72,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     if (providers.gradleProperty("composeReports").orNull == "true") {
