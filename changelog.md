@@ -1,3 +1,13 @@
+## AZenith 5.6.1 (MoonShot)
+### • Changelog
+- **Zero-`libsu` Manager (100% AIDL / Binder)**: Removed `libsu` completely — AZenith Manager, Game Space, Sidepanel, and Floating Apps now communicate exclusively with `azenith.daemon` & `azenith.sysdaemon` over Binder IPC (no root grant required for the Manager app), with updated `IPC Bridge` status UI across all 84 locales.
+- **Auto-Add Games**: Newly installed games are now automatically added to the AZenith gamelist.
+- **MediaTek Performance Tuning**: Added MediaTek GPUFreqV2, Cobra, FPSGO, and GED tuning for stronger performance with clean Balanced/ECO restoration.
+- **Android 17 & Legacy Kernel Fixes**: Added DEX `041` / ZIP DEFLATE / ART VDEX support for Android 17 (API 37), and preferred `/dev/binder` over `binderfs` in `rsbinder` to fix ServiceManager registration on kernel 4.14 devices.
+- **Sidepanel & Telemetry Fixes**: Protected Sidepanel against OOM kills with automatic respawn, fixed edit mode clipping and floating app sidebar persistence, improved FPS source fallback when binder/uprobe goes silent, filtered refresh rate modes by active resolution, and fixed false `"incomplete"` FPS record toasts.
+- **ThermalCore Reliability**: Guarded against bogus SoC thermal zones and CPU isolation cdevs, released all cooling actuators cleanly on exit, and flushed config synchronously on toggle.
+
+
 ## AZenith 5.6.0 (MoonShot)
 ### • Changelog
 - **Manager Overhaul**: Material 3 Expressive redesign, refined animations, new Personalization options, and full 84-language localization.
