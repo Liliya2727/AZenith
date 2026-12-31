@@ -53,8 +53,14 @@ use crate::{log_debug, log_info, log_warn};
 
 pub const SERVICE_NAME: &str = "azenith.daemon";
 pub const SYS_SERVICE_NAME: &str = "azenith.sysdaemon";
-pub const PROTOCOL_VERSION: i32 = 1;
+pub const PROTOCOL_VERSION: i32 = 2;
 const APP_DATA_DIR: &str = "/data/data/zx.azenith";
+const MODULE_DIR: &str = "/data/adb/modules/AZenith";
+const UPDATE_APK_PATH: &str = "/data/adb/modules/AZenith/AZenith.apk";
+const UPDATE_PENDING_PATH: &str = "/data/adb/modules/AZenith/update";
+const REBOOT_FLAG_PATH: &str = "/data/adb/modules/AZenith/reboot";
+const MEDIA_LISTENER_COMPONENT: &str =
+    "zx.azenith/zx.azenith.ui.sidepanel.ZXSidePanelMediaListenerService";
 
 const DAEMON_DESCRIPTOR: &str = "zx.azenith.ipc.IAZenithDaemon";
 const SYS_CALLBACK_DESCRIPTOR: &str = "zx.azenith.ipc.IAZenithSysCallback";
@@ -70,6 +76,18 @@ const TX_SEND_SCREENREC_CMD: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION 
 const TX_RELOAD_CONFIG: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 7;
 const TX_RELOAD_APPLIST: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 8;
 const TX_SET_SESSION_BYPASS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 9;
+const TX_GET_DAEMON_INFO_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 10;
+const TX_ENSURE_MANAGER_PERMISSIONS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 11;
+const TX_READ_CONFIG_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 12;
+const TX_SET_CONFIG_VALUE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 13;
+const TX_SET_CONFIG_MANY_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 14;
+const TX_READ_APPLIST_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 15;
+const TX_WRITE_APPLIST_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 16;
+const TX_UPSERT_APPLIST_ENTRY: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 17;
+const TX_SET_PROP: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 18;
+const TX_GET_PENDING_REBOOT_KEYS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 19;
+const TX_SET_PENDING_REBOOT_KEYS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 20;
+const TX_REBOOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 21;
 
 // IAZenithCallback oneway transaction codes (must match AZenithIpcClient.kt).
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -304,6 +322,88 @@ impl Remotable for DaemonStub {
                     _ => "clear",
                 };
                 let ok = handle_rpc_write_cmd(crate::bypass::BYPASS_CMD_PATH, cmd);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_GET_DAEMON_INFO_JSON => {
+                let info = handle_rpc_get_daemon_info_json();
+                reply.write(&Status::ok())?;
+                reply.write(info.as_str())?;
+                Ok(())
+            }
+            TX_ENSURE_MANAGER_PERMISSIONS => {
+                let ok = handle_rpc_ensure_manager_permissions();
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_READ_CONFIG_JSON => {
+                let raw = handle_rpc_read_config_json();
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_SET_CONFIG_VALUE => {
+                let key: String = reader.read()?;
+                let val: String = reader.read()?;
+                let ok = handle_rpc_set_config_value(&key, &val);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_CONFIG_MANY_JSON => {
+                let updates_json: String = reader.read()?;
+                let ok = handle_rpc_set_config_many_json(&updates_json);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_READ_APPLIST_JSON => {
+                let raw = handle_rpc_read_applist_json();
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_WRITE_APPLIST_JSON => {
+                let json: String = reader.read()?;
+                let ok = handle_rpc_write_applist_json(&json);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_UPSERT_APPLIST_ENTRY => {
+                let pkg: String = reader.read()?;
+                let entry_json: String = reader.read()?;
+                let ok = handle_rpc_upsert_applist_entry(&pkg, &entry_json);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_PROP => {
+                let key: String = reader.read()?;
+                let val: String = reader.read()?;
+                let ok = handle_rpc_set_prop(&key, &val);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_GET_PENDING_REBOOT_KEYS => {
+                let raw = handle_rpc_get_pending_reboot_keys();
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_SET_PENDING_REBOOT_KEYS => {
+                let keys: String = reader.read()?;
+                let ok = handle_rpc_set_pending_reboot_keys(&keys);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_REBOOT => {
+                let mode = reader.read_i32()?;
+                let ok = handle_rpc_reboot(mode);
                 reply.write(&Status::ok())?;
                 reply.write_i32(if ok { 1 } else { 0 })?;
                 Ok(())
@@ -558,6 +658,250 @@ fn touch_trigger_file(path: &str) -> bool {
         }
     }
     false
+}
+
+fn handle_rpc_get_daemon_info_json() -> String {
+    let module_installed = std::path::Path::new(MODULE_DIR).exists();
+    let prop_raw = fs::read_to_string(crate::core::MODULE_PROP).unwrap_or_default();
+    let mut module_version = String::new();
+    let mut module_version_code: i32 = -1;
+    for line in prop_raw.lines() {
+        if let Some(v) = line.strip_prefix("version=") {
+            module_version = v.trim().to_string();
+        } else if let Some(vc) = line.strip_prefix("versionCode=") {
+            module_version_code = vc.trim().parse::<i32>().unwrap_or(-1);
+        }
+    }
+    let selinux_enforcing: i32 = match fs::read_to_string("/sys/fs/selinux/enforce") {
+        Ok(s) => match s.trim() {
+            "1" => 1,
+            "0" => 0,
+            _ => -1,
+        },
+        Err(_) => -1,
+    };
+    let update_apk_available = std::path::Path::new(UPDATE_APK_PATH).exists();
+    let module_update_pending = std::path::Path::new(UPDATE_PENDING_PATH).exists();
+
+    serde_json::json!({
+        "pid": std::process::id(),
+        "moduleInstalled": module_installed,
+        "moduleVersion": module_version,
+        "moduleVersionCode": module_version_code,
+        "selinuxEnforcing": selinux_enforcing,
+        "updateApkAvailable": update_apk_available,
+        "moduleUpdatePendingReboot": module_update_pending,
+    })
+    .to_string()
+}
+
+fn handle_rpc_ensure_manager_permissions() -> bool {
+    // Run asynchronously so the Binder thread never stalls on package/appops commands.
+    let _ = thread::Builder::new()
+        .name("az-perm-grant".into())
+        .spawn(|| {
+            let pkg = "zx.azenith";
+            let appops_grants: &[(&str, &str)] = &[
+                ("SYSTEM_ALERT_WINDOW", "allow"),
+                ("GET_USAGE_STATS", "allow"),
+                ("RUN_IN_BACKGROUND", "allow"),
+                ("android:query_all_packages", "allow"),
+                ("query_all_packages", "allow"),
+                ("android:get_installed_apps", "allow"),
+                ("GET_INSTALLED_APPS", "allow"),
+                ("10022", "allow"),
+            ];
+            for (op, mode) in appops_grants {
+                let _ = crate::shell::run_tool("appops", &["set", pkg, op, mode]);
+            }
+            let pm_grants: &[&str] = &[
+                "android.permission.QUERY_ALL_PACKAGES",
+                "com.android.permission.GET_INSTALLED_APPS",
+                "android.permission.BLUETOOTH_CONNECT",
+            ];
+            for perm in pm_grants {
+                let _ = crate::shell::run_tool("pm", &["grant", pkg, perm]);
+            }
+            let _ = crate::shell::run_tool(
+                "cmd",
+                &["notification", "allow_listener", MEDIA_LISTENER_COMPONENT],
+            );
+        });
+    true
+}
+
+fn handle_rpc_read_config_json() -> String {
+    if !std::path::Path::new(archconfig::CONFIG_PATH).exists() {
+        crate::startup::migrate_props_to_json_once();
+    }
+    if let Ok(raw) = fs::read_to_string(archconfig::CONFIG_PATH) {
+        if !raw.trim().is_empty() {
+            return raw;
+        }
+    }
+    serde_json::to_string_pretty(&archconfig::load()).unwrap_or_else(|_| "{}".to_string())
+}
+
+fn handle_rpc_set_config_value(key: &str, val: &str) -> bool {
+    if key.trim().is_empty() {
+        return false;
+    }
+    if !std::path::Path::new(archconfig::CONFIG_PATH).exists() {
+        crate::startup::migrate_props_to_json_once();
+    }
+    let mut set_err: Option<String> = None;
+    let res = archconfig::update(|cfg| {
+        if let Err(e) = cfg.set_key(key, val) {
+            set_err = Some(e);
+        }
+    });
+    if let Some(err) = set_err {
+        log_warn!("binder_ipc", "setConfigValue({key}) rejected: {err}");
+        return false;
+    }
+    res.is_ok()
+}
+
+fn handle_rpc_set_config_many_json(updates_json: &str) -> bool {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(updates_json)
+    else {
+        return false;
+    };
+    if map.is_empty() {
+        return true;
+    }
+    if !std::path::Path::new(archconfig::CONFIG_PATH).exists() {
+        crate::startup::migrate_props_to_json_once();
+    }
+    let mut any_err = false;
+    let res = archconfig::update(|cfg| {
+        for (k, v) in &map {
+            let val_str = match v {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Bool(b) => b.to_string(),
+                serde_json::Value::Number(n) => n.to_string(),
+                _ => continue,
+            };
+            if let Err(e) = cfg.set_key(k, &val_str) {
+                log_warn!("binder_ipc", "setConfigMany({k}) rejected: {e}");
+                any_err = true;
+            }
+        }
+    });
+    res.is_ok() && !any_err
+}
+
+fn handle_rpc_read_applist_json() -> String {
+    fs::read_to_string(crate::core::GAMELIST).unwrap_or_default()
+}
+
+fn write_applist_bytes(bytes: &[u8]) -> bool {
+    let dest = std::path::Path::new(crate::core::GAMELIST);
+    if let Some(parent) = dest.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if archconfig::write_atomic_in_dir(dest, bytes, 0o644).is_err() {
+        return false;
+    }
+    archconfig::mirror_to_app_api(std::path::Path::new(crate::core::GAMELIST_APP), bytes);
+    true
+}
+
+fn handle_rpc_write_applist_json(json: &str) -> bool {
+    let Ok(serde_json::Value::Object(_)) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    write_applist_bytes(json.as_bytes())
+}
+
+fn handle_rpc_upsert_applist_entry(pkg: &str, entry_json: &str) -> bool {
+    let pkg_trimmed = pkg.trim();
+    if pkg_trimmed.is_empty() || pkg_trimmed.contains('/') || pkg_trimmed.contains('\0') {
+        return false;
+    }
+    let Ok(entry_val) = serde_json::from_str::<serde_json::Value>(entry_json) else {
+        return false;
+    };
+    if !entry_val.is_object() {
+        return false;
+    }
+    let mut root_map = fs::read_to_string(crate::core::GAMELIST)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .unwrap_or_default();
+    if root_map.contains_key(pkg_trimmed) {
+        return true;
+    }
+    root_map.insert(pkg_trimmed.to_string(), entry_val);
+    let Ok(encoded) = serde_json::to_string_pretty(&serde_json::Value::Object(root_map)) else {
+        return false;
+    };
+    write_applist_bytes(encoded.as_bytes())
+}
+
+fn handle_rpc_set_prop(key: &str, val: &str) -> bool {
+    let k = key.trim();
+    if !(k.starts_with("persist.sys.azenith") || k.starts_with("sys.azenith")) {
+        log_warn!("binder_ipc", "setProp rejected non-allowlisted key={k}");
+        return false;
+    }
+    crate::sysprop::set(k, val)
+}
+
+fn handle_rpc_get_pending_reboot_keys() -> String {
+    fs::read_to_string(REBOOT_FLAG_PATH).unwrap_or_default()
+}
+
+fn handle_rpc_set_pending_reboot_keys(keys: &str) -> bool {
+    if keys.trim().is_empty() {
+        match fs::remove_file(REBOOT_FLAG_PATH) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        }
+    } else {
+        let payload = if keys.ends_with('\n') {
+            keys.to_string()
+        } else {
+            format!("{keys}\n")
+        };
+        archconfig::write_atomic_in_dir(
+            std::path::Path::new(REBOOT_FLAG_PATH),
+            payload.as_bytes(),
+            0o644,
+        )
+        .is_ok()
+    }
+}
+
+fn handle_rpc_reboot(mode: i32) -> bool {
+    let _ = thread::Builder::new()
+        .name("az-reboot".into())
+        .spawn(move || {
+            thread::sleep(Duration::from_millis(120));
+            match mode {
+                1 => {
+                    if !crate::shell::run_tool("svc", &["power", "reboot", "recovery"]) {
+                        let _ = crate::shell::run_tool("reboot", &["recovery"]);
+                    }
+                }
+                2 => {
+                    if !crate::shell::run_tool("svc", &["power", "reboot", "bootloader"]) {
+                        let _ = crate::shell::run_tool("reboot", &["bootloader"]);
+                    }
+                }
+                _ => {
+                    if !crate::shell::run_tool("svc", &["power", "reboot"]) {
+                        let _ = crate::shell::run_tool("reboot", &[]);
+                    }
+                }
+            }
+        });
+    true
 }
 
 fn send_oneway(binder: &SIBinder, code: TransactionCode, fill: impl FnOnce(&mut Parcel)) -> bool {
