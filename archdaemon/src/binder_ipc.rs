@@ -53,7 +53,7 @@ use crate::{log_debug, log_info, log_warn};
 
 pub const SERVICE_NAME: &str = "azenith.daemon";
 pub const SYS_SERVICE_NAME: &str = "azenith.sysdaemon";
-pub const PROTOCOL_VERSION: i32 = 3;
+pub const PROTOCOL_VERSION: i32 = 4;
 const APP_DATA_DIR: &str = "/data/data/zx.azenith";
 const MODULE_DIR: &str = "/data/adb/modules/AZenith";
 const UPDATE_APK_PATH: &str = "/data/adb/modules/AZenith/AZenith.apk";
@@ -108,6 +108,21 @@ const TX_START_MACRO_PLAY: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 
 const TX_STOP_MACRO_PLAY: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 39;
 const TX_IS_MACRO_RUNNING: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 40;
 const TX_DELETE_MACRO_FILE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 41;
+const TX_GET_TWEAK_CAPABILITIES_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 42;
+const TX_SET_GOVERNOR: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 43;
+const TX_SET_IO_SCHEDULER: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 44;
+const TX_SET_MALI_GOVERNOR: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 45;
+const TX_SET_RENDERER: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 46;
+const TX_SET_THERMAL_CORE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 47;
+const TX_SET_PROFILE_NOTIFICATIONS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 48;
+const TX_GET_THERMAL_LIVE_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 49;
+const TX_REPLAY_THERMAL_LOG: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 50;
+const TX_EXPORT_THERMAL_LOG: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 51;
+const TX_RESET_THERMAL_STATE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 52;
+const TX_LIST_FPS_SESSIONS_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 53;
+const TX_READ_FPS_SESSION_FILE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 54;
+const TX_DELETE_FPS_SESSION: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 55;
+const TX_INSTALL_UPDATE_APK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 56;
 
 // IAZenithCallback oneway transaction codes (must match AZenithIpcClient.kt).
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -584,6 +599,110 @@ impl Remotable for DaemonStub {
                 let ok = handle_rpc_delete_macro_file(&path);
                 reply.write(&Status::ok())?;
                 reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_GET_TWEAK_CAPABILITIES_JSON => {
+                let raw = handle_rpc_get_tweak_capabilities_json();
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_SET_GOVERNOR => {
+                let gov: String = reader.read()?;
+                let ok = handle_rpc_run_self(&["--set-governor", gov.trim()]);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_IO_SCHEDULER => {
+                let sched: String = reader.read()?;
+                let ok = handle_rpc_run_self(&["--set-io-scheduler", sched.trim()]);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_MALI_GOVERNOR => {
+                let gov: String = reader.read()?;
+                let ok = handle_rpc_run_self(&["--set-mali-governor", gov.trim()]);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_RENDERER => {
+                let renderer: String = reader.read()?;
+                let ok = handle_rpc_run_self(&["--set-render", renderer.trim()]);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_THERMAL_CORE => {
+                let enabled = reader.read_i32()? != 0;
+                let ok = handle_rpc_run_self(&["--set-thermalcore", if enabled { "1" } else { "0" }]);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_SET_PROFILE_NOTIFICATIONS => {
+                let enabled = reader.read_i32()? != 0;
+                let flag = if enabled { "-sn" } else { "-hn" };
+                let ok = handle_rpc_run_self(&[flag]);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_GET_THERMAL_LIVE_SNAPSHOT => {
+                let max_lines = reader.read_i32()?.clamp(1, 200) as usize;
+                let raw = handle_rpc_get_thermal_live_snapshot(max_lines);
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_REPLAY_THERMAL_LOG => {
+                let raw = handle_rpc_replay_thermal_log();
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_EXPORT_THERMAL_LOG => {
+                let dest: String = reader.read()?;
+                let ok = handle_rpc_export_thermal_log(&dest);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_RESET_THERMAL_STATE => {
+                let target = reader.read_i32()?;
+                let restart = reader.read_i32()? != 0;
+                let ok = handle_rpc_reset_thermal_state(target, restart);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_LIST_FPS_SESSIONS_JSON => {
+                let raw = handle_rpc_list_fps_sessions_json();
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_READ_FPS_SESSION_FILE => {
+                let file_base: String = reader.read()?;
+                let is_csv = reader.read_i32()? != 0;
+                let raw = handle_rpc_read_fps_session_file(&file_base, is_csv);
+                reply.write(&Status::ok())?;
+                reply.write(raw.as_str())?;
+                Ok(())
+            }
+            TX_DELETE_FPS_SESSION => {
+                let file_base: String = reader.read()?;
+                let ok = handle_rpc_delete_fps_session(&file_base);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_INSTALL_UPDATE_APK => {
+                let msg = handle_rpc_install_update_apk();
+                reply.write(&Status::ok())?;
+                reply.write(msg.as_str())?;
                 Ok(())
             }
             _ => Err(StatusCode::UnknownTransaction),
@@ -1063,6 +1182,7 @@ fn handle_rpc_reboot(mode: i32) -> bool {
             thread::sleep(Duration::from_millis(120));
             match mode {
                 1 => {
+                    let _ = crate::shell::run_tool("/system/bin/input", &["keyevent", "26"]);
                     if !crate::shell::run_tool("svc", &["power", "reboot", "recovery"]) {
                         let _ = crate::shell::run_tool("reboot", &["recovery"]);
                     }
@@ -1070,6 +1190,19 @@ fn handle_rpc_reboot(mode: i32) -> bool {
                 2 => {
                     if !crate::shell::run_tool("svc", &["power", "reboot", "bootloader"]) {
                         let _ = crate::shell::run_tool("reboot", &["bootloader"]);
+                    }
+                }
+                3 => {
+                    let _ = crate::shell::run_tool("killall", &["system_server"]);
+                }
+                4 => {
+                    if !crate::shell::run_tool("svc", &["power", "reboot", "edl"]) {
+                        let _ = crate::shell::run_tool("reboot", &["edl"]);
+                    }
+                }
+                5 => {
+                    if !crate::shell::run_tool("svc", &["power", "reboot", "fastboot"]) {
+                        let _ = crate::shell::run_tool("reboot", &["fastboot"]);
                     }
                 }
                 _ => {
@@ -1495,6 +1628,256 @@ fn handle_rpc_delete_macro_file(path: &str) -> bool {
         Ok(()) => true,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
         Err(_) => false,
+    }
+}
+
+const THERMAL_DECISION_LOG_PATH: &str = "/data/adb/.config/AZenith/thermalcore/thermal-decisions.jsonl";
+const THERMAL_LEARNING_DAT_PATH: &str = "/data/adb/.config/AZenith/thermalcore/learning.dat";
+const THERMAL_BANDIT_DAT_PATH: &str = "/data/adb/.config/AZenith/thermalcore/bandit.dat";
+const FRAMERATEDATA_DIR: &str = "/data/adb/.config/AZenith/frameratedata";
+
+fn self_exe_path() -> std::path::PathBuf {
+    std::env::current_exe().unwrap_or_else(|_| {
+        std::path::PathBuf::from("/data/adb/modules/AZenith/system/bin/sys.azenith-service")
+    })
+}
+
+fn handle_rpc_run_self(args: &[&str]) -> bool {
+    if args.iter().any(|a| a.is_empty() || a.contains('\0')) {
+        return false;
+    }
+    std::process::Command::new(self_exe_path())
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn handle_rpc_get_tweak_capabilities_json() -> String {
+    let cpu_govs: Vec<String> = fs::read_to_string(
+        "/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors",
+    )
+    .map(|s| s.split_whitespace().map(|w| w.to_string()).collect())
+    .unwrap_or_default();
+
+    let mut io_scheds: Vec<String> = Vec::new();
+    for blk in ["sda", "mmcblk0", "nvme0n1", "vda", "dm-0"] {
+        let p = format!("/sys/block/{blk}/queue/scheduler");
+        if let Ok(raw) = fs::read_to_string(&p) {
+            io_scheds = raw
+                .split_whitespace()
+                .map(|w| w.trim_matches(|c| c == '[' || c == ']').to_string())
+                .filter(|w| !w.is_empty())
+                .collect();
+            if !io_scheds.is_empty() {
+                break;
+            }
+        }
+    }
+
+    let has_mali = std::process::Command::new(self_exe_path())
+        .arg("--check-mali-path")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+        .unwrap_or(false);
+    let mut mali_govs: Vec<String> = Vec::new();
+    if has_mali {
+        if let Ok(entries) = fs::read_dir("/sys/class/devfreq") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                if name.ends_with(".mali") {
+                    let p = entry.path().join("available_governors");
+                    if let Ok(raw) = fs::read_to_string(p) {
+                        mali_govs = raw
+                            .split_whitespace()
+                            .filter(|w| !w.to_ascii_lowercase().starts_with("apu"))
+                            .map(|w| w.to_string())
+                            .collect();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    serde_json::json!({
+        "cpuGovernors": cpu_govs,
+        "ioSchedulers": io_scheds,
+        "hasMaliGpu": has_mali,
+        "maliGovernors": mali_govs,
+    })
+    .to_string()
+}
+
+fn find_thermal_run_pid() -> String {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return String::new();
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let pid_str = name.to_string_lossy();
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let cmd_path = entry.path().join("cmdline");
+        if let Ok(bytes) = fs::read(cmd_path) {
+            let cmd = String::from_utf8_lossy(&bytes).replace('\0', " ");
+            if (cmd.contains("az-thermalcore") || cmd.contains("sys.azenith-service"))
+                && cmd.contains(" --thermal-run")
+            {
+                return pid_str.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn handle_rpc_get_thermal_live_snapshot(max_lines: usize) -> String {
+    let pid = find_thermal_run_pid();
+    let mut out = format!("PID:{pid}\n");
+    if let Ok(raw) = fs::read_to_string(THERMAL_DECISION_LOG_PATH) {
+        let lines: Vec<&str> = raw.lines().collect();
+        let start = lines.len().saturating_sub(max_lines);
+        for line in &lines[start..] {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn handle_rpc_replay_thermal_log() -> String {
+    let output = std::process::Command::new(self_exe_path())
+        .args(["--thermal-replay", THERMAL_DECISION_LOG_PATH])
+        .stdin(std::process::Stdio::null())
+        .output();
+    match output {
+        Ok(o) => {
+            let mut s = String::from_utf8_lossy(&o.stdout).to_string();
+            let err = String::from_utf8_lossy(&o.stderr);
+            if !err.trim().is_empty() {
+                if !s.is_empty() && !s.ends_with('\n') {
+                    s.push('\n');
+                }
+                s.push_str(&err);
+            }
+            s
+        }
+        Err(_) => String::new(),
+    }
+}
+
+fn handle_rpc_export_thermal_log(dest_path: &str) -> bool {
+    let p = dest_path.trim();
+    if p.contains("..")
+        || p.contains('\0')
+        || !(p.starts_with("/data/data/zx.azenith/cache/")
+            || p.starts_with("/data/user/0/zx.azenith/cache/"))
+    {
+        return false;
+    }
+    let Ok(bytes) = fs::read(THERMAL_DECISION_LOG_PATH) else {
+        return false;
+    };
+    if fs::write(p, &bytes).is_err() {
+        return false;
+    }
+    let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o644));
+    true
+}
+
+fn handle_rpc_reset_thermal_state(target: i32, restart_if_running: bool) -> bool {
+    let path = match target {
+        0 => THERMAL_LEARNING_DAT_PATH,
+        1 => THERMAL_BANDIT_DAT_PATH,
+        _ => return false,
+    };
+    if restart_if_running {
+        let _ = handle_rpc_run_self(&["--set-thermalcore", "0"]);
+    }
+    let _ = fs::remove_file(path);
+    if restart_if_running {
+        let _ = handle_rpc_run_self(&["--set-thermalcore", "1"]);
+    }
+    true
+}
+
+fn is_safe_fps_base(base: &str) -> bool {
+    !base.is_empty()
+        && !base.contains('/')
+        && !base.contains('\\')
+        && !base.contains("..")
+        && !base.contains('\0')
+}
+
+fn handle_rpc_list_fps_sessions_json() -> String {
+    let mut bases: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(FRAMERATEDATA_DIR) {
+        for entry in entries.flatten() {
+            if let Ok(ft) = entry.file_type() {
+                if !ft.is_file() {
+                    continue;
+                }
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(base) = name.strip_suffix(".json") {
+                if is_safe_fps_base(base) {
+                    bases.push(base.to_string());
+                }
+            }
+        }
+    }
+    serde_json::to_string(&bases).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn handle_rpc_read_fps_session_file(file_base: &str, is_csv: bool) -> String {
+    if !is_safe_fps_base(file_base) {
+        return String::new();
+    }
+    let ext = if is_csv { "csv" } else { "json" };
+    let path = format!("{FRAMERATEDATA_DIR}/{file_base}.{ext}");
+    fs::read_to_string(path).unwrap_or_default()
+}
+
+fn handle_rpc_delete_fps_session(file_base: &str) -> bool {
+    if !is_safe_fps_base(file_base) {
+        return false;
+    }
+    let json_ok = fs::remove_file(format!("{FRAMERATEDATA_DIR}/{file_base}.json")).is_ok();
+    let csv_path = format!("{FRAMERATEDATA_DIR}/{file_base}.csv");
+    let csv_ok = if std::path::Path::new(&csv_path).exists() {
+        fs::remove_file(csv_path).is_ok()
+    } else {
+        true
+    };
+    json_ok || csv_ok
+}
+
+fn handle_rpc_install_update_apk() -> String {
+    const TMP_APK: &str = "/data/local/tmp/AZenith_tmp.apk";
+    if !std::path::Path::new(UPDATE_APK_PATH).exists() {
+        return "Update APK not found".to_string();
+    }
+    if let Err(e) = fs::copy(UPDATE_APK_PATH, TMP_APK) {
+        return format!("Copy failed: {e}");
+    }
+    let _ = fs::set_permissions(TMP_APK, fs::Permissions::from_mode(0o644));
+    thread::sleep(Duration::from_secs(2));
+    let res = crate::shell::capture_tool_both("pm", &["install", "-r", TMP_APK]);
+    let _ = fs::remove_file(TMP_APK);
+    if res.exit_code == 0 {
+        "OK".to_string()
+    } else {
+        let combined = res.output.trim().to_string();
+        if combined.is_empty() {
+            "Install failed".to_string()
+        } else {
+            combined
+        }
     }
 }
 
