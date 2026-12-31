@@ -137,9 +137,6 @@ dependencies {
     implementation(libs.haze.blur.material3)
     implementation(libs.io.coil.kt.coil.compose)
 
-    implementation(libs.com.github.topjohnwu.libsu.core)
-    implementation(libs.com.github.topjohnwu.libsu.service)
-    implementation(libs.com.github.topjohnwu.libsu.io)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.tracing)
