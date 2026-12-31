@@ -238,6 +238,21 @@ class MainActivity : ComponentActivity() {
             isStandingByForGameSpace = savedInstanceState.getBoolean("is_standing_by_gamespace", false)
         }
 
+        val fromTileType = if (intent.action == "android.service.quicksettings.action.QS_TILE_PREFERENCES") {
+            val component = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME, android.content.ComponentName::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME)
+            }
+
+            when (component?.className) {
+                "zx.azenith.TileService.BypassChgTileService" -> "bypass"
+                "zx.azenith.TileService.ProfileTileService" -> "profile"
+                else -> null
+            }
+        } else null
+
         val shouldAutoLaunchGameSpace = false
 
         if (zx.azenith.ui.sidepanel.ZXSidePanelService.isForceSidepanelEnabled() &&
@@ -270,7 +285,7 @@ class MainActivity : ComponentActivity() {
 
                 if (!isStandingByForGameSpace) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        MainScreen()
+                        MainScreen(fromTileType)
                         ZXGameSpaceHandoff(armed = false)
                     }
                 } else {
@@ -448,7 +463,7 @@ private val NAV_PILL_PROGRESS_SPEC: FiniteAnimationSpec<Float> =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen() {
+fun MainScreen(fromTileType: String? = null) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
@@ -459,6 +474,26 @@ fun MainScreen() {
     
     val bottomBarRoutes = remember { setOf("main") }
     var showExitConfirm by remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    LaunchedEffect(fromTileType) {
+        val rootNav = "main"
+        when (fromTileType) {
+            "bypass" -> {
+                navController.navigate("bypasschg") {
+                    popUpTo(rootNav) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            "profile" -> {
+                navController.navigate(rootNav) {
+                    popUpTo(rootNav) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+    }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val rawRoute = navBackStackEntry?.destination?.route

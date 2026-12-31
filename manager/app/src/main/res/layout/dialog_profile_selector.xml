@@ -6,136 +6,203 @@
     android:orientation="vertical"
     android:padding="20dp">
 
-    <TextView
-        android:id="@+id/dialog_title"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/Profile_Select"
-        android:textSize="20sp"
-        android:textStyle="bold"
-        android:layout_marginStart="4dp"
-        android:layout_marginBottom="16dp" />
-
     <LinearLayout
-        android:id="@+id/item_performance"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:clickable="true"
-        android:focusable="true"
-        android:layout_marginBottom="4dp"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="12dp">
+        android:layout_marginBottom="16dp">
 
         <ImageView
-            android:id="@+id/icon_performance"
+            android:id="@+id/dialog_header_icon"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:src="@drawable/ic_performance"
-            android:padding="7dp"
+            android:src="@drawable/ic_launcher_monochrome"
+            android:padding="6dp"
             android:contentDescription="@null" />
 
         <TextView
-            android:id="@+id/title_performance"
+            android:id="@+id/dialog_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="14dp"
-            android:text="@string/Profile_Performance"
-            android:textSize="16sp"
+            android:layout_marginStart="12dp"
+            android:text="@string/Profile_Select"
+            android:textSize="20sp"
+            android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end" />
-
-        <ImageView
-            android:id="@+id/check_performance"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_marginStart="10dp"
-            android:src="@drawable/ic_check_rounded"
-            android:visibility="gone"
-            android:contentDescription="@string/cd_selected" />
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/item_balanced"
+        android:id="@+id/card_auto_mode"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:clickable="true"
         android:focusable="true"
-        android:layout_marginBottom="4dp"
+        android:layout_marginBottom="12dp"
         android:paddingHorizontal="14dp"
         android:paddingVertical="12dp">
 
         <ImageView
-            android:id="@+id/icon_balanced"
+            android:id="@+id/icon_auto_mode"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:src="@drawable/ic_balanced"
+            android:src="@drawable/ic_launcher_monochrome"
             android:padding="7dp"
             android:contentDescription="@null" />
 
         <TextView
-            android:id="@+id/title_balanced"
+            android:id="@+id/title_auto_mode"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="14dp"
-            android:text="@string/Profile_Balanced"
+            android:text="@string/str_auto_mode"
             android:textSize="16sp"
+            android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end" />
 
-        <ImageView
-            android:id="@+id/check_balanced"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_marginStart="10dp"
-            android:src="@drawable/ic_check_rounded"
-            android:visibility="gone"
-            android:contentDescription="@string/cd_selected" />
+        <Switch
+            android:id="@+id/switch_auto_mode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" />
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/item_eco"
+        android:id="@+id/profiles_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:clickable="true"
-        android:focusable="true"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="12dp">
+        android:orientation="vertical">
 
-        <ImageView
-            android:id="@+id/icon_eco"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:src="@drawable/ic_eco"
-            android:padding="7dp"
-            android:contentDescription="@null" />
-
-        <TextView
-            android:id="@+id/title_eco"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/item_performance"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="14dp"
-            android:text="@string/Profile_ECO_mode"
-            android:textSize="16sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginBottom="4dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
 
-        <ImageView
-            android:id="@+id/check_eco"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_marginStart="10dp"
-            android:src="@drawable/ic_check_rounded"
-            android:visibility="gone"
-            android:contentDescription="@string/cd_selected" />
+            <ImageView
+                android:id="@+id/icon_performance"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:src="@drawable/ic_performance"
+                android:padding="7dp"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/title_performance"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:text="@string/Profile_Performance"
+                android:textSize="16sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <ImageView
+                android:id="@+id/check_performance"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="10dp"
+                android:padding="4dp"
+                android:src="@drawable/ic_check_rounded"
+                android:visibility="gone"
+                android:contentDescription="@string/cd_selected" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/item_balanced"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginBottom="4dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <ImageView
+                android:id="@+id/icon_balanced"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:src="@drawable/ic_balanced"
+                android:padding="7dp"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/title_balanced"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:text="@string/Profile_Balanced"
+                android:textSize="16sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <ImageView
+                android:id="@+id/check_balanced"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="10dp"
+                android:padding="4dp"
+                android:src="@drawable/ic_check_rounded"
+                android:visibility="gone"
+                android:contentDescription="@string/cd_selected" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/item_eco"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <ImageView
+                android:id="@+id/icon_eco"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:src="@drawable/ic_eco"
+                android:padding="7dp"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/title_eco"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="14dp"
+                android:text="@string/Profile_ECO_mode"
+                android:textSize="16sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <ImageView
+                android:id="@+id/check_eco"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="10dp"
+                android:padding="4dp"
+                android:src="@drawable/ic_check_rounded"
+                android:visibility="gone"
+                android:contentDescription="@string/cd_selected" />
+        </LinearLayout>
     </LinearLayout>
 
 </LinearLayout>
