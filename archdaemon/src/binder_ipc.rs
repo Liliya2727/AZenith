@@ -1542,12 +1542,8 @@ fn handle_rpc_set_color_scheme(enabled: bool, r: f32, g: f32, b: f32, sat: f32) 
 }
 
 fn handle_rpc_clear_background_apps() -> bool {
-    const UTIL_BIN: &str = "/data/adb/modules/AZenith/system/bin/sys.azenith-utilityconf";
-    if std::path::Path::new(UTIL_BIN).exists() {
-        crate::shell::run_tool(UTIL_BIN, &["clearbackgroundapps"])
-    } else {
-        crate::shell::run_tool("am", &["kill-all"])
-    }
+    crate::profiles_bin::utils::apps::clear_background_apps();
+    true
 }
 
 fn handle_rpc_prelaunch_game(pkg: &str) -> bool {

@@ -14,7 +14,7 @@
 // limitations under the License.
 //
 
-mod utils;
+pub(crate) mod utils;
 mod chipsets;
 mod profiles;
 pub(crate) mod prefs;
