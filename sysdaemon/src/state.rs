@@ -355,6 +355,8 @@ pub(crate) fn write_atomic(path: &str, data: &str) -> bool {
 }
 
 const GAMEINFO_PATH: &str = "/data/adb/.config/AZenith/API/gameinfo";
+const APP_API_DIR: &str = "/data/data/zx.azenith/API";
+const APP_GAMEINFO_PATH: &str = "/data/data/zx.azenith/API/gameinfo";
 const GAMELIST_PATH: &str = "/data/adb/.config/AZenith/gamelist/azenithApplist.json";
 /// How long a session package may stay out of the foreground before the
 /// drop_foreground timeout clears it (mirrors archdaemon's former limit).
@@ -384,6 +386,9 @@ fn write_gameinfo(session: &Option<(String, i32, i32)>) {
         None => format!("NULL 0 0\nTime: {}\n", gameinfo_time_str()),
     };
     let _ = write_atomic(GAMEINFO_PATH, &line);
+    if std::path::Path::new(APP_API_DIR).is_dir() {
+        let _ = write_atomic(APP_GAMEINFO_PATH, &line);
+    }
     crate::binder_ipc::notify_game_info(session);
 }
 
