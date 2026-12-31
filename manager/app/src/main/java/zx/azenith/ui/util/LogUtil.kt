@@ -29,6 +29,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
 
 
 suspend fun dumpDiagnosticLogs(context: Context, saveToDownloads: Boolean): File? = withContext(Dispatchers.IO) {
@@ -54,9 +55,26 @@ suspend fun dumpDiagnosticLogs(context: Context, saveToDownloads: Boolean): File
     val realDeviceName = getRealDeviceName(context)
     val chipsetName = getChipsetName(context)
     val appVersion = try {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "Unknown"
     } catch (e: Exception) {
         "Unknown"
+    }
+
+    val ipcOk = AZenithIpcClient.collectLogs(
+        targetPath = targetPath,
+        deviceName = realDeviceName,
+        chipsetName = chipsetName,
+        appVersion = appVersion,
+        saveToDownloads = saveToDownloads
+    )
+    if (ipcOk) {
+        val finalFileForApp = File(targetPath)
+        if (saveToDownloads || finalFileForApp.exists()) {
+            if (saveToDownloads) {
+                MediaScannerConnection.scanFile(context, arrayOf(finalFileForApp.absolutePath), null, null)
+            }
+            return@withContext finalFileForApp
+        }
     }
     
     val d = "$" 

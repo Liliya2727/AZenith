@@ -473,6 +473,54 @@ object AZenithIpcClient {
         callDaemonString("installUpdateApk") { it.installUpdateApk() }
             ?.takeIf { it.isNotBlank() }
 
+    // --- Phase 3B Diagnostics, Wallpaper, Bypass Streaming, and Sysfs RPCs (protocol v5+) ---
+
+    fun collectLogs(
+        targetPath: String,
+        deviceName: String,
+        chipsetName: String,
+        appVersion: String,
+        saveToDownloads: Boolean
+    ): Boolean = callDaemonBool("collectLogs") {
+        it.collectLogs(targetPath, deviceName, chipsetName, appVersion, saveToDownloads)
+    }
+
+    fun getWallpaperSignature(candidatesNewline: String): String? =
+        callDaemonString("getWallpaperSignature") { it.getWallpaperSignature(candidatesNewline) }
+            ?.takeIf { it.isNotBlank() }
+
+    fun copyWallpaperToCache(sourcePath: String, destPath: String): Boolean =
+        callDaemonBool("copyWallpaperToCache") { it.copyWallpaperToCache(sourcePath, destPath) }
+
+    fun runBypassRestore(): String? =
+        callDaemonString("runBypassRestore") { it.runBypassRestore() }
+
+    fun listBypassPaths(): String? =
+        callDaemonString("listBypassPaths") { it.listBypassPaths() }
+
+    fun runBypassCheck(
+        flagArg: String,
+        nodeArg: String,
+        onLine: (String) -> Unit,
+        onDone: (Int) -> Unit
+    ): Boolean {
+        val stub = object : IAZenithLineCallback.Stub() {
+            override fun onLine(line: String?) {
+                if (line != null) onLine(line)
+            }
+
+            override fun onDone(exitCode: Int) {
+                onDone(exitCode)
+            }
+        }
+        return callDaemonBool("runBypassCheck($flagArg)") {
+            it.runBypassCheck(flagArg, nodeArg, stub)
+        }
+    }
+
+    fun readSysfsFile(path: String): String? =
+        callDaemonString("readSysfsFile") { it.readSysfsFile(path) }?.takeIf { it.isNotEmpty() }
+
     private inline fun callDaemonBool(label: String, block: (IAZenithDaemon) -> Boolean): Boolean {
         val proxy = getOrConnectDaemon() ?: return false
         return try {

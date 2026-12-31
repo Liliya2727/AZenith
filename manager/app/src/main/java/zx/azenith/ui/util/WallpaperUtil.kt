@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.topjohnwu.superuser.io.SuFile
+import java.io.File
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +171,7 @@ object WallpaperCache {
         } else {
             rootWallpaperPaths()
         }
+        AZenithIpcClient.getWallpaperSignature(candidates.joinToString("\n"))?.let { return@runCatching it }
         for (path in candidates) {
             val file = SuFile(path)
             if (file.exists()) {
@@ -261,8 +264,26 @@ object WallpaperCache {
         bmp.asImageBitmap()
     }.getOrNull()
 
-    /** Reads one file through the root shell and decodes it, bounded in size. */
+    /** Reads one file via daemon cache copy (fallback root shell) and decodes it, bounded in size. */
     private fun readRootBitmap(path: String): Bitmap? {
+        val tmpCache = File("/data/data/zx.azenith/cache/azenith_wallpaper_ipc.tmp")
+        if (AZenithIpcClient.copyWallpaperToCache(path, tmpCache.absolutePath) && tmpCache.exists()) {
+            return try {
+                val options = BitmapFactory.Options()
+                options.inJustDecodeBounds = true
+                tmpCache.inputStream().use { BitmapFactory.decodeStream(it, null, options) }
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null
+                var scale = 1
+                while (options.outHeight / (scale * 2) >= 800) scale *= 2
+                options.inSampleSize = scale
+                options.inJustDecodeBounds = false
+                tmpCache.inputStream().use { BitmapFactory.decodeStream(it, null, options) }
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { tmpCache.delete() }
+            }
+        }
         return try {
             val file = SuFile(path)
             if (!file.exists()) return null

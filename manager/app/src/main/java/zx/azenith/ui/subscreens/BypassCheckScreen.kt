@@ -132,6 +132,7 @@ import com.fox2code.androidansi.ktx.parseAsAnsiAnnotatedString
 import com.topjohnwu.superuser.CallbackList
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.io.SuFileInputStream
+import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -313,7 +314,8 @@ private fun readFirstLineDirect(path: String): String? = try {
 }
 
 private fun readFirstLineRoot(path: String): String? = try {
-    SuFileInputStream.open(path).bufferedReader().use { it.readLine()?.trim() }?.takeIf { it.isNotEmpty() }
+    AZenithIpcClient.readSysfsFile(path)?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: SuFileInputStream.open(path).bufferedReader().use { it.readLine()?.trim() }?.takeIf { it.isNotEmpty() }
 } catch (_: Exception) {
     null
 }
@@ -512,10 +514,12 @@ fun BypassChargeCheckScreen(navController: NavController) {
             // shell process dies and nobody restores the node. The daemon records
             // that intent on disk, so replay it here and the user does not have
             // to reboot just to charge again.
-            val restoreOut = Shell.cmd("$BYPASS_BINARY_PATH -rp").exec().out
+            val restoreOut = AZenithIpcClient.runBypassRestore()?.lines()
+                ?: Shell.cmd("$BYPASS_BINARY_PATH -rp").exec().out
             val restored = restoreOut.any { it.contains("Restored a charge node") }
 
-            val output = Shell.cmd("$BYPASS_BINARY_PATH -bpl").exec().out
+            val output = AZenithIpcClient.listBypassPaths()?.lines()
+                ?: Shell.cmd("$BYPASS_BINARY_PATH -bpl").exec().out
             val parsedList = output
                 .map { stripAnsi(it) }
                 .filter { it.contains("FOUND") && !it.contains("NOT FOUND") }
@@ -663,7 +667,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
         command: String,
         successRegex: Regex,
         initialNodeName: String? = null,
-        totalNodes: Int = 0
+        totalNodes: Int = 0,
+        ipcFlag: String? = null,
+        ipcNode: String = ""
     ) {
         if (isRunning || !isChargerConnected) return
 
@@ -686,20 +692,8 @@ fun BypassChargeCheckScreen(navController: NavController) {
             totalNodes = totalNodes
         )
 
-        val callbackList = object : CallbackList<String>() {
-            override fun onAddElement(line: String) {
-                if (!isScreenActive) return
-                scope.launch(Dispatchers.Main.immediate) {
-                    if (isScreenActive) {
-                        logs.add(ShellOutput(line))
-                        telemetry = reduceTelemetry(telemetry, line)
-                    }
-                }
-            }
-        }
-
-        Shell.cmd("$command 2>&1").to(callbackList).submit {
-            if (!isScreenActive) return@submit
+        fun finishRun() {
+            if (!isScreenActive) return
             isRunning = false
 
             // Only inspect this run's lines so an older success never re-applies.
@@ -739,6 +733,44 @@ fun BypassChargeCheckScreen(navController: NavController) {
                 }
             }
         }
+
+        if (ipcFlag != null) {
+            val started = AZenithIpcClient.runBypassCheck(
+                flagArg = ipcFlag,
+                nodeArg = ipcNode,
+                onLine = { line ->
+                    if (!isScreenActive) return@runBypassCheck
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (isScreenActive) {
+                            logs.add(ShellOutput(line))
+                            telemetry = reduceTelemetry(telemetry, line)
+                        }
+                    }
+                },
+                onDone = {
+                    scope.launch(Dispatchers.Main.immediate) {
+                        finishRun()
+                    }
+                }
+            )
+            if (started) return
+        }
+
+        val callbackList = object : CallbackList<String>() {
+            override fun onAddElement(line: String) {
+                if (!isScreenActive) return
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (isScreenActive) {
+                        logs.add(ShellOutput(line))
+                        telemetry = reduceTelemetry(telemetry, line)
+                    }
+                }
+            }
+        }
+
+        Shell.cmd("$command 2>&1").to(callbackList).submit {
+            finishRun()
+        }
     }
 
     fun runSingleNodeTest(nodeName: String) {
@@ -747,7 +779,9 @@ fun BypassChargeCheckScreen(navController: NavController) {
             command = "$BYPASS_BINARY_PATH -tb $safeArg",
             successRegex = SINGLE_COMPAT_REGEX,
             initialNodeName = nodeName,
-            totalNodes = 1
+            totalNodes = 1,
+            ipcFlag = "-tb",
+            ipcNode = nodeName
         )
     }
 
@@ -755,7 +789,8 @@ fun BypassChargeCheckScreen(navController: NavController) {
         runBypassCommand(
             command = "$BYPASS_BINARY_PATH -cbc",
             successRegex = FOUND_WORKING_REGEX,
-            totalNodes = availablePaths.size
+            totalNodes = availablePaths.size,
+            ipcFlag = "-cbc"
         )
     }
 
