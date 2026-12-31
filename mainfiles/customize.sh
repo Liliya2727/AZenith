@@ -163,7 +163,7 @@ installation_complete() {
   echo "- Thank you for choosing AZenith!"
   echo "- Please reboot your device."
   echo "- Open Manager from Action"
-  echo "- Don't forget to grant root access."
+  echo "- Note: AZenith Manager no longer needs root access (powered by Binder IPC)."
 }
 
 # Displaybanner
