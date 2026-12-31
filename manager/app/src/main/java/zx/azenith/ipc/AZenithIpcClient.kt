@@ -521,6 +521,36 @@ object AZenithIpcClient {
     fun readSysfsFile(path: String): String? =
         callDaemonString("readSysfsFile") { it.readSysfsFile(path) }?.takeIf { it.isNotEmpty() }
 
+    // --- Phase 4A Floating Display, Lifecycle, and Bluetooth Dump RPCs (protocol v6+) ---
+
+    fun getFloatingDisplayBinder(): IBinder? {
+        val proxy = getOrConnectDaemon() ?: return null
+        return try {
+            proxy.getFloatingDisplayBinder()
+        } catch (e: DeadObjectException) {
+            Log.w(TAG, "$DAEMON_SERVICE getFloatingDisplayBinder dead binder: ${e.message}")
+            handleDaemonDisconnected()
+            scheduleDaemonReconnect()
+            null
+        } catch (t: Throwable) {
+            Log.d(TAG, "$DAEMON_SERVICE getFloatingDisplayBinder failed: ${t.message}")
+            null
+        }
+    }
+
+    fun stopFloatingDisplay(): Boolean =
+        callDaemonBool("stopFloatingDisplay") { it.stopFloatingDisplay() }
+
+    fun rerunDaemon(): Boolean =
+        callDaemonBool("rerunDaemon") { it.rerunDaemon() }
+
+    fun uninstallModule(): Boolean =
+        callDaemonBool("uninstallModule") { it.uninstallModule() }
+
+    fun getBluetoothManagerDump(): String? =
+        callDaemonString("getBluetoothManagerDump") { it.getBluetoothManagerDump() }
+            ?.takeIf { it.isNotBlank() }
+
     private inline fun callDaemonBool(label: String, block: (IAZenithDaemon) -> Boolean): Boolean {
         val proxy = getOrConnectDaemon() ?: return false
         return try {

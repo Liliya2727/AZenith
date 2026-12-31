@@ -86,6 +86,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.topjohnwu.superuser.Shell
+import org.json.JSONObject
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import zx.azenith.R
@@ -143,13 +145,15 @@ fun SearchScreen(
     LaunchedEffect(Unit) {
         capabilities = withContext(Dispatchers.IO) {
             val bypassPath = ConfigUtils.load().standbyPath
-            val maliCheck = Shell.cmd(
+            val hasMali = AZenithIpcClient.getTweakCapabilitiesJson()?.let { raw ->
+                runCatching { JSONObject(raw).optBoolean("hasMaliGpu", false) }.getOrNull()
+            } ?: (Shell.cmd(
                 "/data/adb/modules/AZenith/system/bin/sys.azenith-service --check-mali-path"
-            ).exec().out.joinToString("").trim()
+            ).exec().out.joinToString("").trim() == "true")
             SearchCapabilities(
                 vendor = getChipsetVendor(context),
                 fullMode = DebugUtils.isFullModeEnabled(),
-                hasMaliGpu = maliCheck == "true",
+                hasMaliGpu = hasMali,
                 bypassSupported = bypassPath != "UNSUPPORTED" && bypassPath != "NEED_SETUP"
             )
         }

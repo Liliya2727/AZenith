@@ -96,4 +96,12 @@ interface IAZenithDaemon {
     String listBypassPaths();
     boolean runBypassCheck(String flagArg, String nodeArg, IAZenithLineCallback cb);
     String readSysfsFile(String path);
+
+    // Phase 4A floating display helper, daemon lifecycle, and bluetooth dump RPCs (TX +64..+69)
+    boolean registerFloatingDisplayBinder(IBinder binder);
+    IBinder getFloatingDisplayBinder();
+    boolean stopFloatingDisplay();
+    boolean rerunDaemon();
+    boolean uninstallModule();
+    String getBluetoothManagerDump();
 }
