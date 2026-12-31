@@ -3246,22 +3246,33 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }.getOrDefault(0L)
     }
 
+    private val isCleaningMemory = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun handleQuickToolAction(toolId: String, nextActive: Boolean) {
         when (toolId) {
             "cleanup" -> {
+                if (!isCleaningMemory.compareAndSet(false, true)) return
+                panelState.setQuickToolActive("cleanup", true)
                 serviceScope.launch(Dispatchers.IO) {
-                    val beforeKb = readMemAvailableKb()
-                    AZenithIpcClient.clearBackgroundApps()
-                    delay(150L)
-                    val afterKb = readMemAvailableKb()
-                    val freedMb = ((afterKb - beforeKb) / 1024L).coerceAtLeast(0L)
-                    val msg = if (freedMb > 0L) {
-                        getString(R.string.sidepanel_memory_cleaned_freed, freedMb)
-                    } else {
-                        getString(R.string.sidepanel_memory_cleaned)
-                    }
-                    withContext(Dispatchers.Main) {
-                        panelState.showToast(msg, "cleaning_services")
+                    try {
+                        val beforeKb = readMemAvailableKb()
+                        AZenithIpcClient.clearBackgroundApps()
+                        delay(400L)
+                        val afterKb = readMemAvailableKb()
+                        val freedMb = ((afterKb - beforeKb) / 1024L).coerceAtLeast(0L)
+                        val msg = if (freedMb > 0L) {
+                            getString(R.string.sidepanel_memory_cleaned_freed, freedMb)
+                        } else {
+                            getString(R.string.sidepanel_memory_cleaned)
+                        }
+                        withContext(Dispatchers.Main) {
+                            panelState.showToast(msg, "cleaning_services")
+                        }
+                    } finally {
+                        isCleaningMemory.set(false)
+                        withContext(Dispatchers.Main) {
+                            panelState.setQuickToolActive("cleanup", false)
+                        }
                     }
                 }
             }
