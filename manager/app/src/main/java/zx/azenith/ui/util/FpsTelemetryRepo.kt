@@ -19,6 +19,8 @@ package zx.azenith.ui.util
 import android.content.Context
 import com.topjohnwu.superuser.io.SuFile
 import com.topjohnwu.superuser.io.SuFileInputStream
+import org.json.JSONArray
+import zx.azenith.ipc.AZenithIpcClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -119,10 +121,6 @@ object FpsTelemetryRepo {
 
     suspend fun loadAllSessions(context: Context): List<TelemetrySessionSummary> =
         withContext(Dispatchers.IO) {
-            val dir = SuFile(FRAMERATEDATA_DIR)
-            if (!dir.exists() || !dir.isDirectory) return@withContext emptyList()
-
-            val files = dir.listFiles() ?: return@withContext emptyList()
             val pm = context.packageManager
             val labelCache = HashMap<String, String>()
 
@@ -134,6 +132,28 @@ object FpsTelemetryRepo {
                     pkg
                 }
             }
+
+            val ipcListRaw = AZenithIpcClient.listFpsSessionsJson()
+            if (ipcListRaw != null) {
+                val arr = runCatching { JSONArray(ipcListRaw) }.getOrNull()
+                if (arr != null) {
+                    val out = ArrayList<TelemetrySessionSummary>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val fileBase = arr.optString(i)
+                        if (!isSafeFileBase(fileBase)) continue
+                        val raw = AZenithIpcClient.readFpsSessionFile(fileBase, false) ?: continue
+                        runCatching { parseSummaryJson(raw, fileBase, ::resolveLabel) }
+                            .getOrNull()
+                            ?.let { out.add(it) }
+                    }
+                    return@withContext out
+                }
+            }
+
+            val dir = SuFile(FRAMERATEDATA_DIR)
+            if (!dir.exists() || !dir.isDirectory) return@withContext emptyList()
+
+            val files = dir.listFiles() ?: return@withContext emptyList()
 
             files
                 .asSequence()
@@ -153,11 +173,13 @@ object FpsTelemetryRepo {
     suspend fun loadSessionByBase(context: Context, fileBase: String): TelemetrySessionSummary? =
         withContext(Dispatchers.IO) {
             if (!isSafeFileBase(fileBase)) return@withContext null
-            val file = SuFile("$FRAMERATEDATA_DIR/$fileBase.json")
-            if (!file.exists() || !file.isFile) return@withContext null
             val pm = context.packageManager
+            val raw = AZenithIpcClient.readFpsSessionFile(fileBase, false) ?: run {
+                val file = SuFile("$FRAMERATEDATA_DIR/$fileBase.json")
+                if (!file.exists() || !file.isFile) return@withContext null
+                runCatching { SuFileInputStream.open(file).bufferedReader().use { it.readText() } }.getOrNull()
+            } ?: return@withContext null
             try {
-                val raw = SuFileInputStream.open(file).bufferedReader().use { it.readText() }
                 parseSummaryJson(raw, fileBase) { pkg ->
                     try {
                         val info = pm.getApplicationInfo(pkg, 0)
@@ -174,10 +196,12 @@ object FpsTelemetryRepo {
     suspend fun loadSessionCsv(fileBase: String): TelemetryCsvDetail? =
         withContext(Dispatchers.IO) {
             if (!isSafeFileBase(fileBase)) return@withContext null
-            val file = SuFile("$FRAMERATEDATA_DIR/$fileBase.csv")
-            if (!file.exists() || !file.isFile) return@withContext null
+            val lines = AZenithIpcClient.readFpsSessionFile(fileBase, true)?.lines() ?: run {
+                val file = SuFile("$FRAMERATEDATA_DIR/$fileBase.csv")
+                if (!file.exists() || !file.isFile) return@withContext null
+                runCatching { SuFileInputStream.open(file).bufferedReader().use { it.readLines() } }.getOrNull()
+            } ?: return@withContext null
             try {
-                val lines = SuFileInputStream.open(file).bufferedReader().use { it.readLines() }
                 parseCsvLines(lines)
             } catch (_: Exception) {
                 null
@@ -187,6 +211,7 @@ object FpsTelemetryRepo {
     suspend fun deleteSession(fileBase: String): Boolean =
         withContext(Dispatchers.IO) {
             if (!isSafeFileBase(fileBase)) return@withContext false
+            if (AZenithIpcClient.deleteFpsSession(fileBase)) return@withContext true
             val jsonDeleted = runCatching { SuFile("$FRAMERATEDATA_DIR/$fileBase.json").delete() }.getOrDefault(false)
             val csvFile = SuFile("$FRAMERATEDATA_DIR/$fileBase.csv")
             val csvDeleted = if (csvFile.exists()) runCatching { csvFile.delete() }.getOrDefault(false) else true

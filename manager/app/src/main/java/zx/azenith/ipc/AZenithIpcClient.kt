@@ -418,6 +418,61 @@ object AZenithIpcClient {
     fun deleteMacroFile(path: String): Boolean =
         callDaemonBool("deleteMacroFile") { it.deleteMacroFile(path) }
 
+    // --- Phase 3A Tweaks, ThermalCore, FPS Sessions, and APK Update RPCs (protocol v4+) ---
+
+    fun getTweakCapabilitiesJson(): String? =
+        callDaemonString("getTweakCapabilitiesJson") { it.getTweakCapabilitiesJson() }
+            ?.takeIf { it.isNotBlank() }
+
+    fun setGovernor(gov: String): Boolean =
+        callDaemonBool("setGovernor($gov)") { it.setGovernor(gov) }
+
+    fun setIoScheduler(sched: String): Boolean =
+        callDaemonBool("setIoScheduler($sched)") { it.setIoScheduler(sched) }
+
+    fun setMaliGovernor(gov: String): Boolean =
+        callDaemonBool("setMaliGovernor($gov)") { it.setMaliGovernor(gov) }
+
+    fun setRenderer(renderer: String): Boolean =
+        callDaemonBool("setRenderer($renderer)") { it.setRenderer(renderer) }
+
+    fun setThermalCore(enabled: Boolean): Boolean =
+        callDaemonBool("setThermalCore($enabled)") { it.setThermalCore(enabled) }
+
+    fun setProfileNotifications(enabled: Boolean): Boolean =
+        callDaemonBool("setProfileNotifications($enabled)") { it.setProfileNotifications(enabled) }
+
+    fun getThermalLiveSnapshot(maxLines: Int): String? =
+        callDaemonString("getThermalLiveSnapshot") { it.getThermalLiveSnapshot(maxLines) }
+            ?.takeIf { it.isNotBlank() }
+
+    fun replayThermalLog(): String? =
+        callDaemonString("replayThermalLog") { it.replayThermalLog() }
+
+    fun exportThermalLog(destPath: String): Boolean =
+        callDaemonBool("exportThermalLog") { it.exportThermalLog(destPath) }
+
+    fun resetThermalState(target: Int, restartIfRunning: Boolean): Boolean =
+        callDaemonBool("resetThermalState($target)") {
+            it.resetThermalState(target, restartIfRunning)
+        }
+
+    fun listFpsSessionsJson(): String? =
+        callDaemonString("listFpsSessionsJson") { it.listFpsSessionsJson() }
+            ?.takeIf { it.isNotBlank() }
+
+    fun readFpsSessionFile(fileBase: String, isCsv: Boolean): String? =
+        callDaemonString("readFpsSessionFile($fileBase)") {
+            it.readFpsSessionFile(fileBase, isCsv)
+        }?.takeIf { it.isNotBlank() }
+
+    fun deleteFpsSession(fileBase: String): Boolean =
+        callDaemonBool("deleteFpsSession($fileBase)") { it.deleteFpsSession(fileBase) }
+
+    fun installUpdateApk(): String? =
+        callDaemonString("installUpdateApk") { it.installUpdateApk() }
+            ?.takeIf { it.isNotBlank() }
+
     private inline fun callDaemonBool(label: String, block: (IAZenithDaemon) -> Boolean): Boolean {
         val proxy = getOrConnectDaemon() ?: return false
         return try {

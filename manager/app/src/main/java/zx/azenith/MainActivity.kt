@@ -91,6 +91,7 @@ import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import androidx.tracing.Trace
 import com.topjohnwu.superuser.Shell
+import zx.azenith.ipc.AZenithIpcClient
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -596,18 +597,29 @@ fun MainScreen() {
         onConfirm = {
             coroutineScope.launch {
                 installingDialog.withInstalling {
-                    val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                        Shell.cmd(
-                            "cp /data/adb/modules/AZenith/AZenith.apk /data/local/tmp/AZenith_tmp.apk",
-                            "sleep 5 && pm install -r /data/local/tmp/AZenith_tmp.apk",
-                            "rm -f /data/local/tmp/AZenith_tmp.apk"
-                        ).exec()
+                    val ipcRes = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        AZenithIpcClient.installUpdateApk()
                     }
-                    if (result.isSuccess) {
-                        Toast.makeText(context, context.getString(R.string.toast_update_success), Toast.LENGTH_SHORT).show()
+                    if (ipcRes != null) {
+                        if (ipcRes == "OK") {
+                            Toast.makeText(context, context.getString(R.string.toast_update_success), Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, context.getString(R.string.toast_install_fail, ipcRes), Toast.LENGTH_LONG).show()
+                        }
                     } else {
-                        val errorLog = result.out.joinToString("\n").ifEmpty { context.getString(R.string.status_unknown) }
-                        Toast.makeText(context, context.getString(R.string.toast_install_fail, errorLog), Toast.LENGTH_LONG).show()
+                        val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            Shell.cmd(
+                                "cp /data/adb/modules/AZenith/AZenith.apk /data/local/tmp/AZenith_tmp.apk",
+                                "sleep 5 && pm install -r /data/local/tmp/AZenith_tmp.apk",
+                                "rm -f /data/local/tmp/AZenith_tmp.apk"
+                            ).exec()
+                        }
+                        if (result.isSuccess) {
+                            Toast.makeText(context, context.getString(R.string.toast_update_success), Toast.LENGTH_SHORT).show()
+                        } else {
+                            val errorLog = result.out.joinToString("\n").ifEmpty { context.getString(R.string.status_unknown) }
+                            Toast.makeText(context, context.getString(R.string.toast_install_fail, errorLog), Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
@@ -616,7 +628,11 @@ fun MainScreen() {
 
     val rebootDialog = rememberConfirmDialog(
         onConfirm = {
-            Shell.cmd("svc power reboot || reboot").submit()
+            coroutineScope.launch(Dispatchers.IO) {
+                if (!AZenithIpcClient.reboot(0)) {
+                    Shell.cmd("svc power reboot || reboot").submit()
+                }
+            }
         }
     )
 

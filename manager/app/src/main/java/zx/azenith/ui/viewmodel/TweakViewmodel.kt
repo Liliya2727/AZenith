@@ -28,6 +28,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.io.SuFile
+import org.json.JSONObject
+import zx.azenith.ipc.AZenithIpcClient
 import zx.azenith.ui.util.RootUtils
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -170,7 +172,8 @@ class TweakViewModel : ViewModel() {
 
             if (backupApplist) {
 
-                val applistContent = RootUtils.readRootFile(APPLIST_PATH).orEmpty()
+                val applistContent = AZenithIpcClient.readApplistJson()
+                    ?: RootUtils.readRootFile(APPLIST_PATH).orEmpty()
                 if (applistContent.isNotBlank()) {
                     propsMap[APPLIST_BACKUP_KEY] = applistContent
                 }
@@ -230,10 +233,14 @@ class TweakViewModel : ViewModel() {
 
             if (restoreApplist && backupData.containsKey(APPLIST_BACKUP_KEY)) {
                 val applistContent = backupData[APPLIST_BACKUP_KEY]!!
-                RootUtils.writeRootFile(APPLIST_PATH, applistContent)
+                if (!AZenithIpcClient.writeApplistJson(applistContent)) {
+                    RootUtils.writeRootFile(APPLIST_PATH, applistContent)
+                }
             }
             
-            RootUtils.touchRootFile("/data/adb/modules/AZenith/reboot")
+            if (!AZenithIpcClient.setPendingRebootKeys("restore")) {
+                RootUtils.touchRootFile("/data/adb/modules/AZenith/reboot")
+            }
             if (restoreTweaks) {
                 loadAllConfiguration(context)
             }
@@ -327,9 +334,30 @@ class TweakViewModel : ViewModel() {
         }
     }
 
+    private fun jsonArrayToList(arr: org.json.JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val v = arr.optString(i).trim()
+            if (v.isNotEmpty()) out.add(v)
+        }
+        return out
+    }
+
+    @Volatile
+    private var cachedIpcCaps: JSONObject? = null
+
+    private fun fetchIpcCaps(): JSONObject? {
+        cachedIpcCaps?.let { return it }
+        val raw = AZenithIpcClient.getTweakCapabilitiesJson() ?: return null
+        return runCatching { JSONObject(raw) }.getOrNull()?.also { cachedIpcCaps = it }
+    }
+
     private fun loadGovernorsInternal() {
-        val govs = RootUtils.readRootFile("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors")
-            ?.let { parseNodeTokens(it) } ?: emptyList()
+        val govs = fetchIpcCaps()?.let { jsonArrayToList(it.optJSONArray("cpuGovernors")) }
+            ?.takeIf { it.isNotEmpty() }
+            ?: RootUtils.readRootFile("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors")
+                ?.let { parseNodeTokens(it) } ?: emptyList()
         if (govs.isNotEmpty()) {
             val cfg = ConfigUtils.load()
             val currentDefault = cfg.customDefaultCpuGov.ifEmpty { cfg.defaultCpuGov }
@@ -346,61 +374,68 @@ class TweakViewModel : ViewModel() {
     }
 
     private fun loadIOSchedulersInternal() {
-        val candidates = listOf("mmcblk0", "mmcblk1", "sda", "sdb", "sdc")
-        var validBlock = ""
-        for (block in candidates) {
-            if (RootUtils.rootFileExists("/sys/block/$block/queue/scheduler")) {
-                validBlock = block
-                break
+        val ipcScheds = fetchIpcCaps()?.let { jsonArrayToList(it.optJSONArray("ioSchedulers")) }
+        val schedulers: List<String> = if (!ipcScheds.isNullOrEmpty()) {
+            ipcScheds
+        } else {
+            val candidates = listOf("mmcblk0", "mmcblk1", "sda", "sdb", "sdc")
+            var validBlock = ""
+            for (block in candidates) {
+                if (RootUtils.rootFileExists("/sys/block/$block/queue/scheduler")) {
+                    validBlock = block
+                    break
+                }
             }
+            if (validBlock.isNotEmpty()) {
+                val rawOut = RootUtils.readRootFile("/sys/block/$validBlock/queue/scheduler").orEmpty()
+                if (rawOut.isNotEmpty()) {
+                    parseNodeTokens(rawOut.replace("[", "").replace("]", ""))
+                } else emptyList()
+            } else emptyList()
         }
-        if (validBlock.isNotEmpty()) {
-            val rawOut = RootUtils.readRootFile("/sys/block/$validBlock/queue/scheduler").orEmpty()
-            if (rawOut.isNotEmpty()) {
-                val schedulers = parseNodeTokens(rawOut.replace("[", "").replace("]", ""))
-                val cfg = ConfigUtils.load()
+        if (schedulers.isNotEmpty()) {
+            val cfg = ConfigUtils.load()
 
-                val currentBal = cfg.customDefaultIo.ifEmpty { cfg.defaultIo }
-                val currentPerf = cfg.customPerformanceIo
-                val currentEco = cfg.customPowersaveIo
+            val currentBal = cfg.customDefaultIo.ifEmpty { cfg.defaultIo }
+            val currentPerf = cfg.customPerformanceIo
+            val currentEco = cfg.customPowersaveIo
 
-                availableIOSchedulers = schedulers
-                balancedIOIndex = schedulers.indexOf(currentBal).coerceAtLeast(0)
-                performanceIOIndex = schedulers.indexOf(currentPerf).coerceAtLeast(0)
-                powersaveIOIndex = schedulers.indexOf(currentEco).coerceAtLeast(0)
-            } else {
-                availableIOSchedulers = emptyList()
-            }
+            availableIOSchedulers = schedulers
+            balancedIOIndex = schedulers.indexOf(currentBal).coerceAtLeast(0)
+            performanceIOIndex = schedulers.indexOf(currentPerf).coerceAtLeast(0)
+            powersaveIOIndex = schedulers.indexOf(currentEco).coerceAtLeast(0)
         } else {
             availableIOSchedulers = emptyList()
         }
     }
 
     private fun loadMaliGovernorsInternal() {
-
-        val checkResult = Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --check-mali-path").exec()
-        val hasMali = checkResult.out.joinToString("").trim() == "true"
+        val ipcCaps = fetchIpcCaps()
+        val hasMali = ipcCaps?.optBoolean("hasMaliGpu", false) ?: run {
+            val checkResult = Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --check-mali-path").exec()
+            checkResult.out.joinToString("").trim() == "true"
+        }
 
         if (hasMali) {
             isMaliGpuAvailable = true
 
-            // The node is behind a glob (`*.mali`). Was `cat /sys/class/devfreq/
-            // *.mali/available_governors` through a shell for the expansion.
-            // `SuFile.listFiles()` goes through the root shell, so the matching
-            // no longer needs a process; the read goes through readRootFile
-            // rather than File.readText, which is inherited from java.io.File
-            // and would open an unprivileged FileInputStream.
-            val maliGovs = try {
-                SuFile("/sys/class/devfreq").listFiles()
-                    ?.firstOrNull { it.name.endsWith(".mali") }
-                    ?.let { RootUtils.readRootFile("${it.absolutePath}/available_governors") }
-            } catch (e: Exception) {
-                null
+            val ipcMaliGovs = ipcCaps?.let { jsonArrayToList(it.optJSONArray("maliGovernors")) }
+            val govs = if (!ipcMaliGovs.isNullOrEmpty()) {
+                ipcMaliGovs.filterNot { it.startsWith("apu", ignoreCase = true) }
+            } else {
+                val maliGovs = try {
+                    SuFile("/sys/class/devfreq").listFiles()
+                        ?.firstOrNull { it.name.endsWith(".mali") }
+                        ?.let { RootUtils.readRootFile("${it.absolutePath}/available_governors") }
+                } catch (e: Exception) {
+                    null
+                }
+                if (!maliGovs.isNullOrEmpty()) {
+                    parseNodeTokens(maliGovs).filterNot { it.startsWith("apu", ignoreCase = true) }
+                } else emptyList()
             }
 
-            if (!maliGovs.isNullOrEmpty()) {
-                val govs = parseNodeTokens(maliGovs)
-                    .filterNot { it.startsWith("apu", ignoreCase = true) }
+            if (govs.isNotEmpty()) {
                 val cfg = ConfigUtils.load()
                 
                 val currentBal = cfg.customDefaultMaliGov.ifEmpty { cfg.defaultMaliGov }
@@ -451,7 +486,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_default_cpu_gov", selectedGov)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
+                if (!AZenithIpcClient.setGovernor(selectedGov)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
+                }
             }
         }
     }
@@ -463,7 +500,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_powersave_cpu_gov", selectedGov)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
+                if (!AZenithIpcClient.setGovernor(selectedGov)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
+                }
             }
         }
     }
@@ -475,7 +514,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_performance_cpu_gov", selectedGov)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
+                if (!AZenithIpcClient.setGovernor(selectedGov)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-governor $selectedGov").exec()
+                }
             }
         }
     }
@@ -496,7 +537,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_default_io", selectedIO)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
+                if (!AZenithIpcClient.setIoScheduler(selectedIO)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
+                }
             }
         }
     }
@@ -508,7 +551,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_performance_io", selectedIO)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
+                if (!AZenithIpcClient.setIoScheduler(selectedIO)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
+                }
             }
         }
     }
@@ -520,7 +565,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_powersave_io", selectedIO)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
+                if (!AZenithIpcClient.setIoScheduler(selectedIO)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-io-scheduler $selectedIO").exec()
+                }
             }
         }
     }
@@ -533,7 +580,9 @@ class TweakViewModel : ViewModel() {
 
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "2") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
+                if (!AZenithIpcClient.setMaliGovernor(selectedGov)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
+                }
             }
         }
     }
@@ -545,7 +594,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_performance_mali_gov", selectedGov)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "1") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
+                if (!AZenithIpcClient.setMaliGovernor(selectedGov)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
+                }
             }
         }
     }
@@ -557,7 +608,9 @@ class TweakViewModel : ViewModel() {
             ConfigUtils.set("custom_powersave_mali_gov", selectedGov)
             val currentProfile = RootUtils.getCurrentProfileValue()
             if (currentProfile == "3") {
-                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
+                if (!AZenithIpcClient.setMaliGovernor(selectedGov)) {
+                    Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-mali-governor $selectedGov").exec()
+                }
             }
         }
     }
@@ -601,19 +654,23 @@ class TweakViewModel : ViewModel() {
         thermalState = checked
         viewModelScope.launch(Dispatchers.IO) {
             ConfigUtils.setMany(mapOf("thermalcore" to checked.toString()))
-            Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-thermalcore ${if (checked) "1" else "0"}").exec()
+            if (!AZenithIpcClient.setThermalCore(checked)) {
+                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-thermalcore ${if (checked) "1" else "0"}").exec()
+            }
         }
     }
 
     fun executeSetRenderer(reason: String, context: Context) {
         isRendererLoading = true
-        Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-render $reason").submit { result ->
-            viewModelScope.launch {
-                if (result.isSuccess) {
-                    ConfigUtils.set("renderer", reason)
-                }
-                delay(1000)
-                loadAllConfiguration(context)
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = AZenithIpcClient.setRenderer(reason) ||
+                Shell.cmd("/data/adb/modules/AZenith/system/bin/sys.azenith-service --set-render $reason").exec().isSuccess
+            if (ok) {
+                ConfigUtils.set("renderer", reason)
+            }
+            delay(1000)
+            loadAllConfiguration(context)
+            withContext(Dispatchers.Main) {
                 isRendererLoading = false
             }
         }

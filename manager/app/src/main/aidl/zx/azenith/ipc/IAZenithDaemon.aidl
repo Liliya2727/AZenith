@@ -69,4 +69,21 @@ interface IAZenithDaemon {
     boolean stopMacroPlay();
     boolean isMacroRunning(boolean isRecord);
     boolean deleteMacroFile(String path);
+
+    // Phase 3A tweaks, thermalcore, fps sessions, and apk update RPCs (TX +42..+56)
+    String getTweakCapabilitiesJson();
+    boolean setGovernor(String gov);
+    boolean setIoScheduler(String sched);
+    boolean setMaliGovernor(String gov);
+    boolean setRenderer(String renderer);
+    boolean setThermalCore(boolean enabled);
+    boolean setProfileNotifications(boolean enabled);
+    String getThermalLiveSnapshot(int maxLines);
+    String replayThermalLog();
+    boolean exportThermalLog(String destPath);
+    boolean resetThermalState(int target, boolean restartIfRunning);
+    String listFpsSessionsJson();
+    String readFpsSessionFile(String fileBase, boolean isCsv);
+    boolean deleteFpsSession(String fileBase);
+    String installUpdateApk();
 }

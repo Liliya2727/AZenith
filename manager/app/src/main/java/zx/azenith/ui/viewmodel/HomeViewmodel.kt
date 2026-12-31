@@ -239,6 +239,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rebootDevice(reason: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val ipcMode = when (reason) {
+                "" -> 0
+                "recovery" -> 1
+                "bootloader" -> 2
+                "soft_reboot" -> 3
+                "edl" -> 4
+                "fastboot" -> 5
+                else -> -1
+            }
+            if (ipcMode >= 0 && AZenithIpcClient.reboot(ipcMode)) return@launch
             val cmd = when (reason) {
                 "" -> "svc power reboot"
                 "soft_reboot" -> "killall system_server"
