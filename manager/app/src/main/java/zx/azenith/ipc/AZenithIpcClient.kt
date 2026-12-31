@@ -56,7 +56,8 @@ data class DaemonInfo(
     val selinuxEnforcing: Int = -1,
     val updateApkAvailable: Boolean = false,
     val moduleUpdatePendingReboot: Boolean = false,
-    val rootManager: String = "Superuser"
+    val rootManager: String = "Superuser",
+    val fullMode: Boolean = false
 )
 
 /**
@@ -316,7 +317,8 @@ object AZenithIpcClient {
                 selinuxEnforcing = obj.optInt("selinuxEnforcing", -1),
                 updateApkAvailable = obj.optBoolean("updateApkAvailable", false),
                 moduleUpdatePendingReboot = obj.optBoolean("moduleUpdatePendingReboot", false),
-                rootManager = obj.optString("rootManager", "Superuser")
+                rootManager = obj.optString("rootManager", "Superuser"),
+                fullMode = obj.optBoolean("fullMode", false)
             )
         }.getOrNull()
     }
