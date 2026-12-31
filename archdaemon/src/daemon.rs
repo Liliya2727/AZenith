@@ -162,6 +162,7 @@ pub fn main_daemon() -> c_int {
     // Setup inotify watchers
     let inotify_fd = setup_inotify_watchers();
     crate::binder_ipc::start();
+    crate::gamelist::start_package_install_watcher();
 
     checkstate();
     is_kanged();

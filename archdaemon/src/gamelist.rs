@@ -153,6 +153,161 @@ pub fn generate_game_list() -> Result<Option<usize>, String> {
     Ok(Some(games.len()))
 }
 
+const PACKAGES_LIST_DIR: &str = "/data/system";
+const PACKAGES_LIST_PATH: &str = "/data/system/packages.list";
+
+fn read_installed_packages_set() -> BTreeSet<String> {
+    let mut set = BTreeSet::new();
+    let Ok(raw) = fs::read_to_string(PACKAGES_LIST_PATH) else {
+        return set;
+    };
+    for line in raw.lines() {
+        if let Some(pkg) = line.split_whitespace().next() {
+            if is_valid_package(pkg) {
+                set.insert(pkg.to_string());
+            }
+        }
+    }
+    set
+}
+
+fn append_new_games_to_applist(new_pkgs: &[String]) {
+    if new_pkgs.is_empty() {
+        return;
+    }
+    let games = match dump_game_packages() {
+        Ok(g) => g,
+        Err(e) => {
+            crate::log_warn!("gamelist", "auto-add game dump failed: {e}");
+            return;
+        }
+    };
+
+    let matched: Vec<&String> = new_pkgs.iter().filter(|p| games.contains(*p)).collect();
+    if matched.is_empty() {
+        return;
+    }
+
+    let target = crate::core::GAMELIST;
+    let mut root_map = fs::read_to_string(target)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let mut added = Vec::new();
+    for pkg in matched {
+        if !root_map.contains_key(pkg) {
+            root_map.insert(pkg.clone(), default_game_entry());
+            added.push(pkg.as_str());
+        }
+    }
+    if added.is_empty() {
+        return;
+    }
+
+    let Ok(encoded) = serde_json::to_string_pretty(&serde_json::Value::Object(root_map)) else {
+        return;
+    };
+    let payload = format!("{encoded}\n");
+    if let Some(parent) = Path::new(target).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if archconfig::write_atomic_in_dir(Path::new(target), payload.as_bytes(), 0o644).is_ok() {
+        archconfig::mirror_to_app_api(Path::new(crate::core::GAMELIST_APP), payload.as_bytes());
+        for pkg in added {
+            crate::log_info!("gamelist", "auto-added newly installed game pkg={pkg}");
+        }
+    }
+}
+
+/// Starts a background `inotify` watcher on `/data/system/packages.list`
+/// (zero CPU while idle) that detects newly installed games via
+/// `azenith_gamelist.dex` and adds them to `azenithApplist.json`.
+pub fn start_package_install_watcher() {
+    use std::ffi::CString;
+    use std::os::raw::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let _ = std::thread::Builder::new()
+        .name("az-pkg-watch".into())
+        .spawn(|| {
+            let mut known = read_installed_packages_set();
+            let fd = unsafe {
+                crate::android_ffi::inotify_init1(crate::android_ffi::IN_CLOEXEC as i32)
+            };
+            if fd < 0 {
+                crate::log_warn!("gamelist", "inotify_init1 failed for package watcher");
+                return;
+            }
+            let Ok(c_dir) = CString::new(PACKAGES_LIST_DIR) else {
+                unsafe { libc::close(fd) };
+                return;
+            };
+            let mask = crate::android_ffi::IN_MOVED_TO | crate::android_ffi::IN_CLOSE_WRITE;
+            let wd = unsafe { crate::android_ffi::inotify_add_watch(fd, c_dir.as_ptr(), mask) };
+            if wd < 0 {
+                crate::log_warn!("gamelist", "inotify_add_watch({PACKAGES_LIST_DIR}) failed");
+                unsafe { libc::close(fd) };
+                return;
+            }
+            crate::log_info!(
+                "gamelist",
+                "package install watcher started (tracked={})",
+                known.len()
+            );
+
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+                if n <= 0 {
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+                let mut saw_pkg_list = false;
+                let mut offset = 0usize;
+                let hdr_size = std::mem::size_of::<libc::inotify_event>();
+                while offset + hdr_size <= n as usize {
+                    let ev = unsafe { &*(buf.as_ptr().add(offset) as *const libc::inotify_event) };
+                    let name_len = ev.len as usize;
+                    let name_start = offset + hdr_size;
+                    let name_end = (name_start + name_len).min(n as usize);
+                    if name_len > 0 && name_end > name_start {
+                        let name_bytes = &buf[name_start..name_end];
+                        let trimmed = name_bytes.split(|&b| b == 0).next().unwrap_or(&[]);
+                        if trimmed == b"packages.list" {
+                            saw_pkg_list = true;
+                        }
+                    }
+                    offset += hdr_size + name_len;
+                }
+                if !saw_pkg_list {
+                    continue;
+                }
+                // Brief settle delay so PackageManager finishes committing install metadata.
+                std::thread::sleep(Duration::from_millis(800));
+                let current = read_installed_packages_set();
+                if current.is_empty() {
+                    continue;
+                }
+                let new_pkgs: Vec<String> = current.difference(&known).cloned().collect();
+                known = current;
+                if !new_pkgs.is_empty() {
+                    append_new_games_to_applist(&new_pkgs);
+                }
+            }
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
