@@ -1140,7 +1140,7 @@ private fun QuickToolsWidget(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            state.quickTools.forEach { tool ->
+            state.visibleQuickTools.forEach { tool ->
                 val interactionSource = remember { MutableInteractionSource() }
                 val isPressed by interactionSource.collectIsPressedAsState()
                 val scale by animateFloatAsState(

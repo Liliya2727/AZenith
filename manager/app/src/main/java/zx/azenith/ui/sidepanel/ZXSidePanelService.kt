@@ -3561,6 +3561,10 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         else -> cfg.autoMode
                     }
                     val liteEnabled = PropertyUtils.get(LITE_PROP, "0") == "1"
+                    val standbyPath = cfg.standbyPath.trim()
+                    val standbySupported = standbyPath.isNotEmpty() &&
+                        !standbyPath.equals("UNSUPPORTED", ignoreCase = true) &&
+                        !standbyPath.equals("NEED_SETUP", ignoreCase = true)
                     val bypassActive = if (daemonIpcUp) {
                         AZenithIpcClient.bypassActive.value ?: cfg.standbyChg
                     } else {
@@ -3776,6 +3780,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         panelState.isCellularNetwork = isCellular
                         panelState.isAutoMode = resolvedAuto
                         panelState.isLiteMode = liteEnabled
+                        panelState.isStandbySupported = standbySupported
                         panelState.isBypassChargingActive = bypassActive
                         panelState.setQuickToolActive("bypass_charging", bypassActive)
                         panelState.setQuickToolActive("record", panelState.isScreenRecording)

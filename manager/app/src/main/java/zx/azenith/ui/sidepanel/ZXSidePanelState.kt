@@ -382,6 +382,8 @@ class ZXSidePanelStateHolder {
     var droppingWidgetId by mutableStateOf<String?>(null)
     var droppingWidgetOffset by mutableStateOf(Offset.Zero)
 
+    var isStandbySupported by mutableStateOf(false)
+
     val quickTools = mutableStateListOf<SidePanelQuickTool>().apply {
         add(SidePanelQuickTool(id = "screenshot", name = "Screenshot", icon = "screenshot_region", active = false))
         if (isScreenRecordSupported) {
@@ -390,6 +392,13 @@ class ZXSidePanelStateHolder {
         add(SidePanelQuickTool(id = "bypass_charging", name = "Standby Charge", icon = "bolt", active = false))
         add(SidePanelQuickTool(id = "cleanup", name = "Memory cleanup", icon = "cleaning_services", active = false))
     }
+
+    val visibleQuickTools: List<SidePanelQuickTool>
+        get() = if (isStandbySupported) {
+            quickTools
+        } else {
+            quickTools.filter { it.id != "bypass_charging" }
+        }
 
     val antiInterference = mutableStateListOf(
         SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "do_not_disturb_on", active = false)

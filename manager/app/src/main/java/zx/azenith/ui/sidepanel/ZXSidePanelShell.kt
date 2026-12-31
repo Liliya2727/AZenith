@@ -2041,7 +2041,7 @@ private fun SidePanelQuickSettingsGrid(
         )
     )
 
-    val toolTiles = state.quickTools.map { tool ->
+    val toolTiles = state.visibleQuickTools.map { tool ->
         val shortLabel = when (tool.id) {
             "screenshot" -> stringResource(R.string.sidepanel_tool_screenshot)
             "record" -> stringResource(R.string.common_record)
