@@ -1455,7 +1455,7 @@ class ZXFloatingAppManager(
                                 .getLaunchIntentForPackage(session.packageName)
                             val component = launchIntent?.component?.flattenToShortString()
 
-                            if (component != null && hasRoot && !session.hasLaunchedApp) {
+                            if (component != null && hasPrivileged && !session.hasLaunchedApp) {
                                 session.hasLaunchedApp = true
                                 scope.launch(Dispatchers.IO) {
                                     runCatching {
