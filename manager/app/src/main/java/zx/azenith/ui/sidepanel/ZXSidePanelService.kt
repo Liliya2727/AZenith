@@ -3725,12 +3725,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             lastObservedProfileCode = normalizedCode
                             lastParsedStartTimeStr = startTimeLine
                             val parsedEpoch = parseTodayTimeStrToEpochMs(startTimeLine)
-                            val fileMtime = File(APP_PROFILE_PATH).takeIf { it.exists() }?.lastModified() ?: 0L
-                            nextProfileSessionStartMs = when {
-                                parsedEpoch != null -> parsedEpoch
-                                fileMtime > 0L -> fileMtime
-                                else -> System.currentTimeMillis()
-                            }
+                            nextProfileSessionStartMs = parsedEpoch ?: System.currentTimeMillis()
                         }
                     } else if (normalizedCode != lastObservedProfileCode) {
                         lastObservedProfileCode = normalizedCode
