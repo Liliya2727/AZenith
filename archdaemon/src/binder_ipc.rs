@@ -53,7 +53,7 @@ use crate::{log_debug, log_info, log_warn};
 
 pub const SERVICE_NAME: &str = "azenith.daemon";
 pub const SYS_SERVICE_NAME: &str = "azenith.sysdaemon";
-pub const PROTOCOL_VERSION: i32 = 4;
+pub const PROTOCOL_VERSION: i32 = 5;
 const APP_DATA_DIR: &str = "/data/data/zx.azenith";
 const MODULE_DIR: &str = "/data/adb/modules/AZenith";
 const UPDATE_APK_PATH: &str = "/data/adb/modules/AZenith/AZenith.apk";
@@ -64,6 +64,8 @@ const MEDIA_LISTENER_COMPONENT: &str =
 
 const DAEMON_DESCRIPTOR: &str = "zx.azenith.ipc.IAZenithDaemon";
 const SYS_CALLBACK_DESCRIPTOR: &str = "zx.azenith.ipc.IAZenithSysCallback";
+const LINE_CB_ON_LINE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
+const LINE_CB_ON_DONE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 1;
 
 // IAZenithDaemon transaction codes (must match AZenithIpcClient.kt).
 const TX_GET_PROTOCOL_VERSION: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -123,6 +125,13 @@ const TX_LIST_FPS_SESSIONS_JSON: TransactionCode = rsbinder::FIRST_CALL_TRANSACT
 const TX_READ_FPS_SESSION_FILE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 54;
 const TX_DELETE_FPS_SESSION: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 55;
 const TX_INSTALL_UPDATE_APK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 56;
+const TX_COLLECT_LOGS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 57;
+const TX_GET_WALLPAPER_SIGNATURE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 58;
+const TX_COPY_WALLPAPER_TO_CACHE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 59;
+const TX_RUN_BYPASS_RESTORE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 60;
+const TX_LIST_BYPASS_PATHS: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 61;
+const TX_RUN_BYPASS_CHECK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 62;
+const TX_READ_SYSFS_FILE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 63;
 
 // IAZenithCallback oneway transaction codes (must match AZenithIpcClient.kt).
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -703,6 +712,68 @@ impl Remotable for DaemonStub {
                 let msg = handle_rpc_install_update_apk();
                 reply.write(&Status::ok())?;
                 reply.write(msg.as_str())?;
+                Ok(())
+            }
+            TX_COLLECT_LOGS => {
+                let target_path: String = reader.read()?;
+                let device_name: String = reader.read()?;
+                let chipset_name: String = reader.read()?;
+                let app_version: String = reader.read()?;
+                let save_to_downloads = reader.read_i32()? != 0;
+                let caller_uid = rsbinder::get_calling_uid();
+                let ok = handle_rpc_collect_logs(
+                    &target_path,
+                    &device_name,
+                    &chipset_name,
+                    &app_version,
+                    save_to_downloads,
+                    caller_uid,
+                );
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_GET_WALLPAPER_SIGNATURE => {
+                let candidates: String = reader.read()?;
+                let sig = handle_rpc_get_wallpaper_signature(&candidates);
+                reply.write(&Status::ok())?;
+                reply.write(sig.as_str())?;
+                Ok(())
+            }
+            TX_COPY_WALLPAPER_TO_CACHE => {
+                let src: String = reader.read()?;
+                let dest: String = reader.read()?;
+                let ok = handle_rpc_copy_wallpaper_to_cache(&src, &dest);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_RUN_BYPASS_RESTORE => {
+                let out = handle_rpc_capture_self(&["-rp"]);
+                reply.write(&Status::ok())?;
+                reply.write(out.as_str())?;
+                Ok(())
+            }
+            TX_LIST_BYPASS_PATHS => {
+                let out = handle_rpc_capture_self(&["-bpl"]);
+                reply.write(&Status::ok())?;
+                reply.write(out.as_str())?;
+                Ok(())
+            }
+            TX_RUN_BYPASS_CHECK => {
+                let flag_arg: String = reader.read()?;
+                let node_arg: String = reader.read()?;
+                let cb: SIBinder = reader.read()?;
+                let ok = handle_rpc_run_bypass_check(&flag_arg, &node_arg, cb);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
+                Ok(())
+            }
+            TX_READ_SYSFS_FILE => {
+                let path: String = reader.read()?;
+                let content = handle_rpc_read_sysfs_file(&path);
+                reply.write(&Status::ok())?;
+                reply.write(content.as_str())?;
                 Ok(())
             }
             _ => Err(StatusCode::UnknownTransaction),
@@ -1879,6 +1950,269 @@ fn handle_rpc_install_update_apk() -> String {
             combined
         }
     }
+}
+
+fn is_allowed_cache_path(path: &str) -> bool {
+    let p = path.trim();
+    if p.is_empty() || p.contains("..") || p.contains('\0') {
+        return false;
+    }
+    p.starts_with("/data/data/zx.azenith/cache/")
+        || p.starts_with("/data/user/0/zx.azenith/cache/")
+}
+
+fn is_allowed_wallpaper_src(path: &str) -> bool {
+    let p = path.trim();
+    if p.is_empty() || p.contains("..") || p.contains('\0') {
+        return false;
+    }
+    p.starts_with("/data/system/users/") || p.starts_with("/data/user/") || p.starts_with("/data/data/")
+}
+
+fn handle_rpc_collect_logs(
+    target_path: &str,
+    device_name: &str,
+    chipset_name: &str,
+    app_version: &str,
+    save_to_downloads: bool,
+    caller_uid: u32,
+) -> bool {
+    let target = target_path.trim();
+    if target.is_empty() || target.contains("..") || target.contains('\0') {
+        return false;
+    }
+    let allowed = if save_to_downloads {
+        target.starts_with("/storage/emulated/0/Download/AZenith_Logs_")
+            && target.ends_with(".tar.gz")
+    } else {
+        is_allowed_cache_path(target) && target.ends_with(".tar.gz")
+    };
+    if !allowed {
+        return false;
+    }
+
+    let tmp_root = std::path::Path::new("/data/local/tmp/az_logs_tmp");
+    let _ = fs::remove_dir_all(tmp_root);
+    let _ = fs::create_dir_all(tmp_root.join("AZenithConfig"));
+    let _ = fs::create_dir_all(tmp_root.join("log"));
+
+    let _ = crate::shell::systemv("cp -r /data/adb/.config/AZenith/* /data/local/tmp/az_logs_tmp/AZenithConfig/ 2>/dev/null");
+    let _ = crate::shell::systemv("cp -r /sys/fs/pstore /data/local/tmp/az_logs_tmp/ 2>/dev/null");
+
+    let prop_raw = fs::read_to_string(crate::core::MODULE_PROP).unwrap_or_default();
+    let module_ver = prop_raw
+        .lines()
+        .find_map(|l| l.strip_prefix("version=").map(|v| v.trim().to_string()))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Unknown".to_string());
+    let kernel_info = crate::shell::capture_tool("uname", &["-r", "-m"])
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let android_ver = crate::sysprop::get_or_default("ro.build.version.release", "Unknown");
+    let api_level = crate::sysprop::get_or_default("ro.build.version.sdk", "Unknown");
+    let fingerprint = crate::sysprop::get_or_default("ro.build.fingerprint", "Unknown");
+    let selinux = crate::shell::capture_tool("getenforce", &[])
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let mut info = format!(
+        "################################################################\n\
+                       AZenith Diagnostics                      \n\
+################################################################\n\n\
+  [Device Information]\n\
+    Device Name   : {device_name}\n\
+    Chipset       : {chipset_name}\n\
+    Android Ver   : {android_ver} (API {api_level})\n\
+    Kernel        : {kernel_info}\n\
+    SELinux Status: {selinux}\n\
+    Fingerprint   : {fingerprint}\n\n\
+  [AZenith]\n\
+    App Version   : {app_version}\n\
+    Module Version: {module_ver}\n\n\
+################################################################\n\n"
+    );
+    if let Ok(svc_log) = fs::read_to_string(crate::core::LOG_FILE) {
+        info.push_str("--- START OF AZENITH SERVICE ---\n");
+        info.push_str(&svc_log);
+    }
+    let _ = fs::write(tmp_root.join("log/AZenith.log"), info.as_bytes());
+
+    let _ = crate::shell::systemv(
+        "cat /data/adb/ksu/log/logcat.log > /data/local/tmp/az_logs_tmp/log/logcat.log 2>/dev/null; \
+         cat /data/adb/ap/log/logcat.log >> /data/local/tmp/az_logs_tmp/log/logcat.log 2>/dev/null; \
+         cat /data/adb/ksu/log/logcat.old.log > /data/local/tmp/az_logs_tmp/log/logcat.old.log 2>/dev/null; \
+         cat /data/adb/ap/log/logcat.old.log >> /data/local/tmp/az_logs_tmp/log/logcat.old.log 2>/dev/null; \
+         cat /data/adb/ksu/log/dmesg.log > /data/local/tmp/az_logs_tmp/log/dmesg.log 2>/dev/null; \
+         cat /data/adb/ap/log/dmesg.log >> /data/local/tmp/az_logs_tmp/log/dmesg.log 2>/dev/null; \
+         cat /data/adb/ksu/log/dmesg.old.log > /data/local/tmp/az_logs_tmp/log/dmesg.old.log 2>/dev/null; \
+         cat /data/adb/ap/log/dmesg.old.log >> /data/local/tmp/az_logs_tmp/log/dmesg.old.log 2>/dev/null; \
+         cat /cache/magisk.log > /data/local/tmp/az_logs_tmp/log/magisk.log 2>/dev/null; \
+         cat /data/adb/magisk.log >> /data/local/tmp/az_logs_tmp/log/magisk.log 2>/dev/null; \
+         cat /data/adb/apatch/log/* >> /data/local/tmp/az_logs_tmp/log/apatch.log 2>/dev/null",
+    );
+
+    let tmp_tar = "/data/local/tmp/az_logs_export.tar.gz";
+    let _ = fs::remove_file(tmp_tar);
+    let tar_ok = crate::shell::run_tool("tar", &["-czf", tmp_tar, "-C", "/data/local/tmp/az_logs_tmp", "."]);
+    let mut final_ok = false;
+    if tar_ok {
+        if let Some(parent) = std::path::Path::new(target).parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if fs::copy(tmp_tar, target).is_ok() {
+            if save_to_downloads {
+                let _ = fs::set_permissions(target, fs::Permissions::from_mode(0o666));
+            } else {
+                let uid_str = format!("{caller_uid}:{caller_uid}");
+                let _ = crate::shell::run_tool("chown", &[&uid_str, target]);
+                let _ = fs::set_permissions(target, fs::Permissions::from_mode(0o600));
+                let _ = crate::shell::run_tool("restorecon", &[target]);
+            }
+            final_ok = fs::metadata(target).map(|m| m.len() > 0).unwrap_or(false);
+        }
+    }
+    let _ = fs::remove_dir_all(tmp_root);
+    let _ = fs::remove_file(tmp_tar);
+    final_ok
+}
+
+fn handle_rpc_get_wallpaper_signature(candidates_newline: &str) -> String {
+    for raw in candidates_newline.lines() {
+        let p = raw.trim();
+        if !is_allowed_wallpaper_src(p) {
+            continue;
+        }
+        if let Ok(meta) = fs::metadata(p) {
+            if meta.is_file() {
+                let mtime_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                return format!("{p}:{}:{mtime_ms}", meta.len());
+            }
+        }
+    }
+    String::new()
+}
+
+fn handle_rpc_copy_wallpaper_to_cache(src: &str, dest: &str) -> bool {
+    if !is_allowed_wallpaper_src(src) || !is_allowed_cache_path(dest) {
+        return false;
+    }
+    if fs::copy(src, dest).is_err() {
+        return false;
+    }
+    let _ = fs::set_permissions(dest, fs::Permissions::from_mode(0o644));
+    true
+}
+
+fn handle_rpc_capture_self(args: &[&str]) -> String {
+    std::process::Command::new(self_exe_path())
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|o| {
+            let mut s = String::from_utf8_lossy(&o.stdout).to_string();
+            let err = String::from_utf8_lossy(&o.stderr);
+            if !err.trim().is_empty() {
+                if !s.is_empty() && !s.ends_with('\n') {
+                    s.push('\n');
+                }
+                s.push_str(&err);
+            }
+            s
+        })
+        .unwrap_or_default()
+}
+
+fn send_line_cb(cb: &SIBinder, code: TransactionCode, fill: impl FnOnce(&mut Parcel)) {
+    let Some(proxy) = cb.as_proxy() else {
+        return;
+    };
+    let Ok(mut data) = proxy.prepare_transact(true) else {
+        return;
+    };
+    fill(&mut data);
+    let _ = proxy.submit_transact(code, &data, FLAG_ONEWAY);
+}
+
+fn handle_rpc_run_bypass_check(flag_arg: &str, node_arg: &str, cb: SIBinder) -> bool {
+    let flag = match flag_arg.trim() {
+        "-cbc" => "-cbc",
+        "-tb" => "-tb",
+        _ => return false,
+    };
+    let node_owned = node_arg.trim().to_string();
+    if flag == "-tb" && (node_owned.is_empty() || node_owned.contains('\0')) {
+        return false;
+    }
+    let _ = thread::Builder::new()
+        .name("az-bypass-chk".into())
+        .spawn(move || {
+            use std::io::{BufRead, BufReader};
+            let mut cmd = std::process::Command::new(self_exe_path());
+            cmd.arg(flag);
+            if flag == "-tb" {
+                cmd.arg(&node_owned);
+            }
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            let Ok(mut child) = cmd.spawn() else {
+                send_line_cb(&cb, LINE_CB_ON_DONE, |p| {
+                    let _ = p.write_i32(-1);
+                });
+                return;
+            };
+            let stderr_handle = child.stderr.take().map(|err| {
+                let cb_err = cb.clone();
+                thread::spawn(move || {
+                    for line in BufReader::new(err).lines().map_while(Result::ok) {
+                        send_line_cb(&cb_err, LINE_CB_ON_LINE, |p| {
+                            let _ = p.write(line.as_str());
+                        });
+                    }
+                })
+            });
+            if let Some(stdout) = child.stdout.take() {
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    send_line_cb(&cb, LINE_CB_ON_LINE, |p| {
+                        let _ = p.write(line.as_str());
+                    });
+                }
+            }
+            if let Some(h) = stderr_handle {
+                let _ = h.join();
+            }
+            let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
+            send_line_cb(&cb, LINE_CB_ON_DONE, |p| {
+                let _ = p.write_i32(code);
+            });
+        });
+    true
+}
+
+fn handle_rpc_read_sysfs_file(path: &str) -> String {
+    let p = path.trim();
+    if p.contains("..")
+        || p.contains('\0')
+        || !(p.starts_with("/sys/") || p.starts_with("/proc/"))
+    {
+        return String::new();
+    }
+    let Ok(bytes) = fs::read(p) else {
+        return String::new();
+    };
+    let capped = if bytes.len() > 65536 {
+        &bytes[..65536]
+    } else {
+        &bytes[..]
+    };
+    String::from_utf8_lossy(capped).to_string()
 }
 
 fn send_oneway(binder: &SIBinder, code: TransactionCode, fill: impl FnOnce(&mut Parcel)) -> bool {
