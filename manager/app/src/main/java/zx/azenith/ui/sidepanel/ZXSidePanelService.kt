@@ -1331,16 +1331,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                 downRawX - ev.rawX
                             }
                             val dy = ev.rawY - downRawY
-                            val triggerDp = (20f - (barSensitivity / 100f) * 14f).coerceIn(5f, 18f)
+                            val triggerDp = (14f - (barSensitivity / 100f) * 9f).coerceIn(4f, 13f)
                             val triggerPx = triggerDp * dm.density
 
                             if (gestureMode == 0) {
-                                if (dxInward >= triggerPx && dxInward >= abs(dy) * 0.45f) {
+                                if (dxInward >= triggerPx && dxInward >= abs(dy) * 0.35f) {
                                     gestureMode = 1
                                     isHandlePressed = false
                                     expandPanel()
                                     return true
-                                } else if (abs(dy) >= 10f * dm.density && abs(dy) > dxInward * 1.35f) {
+                                } else if (abs(dy) >= 22f * dm.density && abs(dy) > dxInward * 2.0f) {
                                     gestureMode = 2
                                 }
                             }
@@ -1366,6 +1366,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             isHandlePressed = false
+                            if (ev.actionMasked == MotionEvent.ACTION_UP && gestureMode == 0) {
+                                val dxInward = if (sideSetting == "left") {
+                                    ev.rawX - downRawX
+                                } else {
+                                    downRawX - ev.rawX
+                                }
+                                val dy = abs(ev.rawY - downRawY)
+                                if (dxInward >= 8f * dm.density && dxInward >= dy * 0.6f) {
+                                    gestureMode = 0
+                                    expandPanel()
+                                    return true
+                                }
+                            }
                             if (gestureMode == 2) {
                                 val screenH = getCurrentScreenBounds().height().coerceAtLeast(1)
                                 val pct = ((currentVerticalY.toFloat() / screenH) * 100f)
@@ -2201,10 +2214,19 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val wm = windowManager ?: return@launch
                 try {
                     isWindowFullScreen = false
-                    wm.updateViewLayout(
-                        view,
-                        createHandleLayoutParams(sideSetting == "left", currentVerticalY)
-                    )
+                    val handleLp = createHandleLayoutParams(sideSetting == "left", currentVerticalY)
+                    wm.updateViewLayout(view, handleLp)
+                    view.post {
+                        if (!isWindowFullScreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val w = view.width.takeIf { it > 0 } ?: handleLp.width
+                            val h = view.height.takeIf { it > 0 } ?: handleLp.height
+                            if (w > 0 && h > 0) {
+                                view.systemGestureExclusionRects = listOf(
+                                    android.graphics.Rect(0, 0, w, h)
+                                )
+                            }
+                        }
+                    }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -2233,8 +2255,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun createHandleLayoutParams(isLeft: Boolean, yPx: Int): WindowManager.LayoutParams {
         val density = resources.displayMetrics.density
         val barHeightDp = computeHandleBarHeightDp()
-        val targetWidth = ((panelState.panelBarThickness + 19) * density).roundToInt()
-        val targetHeight = ((barHeightDp + 16f) * density).roundToInt()
+        val targetWidth = ((panelState.panelBarThickness + 26).coerceAtLeast(32) * density).roundToInt()
+        val targetHeight = ((barHeightDp + 32f) * density).roundToInt()
 
         return WindowManager.LayoutParams(
             targetWidth,

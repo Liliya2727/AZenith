@@ -454,8 +454,8 @@ private fun SwipeEdgeHandle(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         modifier = modifier
-            .width(24.dp)
-            .height((barHeightDp + 16f).dp)
+            .width(32.dp)
+            .height((barHeightDp + 32f).dp)
             .systemGestureExclusion(),
         contentAlignment = if (isLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
     ) {
