@@ -21,8 +21,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileInputStream
 import zx.azenith.ipc.AZenithIpcClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -373,13 +371,6 @@ object ZXSidePanelConfigStore {
             val apiFile = File(APP_APPLIST_PATH)
             if (apiFile.exists() && apiFile.canRead()) {
                 apiFile.readText()
-            } else {
-                null
-            }
-        }.getOrNull() ?: runCatching {
-            val rootFile = SuFile(APPLIST_PATH)
-            if (rootFile.exists()) {
-                SuFileInputStream.open(rootFile).bufferedReader().use { it.readText() }
             } else {
                 null
             }

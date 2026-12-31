@@ -16,9 +16,6 @@
 
 package zx.azenith.ui.sidepanel
 
-import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileInputStream
 import zx.azenith.ipc.AZenithIpcClient
 import java.io.File
 import java.net.InetSocketAddress
@@ -72,25 +69,7 @@ internal class ZXRealTelemetryCollector {
     fun unlockSysfsOnceWithRoot(pkgName: String) {
         if (sysfsPermissionsUnlocked) return
         sysfsPermissionsUnlocked = true
-        if (AZenithIpcClient.ensureManagerPermissions()) return
-        runCatching {
-            // One-time chmod & appops grant when service starts with root so all subsequent reads use direct APIs/File IO
-            Shell.cmd(
-                "appops set $pkgName GET_USAGE_STATS allow 2>/dev/null",
-                "appops set $pkgName RUN_IN_BACKGROUND allow 2>/dev/null",
-                "appops set $pkgName RUN_ANY_IN_BACKGROUND allow 2>/dev/null",
-                "dumpsys deviceidle whitelist +$pkgName >/dev/null 2>&1",
-                "pm grant $pkgName android.permission.PACKAGE_USAGE_STATS 2>/dev/null",
-                "pm grant $pkgName android.permission.BATTERY_STATS 2>/dev/null",
-                "echo 1 > /sys/module/sspm_v3/holders/ged/parameters/is_GED_KPI_enabled 2>/dev/null",
-                "echo 1 > /sys/module/ged/parameters/is_GED_KPI_enabled 2>/dev/null",
-                "echo 2 > /sys/kernel/fpsgo/common/force_onoff 2>/dev/null",
-                "chmod 0444 /sys/devices/system/cpu/cpu*/cpufreq/* /proc/stat 2>/dev/null",
-                "chmod 0755 /sys/kernel/ged /sys/kernel/ged/hal /sys/class/devfreq 2>/dev/null",
-                "chmod 0444 /sys/kernel/ged/hal/* /sys/module/ged/parameters/* /sys/class/kgsl/kgsl-3d0/* /sys/class/devfreq/*/* /proc/mali/utilization /sys/devices/platform/*.mali/utilization 2>/dev/null",
-                "chmod 0644 /data/adb/.config/AZenith/API/* /data/data/zx.azenith/API/* 2>/dev/null"
-            ).exec()
-        }
+        AZenithIpcClient.ensureManagerPermissions()
     }
 
     fun readFileTextDirectOrSu(path: String, allowSuFallback: Boolean): String? {
@@ -102,47 +81,12 @@ internal class ZXRealTelemetryCollector {
             }
         } catch (_: Exception) {
         }
-        AZenithIpcClient.readSysfsFile(path)?.let { return it }
-        if (allowSuFallback) {
-            try {
-                val suFile = SuFile(path)
-                if (suFile.exists()) {
-                    val content = SuFileInputStream.open(suFile).bufferedReader().use { it.readText() }
-                    if (content.isNotEmpty()) return content
-                }
-            } catch (_: Exception) {
-            }
-            try {
-                val res = Shell.cmd("cat $path 2>/dev/null").exec()
-                if (res.isSuccess && res.out.isNotEmpty()) {
-                    return res.out.joinToString("\n")
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return null
+        return AZenithIpcClient.readSysfsFile(path)
     }
 
     private fun readFirstLineDirectOrSu(path: String, allowSuFallback: Boolean): String? {
         readFirstLineDirect(File(path))?.let { return it }
-        AZenithIpcClient.readSysfsFile(path)?.lineSequence()?.firstOrNull()?.let { return it }
-        if (allowSuFallback) {
-            try {
-                val suFile = SuFile(path)
-                if (suFile.exists()) {
-                    return SuFileInputStream.open(suFile).bufferedReader().use { it.readLine() }
-                }
-            } catch (_: Exception) {
-            }
-            try {
-                val res = Shell.cmd("head -n 1 $path 2>/dev/null").exec()
-                if (res.isSuccess && res.out.isNotEmpty()) {
-                    return res.out.firstOrNull()
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return null
+        return AZenithIpcClient.readSysfsFile(path)?.lineSequence()?.firstOrNull()
     }
 
     private fun parseProcStatLine(line: String?): Pair<Long, Long>? {
