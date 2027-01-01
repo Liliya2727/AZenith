@@ -42,6 +42,10 @@ const APP_PROCESS_BIN: &str = "/system/bin/app_process32";
 
 const GAME_DEX_BYTES: &[u8] = include_bytes!("../gamelist/out/azenith_gamelist.dex");
 
+/// Upper bound for one `GameListMain` run. The helper normally finishes in
+/// well under a second; this only guards against a lingering JVM.
+const DUMP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Default per-game entry written for every discovered game package.
 /// Mirrors the retired prebuilt `azenithApplist.json` template.
 fn default_game_entry() -> serde_json::Value {
@@ -97,28 +101,89 @@ fn dump_game_packages_inner() -> Result<BTreeSet<String>, String> {
     for (k, v) in crate::screenrec::load_android_runtime_env() {
         cmd.env(k, v);
     }
-    let output = cmd
+    let mut child = cmd
         .arg("/system/bin")
         .arg("zx.azenith.gamelist.GameListMain")
         .env("CLASSPATH", RUNTIME_DEX)
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("spawn app_process failed: {e}"))?;
 
-    if !output.status.success() {
-        return Err(format!(
-            "game dump failed exit={:?} stderr={}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+    // Drain both pipes on helper threads so the child can never block on a
+    // full pipe while we poll it against the deadline.
+    fn drain<R: std::io::Read + Send + 'static>(
+        pipe: Option<R>,
+    ) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
     }
+    let out_handle = drain(child.stdout.take());
+    let err_handle = drain(child.stderr.take());
 
-    Ok(String::from_utf8_lossy(&output.stdout)
+    let deadline = std::time::Instant::now() + DUMP_TIMEOUT;
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    timed_out = true;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("wait for app_process failed: {e}"));
+            }
+        }
+    };
+
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    let packages: BTreeSet<String> = String::from_utf8_lossy(&stdout)
         .lines()
         .map(str::trim)
         .filter(|s| is_valid_package(s))
         .map(str::to_string)
-        .collect())
+        .collect();
+
+    if timed_out {
+        // The helper prints the whole list before its JVM lingers on
+        // non-daemon framework threads, so a non-empty result is still valid.
+        if packages.is_empty() {
+            return Err(format!(
+                "game dump timed out after {}s with no output",
+                DUMP_TIMEOUT.as_secs()
+            ));
+        }
+        crate::log_warn!(
+            "gamelist",
+            "game dump helper did not exit in time, killed it (games={})",
+            packages.len()
+        );
+        return Ok(packages);
+    }
+
+    match status {
+        Some(st) if st.success() => Ok(packages),
+        Some(st) => Err(format!(
+            "game dump failed exit={:?} stderr={}",
+            st.code(),
+            String::from_utf8_lossy(&stderr).trim()
+        )),
+        None => Err("game dump ended without a status".to_string()),
+    }
 }
 
 /// Generate `gamelist/azenithApplist.json` from the installed
@@ -153,6 +218,37 @@ pub fn generate_game_list() -> Result<Option<usize>, String> {
     Ok(Some(games.len()))
 }
 
+/// Fill an empty/fresh applist with the installed games without ever
+/// blocking daemon startup: the scan runs on a background thread and retries
+/// a few times in case PackageManager is not ready yet.
+pub fn start_background_population() {
+    let _ = std::thread::Builder::new()
+        .name("az-gamelist-init".into())
+        .spawn(|| {
+            for attempt in 1..=3u32 {
+                match dump_game_packages() {
+                    Ok(games) => {
+                        let matched: Vec<&String> = games.iter().collect();
+                        insert_games_into_applist(&matched);
+                        crate::log_info!(
+                            "gamelist",
+                            "background gamelist scan done games={}",
+                            games.len()
+                        );
+                        return;
+                    }
+                    Err(e) => {
+                        crate::log_warn!(
+                            "gamelist",
+                            "background gamelist scan failed attempt={attempt}/3: {e}"
+                        );
+                        std::thread::sleep(std::time::Duration::from_secs(10));
+                    }
+                }
+            }
+        });
+}
+
 const PACKAGES_LIST_DIR: &str = "/data/system";
 const PACKAGES_LIST_PATH: &str = "/data/system/packages.list";
 
@@ -184,6 +280,12 @@ fn append_new_games_to_applist(new_pkgs: &[String]) {
     };
 
     let matched: Vec<&String> = new_pkgs.iter().filter(|p| games.contains(*p)).collect();
+    insert_games_into_applist(&matched);
+}
+
+/// Merge `matched` into `azenithApplist.json`, keeping every existing entry
+/// (and the user's per-game tweaks) untouched.
+fn insert_games_into_applist(matched: &[&String]) {
     if matched.is_empty() {
         return;
     }
@@ -200,8 +302,8 @@ fn append_new_games_to_applist(new_pkgs: &[String]) {
 
     let mut added = Vec::new();
     for pkg in matched {
-        if !root_map.contains_key(pkg) {
-            root_map.insert(pkg.clone(), default_game_entry());
+        if !root_map.contains_key(pkg.as_str()) {
+            root_map.insert((*pkg).clone(), default_game_entry());
             added.push(pkg.as_str());
         }
     }

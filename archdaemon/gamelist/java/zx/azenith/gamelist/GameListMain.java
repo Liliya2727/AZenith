@@ -45,6 +45,9 @@ public final class GameListMain {
             System.err.flush();
             System.exit(6);
         }
+        // ActivityThread.systemMain() starts non-daemon framework threads, so
+        // returning from main() would leave this JVM alive forever.
+        System.exit(0);
     }
 
     private static void run() throws Exception {

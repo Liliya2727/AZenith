@@ -270,36 +270,27 @@ pub fn verify_system_integrity() {
     }
 
     if fileops::size(GAMELIST).is_none() {
+        // Never block or abort startup over a missing applist: create an empty
+        // one right away and let a background scan fill in the installed games.
         crate::log_warn!(
             "startup",
-            "gamelist missing at boot path={}, attempting regeneration",
+            "gamelist missing at boot path={}, creating empty list and scanning in background",
             GAMELIST
         );
-        match crate::gamelist::generate_game_list() {
-            Ok(Some(count)) => {
-                crate::log_info!("startup", "regenerated gamelist at boot count={count}");
-            }
-            Ok(None) => {}
-            Err(e) => {
-                crate::log_warn!(
-                    "startup",
-                    "gamelist regeneration failed ({e}), creating empty fallback"
-                );
-                let path = std::path::Path::new(GAMELIST);
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                if archconfig::write_atomic_in_dir(path, b"{}\n", 0o644).is_ok() {
-                    archconfig::mirror_to_app_api(
-                        std::path::Path::new(crate::core::GAMELIST_APP),
-                        b"{}\n",
-                    );
-                } else {
-                    eprintln!("\u{1b}[31mFATAL ERROR:\u{1b}[0m Unable to create Gamelist.");
-                    log_fatal!("startup", "critical file missing path={}", GAMELIST);
-                    std::process::exit(1);
-                }
-            }
+        let path = std::path::Path::new(GAMELIST);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if archconfig::write_atomic_in_dir(path, b"{}\n", 0o644).is_ok() {
+            archconfig::mirror_to_app_api(
+                std::path::Path::new(crate::core::GAMELIST_APP),
+                b"{}\n",
+            );
+            crate::gamelist::start_background_population();
+        } else {
+            eprintln!("\u{1b}[31mFATAL ERROR:\u{1b}[0m Unable to create Gamelist.");
+            log_fatal!("startup", "critical file missing path={}", GAMELIST);
+            std::process::exit(1);
         }
     }
 
