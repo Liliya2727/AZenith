@@ -224,9 +224,50 @@ fn append_new_games_to_applist(new_pkgs: &[String]) {
     }
 }
 
+fn remove_uninstalled_games_from_applist(removed_pkgs: &[String]) {
+    if removed_pkgs.is_empty() {
+        return;
+    }
+    let target = crate::core::GAMELIST;
+    let Ok(raw) = fs::read_to_string(target) else {
+        return;
+    };
+    let Some(mut root_map) = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+    else {
+        return;
+    };
+
+    let mut removed = Vec::new();
+    for pkg in removed_pkgs {
+        if root_map.remove(pkg).is_some() {
+            removed.push(pkg.as_str());
+        }
+    }
+    if removed.is_empty() {
+        return;
+    }
+
+    let Ok(encoded) = serde_json::to_string_pretty(&serde_json::Value::Object(root_map)) else {
+        return;
+    };
+    let payload = format!("{encoded}\n");
+    if archconfig::write_atomic_in_dir(Path::new(target), payload.as_bytes(), 0o644).is_ok() {
+        archconfig::mirror_to_app_api(Path::new(crate::core::GAMELIST_APP), payload.as_bytes());
+        for pkg in removed {
+            crate::log_info!("gamelist", "auto-removed uninstalled game pkg={pkg}");
+        }
+    }
+}
+
 /// Starts a background `inotify` watcher on `/data/system/packages.list`
 /// (zero CPU while idle) that detects newly installed games via
-/// `azenith_gamelist.dex` and adds them to `azenithApplist.json`.
+/// `azenith_gamelist.dex` and removes uninstalled games from
+/// `azenithApplist.json`.
 pub fn start_package_install_watcher() {
     use std::ffi::CString;
     use std::os::raw::c_void;
@@ -300,9 +341,13 @@ pub fn start_package_install_watcher() {
                     continue;
                 }
                 let new_pkgs: Vec<String> = current.difference(&known).cloned().collect();
+                let removed_pkgs: Vec<String> = known.difference(&current).cloned().collect();
                 known = current;
                 if !new_pkgs.is_empty() {
                     append_new_games_to_applist(&new_pkgs);
+                }
+                if !removed_pkgs.is_empty() {
+                    remove_uninstalled_games_from_applist(&removed_pkgs);
                 }
             }
         });
