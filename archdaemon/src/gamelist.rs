@@ -69,7 +69,7 @@ fn ensure_dex() -> std::io::Result<()> {
         fs::write(&tmp, GAME_DEX_BYTES)?;
         fs::rename(&tmp, RUNTIME_DEX)?;
     }
-    let _ = fs::set_permissions(RUNTIME_DEX, fs::Permissions::from_mode(0o644));
+    let _ = fs::set_permissions(RUNTIME_DEX, fs::Permissions::from_mode(0o444));
     Ok(())
 }
 
