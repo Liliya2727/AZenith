@@ -1,15 +1,23 @@
 ## AZenith 5.6.1
 ### • Changelog
-- **Zero-`libsu` Manager (100% AIDL / Binder)**: Removed `libsu` completely — AZenith Manager, Game Space, Sidepanel, and Floating Apps now communicate exclusively with `azenith.daemon` & `azenith.sysdaemon` over Binder IPC (no root grant required for the Manager app), with reactive `IPC Bridge` & daemon banner status UI across all 84 locales, AIDL-backed `fullMode` detection, and updated `customize.sh` post-install notes.
-- **Restored Quick Settings Tiles (MD3 Expressive)**: Brought back the Profile and Standby Charge QS tiles on 100% Binder IPC — the Profile tile now features dynamic per-profile icons, an in-dialog Auto Mode switch, and MD3 Expressive selection morphing; the Standby Charge tile syncs live with the daemon and disables cleanly when unconfigured or unsupported.
-- **Auto-Add & Auto-Remove Games**: Newly installed games are automatically added to `azenithApplist.json` and uninstalled games are automatically removed via `/data/system/packages.list` `inotify` watching; bounded `GameListMain` with `System.exit(0)`, a 15-second timeout, read-only DEX permissions (`0444`), and non-blocking background population on boot so missing gamelists never stall startup.
-- **Smart Sidepanel RAM Cleaner**: Replaced the legacy cleaner with a native 3-stage cleaner in `archdaemon` (direct Binder force-stop of invisible non-protected tasks with a smart whitelist, `am kill-all`, and `/proc/sys/vm/compact_memory` without stutter-inducing `drop_caches`), plus Sidepanel debounce and more accurate freed-RAM measurement.
-- **Auto DND & Sidepanel DND Fixes**: Automatically restores in-game Sidepanel DND toggles on game exit when pre-game DND was off, disables DND when switching directly to a game with DND off, and uses zero-fork Binder shell commands for DND toggles.
-- **Exynos / Tensor / Unisoc & Xclipse Fixes**: Replaced recursive `**` sysfs globs with fixed-depth lookups to fix `--profiles-run` hanging at 100% CPU on non-Mali Exynos (e.g., Exynos 2200 / Xclipse 920), Tensor (e.g., Tensor G5), and Unisoc devices, and removed legacy `devfreq` `chmod` calls that broke Vulkan on Xclipse GPUs.
-- **MediaTek Performance Tuning**: Added MediaTek GPUFreqV2, Cobra, FPSGO, and GED tuning for stronger performance with clean Balanced/ECO restoration.
-- **Android 17 & Legacy Kernel Fixes**: Added DEX `041` / ZIP DEFLATE / ART VDEX support for Android 17 (API 37), and preferred `/dev/binder` over `binderfs` in `rsbinder` to fix ServiceManager registration on kernel 4.14 devices.
-- **Sidepanel, Floating App & Telemetry Fixes**: Kept `ZXFloatingDisplayMain` in R8 release rules so Floating Apps open reliably, mirrored `gameinfo` to the app API and removed stale/midnight elapsed-time fallbacks, widened the Sidepanel edge handle hit target and relaxed pull-out gestures against Android Back Gesture interception, hid the Standby Charge Quick Tool when `NEED_SETUP`/`UNSUPPORTED`, protected Sidepanel against OOM kills with automatic respawn, fixed edit mode clipping and floating app sidebar persistence, improved FPS source fallback, filtered refresh rate modes by active resolution, and fixed false `"incomplete"` FPS record toasts.
-- **ThermalCore Reliability**: Guarded against bogus SoC thermal zones and CPU isolation cdevs, released all cooling actuators cleanly on exit, and flushed config synchronously on toggle.
+- Experimental: Added a Lock Gesture feature in Sidepanel via the standalone AZenith Gesture LSPosed companion module
+- Added full AIDL / Binder IPC support across Manager, Game Space, Sidepanel, and Floating Apps (removed `libsu` and Manager root access requirement)
+- Added restored Profile and Standby Charge Quick Settings tiles with Material 3 Expressive dialogs
+- Added automatic applist sync to auto-add newly installed games and auto-remove uninstalled games
+- Added MediaTek GPUFreqV2, Cobra, FPSGO, and GED tuning
+- Added Android 17 (API 37) DEX 041 and ART VDEX support
+- Improved Sidepanel RAM Cleaner with a native 3-stage cleaner and more accurate freed-RAM readout
+- Improved Sidepanel edge handle pull-out, OOM respawn protection, and FPS/refresh rate handling
+- Fixed an issue where Screen Recorder audio stuttered at startup or went out of sync with video
+- Fixed an issue where Sidepanel media play/pause failed to toggle playback on some devices
+- Fixed an issue where Floating Apps failed to open in release builds
+- Fixed an issue where in-game elapsed time showed stale or incorrect values
+- Fixed an issue where DND failed to restore on game exit or turn off when switching games
+- Fixed an issue where Exynos (Xclipse), Tensor, and Unisoc devices hung at 100% CPU or broke Vulkan on Xclipse GPUs
+- Fixed an issue where kernel 4.14 devices failed to register Binder IPC services
+- Fixed an issue where missing gamelists could stall daemon startup on boot
+- Fixed an issue where Sidepanel still showed Standby Charge when unsupported or unconfigured
+- Fixed an issue where ThermalCore misread bogus SoC thermal zones or left cooling active on exit
 
 
 ## AZenith 5.6.0
