@@ -46,11 +46,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,11 +81,35 @@ import zx.azenith.ui.theme.azShape
 
 const val GESTURE_HOOK_PACKAGE = "zx.azenith.gesturehook"
 const val PREF_EXP_GESTURE_LOCK_ENABLED = "exp_gesture_lock_enabled"
+private const val BOOT_MARKER_SYSFW = "zx_gesture_hook_sysfw_boot"
+private const val BOOT_MARKER_SYSUI = "zx_gesture_hook_sysui_boot"
+
+data class GestureHookActiveStatus(
+    val systemFrameworkActive: Boolean,
+    val systemUiActive: Boolean
+) {
+    val isAnyActive: Boolean get() = systemFrameworkActive || systemUiActive
+}
 
 fun isGestureHookInstalled(context: Context): Boolean = runCatching {
     context.packageManager.getPackageInfo(GESTURE_HOOK_PACKAGE, 0)
     true
 }.getOrDefault(false)
+
+fun readGestureHookActiveStatus(context: Context): GestureHookActiveStatus {
+    val cr = context.contentResolver ?: return GestureHookActiveStatus(false, false)
+    val bootCount = runCatching {
+        android.provider.Settings.Global.getInt(cr, android.provider.Settings.Global.BOOT_COUNT, -1)
+    }.getOrDefault(-1)
+    if (bootCount <= 0) return GestureHookActiveStatus(false, false)
+    val sysFw = runCatching {
+        android.provider.Settings.Global.getInt(cr, BOOT_MARKER_SYSFW, -1) == bootCount
+    }.getOrDefault(false)
+    val sysUi = runCatching {
+        android.provider.Settings.Global.getInt(cr, BOOT_MARKER_SYSUI, -1) == bootCount
+    }.getOrDefault(false)
+    return GestureHookActiveStatus(sysFw, sysUi)
+}
 
 /**
  * Experimental feature switches. Currently surfaces the Sidepanel Lock Gesture
@@ -90,12 +118,27 @@ fun isGestureHookInstalled(context: Context): Boolean = runCatching {
 @Composable
 fun ExperimentalScreen(navController: NavController) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    val companionInstalled = remember { isGestureHookInstalled(context) }
+    var companionInstalled by remember { mutableStateOf(isGestureHookInstalled(context)) }
+    var hookStatus by remember { mutableStateOf(readGestureHookActiveStatus(context)) }
     var gestureLockEnabled by remember {
         mutableStateOf(settingsPrefs.getBoolean(PREF_EXP_GESTURE_LOCK_ENABLED, false))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                companionInstalled = isGestureHookInstalled(context)
+                hookStatus = readGestureHookActiveStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     RegisterGamepadActions(
@@ -134,13 +177,26 @@ fun ExperimentalScreen(navController: NavController) {
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val activeScopes = buildList {
+                        if (hookStatus.systemFrameworkActive) {
+                            add(stringResource(R.string.experimental_gesture_lock_scope_sysfw))
+                        }
+                        if (hookStatus.systemUiActive) {
+                            add(stringResource(R.string.experimental_gesture_lock_scope_sysui))
+                        }
+                    }.joinToString(" & ")
+                    val gestureSummary = if (hookStatus.isAnyActive) {
+                        stringResource(R.string.experimental_gesture_lock_summary_active, activeScopes)
+                    } else {
+                        stringResource(R.string.experimental_gesture_lock_summary_inactive)
+                    }
                     ExpressiveList(
                         content = listOf(
                             {
                                 ExpressiveSwitchItem(
                                     icon = Icons.Rounded.Lock,
-                                    title = "Lock Gesture in Sidepanel",
-                                    summary = "Show Lock Gesture tile in Sidepanel. Enable AZenith Gesture in LSPosed for SystemUI & System Framework.",
+                                    title = stringResource(R.string.experimental_gesture_lock_title),
+                                    summary = gestureSummary,
                                     checked = gestureLockEnabled,
                                     onCheckedChange = { checked ->
                                         gestureLockEnabled = checked
