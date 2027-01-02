@@ -18,6 +18,7 @@
 
 package zx.azenith.ui.subscreens
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,11 +27,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -41,16 +46,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import zx.azenith.R
+import zx.azenith.ipc.AZenithIpcClient
+import zx.azenith.ui.component.ExpressiveList
+import zx.azenith.ui.component.ExpressiveSwitchItem
 import zx.azenith.ui.component.RegisterGamepadActions
 import zx.azenith.ui.component.ScaffoldContainerColor
 import zx.azenith.ui.component.ScaffoldContentColor
@@ -59,12 +75,28 @@ import zx.azenith.ui.component.hazePageSource
 import zx.azenith.ui.navigation.safePopBackStack
 import zx.azenith.ui.theme.azShape
 
+const val GESTURE_HOOK_PACKAGE = "zx.azenith.gesturehook"
+const val PREF_EXP_GESTURE_LOCK_ENABLED = "exp_gesture_lock_enabled"
+
+fun isGestureHookInstalled(context: Context): Boolean = runCatching {
+    context.packageManager.getPackageInfo(GESTURE_HOOK_PACKAGE, 0)
+    true
+}.getOrDefault(false)
+
 /**
- * Experimental switches placeholder.
+ * Experimental feature switches. Currently surfaces the Sidepanel Lock Gesture
+ * toggle when the standalone LSPosed companion (`zx.azenith.gesturehook`) is installed.
  */
 @Composable
 fun ExperimentalScreen(navController: NavController) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val companionInstalled = remember { isGestureHookInstalled(context) }
+    var gestureLockEnabled by remember {
+        mutableStateOf(settingsPrefs.getBoolean(PREF_EXP_GESTURE_LOCK_ENABLED, false))
+    }
 
     RegisterGamepadActions(
         enabled = true,
@@ -87,56 +119,94 @@ fun ExperimentalScreen(navController: NavController) {
             contentColor = ScaffoldContentColor(),
             containerColor = ScaffoldContainerColor(MaterialTheme.colorScheme.surface)
         ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazePageSource()
-                    .gamepadScreenEntry(scopeKey = "subscreen:experimental")
-                    .padding(
-                        top = innerPadding.calculateTopPadding(),
-                        start = 32.dp,
-                        end = 32.dp,
-                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
+            if (companionInstalled) {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazePageSource()
+                        .gamepadScreenEntry(scopeKey = "subscreen:experimental")
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            top = innerPadding.calculateTopPadding() + 16.dp,
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .clip(azShape(26.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center
+                    ExpressiveList(
+                        content = listOf(
+                            {
+                                ExpressiveSwitchItem(
+                                    icon = Icons.Rounded.Lock,
+                                    title = "Lock Gesture in Sidepanel",
+                                    summary = "Show Lock Gesture tile in Sidepanel. Enable AZenith Gesture Lock in LSPosed for SystemUI & System Framework.",
+                                    checked = gestureLockEnabled,
+                                    onCheckedChange = { checked ->
+                                        gestureLockEnabled = checked
+                                        settingsPrefs.edit()
+                                            .putBoolean(PREF_EXP_GESTURE_LOCK_ENABLED, checked)
+                                            .apply()
+                                        if (!checked) {
+                                            scope.launch(Dispatchers.IO) {
+                                                AZenithIpcClient.setGestureLock(false)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazePageSource()
+                        .gamepadScreenEntry(scopeKey = "subscreen:experimental")
+                        .padding(
+                            top = innerPadding.calculateTopPadding(),
+                            start = 32.dp,
+                            end = 32.dp,
+                            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Science,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(80.dp)
+                                .clip(azShape(26.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Science,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Text(
+                            text = stringResource(R.string.experimental_empty_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.experimental_empty_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Text(
-                        text = stringResource(R.string.experimental_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = stringResource(R.string.experimental_empty_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }

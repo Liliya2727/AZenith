@@ -104,4 +104,5 @@ interface IAZenithDaemon {
     boolean rerunDaemon();
     boolean uninstallModule();
     String getBluetoothManagerDump();
+    boolean setGestureLock(boolean enabled);
 }
