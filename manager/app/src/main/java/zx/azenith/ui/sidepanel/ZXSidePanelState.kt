@@ -400,9 +400,19 @@ class ZXSidePanelStateHolder {
             quickTools.filter { it.id != "bypass_charging" }
         }
 
+    var isGestureLockFeatureEnabled by mutableStateOf(false)
+
     val antiInterference = mutableStateListOf(
-        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "do_not_disturb_on", active = false)
+        SidePanelAntiInterferenceItem(id = "dnd", name = "Do Not Disturb", icon = "do_not_disturb_on", active = false),
+        SidePanelAntiInterferenceItem(id = "gesture_lock", name = "Lock Gesture", icon = "touch_app", active = false)
     )
+
+    val visibleAntiInterference: List<SidePanelAntiInterferenceItem>
+        get() = if (isGestureLockFeatureEnabled) {
+            antiInterference
+        } else {
+            antiInterference.filter { it.id != "gesture_lock" }
+        }
 
     var crosshair by mutableStateOf(SidePanelCrosshairState())
     var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
@@ -726,7 +736,7 @@ class ZXSidePanelStateHolder {
 
         for (i in antiInterference.indices) {
             val item = antiInterference[i]
-            if (item.id == "dnd") continue
+            if (item.id == "dnd" || item.id == "gesture_lock") continue
             val defaultActive = false
             val savedActive = prefs.getBoolean("${p}anti_${item.id}", defaultActive)
             antiInterference[i] = item.copy(active = savedActive)
@@ -772,7 +782,7 @@ class ZXSidePanelStateHolder {
         editor.remove("${p}disp_con")
 
         for (item in antiInterference) {
-            if (item.id == "dnd") continue
+            if (item.id == "dnd" || item.id == "gesture_lock") continue
             editor.putBoolean("${p}anti_${item.id}", item.active)
         }
         for (tool in quickTools) {
@@ -1170,13 +1180,17 @@ class ZXSidePanelStateHolder {
         }
     }
 
-    fun syncSystemDndState(active: Boolean) {
-        val idx = antiInterference.indexOfFirst { it.id == "dnd" }
+    fun setAntiInterferenceActive(id: String, active: Boolean) {
+        val idx = antiInterference.indexOfFirst { it.id == id }
         if (idx == -1) return
         val item = antiInterference[idx]
         if (item.active != active) {
             antiInterference[idx] = item.copy(active = active)
         }
+    }
+
+    fun syncSystemDndState(active: Boolean) {
+        setAntiInterferenceActive("dnd", active)
     }
 
     fun toggleAntiInterference(id: String) {
@@ -1185,7 +1199,7 @@ class ZXSidePanelStateHolder {
         val item = antiInterference[idx]
         val updated = item.copy(active = !item.active)
         antiInterference[idx] = updated
-        if (id != "dnd") {
+        if (id != "dnd" && id != "gesture_lock") {
             saveCurrentAppPreferences()
         }
         onAntiInterferenceChangedRequest?.invoke(id, updated.active)

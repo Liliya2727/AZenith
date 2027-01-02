@@ -855,6 +855,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         monitorJob?.cancel()
         telemetryJob?.cancel()
         windowTransitionJob?.cancel()
+        if (panelState.antiInterference.any { it.id == "gesture_lock" && it.active }) {
+            CoroutineScope(Dispatchers.IO).launch {
+                AZenithIpcClient.setGestureLock(false)
+            }
+        }
         if (panelState.isScreenRecording) {
             stopScreenRecording(showToast = false)
         }
@@ -1968,6 +1973,11 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         isHandleVisible = false
         isPanelExpanded = false
         isWindowFullScreen = false
+        if (panelState.antiInterference.any { it.id == "gesture_lock" && it.active }) {
+            CoroutineScope(Dispatchers.IO).launch {
+                AZenithIpcClient.setGestureLock(false)
+            }
+        }
         if (panelState.isScreenRecording) {
             stopScreenRecording(showToast = false)
         }
@@ -3405,6 +3415,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     }
                 }
             }
+            "gesture_lock" -> {
+                serviceScope.launch(Dispatchers.IO) {
+                    val ok = AZenithIpcClient.setGestureLock(active)
+                    if (!ok && active) {
+                        withContext(Dispatchers.Main) {
+                            panelState.setAntiInterferenceActive("gesture_lock", false)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -3617,6 +3637,8 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val standbySupported = standbyPath.isNotEmpty() &&
                         !standbyPath.equals("UNSUPPORTED", ignoreCase = true) &&
                         !standbyPath.equals("NEED_SETUP", ignoreCase = true)
+                    val gestureLockFeatureOn = zx.azenith.ui.subscreens.isGestureHookInstalled(this@ZXSidePanelService) &&
+                        prefs.getBoolean(zx.azenith.ui.subscreens.PREF_EXP_GESTURE_LOCK_ENABLED, false)
                     val bypassActive = if (daemonIpcUp) {
                         AZenithIpcClient.bypassActive.value ?: cfg.standbyChg
                     } else {
@@ -3833,6 +3855,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         panelState.isAutoMode = resolvedAuto
                         panelState.isLiteMode = liteEnabled
                         panelState.isStandbySupported = standbySupported
+                        panelState.isGestureLockFeatureEnabled = gestureLockFeatureOn
                         panelState.isBypassChargingActive = bypassActive
                         panelState.setQuickToolActive("bypass_charging", bypassActive)
                         panelState.setQuickToolActive("record", panelState.isScreenRecording)
