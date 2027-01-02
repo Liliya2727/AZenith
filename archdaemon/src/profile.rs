@@ -35,33 +35,42 @@ use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use std::thread;
 
 /// Tracks whether the Sidepanel Lock Gesture toggle wrote `zx_gaming_gesture_lock=1`
-/// during the current session so game exit / idle always clears it cleanly.
+/// during the current session so game exit / screen off / idle always clears it cleanly.
 static SESSION_GESTURE_LOCK_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn write_gesture_lock_namespace(ns: &str, val: &str) -> bool {
+    crate::rbinder::shell_command("settings", &["put", ns, "zx_gaming_gesture_lock", val])
+        || crate::shell::run_tool("settings", &["put", ns, "zx_gaming_gesture_lock", val])
+}
 
 pub fn set_gesture_lock_setting(enabled: bool) -> bool {
     let val = if enabled { "1" } else { "0" };
-    let ok = crate::rbinder::shell_command(
-        "settings",
-        &["put", "secure", "zx_gaming_gesture_lock", val],
-    ) || crate::shell::run_tool(
-        "settings",
-        &["put", "secure", "zx_gaming_gesture_lock", val],
-    );
+    let ok = write_gesture_lock_namespace("global", val);
+    if !enabled {
+        let _ = write_gesture_lock_namespace("secure", "0");
+    }
     if ok {
         SESSION_GESTURE_LOCK_ACTIVE.store(enabled, Ordering::Release);
+    } else {
+        crate::log_warn!("profile", "failed to set zx_gaming_gesture_lock={val}");
     }
     ok
 }
 
-fn clear_session_gesture_lock_if_needed(force_boot_clear: bool) {
-    if SESSION_GESTURE_LOCK_ACTIVE.swap(false, Ordering::AcqRel) || force_boot_clear {
-        let _ = crate::rbinder::shell_command(
-            "settings",
-            &["put", "secure", "zx_gaming_gesture_lock", "0"],
-        ) || crate::shell::run_tool(
-            "settings",
-            &["put", "secure", "zx_gaming_gesture_lock", "0"],
-        );
+pub fn clear_session_gesture_lock_if_needed(force_boot_clear: bool) {
+    let was_active = SESSION_GESTURE_LOCK_ACTIVE.swap(false, Ordering::AcqRel);
+    if !was_active && !force_boot_clear {
+        return;
+    }
+    let ok = write_gesture_lock_namespace("global", "0");
+    if force_boot_clear {
+        let _ = write_gesture_lock_namespace("secure", "0");
+    }
+    if !ok {
+        crate::log_warn!("profile", "failed to clear zx_gaming_gesture_lock");
+        if was_active {
+            SESSION_GESTURE_LOCK_ACTIVE.store(true, Ordering::Release);
+        }
     }
 }
 
@@ -391,6 +400,7 @@ pub fn apply_performance_profile_inner(ctx: &mut DaemonContext) {
 // ---------------------------------------------------------------------------
 pub fn apply_eco_profile(ctx: &mut DaemonContext) {
     if ctx.profile.cur_mode == ProfileMode::EcoMode {
+        clear_session_gesture_lock_if_needed(false);
         return;
     }
 
@@ -426,6 +436,7 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
 // ---------------------------------------------------------------------------
 pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
     if ctx.is_initialize_complete && ctx.profile.cur_mode == ProfileMode::BalancedProfile {
+        clear_session_gesture_lock_if_needed(false);
         return;
     }
 

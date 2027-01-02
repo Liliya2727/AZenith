@@ -33,9 +33,9 @@ use crate::monitor::{read_system_status, reload_gamelist_cache};
 use crate::config::state::{restore_daemon_state, save_daemon_state};
 use crate::profile::{
     apply_balanced_profile, apply_eco_profile, apply_performance_profile_inner,
-    apply_per_app_overrides, get_low_power_state, get_screenstate,
-    profile_mode_name, restore_per_app_overrides, restore_saved_renderer, run_profiler,
-    show_sidepanel,
+    apply_per_app_overrides, clear_session_gesture_lock_if_needed, get_low_power_state,
+    get_screenstate, profile_mode_name, restore_per_app_overrides, restore_saved_renderer,
+    run_profiler, show_sidepanel,
 };
 use crate::proc::{set_priority, setspid};
 use crate::startup::{
@@ -427,6 +427,7 @@ pub fn main_daemon() -> c_int {
                 if real_screen_state { "on" } else { "off" }
             );
             if !real_screen_state {
+                clear_session_gesture_lock_if_needed(false);
                 if ctx.profile.cur_mode == ProfileMode::PerformanceProfile
                     || ctx.game.gamestart.is_some()
                 {
@@ -691,6 +692,7 @@ pub fn main_daemon() -> c_int {
         }
     }
 
+    clear_session_gesture_lock_if_needed(false);
     restore_module_prop();
     if inotify_fd >= 0 {
         unsafe { libc::close(inotify_fd) };
