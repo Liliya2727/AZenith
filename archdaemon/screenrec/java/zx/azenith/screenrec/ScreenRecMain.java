@@ -747,13 +747,18 @@ public final class ScreenRecMain {
             Method createDisplay = sc.getDeclaredMethod("createDisplay", String.class, boolean.class);
             createDisplay.setAccessible(true);
 
-            IBinder token;
+            IBinder token = null;
             try {
                 token = (IBinder) createDisplay.invoke(null, "azenith-screenrec", true);
-            } catch (Throwable secureErr) {
+            } catch (Throwable ignored) {
+            }
+            if (token == null) {
+                // On Android <= 13 under uid 2000 (shell), SurfaceFlinger may reject
+                // secure=true by returning null instead of throwing.
                 token = (IBinder) createDisplay.invoke(null, "azenith-screenrec", false);
             }
             if (token == null) {
+                System.err.println("ScreenRecMain: SurfaceControl.createDisplay returned null (secure & non-secure)");
                 return false;
             }
             activeSurfaceControlToken = token;
