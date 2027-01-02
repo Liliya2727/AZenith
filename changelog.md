@@ -7,13 +7,15 @@
 - Added Android 17 (API 37) DEX 041 and ART VDEX support
 - Improved Sidepanel RAM Cleaner
 - Improved Sidepanel edge handle pull-out
-- Fixed an issue where Sidepanel got killed by LMK or blocked by ZTE / nubia MyOS autolaunch policy during gameplay
+- Fixed an issue where Sidepanel got killed by LMK 
+- Fixed an issue where Sidepanel got blocked by MyOS autolaunch policy during gameplay
 - Fixed an issue where Screen Recorder audio stuttered at startup or went out of sync with video
 - Fixed an issue where Screen Recorder failed to start or missed internal audio on Android 10–13 devices
 - Fixed an issue where Sidepanel media play/pause failed to toggle playback on some devices
 - Fixed an issue where Floating Apps failed to open in release builds
 - Fixed an issue where in-game elapsed time showed stale or incorrect values
 - Fixed an issue where DND failed to restore on game exit or turn off when switching games
+- Fixed an issue where refresh rate switched via Sidepanel during gameplay failed to restore on game exit
 - Fixed an issue where Exynos (Xclipse), Tensor, and Unisoc devices hung at 100% CPU or broke Vulkan on Xclipse GPUs
 - Fixed an issue where kernel 4.14 devices failed to register Binder IPC services
 - Fixed an issue where missing gamelists could stall daemon startup on boot
