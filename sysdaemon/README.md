@@ -35,18 +35,24 @@ info, exposes live telemetry over the `azenith.sysdaemon` Binder service
 `API/system_status` (focused app first line + system state),
 `API/gameinfo` (the single active game session pid, see §5.4),
 `rr_modes.json`, `API/current_fps`, and `API/current_frametime`.
-Transient state is served over Binder rather than mirrored to
-`/data/data/zx.azenith/API/`. `background_apps` is no longer published:
+Transient state (`system_status`, `rr_modes.json`, `current_fps`,
+`current_frametime`) is served over Binder rather than mirrored to
+`/data/data/zx.azenith/API/`, except `API/gameinfo` which is mirrored to
+`/data/data/zx.azenith/API/gameinfo` when the directory exists so legacy/app
+readers stay in sync. `background_apps` is no longer published:
 nothing consumes it since the session moved here.
 An idle daemon does not touch the disk.
 
 It is primarily **observation only**: it applies no CPU governors and kills
-no background apps. The one direct control action it exposes is a
-`TX_SET_REFRESH_RATE` transaction on `azenith.sysdaemon` (SurfaceFlinger
-transaction `1035`, matching mode ID from `rr_modes.json` with ±2 Hz
-fallback) for low-latency refresh-rate switches from manager/sidepanel
-clients. `archdaemon` and the manager app consume the published files or
-Binder callbacks to make all other decisions.
+no background apps. The narrow control actions it performs are: (1) exposing
+`TX_SET_REFRESH_RATE` on `azenith.sysdaemon` (SurfaceFlinger transaction
+`1035`, matching mode ID from `rr_modes.json` with ±2 Hz fallback) for
+low-latency refresh-rate switches, and (2) protecting `zx.azenith`'s
+`/proc/<pid>/oom_score_adj` against LMKD during active game sessions and
+broadcasting a cooldown-guarded sidepanel respawn (`2 s` delay, `10 s`
+cooldown, max 5/session, without `FLAG_INCLUDE_STOPPED_PACKAGES`) if the
+sidepanel binder client dies mid-game. `archdaemon` and the manager app
+consume the published files or Binder callbacks to make all other decisions.
 
 It also supervises the FPS client for the focused task. All sources
 publish `<fps> <epoch_ms>` to `<cfg>/API/current_fps`, plus cumulative
@@ -103,12 +109,12 @@ sysdaemon/
 | Crate module | Responsibility |
 |---|---|
 | `main` | Root check, CLI self-tests, stdio redirect, `daemon(0, 1)`, `API/current_modes` seed, thread orchestration, `binder_ipc::start()` |
-| `dex` | Zero-JVM read-only `mmap` parser for `/system/framework/boot-framework.vdex` (DEX/CDEX) and `framework.jar` (Stored DEX) |
+| `dex` | Zero-JVM read-only `mmap` parser for `/system/framework/boot-framework.vdex` (DEX/CDEX/DEX 041, ART VDEX paths) and `framework.jar` (Stored & Deflate DEX) |
 | `codes` | Resolves 18 base + 2 conditional `TRANSACTION_*` codes via `dex::resolve_queries`; caches under `debug/codes.<sdk>.<inc>` |
-| `rbinder` | Pure-Rust `rsbinder` transport: process state + thread pool, service lookup cache, `transact()` (exception-header consuming), `parcel_words()` (10 MiB cap), `dump_service()` via temp file. No `libbinder_ndk` link |
-| `binder_ipc` | Publishes `azenith.sysdaemon` (`IAZenithSysDaemon`: protocol version, register/unregister callback, `setWantFpsStream`) with root/`zx.azenith` UID auth; pushes one-way `IAZenithSysCallback` snapshot/gameInfo/fps/systemStatus/rrModes events via non-blocking dispatcher; retries service registration 10 × 2 s |
+| `rbinder` | Pure-Rust `rsbinder` transport (prefers `/dev/binder` over binderfs): process state + thread pool, service lookup cache, `transact()` (exception-header consuming), `parcel_words()` (10 MiB cap), `dump_service()` via temp file. No `libbinder_ndk` link |
+| `binder_ipc` | Publishes `azenith.sysdaemon` (`IAZenithSysDaemon`: protocol version, register/unregister callback, `setWantFpsStream`, `setRefreshRate`) with root/`zx.azenith` UID auth; pushes one-way `IAZenithSysCallback` snapshot/gameInfo/fps/systemStatus/rrModes events via non-blocking dispatcher; triggers cooldown-guarded mid-game sidepanel respawn if an app client dies; retries service registration 10 × 2 s |
 | `observer` | `IProcessObserver` callbacks → `mpsc` channel → worker thread; on AMS death retries reconnect/re-register every 1 s for up to 60 s |
-| `procs` | `/proc` process table scan (`pid`, `pkg`, `uid`, `oom_score_adj`, `main`), `:suffix` stripping |
+| `procs` | `/proc` process table scan (`pid`, `pkg`, `uid`, `oom_score_adj`, `main`), `:suffix` stripping, `zx.azenith` `oom_score_adj` LMKD protection during active game sessions, and sidepanel respawn broadcast |
 | `focused` | 1 s `getFocusedRootTaskInfo` / `getFocusedStackInfo` correction poll + `focused_task_id()` for `windowmanager` FPS |
 | `recent` | SDK-aware `getTasks` (API 29–30 / 31–33 / 34+) and `getRecentTasks` fallback parcel scanner (max 30 tasks) |
 | `state` | Central `Mutex<St>` (focus, recents, `main_pids`, 2 s `MAIN_DEATH_GRACE`, 15 min `PROC_TTL`, single-pid game session + `gameinfo` writer), atomic writes (no app mirror) |
@@ -253,7 +259,9 @@ once at seed.
 
 Dumped once at startup via `rbinder::dump_service("SurfaceFlinger")` to
 `<cfg>/rr_modes.json` (no app mirror; delivered to clients over
-`azenith.sysdaemon` callbacks). On API ≤ 30 the framework
+`azenith.sysdaemon` callbacks), filtered to modes matching the active
+display resolution so multi-resolution panels do not expose mismatched
+mode IDs. On API ≤ 30 the framework
 SF dump enumerates no modes (only `activeConfig` + vendor HWC debug
 info); rates are then recovered from the `DisplayInfo` parcel's
 `supportedModes` (whitelist scan, gated on containing the active rate),
@@ -267,8 +275,11 @@ single-`active_game_pid` design:
 - **Latch**: when a package listed in `gamelist/azenithApplist.json`
   comes to the foreground (including newly spawned games detected via
   focused root task info), its pid becomes the session pid and is
-  written to `API/gameinfo` (`<pkg> <pid> <uid>` + `Time:` line; no app
-  mirror, also delivered over Binder).
+  written to `API/gameinfo` (`<pkg> <pid> <uid>` + `Time:` line; also
+  mirrored to `/data/data/zx.azenith/API/gameinfo` when present and
+  delivered over Binder). While a session is active, `sysdaemon` lowers
+  `zx.azenith`'s `oom_score_adj` against LMKD and restores it on session
+  end.
 - **Background focus loss & helper exits are ignored**: transient focus
   hiccups (`:UnityKillsMe`/wrapper transitions) and helper/sibling process
   exits do not end the active game session, and session failover avoids
@@ -297,8 +308,9 @@ Binder transaction numbers vary across Android releases and OEM ROMs.
    64-bit hash of the query table (18 base + 2 conditional queries:
    `getApplicationLabel` on SDK < 36, `getFocusedStackInfo` on SDK < 31).
 3. On cache miss, `dex::resolve_queries()` read-only `mmap`s
-   `/system/framework/boot-framework.vdex` (scanning embedded DEX/CDEX)
-   and falls back to `/system/framework/framework.jar` (scanning Stored
+   `/system/framework/boot-framework.vdex` (and ART VDEX paths, scanning
+   embedded DEX/CDEX/DEX 041 containers) and falls back to
+   `/system/framework/framework.jar` (scanning both Stored and Deflate
    `.dex` entries in the ZIP central directory), reading `static final
    int TRANSACTION_*` values directly from `class_defs` → `class_data_off`
    → `static_values_off`.
@@ -344,7 +356,7 @@ mode) or retries the same source (pinned mode).
 |---|---|---|
 | `binder` (64-bit) | `aya` classic tracepoint on `binder_transaction` (`assets/fps_binder.bpf.o`); kernel map filters sender pid ∈ focused package's pids + receiver = SurfaceFlinger, userspace second filter on transaction code `8` (code `3` tracks producer/vsync rate and doubles under the quick-settings shade). Streams are keyed by `tid` so helper threads do not reset the active render stream. Nothing is attached to the game process. Retargeting holds the game target while transient focus (shade/launcher) leaves it. Sync failure or 15 s without a frame → unhealthy, falls back to tracefs | 100 µs intervals per sender `tid` stream (`StreamTracker`) |
 | `tracefs` | `aztracefs` classic tracepoint reader on `binder_transaction` using the same kernel-side filter semantics as `binder`, without loading an eBPF program; works on 32-bit builds and as fallback for `binder` | 100 µs intervals per sender stream |
-| `uprobe` (64-bit) | `aya` eBPF uprobe (`assets/fps_probe.bpf.o`) on `libgui.so` `Surface::queueBuffer` symbols across up to 8 PIDs of the focused app (supports both 64-bit and 32-bit mapped `libgui.so` + dynamic symbol scan); normalizes `Surface*`/`ANativeWindow*` pointers and collapses `< 1 ms` duplicates | 100 µs intervals from the busiest surface per 800 ms window |
+| `uprobe` (64-bit) | `aya` eBPF uprobe (`assets/fps_probe.bpf.o`) on `libgui.so` `Surface::queueBuffer` symbols across up to 8 PIDs of the focused app (supports both 64-bit and 32-bit mapped `libgui.so` + dynamic symbol scan); normalizes `Surface*`/`ANativeWindow*` pointers and collapses `< 1 ms` duplicates. Falls back automatically when the active stream goes silent (same as `binder`) | 100 µs intervals from the busiest surface per 800 ms window |
 | `surfaceflinger` | Pure-Binder `rbinder::dump_service("SurfaceFlinger", …)` every 800 ms (`--timestats -enable` / `--timestats -dump` for FPS), no shell | Tries `--list` + `--latency [layer]` (`SfLatReducer`) first, falling back to `presentToPresent` histogram diff (`SfHistDiffer`, 1 ms bins) |
 | `windowmanager` | Pure-Binder `IWindowManager.registerTaskFpsCallback(taskId, ITaskFpsCallback)` using `focused::focused_task_id()` (stale > 5 s → `0`) | **None** — publishes `none 0 0 -` every 800 ms |
 
@@ -370,8 +382,9 @@ mode) or retries the same source (pinned mode).
 ## 8. Runtime paths
 
 Config base: `/data/adb/.config/AZenith` (`<cfg>`).
-No app-side mirrors are written for transient state; clients read it over
-`azenith.sysdaemon` Binder or the root files below.
+Transient state is served over `azenith.sysdaemon` Binder or the root files
+below; only `API/gameinfo` is mirrored to `/data/data/zx.azenith/API/gameinfo`
+when present.
 
 | Path | Purpose |
 |---|---|
