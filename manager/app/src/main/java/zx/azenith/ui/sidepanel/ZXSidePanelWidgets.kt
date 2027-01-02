@@ -1265,8 +1265,13 @@ private fun AntiInterferenceWidget(
                                         )
                                     }
                                 }
+                                val itemLabel = when (item.id) {
+                                    "dnd" -> stringResource(R.string.sidepanel_tool_dnd)
+                                    "gesture_lock" -> stringResource(R.string.sidepanel_tool_lock_gesture)
+                                    else -> item.name
+                                }
                                 Text(
-                                    text = item.name,
+                                    text = itemLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

@@ -2068,7 +2068,7 @@ private fun SidePanelQuickSettingsGrid(
     val antiTiles = state.visibleAntiInterference.map { item ->
         val shortLabel = when (item.id) {
             "dnd" -> stringResource(R.string.sidepanel_tool_dnd)
-            "gesture_lock" -> "Lock Gesture"
+            "gesture_lock" -> stringResource(R.string.sidepanel_tool_lock_gesture)
             "calls" -> stringResource(R.string.sidepanel_tile_no_calls)
             "autobright" -> stringResource(R.string.sidepanel_tile_lock_bright)
             else -> item.name
