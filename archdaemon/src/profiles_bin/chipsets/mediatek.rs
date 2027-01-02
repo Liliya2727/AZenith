@@ -345,6 +345,32 @@ fn apply_sugov_ext(up_us: &str, down_us: &str, lock: bool) {
     }
 }
 
+/// Boot-time stock sysfs snapshots stored in tmpfs (`/dev/`) so they persist
+/// across `--profiles-run` child processes and reset automatically on reboot.
+const MTK_STOCK_THRM_TH_CACHE: &str = "/dev/.azenith_mtk_thrm_th";
+const MTK_STOCK_DVFSRC_GOV_CACHE: &str = "/dev/.azenith_mtk_dvfsrc_gov";
+const MTK_THRM_TH_PATH: &str = "/sys/kernel/fpsgo/fbt/thrm_temp_th";
+const MTK_DVFSRC_GOV_PATH: &str = "/sys/class/devfreq/mtk-dvfsrc-devfreq/governor";
+
+/// Snapshot a sysfs node's boot-time stock value once per boot before any
+/// profile mutates it, returning the cached stock value (or `fallback`).
+fn snapshot_or_read_stock(sysfs_path: &str, cache_path: &str, fallback: &str) -> String {
+    if let Ok(cached) = fs::read_to_string(cache_path) {
+        let v = cached.trim();
+        if !v.is_empty() {
+            return v.to_string();
+        }
+    }
+    if let Ok(current) = fs::read_to_string(sysfs_path) {
+        let v = current.trim();
+        if !v.is_empty() {
+            let _ = fs::write(cache_path, v);
+            return v.to_string();
+        }
+    }
+    fallback.to_string()
+}
+
 /// dvfsrc (Vcore + DDR): `force_opp` for the hard-limit node, `req_opp` for the
 /// DDR request, `governor` for both dvfsrc devfreq nodes.
 fn apply_dvfsrc(force_opp: &str, req_opp: &str, governor: &str, lock: bool) {
@@ -406,10 +432,14 @@ pub fn mediatek_balance() {
     apply_ged_parameters(false, false, false);
     apply_sugov_ext("1000", "1000", false);
 
+    let stock_thrm_th = snapshot_or_read_stock(MTK_THRM_TH_PATH, MTK_STOCK_THRM_TH_CACHE, "65");
+    let stock_dvfsrc_gov =
+        snapshot_or_read_stock(MTK_DVFSRC_GOV_PATH, MTK_STOCK_DVFSRC_GOV_CACHE, "userspace");
+
     write_unlock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
     write_unlock("1", "/sys/kernel/eara_thermal/enable");
     write_unlock("1", "/sys/kernel/fpsgo/fbt/thrm_enable");
-    write_unlock("65", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
+    write_unlock(&stock_thrm_th, MTK_THRM_TH_PATH);
     write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
     write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
     write_unlock("enable", "/proc/gpufreqv2/aging_mode");
@@ -422,7 +452,7 @@ pub fn mediatek_balance() {
             }
         }
     }
-    apply_dvfsrc("255", "-1", "userspace", false);
+    apply_dvfsrc("255", "-1", &stock_dvfsrc_gov, false);
     apply_dram_freq(false);
     apply_mali_power_policy("coarse_demand", false);
 }
@@ -459,10 +489,14 @@ pub fn mediatek_performance() {
     apply_ged_parameters(true, false, true);
     apply_sugov_ext("0", "4000", true);
 
+    // Capture boot-time stock values before Performance overrides them.
+    let _ = snapshot_or_read_stock(MTK_THRM_TH_PATH, MTK_STOCK_THRM_TH_CACHE, "65");
+    let _ = snapshot_or_read_stock(MTK_DVFSRC_GOV_PATH, MTK_STOCK_DVFSRC_GOV_CACHE, "userspace");
+
     write_lock("stop 1", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
     write_lock("0", "/sys/kernel/eara_thermal/enable");
     write_lock("0", "/sys/kernel/fpsgo/fbt/thrm_enable");
-    write_lock("300000", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
+    write_lock("300000", MTK_THRM_TH_PATH);
     write_lock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
     write_lock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
     write_lock("disable", "/proc/gpufreqv2/aging_mode");
@@ -503,10 +537,12 @@ pub fn mediatek_powersave() {
     apply_ged_parameters(false, true, false);
     apply_sugov_ext("4000", "500", false);
 
+    let stock_thrm_th = snapshot_or_read_stock(MTK_THRM_TH_PATH, MTK_STOCK_THRM_TH_CACHE, "65");
+
     write_unlock("stop 0", "/proc/mtk_batoc_throttling/battery_oc_protect_stop");
     write_unlock("1", "/sys/kernel/eara_thermal/enable");
     write_unlock("1", "/sys/kernel/fpsgo/fbt/thrm_enable");
-    write_unlock("65", "/sys/kernel/fpsgo/fbt/thrm_temp_th");
+    write_unlock(&stock_thrm_th, MTK_THRM_TH_PATH);
     write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_limit_cpu");
     write_unlock("-1", "/sys/kernel/fpsgo/fbt/thrm_sub_cpu");
     write_unlock("enable", "/proc/gpufreqv2/aging_mode");

@@ -54,13 +54,13 @@ struct AlignedBuf([u8; 4096]);
 
 // Deviation from C (deliberate): the C watch set covers the whole
 // `/data/adb/.config/AZenith/API/` directory, which is wrong for us —
-// sysdaemon republishes `API/current_fps` every 1s (tmp CREATE + MODIFY +
-// MOVED_TO), so the daemon would wake every iteration for file events it
-// never reads. `current_fps`/`gameinfo` don't matter to the daemon at all.
+// sysdaemon republishes `API/current_fps` / `API/current_frametime` every
+// ~800 ms (tmp CREATE + MODIFY + MOVED_TO), so the daemon would wake every
+// iteration for file events it never reads.
 //
-// Fix: watch only the two files the daemon actually reads, as file watches:
-//   - `current_profile` (written in-place by the daemon itself)
-//   - `current_modes`   (rewritten atomically by sysdaemon / the app)
+// Fix: watch only the individual `API/` files the daemon actually consumes:
+//   - `current_profile`, `current_modes`, `system_status`, `gameinfo`,
+//     `record_cmd`, `screenrec_cmd`, `bypass_cmd`
 // File watches report the inode that was watched, so an atomic rename
 // (write tmp + rename) replaces the watched inode: the old watch gets
 // DELETE_SELF + IGNORED. We re-add the watch on IN_IGNORED and immediately

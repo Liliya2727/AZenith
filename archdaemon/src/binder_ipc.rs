@@ -1705,7 +1705,7 @@ fn handle_rpc_start_macro_play(
     let _ = fs::remove_file(stop_path);
     let exe = std::env::current_exe()
         .unwrap_or_else(|_| std::path::PathBuf::from("/data/adb/modules/AZenith/system/bin/sys.azenith-service"));
-    let speed_str = format!("{:.2}", speed.clamp(0.5, 2.0));
+    let speed_str = format!("{:.2}", speed.clamp(0.25, 4.0));
     let loop_arg = if loop_mode { "0" } else { "1" };
     let mut guard = hub.macro_play.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut prev) = guard.child.take() {
@@ -2049,6 +2049,8 @@ fn is_allowed_wallpaper_src(path: &str) -> bool {
     p.starts_with("/data/system/users/") || p.starts_with("/data/user/") || p.starts_with("/data/data/")
 }
 
+static LOG_COLLECT_LOCK: Mutex<()> = Mutex::new(());
+
 fn handle_rpc_collect_logs(
     target_path: &str,
     device_name: &str,
@@ -2057,6 +2059,7 @@ fn handle_rpc_collect_logs(
     save_to_downloads: bool,
     caller_uid: u32,
 ) -> bool {
+    let _guard = LOG_COLLECT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let target = target_path.trim();
     if target.is_empty() || target.contains("..") || target.contains('\0') {
         return false;
