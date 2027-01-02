@@ -159,12 +159,15 @@ pub(crate) fn protect_sidepanel_oom(protect: bool) {
 }
 
 /// Ask `ZenithReceiver` to re-show the sidepanel for an active game package.
+/// Uses FLAG_RECEIVER_FOREGROUND (0x10000000) | FLAG_RECEIVER_INCLUDE_BACKGROUND (0x01000000)
+/// without FLAG_INCLUDE_STOPPED_PACKAGES (0x20) so force-stop is still respected.
 pub(crate) fn broadcast_show_sidepanel(pkg: &str) -> bool {
     let status = Command::new("/system/bin/am")
         .args([
             "broadcast",
             "-a", "zx.azenith.ACTION_SHOW_SIDEPANEL",
             "-n", "zx.azenith/zx.azenith.receiver.ZenithReceiver",
+            "-f", "0x11000000",
             "--es", "sidepanel_package", pkg,
             "--es", "sidepanel_pkg", pkg,
         ])
