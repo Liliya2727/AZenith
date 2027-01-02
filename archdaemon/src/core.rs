@@ -243,6 +243,8 @@ pub struct BypassNode {
 pub struct DisplayState {
     pub prev_screen_state: i32,
     pub saved_refresh_rate: i32,
+    pub rr_overridden: bool,
+    pub saved_rr_mtime_ns: i64,
     pub saved_zen_mode: i32,
 }
 
@@ -251,6 +253,8 @@ impl Default for DisplayState {
         Self {
             prev_screen_state: -1,
             saved_refresh_rate: -1,
+            rr_overridden: false,
+            saved_rr_mtime_ns: -1,
             saved_zen_mode: -1,
         }
     }

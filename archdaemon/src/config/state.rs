@@ -35,6 +35,8 @@ pub fn save_daemon_state(ctx: &crate::core::DaemonContext) {
         "saved_renderer={}\n\
          saved_sys_renderer={}\n\
          saved_refresh_rate={}\n\
+         rr_overridden={}\n\
+         saved_rr_mtime_ns={}\n\
          saved_zen_mode={}\n\
          dnd_enabled={}\n\
          cur_mode={}\n\
@@ -44,6 +46,8 @@ pub fn save_daemon_state(ctx: &crate::core::DaemonContext) {
         ctx.saved_renderer_str(),
         ctx.saved_sys_renderer_str(),
         ctx.display.saved_refresh_rate,
+        if ctx.display.rr_overridden { 1 } else { 0 },
+        ctx.display.saved_rr_mtime_ns,
         ctx.display.saved_zen_mode,
         if ctx.dnd_enabled { 1 } else { 0 },
         ctx.profile.cur_mode as i32,
@@ -93,6 +97,12 @@ pub fn restore_daemon_state(ctx: &mut crate::core::DaemonContext) {
                 }
                 "saved_refresh_rate" => {
                     ctx.display.saved_refresh_rate = val.parse().unwrap_or(-1);
+                }
+                "rr_overridden" => {
+                    ctx.display.rr_overridden = val == "1";
+                }
+                "saved_rr_mtime_ns" => {
+                    ctx.display.saved_rr_mtime_ns = val.parse().unwrap_or(-1);
                 }
                 "saved_zen_mode" => {
                     ctx.display.saved_zen_mode = val.parse().unwrap_or(-1);

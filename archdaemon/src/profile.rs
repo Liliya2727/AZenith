@@ -78,6 +78,64 @@ pub fn clear_session_gesture_lock_if_needed(force_boot_clear: bool) {
 /// game session: `-1` = none, `0` = user turned OFF, `1` = user turned ON.
 static SESSION_DND_OVERRIDE: AtomicI8 = AtomicI8::new(-1);
 
+/// Written exclusively by `sysdaemon`'s `TX_SET_REFRESH_RATE` handler whenever
+/// a refresh rate change is applied via SurfaceFlinger (e.g. Sidepanel switch).
+const CURRENT_RR_PATH: &str = "/data/adb/.config/AZenith/current_rr.txt";
+
+fn file_mtime_ns(path: &str) -> i64 {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return 0;
+    };
+    let Ok(modified) = meta.modified() else {
+        return 0;
+    };
+    let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) else {
+        return 0;
+    };
+    i64::try_from(dur.as_nanos()).unwrap_or(i64::MAX)
+}
+
+fn should_restore_refresh_rate(
+    saved_rr: i32,
+    rr_overridden: bool,
+    saved_mtime_ns: i64,
+    current_mtime_ns: i64,
+) -> bool {
+    if saved_rr <= 0 {
+        return false;
+    }
+    if rr_overridden {
+        return true;
+    }
+    // Legacy daemon_state files only recorded saved_refresh_rate when an override
+    // was active (saved_mtime_ns stays -1), so honor them on restore.
+    if saved_mtime_ns < 0 {
+        return true;
+    }
+    current_mtime_ns != saved_mtime_ns
+}
+
+fn restore_refresh_rate(ctx: &mut DaemonContext) -> bool {
+    let cur_mtime_ns = if ctx.display.saved_refresh_rate > 0 && !ctx.display.rr_overridden {
+        file_mtime_ns(CURRENT_RR_PATH)
+    } else {
+        ctx.display.saved_rr_mtime_ns
+    };
+    let should_restore = should_restore_refresh_rate(
+        ctx.display.saved_refresh_rate,
+        ctx.display.rr_overridden,
+        ctx.display.saved_rr_mtime_ns,
+        cur_mtime_ns,
+    );
+    if should_restore {
+        apply_dynamic_refresh_rate(ctx.display.saved_refresh_rate);
+    }
+    ctx.display.saved_refresh_rate = -1;
+    ctx.display.rr_overridden = false;
+    ctx.display.saved_rr_mtime_ns = -1;
+    should_restore
+}
+
 pub fn note_session_dnd_toggle(enabled: bool) {
     SESSION_DND_OVERRIDE.store(if enabled { 1 } else { 0 }, Ordering::Release);
 }
@@ -309,13 +367,21 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
         ctx.dnd_enabled = currently_on;
     }
 
-    // per-game refresh rate
+    // per-game refresh rate: always snapshot the pre-game rate and
+    // current_rr.txt mtime on a fresh game session so a manual mid-game
+    // Sidepanel switch is restored on game exit even when per-app
+    // refresh_rate is "default", without interfering with VRR when untouched.
+    if ctx.display.saved_refresh_rate < 0 {
+        ctx.display.saved_refresh_rate = get_current_refresh_rate();
+        ctx.display.saved_rr_mtime_ns = file_mtime_ns(CURRENT_RR_PATH);
+        ctx.display.rr_overridden = false;
+    }
     if !IS_DEFAULT!(ctx.opts_refresh_rate()) {
         let rr: i32 = ctx.opts_refresh_rate().parse().unwrap_or(0);
-        if ctx.display.saved_refresh_rate < 0 {
-            ctx.display.saved_refresh_rate = get_current_refresh_rate();
+        if rr > 0 {
+            ctx.display.rr_overridden = true;
+            apply_dynamic_refresh_rate(rr);
         }
-        apply_dynamic_refresh_rate(rr);
     }
 
     // game preload
@@ -351,20 +417,17 @@ pub fn apply_per_app_overrides(ctx: &mut DaemonContext) {
 /// Idempotent: every piece of saved state is cleared as it is restored, so
 /// repeated calls are no-ops.
 pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
-    let had_refresh = ctx.display.saved_refresh_rate > 0;
+    let had_session_state =
+        ctx.display.saved_refresh_rate >= 0 || ctx.display.saved_zen_mode >= 0;
+    let had_refresh = restore_refresh_rate(ctx);
     let had_renderer = !ctx.saved_renderer_str().is_empty();
-
-    if had_refresh {
-        apply_dynamic_refresh_rate(ctx.display.saved_refresh_rate);
-        ctx.display.saved_refresh_rate = -1;
-    }
 
     let had_dnd = restore_dnd_state(ctx);
     clear_session_gesture_lock_if_needed(false);
 
     restore_saved_renderer(ctx);
 
-    if had_refresh || had_dnd || had_renderer {
+    if had_session_state || had_refresh || had_dnd || had_renderer {
         fileops::remove_file_best_effort(DAEMON_STATE_FILE);
     }
 }
@@ -413,10 +476,7 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
     notify("ECO Mode", "System is now at Endurance state", false, 0, None);
     log_info!("profile", "profile changed from={} to=eco reason=low_power", profile_mode_name(prev_mode));
 
-    if ctx.display.saved_refresh_rate > 0 {
-        apply_dynamic_refresh_rate(ctx.display.saved_refresh_rate);
-        ctx.display.saved_refresh_rate = -1;
-    }
+    restore_refresh_rate(ctx);
 
     restore_dnd_state(ctx);
     clear_session_gesture_lock_if_needed(!ctx.is_initialize_complete);
@@ -452,10 +512,7 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
         if ctx.is_initialize_complete { "idle" } else { "startup" }
     );
 
-    if ctx.display.saved_refresh_rate > 0 {
-        apply_dynamic_refresh_rate(ctx.display.saved_refresh_rate);
-        ctx.display.saved_refresh_rate = -1;
-    }
+    restore_refresh_rate(ctx);
 
     restore_dnd_state(ctx);
     clear_session_gesture_lock_if_needed(!ctx.is_initialize_complete);
@@ -691,7 +748,7 @@ fn c_string_from_fixed(arr: &[u8]) -> CString {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_gameinfo;
+    use super::{file_mtime_ns, parse_gameinfo, should_restore_refresh_rate};
 
     #[test]
     fn parses_active_session() {
@@ -706,5 +763,54 @@ mod tests {
         assert_eq!(parse_gameinfo("NULL 0 0\nTime: 00:06:13\n"), None);
         assert_eq!(parse_gameinfo(""), None);
         assert_eq!(parse_gameinfo("garbage\n"), None);
+    }
+
+    #[test]
+    fn rr_not_restored_when_default_and_untouched() {
+        assert!(!should_restore_refresh_rate(60, false, 0, 0));
+        assert!(!should_restore_refresh_rate(60, false, 123_456, 123_456));
+    }
+
+    #[test]
+    fn rr_restored_when_sidepanel_writes_current_rr() {
+        // File did not exist at game start, then Sidepanel switched to 120Hz.
+        assert!(should_restore_refresh_rate(60, false, 0, 999_000));
+        // File existed at game start and Sidepanel updated it mid-session.
+        assert!(should_restore_refresh_rate(60, false, 100_000, 200_000));
+    }
+
+    #[test]
+    fn rr_restored_when_per_app_override_set() {
+        assert!(should_restore_refresh_rate(60, true, 100_000, 100_000));
+    }
+
+    #[test]
+    fn rr_restored_for_legacy_state_and_ignored_when_invalid() {
+        assert!(should_restore_refresh_rate(60, false, -1, 0));
+        assert!(!should_restore_refresh_rate(-1, true, 0, 999_000));
+        assert!(!should_restore_refresh_rate(0, true, 0, 999_000));
+    }
+
+    #[test]
+    fn file_mtime_ns_detects_creation_and_update() {
+        let path = std::env::temp_dir().join(format!(
+            "azenith_rr_mtime_test_{}.txt",
+            std::process::id()
+        ));
+        let path_str = path.to_str().unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(file_mtime_ns(path_str), 0);
+
+        std::fs::write(&path, "1\n").unwrap();
+        let t1 = file_mtime_ns(path_str);
+        assert!(t1 > 0);
+
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::fs::write(&path, "2\n").unwrap();
+        let t2 = file_mtime_ns(path_str);
+        assert!(t2 > t1);
+
+        let _ = std::fs::remove_file(&path);
     }
 }
