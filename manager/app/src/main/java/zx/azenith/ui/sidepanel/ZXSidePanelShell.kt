@@ -350,7 +350,6 @@ fun SidePanelRoot(
             SwipeEdgeHandle(
                 isLeft = isLeft,
                 isPressed = isHandlePressed,
-                isGestureLockActive = state.isGestureLockActive,
                 barHeightDp = barHeightDp,
                 barWidthDp = state.panelBarThickness.toFloat(),
                 morphProgress = 0f,
@@ -416,56 +415,12 @@ fun SidePanelRoot(
 private fun SwipeEdgeHandle(
     isLeft: Boolean,
     isPressed: Boolean,
-    isGestureLockActive: Boolean,
     barHeightDp: Float,
     barWidthDp: Float,
     morphProgress: Float,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-
-    if (isGestureLockActive) {
-        val bubbleScale by animateFloatAsState(
-            targetValue = if (isPressed) 0.92f else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "GestureLockBubbleScale"
-        )
-        Box(
-            modifier = modifier
-                .size(44.dp)
-                .systemGestureExclusion(),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .graphicsLayer {
-                        scaleX = bubbleScale
-                        scaleY = bubbleScale
-                        alpha = (1f - morphProgress).coerceIn(0f, 1f)
-                    }
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.86f))
-                    .border(
-                        width = 1.2.dp,
-                        color = scheme.primary.copy(alpha = if (isPressed) 1f else 0.72f),
-                        shape = RoundedCornerShape(14.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = ZXSidePanelIcons.get("touch_app"),
-                    contentDescription = "Sidepanel",
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        return
-    }
 
     val barWidth by animateDpAsState(
         targetValue = if (isPressed || morphProgress > 0.05f) (barWidthDp + 2f).dp else barWidthDp.dp,

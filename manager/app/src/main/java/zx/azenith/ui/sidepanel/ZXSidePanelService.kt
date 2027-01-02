@@ -1336,19 +1336,16 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                 downRawX - ev.rawX
                             }
                             val dy = ev.rawY - downRawY
-                            val floatingBubble = panelState.isGestureLockActive
                             val triggerDp = (14f - (barSensitivity / 100f) * 9f).coerceIn(4f, 13f)
                             val triggerPx = triggerDp * dm.density
 
                             if (gestureMode == 0) {
-                                if (!floatingBubble && dxInward >= triggerPx && dxInward >= abs(dy) * 0.35f) {
+                                if (dxInward >= triggerPx && dxInward >= abs(dy) * 0.35f) {
                                     gestureMode = 1
                                     isHandlePressed = false
                                     expandPanel()
                                     return true
-                                } else if (floatingBubble && abs(dy) >= 12f * dm.density) {
-                                    gestureMode = 2
-                                } else if (!floatingBubble && abs(dy) >= 22f * dm.density && abs(dy) > dxInward * 2.0f) {
+                                } else if (abs(dy) >= 22f * dm.density && abs(dy) > dxInward * 2.0f) {
                                     gestureMode = 2
                                 }
                             }
@@ -1375,16 +1372,13 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             isHandlePressed = false
                             if (ev.actionMasked == MotionEvent.ACTION_UP && gestureMode == 0) {
-                                val dxAbs = abs(ev.rawX - downRawX)
                                 val dxInward = if (sideSetting == "left") {
                                     ev.rawX - downRawX
                                 } else {
                                     downRawX - ev.rawX
                                 }
                                 val dy = abs(ev.rawY - downRawY)
-                                val isBubbleTap = panelState.isGestureLockActive &&
-                                    dxAbs < 12f * dm.density && dy < 12f * dm.density
-                                if (isBubbleTap || (dxInward >= 8f * dm.density && dxInward >= dy * 0.6f)) {
+                                if (dxInward >= 8f * dm.density && dxInward >= dy * 0.6f) {
                                     gestureMode = 0
                                     expandPanel()
                                     return true
@@ -2270,19 +2264,9 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun createHandleLayoutParams(isLeft: Boolean, yPx: Int): WindowManager.LayoutParams {
         val density = resources.displayMetrics.density
-        val isBubble = panelState.isGestureLockActive
         val barHeightDp = computeHandleBarHeightDp()
-        val targetWidth = if (isBubble) {
-            (44f * density).roundToInt()
-        } else {
-            ((panelState.panelBarThickness + 26).coerceAtLeast(32) * density).roundToInt()
-        }
-        val targetHeight = if (isBubble) {
-            (44f * density).roundToInt()
-        } else {
-            ((barHeightDp + 32f) * density).roundToInt()
-        }
-        val edgeOffsetX = if (isBubble) (12f * density).roundToInt() else 0
+        val targetWidth = ((panelState.panelBarThickness + 26).coerceAtLeast(32) * density).roundToInt()
+        val targetHeight = ((barHeightDp + 32f) * density).roundToInt()
 
         return WindowManager.LayoutParams(
             targetWidth,
@@ -2295,7 +2279,7 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         ).apply {
             gravity = Gravity.TOP or (if (isLeft) Gravity.START else Gravity.END)
             y = yPx
-            x = edgeOffsetX
+            x = 0
             applyFullCutoutMode()
             disableWindowMoveAnimation()
         }

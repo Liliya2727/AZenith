@@ -414,9 +414,6 @@ class ZXSidePanelStateHolder {
             antiInterference.filter { it.id != "gesture_lock" }
         }
 
-    val isGestureLockActive: Boolean
-        get() = antiInterference.any { it.id == "gesture_lock" && it.active }
-
     var crosshair by mutableStateOf(SidePanelCrosshairState())
     var nowPlaying by mutableStateOf(SidePanelNowPlayingState())
     var currentRefreshRate by mutableIntStateOf(60)
