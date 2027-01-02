@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AZenith Gesture</string>
+    <string name="module_description">AZenith companion module that locks system navigation and transient bar gestures during gameplay</string>
+</resources>

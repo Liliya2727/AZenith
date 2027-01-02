@@ -25,25 +25,24 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.InputEvent;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import io.github.libxposed.api.XposedInterface;
+import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface;
 
 /**
- * Lightweight LSPosed/Xposed companion hook for AZenith Sidepanel Lock Gesture.
+ * Modern libxposed API 101 companion module ("AZenith Gesture") for Sidepanel Lock Gesture.
  *
  * Reads {@code Settings.Secure "zx_gaming_gesture_lock"} (0/1) via a cached
  * {@link ContentObserver} so touch/input paths incur zero IPC overhead.
  */
-public final class GestureLockHook implements IXposedHookLoadPackage {
+public final class GestureLockHook extends XposedModule {
 
     private static final String TAG = "AZGestureHook";
     private static final String SETTING_KEY = "zx_gaming_gesture_lock";
@@ -53,26 +52,34 @@ public final class GestureLockHook implements IXposedHookLoadPackage {
     private static final AtomicBoolean sObserverRegistered = new AtomicBoolean(false);
 
     @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        if (lpparam == null || lpparam.packageName == null) {
+    public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
+        if (param == null || !"com.android.systemui".equals(param.getPackageName())) {
             return;
         }
         try {
-            if ("com.android.systemui".equals(lpparam.packageName)) {
-                hookSystemUi(lpparam.classLoader);
-            } else if ("android".equals(lpparam.packageName)) {
-                hookSystemServer(lpparam.classLoader);
-            }
+            hookSystemUi(param.getClassLoader());
         } catch (Throwable t) {
-            XposedBridge.log(TAG + ": handleLoadPackage error in " + lpparam.packageName + ": " + t);
+            log(Log.ERROR, TAG, "onPackageReady error in SystemUI", t);
         }
     }
 
-    private static void hookSystemUi(ClassLoader cl) {
-        Class<?> handlerClass = XposedHelpers.findClassIfExists(
+    @Override
+    public void onSystemServerStarting(XposedModuleInterface.SystemServerStartingParam param) {
+        if (param == null) {
+            return;
+        }
+        try {
+            hookSystemServer(param.getClassLoader());
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "onSystemServerStarting error", t);
+        }
+    }
+
+    private void hookSystemUi(ClassLoader cl) {
+        Class<?> handlerClass = findClassOrNull(
                 "com.android.systemui.navigationbar.gestural.EdgeBackGestureHandler", cl);
         if (handlerClass == null) {
-            XposedBridge.log(TAG + ": EdgeBackGestureHandler not found in SystemUI");
+            log(Log.WARN, TAG, "EdgeBackGestureHandler not found in SystemUI");
             return;
         }
 
@@ -83,66 +90,83 @@ public final class GestureLockHook implements IXposedHookLoadPackage {
             if ((name.equals("onInputEvent") || name.startsWith("onInputEvent$"))
                     && params.length == 1
                     && InputEvent.class.isAssignableFrom(params[0])) {
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (isGestureLocked(resolveContext(param.thisObject))) {
-                            param.setResult(null);
-                        }
-                    }
-                });
+                hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (isGestureLocked(resolveContext(chain.getThisObject()))) {
+                                return null;
+                            }
+                            return chain.proceed();
+                        });
                 hookedInput++;
-            } else if (name.equals("isHandlingGestures") && params.length == 0
+            } else if (name.equals("isHandlingGestures")
+                    && params.length == 0
                     && m.getReturnType() == boolean.class) {
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (isGestureLocked(resolveContext(param.thisObject))) {
-                            param.setResult(Boolean.FALSE);
-                        }
-                    }
-                });
+                hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (isGestureLocked(resolveContext(chain.getThisObject()))) {
+                                return Boolean.FALSE;
+                            }
+                            return chain.proceed();
+                        });
             }
         }
-        XposedBridge.log(TAG + ": hooked EdgeBackGestureHandler (inputMethods=" + hookedInput + ")");
+        log(Log.INFO, TAG, "hooked EdgeBackGestureHandler (inputMethods=" + hookedInput + ")");
     }
 
-    private static void hookSystemServer(ClassLoader cl) {
-        Class<?> policyClass = XposedHelpers.findClassIfExists(
-                "com.android.server.wm.DisplayPolicy", cl);
+    private void hookSystemServer(ClassLoader cl) {
+        Class<?> policyClass = findClassOrNull("com.android.server.wm.DisplayPolicy", cl);
         if (policyClass == null) {
-            XposedBridge.log(TAG + ": DisplayPolicy not found in system_server");
+            log(Log.WARN, TAG, "DisplayPolicy not found in system_server");
             return;
         }
 
         int hooked = 0;
         for (Method m : policyClass.getDeclaredMethods()) {
             if ("requestTransientBars".equals(m.getName())) {
-                XposedBridge.hookMethod(m, new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        if (isGestureLocked(resolveContext(param.thisObject))) {
-                            param.setResult(null);
-                        }
-                    }
-                });
+                hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            if (isGestureLocked(resolveContext(chain.getThisObject()))) {
+                                return null;
+                            }
+                            return chain.proceed();
+                        });
                 hooked++;
             }
         }
-        XposedBridge.log(TAG + ": hooked DisplayPolicy.requestTransientBars (count=" + hooked + ")");
+        log(Log.INFO, TAG, "hooked DisplayPolicy.requestTransientBars (count=" + hooked + ")");
+    }
+
+    private static Class<?> findClassOrNull(String name, ClassLoader cl) {
+        if (cl == null) {
+            return null;
+        }
+        try {
+            return Class.forName(name, false, cl);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static Context resolveContext(Object target) {
         if (target != null) {
-            try {
-                Field f = XposedHelpers.findFieldIfExists(target.getClass(), "mContext");
-                if (f != null) {
+            Class<?> cls = target.getClass();
+            while (cls != null && cls != Object.class) {
+                try {
+                    Field f = cls.getDeclaredField("mContext");
+                    f.setAccessible(true);
                     Object val = f.get(target);
                     if (val instanceof Context) {
                         return (Context) val;
                     }
+                    break;
+                } catch (NoSuchFieldException e) {
+                    cls = cls.getSuperclass();
+                } catch (Throwable ignored) {
+                    break;
                 }
-            } catch (Throwable ignored) {
             }
         }
         try {
@@ -156,7 +180,7 @@ public final class GestureLockHook implements IXposedHookLoadPackage {
         return null;
     }
 
-    private static boolean isGestureLocked(Context ctx) {
+    private boolean isGestureLocked(Context ctx) {
         if (ctx != null && !sObserverRegistered.get()) {
             tryRegisterObserver(ctx);
         }
@@ -170,7 +194,7 @@ public final class GestureLockHook implements IXposedHookLoadPackage {
         return sLocked;
     }
 
-    private static void tryRegisterObserver(Context ctx) {
+    private void tryRegisterObserver(Context ctx) {
         final ContentResolver cr = ctx.getContentResolver();
         if (cr == null) {
             return;
@@ -188,10 +212,10 @@ public final class GestureLockHook implements IXposedHookLoadPackage {
                     refreshLockState(cr);
                 }
             });
-            XposedBridge.log(TAG + ": registered ContentObserver for " + SETTING_KEY);
+            log(Log.INFO, TAG, "registered ContentObserver for " + SETTING_KEY);
         } catch (Throwable t) {
             sObserverRegistered.set(false);
-            XposedBridge.log(TAG + ": ContentObserver registration failed: " + t);
+            log(Log.WARN, TAG, "ContentObserver registration failed", t);
         }
     }
 
