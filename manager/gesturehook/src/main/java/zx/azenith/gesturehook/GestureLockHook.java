@@ -40,14 +40,16 @@ import io.github.libxposed.api.XposedModuleInterface;
 /**
  * Modern libxposed API 101 companion module ("AZenith Gesture") for Sidepanel Lock Gesture.
  *
- * Reads {@code Settings.Secure "zx_gaming_gesture_lock"} (0/1) via a cached
- * {@link ContentObserver} registered asynchronously on the main looper so
- * touch/input paths incur zero reflection, zero IPC, and zero lock-inversion risk.
+ * Reads {@code Settings.Global "zx_gaming_gesture_lock"} (with legacy {@code Settings.Secure}
+ * fallback) via a cached {@link ContentObserver} registered asynchronously on the main looper
+ * so touch/input paths incur zero reflection, zero IPC, and zero lock-inversion risk.
  */
 public final class GestureLockHook extends XposedModule {
 
     private static final String TAG = "AZGestureHook";
     private static final String SETTING_KEY = "zx_gaming_gesture_lock";
+    private static final String BOOT_MARKER_SYSFW = "zx_gesture_hook_sysfw_boot";
+    private static final String BOOT_MARKER_SYSUI = "zx_gesture_hook_sysui_boot";
     private static final long OBSERVER_RETRY_BACKOFF_MS = 5_000L;
 
     private static final String OPLUS_SIDE_PREPROCESS_CLASS =
@@ -73,6 +75,7 @@ public final class GestureLockHook extends XposedModule {
 
     private static volatile boolean sLocked = false;
     private static volatile long sLastRegAttemptMs = -OBSERVER_RETRY_BACKOFF_MS;
+    private static volatile String sBootMarkerKey = null;
     private static final AtomicBoolean sObserverRegistered = new AtomicBoolean(false);
     private static final AtomicBoolean sObserverPending = new AtomicBoolean(false);
     private static final AtomicBoolean sSystemUiHooked = new AtomicBoolean(false);
@@ -159,6 +162,8 @@ public final class GestureLockHook extends XposedModule {
         }
 
         if (hookedRegion > 0) {
+            sBootMarkerKey = BOOT_MARKER_SYSUI;
+            hookSystemUiAttachInit(handlerClass);
             logInfo("hooked " + handlerClass.getSimpleName()
                     + ".isWithinTouchRegion (count=" + hookedRegion + ")");
             return;
@@ -205,8 +210,32 @@ public final class GestureLockHook extends XposedModule {
                 }
             }
         }
+        if (hookedFallback > 0) {
+            sBootMarkerKey = BOOT_MARKER_SYSUI;
+            hookSystemUiAttachInit(handlerClass);
+        }
         logInfo("hooked " + handlerClass.getSimpleName()
                 + " fallback (count=" + hookedFallback + ")");
+    }
+
+    private void hookSystemUiAttachInit(Class<?> handlerClass) {
+        for (Method m : handlerClass.getDeclaredMethods()) {
+            if ("onNavBarAttached".equals(m.getName()) && m.getParameterTypes().length == 0) {
+                hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            Object res = chain.proceed();
+                            if (!sObserverRegistered.get()) {
+                                Context ctx = resolveContext(chain.getThisObject());
+                                if (ctx != null) {
+                                    scheduleObserverRegistration(ctx);
+                                }
+                            }
+                            return res;
+                        });
+                break;
+            }
+        }
     }
 
     private boolean hookOplusSideGesture(ClassLoader cl) {
@@ -234,6 +263,7 @@ public final class GestureLockHook extends XposedModule {
         if (hooked == 0) {
             return false;
         }
+        sBootMarkerKey = BOOT_MARKER_SYSUI;
 
         Class<?> detectorClass = findClassOrNull(OPLUS_SIDE_DETECTOR_CLASS, cl);
         if (detectorClass != null) {
@@ -370,6 +400,9 @@ public final class GestureLockHook extends XposedModule {
                         });
             }
         }
+        if (hooked > 0) {
+            sBootMarkerKey = BOOT_MARKER_SYSFW;
+        }
         logInfo("hooked DisplayPolicy.requestTransientBars (count=" + hooked + ")");
     }
 
@@ -501,13 +534,20 @@ public final class GestureLockHook extends XposedModule {
                         return;
                     }
                     refreshLockState(cr);
-                    Uri uri = Settings.Secure.getUriFor(SETTING_KEY);
-                    cr.registerContentObserver(uri, false, new ContentObserver(mainHandler) {
+                    publishBootActiveMarker(cr);
+                    ContentObserver observer = new ContentObserver(mainHandler) {
                         @Override
                         public void onChange(boolean selfChange) {
                             refreshLockState(cr);
                         }
-                    });
+                    };
+                    Uri globalUri = Settings.Global.getUriFor(SETTING_KEY);
+                    cr.registerContentObserver(globalUri, false, observer);
+                    try {
+                        Uri secureUri = Settings.Secure.getUriFor(SETTING_KEY);
+                        cr.registerContentObserver(secureUri, false, observer);
+                    } catch (Throwable ignored) {
+                    }
                     sObserverRegistered.set(true);
                     logInfo("registered ContentObserver for " + SETTING_KEY);
                 } catch (Throwable t) {
@@ -571,14 +611,34 @@ public final class GestureLockHook extends XposedModule {
         }
     }
 
+    private static void publishBootActiveMarker(ContentResolver cr) {
+        String markerKey = sBootMarkerKey;
+        if (cr == null || markerKey == null) {
+            return;
+        }
+        try {
+            int bootCount = Settings.Global.getInt(cr, Settings.Global.BOOT_COUNT, -1);
+            if (bootCount > 0) {
+                Settings.Global.putInt(cr, markerKey, bootCount);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void refreshLockState(ContentResolver cr) {
         if (cr == null) {
             return;
         }
+        boolean globalOn = false;
+        boolean secureOn = false;
         try {
-            sLocked = Settings.Secure.getInt(cr, SETTING_KEY, 0) == 1;
+            globalOn = Settings.Global.getInt(cr, SETTING_KEY, 0) == 1;
         } catch (Throwable ignored) {
-            sLocked = false;
         }
+        try {
+            secureOn = Settings.Secure.getInt(cr, SETTING_KEY, 0) == 1;
+        } catch (Throwable ignored) {
+        }
+        sLocked = globalOn || secureOn;
     }
 }
