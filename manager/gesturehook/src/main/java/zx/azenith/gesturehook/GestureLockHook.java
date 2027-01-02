@@ -50,6 +50,11 @@ public final class GestureLockHook extends XposedModule {
     private static final String SETTING_KEY = "zx_gaming_gesture_lock";
     private static final long OBSERVER_RETRY_BACKOFF_MS = 5_000L;
 
+    private static final String OPLUS_SIDE_PREPROCESS_CLASS =
+            "com.oplus.systemui.navigationbar.gesture.sidegesture.OplusSideGesturePreProcess";
+    private static final String OPLUS_SIDE_DETECTOR_CLASS =
+            "com.oplus.systemui.navigationbar.gesture.sidegesture.SideGestureDetector";
+
     private static final String[] EDGE_BACK_CLASSES = {
             "com.android.systemui.navigationbar.gestural.EdgeBackGestureHandler",
             "com.android.systemui.statusbar.phone.EdgeBackGestureHandler"
@@ -94,7 +99,7 @@ public final class GestureLockHook extends XposedModule {
                 hookSystemUi(cl);
             } catch (Throwable t) {
                 sSystemUiHooked.set(false);
-                log(Log.ERROR, TAG, "onPackageReady error in SystemUI", t);
+                logError("onPackageReady error in SystemUI", t);
             }
             return;
         }
@@ -102,7 +107,7 @@ public final class GestureLockHook extends XposedModule {
             try {
                 hookLauncher(pkg, cl);
             } catch (Throwable t) {
-                log(Log.ERROR, TAG, "onPackageReady error in " + pkg, t);
+                logError("onPackageReady error in " + pkg, t);
             }
         }
     }
@@ -115,14 +120,22 @@ public final class GestureLockHook extends XposedModule {
         try {
             hookSystemServer(param.getClassLoader());
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "onSystemServerStarting error", t);
+            logError("onSystemServerStarting error", t);
         }
     }
 
     private void hookSystemUi(ClassLoader cl) {
+        // ColorOS / Oplus SystemUI intercepts edge touches (0..90px) and re-injects them
+        // to underlying overlays via EventInterceptInjectHelper.injectValidEvent when
+        // mAllowGesture == false. Rejecting at OplusSideGesturePreProcess.checkSideGesture
+        // keeps re-injection intact so sidepanel/Game Space edge handles work from x=0px.
+        if (hookOplusSideGesture(cl)) {
+            return;
+        }
+
         Class<?> handlerClass = findFirstClassOrNull(EDGE_BACK_CLASSES, cl);
         if (handlerClass == null) {
-            log(Log.WARN, TAG, "EdgeBackGestureHandler not found in SystemUI");
+            logWarn("EdgeBackGestureHandler not found in SystemUI", null);
             return;
         }
 
@@ -146,7 +159,7 @@ public final class GestureLockHook extends XposedModule {
         }
 
         if (hookedRegion > 0) {
-            log(Log.INFO, TAG, "hooked " + handlerClass.getSimpleName()
+            logInfo("hooked " + handlerClass.getSimpleName()
                     + ".isWithinTouchRegion (count=" + hookedRegion + ")");
             return;
         }
@@ -192,8 +205,59 @@ public final class GestureLockHook extends XposedModule {
                 }
             }
         }
-        log(Log.INFO, TAG, "hooked " + handlerClass.getSimpleName()
+        logInfo("hooked " + handlerClass.getSimpleName()
                 + " fallback (count=" + hookedFallback + ")");
+    }
+
+    private boolean hookOplusSideGesture(ClassLoader cl) {
+        Class<?> preProcessClass = findClassOrNull(OPLUS_SIDE_PREPROCESS_CLASS, cl);
+        if (preProcessClass == null) {
+            return false;
+        }
+        int hooked = 0;
+        for (Method m : preProcessClass.getDeclaredMethods()) {
+            if ("checkSideGesture".equals(m.getName())
+                    && m.getReturnType() == boolean.class) {
+                final boolean hasArgs = m.getParameterTypes().length > 0;
+                hook(m)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            Object ctxHint = hasArgs ? chain.getArg(0) : chain.getThisObject();
+                            if (isGestureLocked(ctxHint)) {
+                                return Boolean.FALSE;
+                            }
+                            return chain.proceed();
+                        });
+                hooked++;
+            }
+        }
+        if (hooked == 0) {
+            return false;
+        }
+
+        Class<?> detectorClass = findClassOrNull(OPLUS_SIDE_DETECTOR_CLASS, cl);
+        if (detectorClass != null) {
+            for (Method m : detectorClass.getDeclaredMethods()) {
+                if ("registerSmartSideBarRegion".equals(m.getName())
+                        && m.getParameterTypes().length == 0) {
+                    hook(m)
+                            .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                            .intercept(chain -> {
+                                Object res = chain.proceed();
+                                if (!sObserverRegistered.get()) {
+                                    Context ctx = resolveContext(chain.getThisObject());
+                                    if (ctx != null) {
+                                        scheduleObserverRegistration(ctx);
+                                    }
+                                }
+                                return res;
+                            });
+                    break;
+                }
+            }
+        }
+        logInfo("hooked OplusSideGesturePreProcess.checkSideGesture (count=" + hooked + ")");
+        return true;
     }
 
     private void hookLauncher(String pkg, ClassLoader cl) {
@@ -223,7 +287,7 @@ public final class GestureLockHook extends XposedModule {
         }
         if (hookedRegion > 0) {
             sLauncherHooked.set(true);
-            log(Log.INFO, TAG, "hooked launcher isInSwipeUpTouchRegion in " + pkg
+            logInfo("hooked launcher isInSwipeUpTouchRegion in " + pkg
                     + " (count=" + hookedRegion + ")");
             return;
         }
@@ -255,7 +319,7 @@ public final class GestureLockHook extends XposedModule {
         }
         if (hookedInput > 0) {
             sLauncherHooked.set(true);
-            log(Log.INFO, TAG, "hooked launcher TouchInteractionService.onInputEvent in " + pkg
+            logInfo("hooked launcher TouchInteractionService.onInputEvent in " + pkg
                     + " (count=" + hookedInput + ")");
         }
     }
@@ -263,7 +327,7 @@ public final class GestureLockHook extends XposedModule {
     private void hookSystemServer(ClassLoader cl) {
         Class<?> policyClass = findClassOrNull("com.android.server.wm.DisplayPolicy", cl);
         if (policyClass == null) {
-            log(Log.WARN, TAG, "DisplayPolicy not found in system_server");
+            logWarn("DisplayPolicy not found in system_server", null);
             return;
         }
 
@@ -306,7 +370,7 @@ public final class GestureLockHook extends XposedModule {
                         });
             }
         }
-        log(Log.INFO, TAG, "hooked DisplayPolicy.requestTransientBars (count=" + hooked + ")");
+        logInfo("hooked DisplayPolicy.requestTransientBars (count=" + hooked + ")");
     }
 
     private static boolean isNonSystemBarSideHost(Object policy, Object target) {
@@ -445,16 +509,65 @@ public final class GestureLockHook extends XposedModule {
                         }
                     });
                     sObserverRegistered.set(true);
-                    log(Log.INFO, TAG, "registered ContentObserver for " + SETTING_KEY);
+                    logInfo("registered ContentObserver for " + SETTING_KEY);
                 } catch (Throwable t) {
-                    log(Log.WARN, TAG, "ContentObserver registration failed", t);
+                    logWarn("ContentObserver registration failed", t);
                 } finally {
                     sObserverPending.set(false);
                 }
             });
         } catch (Throwable t) {
             sObserverPending.set(false);
-            log(Log.WARN, TAG, "failed to post ContentObserver registration", t);
+            logWarn("failed to post ContentObserver registration", t);
+        }
+    }
+
+    private void logInfo(String msg) {
+        try {
+            log(Log.INFO, TAG, msg);
+        } catch (Throwable ignored) {
+        }
+        try {
+            Log.i(TAG, msg);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void logWarn(String msg, Throwable t) {
+        try {
+            if (t != null) {
+                log(Log.WARN, TAG, msg, t);
+            } else {
+                log(Log.WARN, TAG, msg);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (t != null) {
+                Log.w(TAG, msg, t);
+            } else {
+                Log.w(TAG, msg);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void logError(String msg, Throwable t) {
+        try {
+            if (t != null) {
+                log(Log.ERROR, TAG, msg, t);
+            } else {
+                log(Log.ERROR, TAG, msg);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (t != null) {
+                Log.e(TAG, msg, t);
+            } else {
+                Log.e(TAG, msg);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
