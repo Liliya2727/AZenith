@@ -72,6 +72,12 @@ done
 # the kernel on process exit, and unlinking it breaks single-instance locking.
 rm -f "$MODULE_CONFIG/.lock"
 
+# ZTE / nubia MyOS: whitelist zx.azenith in autoLaunch.db before system_server
+# boots so AutoLaunchManagerService loads the updated policy on this same boot.
+if [ -f "/data/system/autoLaunch.db" ] && [ -x "$MODDIR/system/bin/sys.azenith-service" ]; then
+    "$MODDIR/system/bin/sys.azenith-service" --whitelist-oem >/dev/null 2>&1 || true
+fi
+
 # Anti bootloop
 BOOTCOUNT=0
 # shellcheck disable=SC1091
