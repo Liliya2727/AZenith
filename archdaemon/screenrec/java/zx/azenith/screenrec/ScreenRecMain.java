@@ -73,6 +73,7 @@ public final class ScreenRecMain {
     private static IBinder activeSurfaceControlToken;
     private static Class<?> surfaceControlClass;
 
+    private static Context cachedShellContext;
     private static AudioManager activeAudioManager;
     private static Object activeAudioPolicy;
     private static AudioRecord activeAudioRecord;
@@ -131,20 +132,23 @@ public final class ScreenRecMain {
             return;
         }
 
-        if (!createMirrorDisplay(width, height, surface)) {
-            System.err.println("ScreenRecMain: failed to create mirror display");
-            System.err.flush();
-            nativeCleanup();
-            surface.release();
-            System.exit(4);
-            return;
-        }
-
-        // Best-effort audio capture (0=off, 1=internal, 2=mic, 3=internal+mic).
+        // Start audio capture before mirror display so AudioRecord + AAC format are
+        // warmed up before SurfaceFlinger emits the first video frame.
         if (audioMode != AUDIO_MODE_NONE) {
             boolean audioOk = tryStartAudioCapture(audioMode);
             System.err.println("ScreenRecMain: audio capture mode=" + audioMode + " ok=" + audioOk);
             System.err.flush();
+        }
+
+        if (!createMirrorDisplay(width, height, surface)) {
+            System.err.println("ScreenRecMain: failed to create mirror display");
+            System.err.flush();
+            nativeRequestStop();
+            stopInternalAudioCapture();
+            nativeCleanup();
+            surface.release();
+            System.exit(4);
+            return;
         }
 
         System.err.println("ScreenRecMain: mirror display active, entering drain loop");
@@ -591,6 +595,9 @@ public final class ScreenRecMain {
     }
 
     private static Context createShellContext() {
+        if (cachedShellContext != null) {
+            return cachedShellContext;
+        }
         try {
             Class<?> atClass = Class.forName("android.app.ActivityThread");
             Object at = atClass.getMethod("systemMain").invoke(null);
@@ -653,6 +660,7 @@ public final class ScreenRecMain {
                 System.err.println("ScreenRecMain: fillAppContext failed: " + t.getMessage());
             }
 
+            cachedShellContext = shellCtx;
             return shellCtx;
         } catch (Throwable t) {
             System.err.println("ScreenRecMain: createShellContext failed: " + t.getMessage());

@@ -588,26 +588,64 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
     }
 
     // Lock-free audio timeline check: before base_pts_us is anchored by the first
-    // video frame, push one warm-up chunk so AAC emits INFO_OUTPUT_FORMAT_CHANGED,
-    // then wait until base_pts_us is set. On the first chunk after anchoring, start
-    // cleanly without dumping seconds of startup silence. Use a 100ms drift threshold
-    // to prevent drop/pad sawtooth churn.
+    // video frame, push a single silence warm-up frame so AAC emits INFO_OUTPUT_FORMAT_CHANGED,
+    // then wait until base_pts_us is set. On anchor, align audio to video base_pts_us (trimming
+    // leading overlap if audio starts before video, or padding the initial silence lead-in ONCE
+    // before chunk #1 if audio starts after video) so A/V stays in sync with zero startup stutter.
     let mut pad_samples: u64 = 0;
     let mut pad_start_pts_us: u64 = 0;
+    let mut trim_bytes: usize = 0;
+    let mut warmup_only = false;
     let mut should_push = true;
-    let mut queued_pts_us: u64 = pts_us.max(0) as u64;
+    let mut queued_pts_us: u64 = 0;
     let sample_rate = AUDIO_SAMPLE_RATE.load(Ordering::Relaxed).max(8_000);
     let chunk_samples = (len as u64) / 4; // 2 channels * 2 bytes (PCM 16-bit)
+    let chunk_dur_us = ((chunk_samples * 1_000_000) / sample_rate) as i64;
 
     let base = BASE_PTS_US.load(Ordering::Acquire);
     if base != i64::MIN {
-        if !AUDIO_ANCHORED.swap(true, Ordering::AcqRel) {
-            // Anchor audio's own wall-clock origin to the first post-video chunk
-            // so a clock offset between SurfaceFlinger video PTS and AudioRecord
-            // wall-clock does not trigger repeated 500ms silence injections at startup.
-            AUDIO_BASE_WALL_US.store(pts_us, Ordering::Release);
-            AUDIO_SAMPLES_QUEUED.store(chunk_samples, Ordering::Relaxed);
-            queued_pts_us = 0;
+        if !AUDIO_ANCHORED.load(Ordering::Acquire) {
+            let offset_us = pts_us - base;
+            // Fallback only if video/audio come from genuinely different clock epochs (>60s apart).
+            if offset_us.abs() > 60_000_000 {
+                drain_audio_output_nonblocking(ndk, codec);
+                AUDIO_BASE_WALL_US.store(pts_us, Ordering::Release);
+                AUDIO_SAMPLES_QUEUED.store(chunk_samples, Ordering::Relaxed);
+                AUDIO_ANCHORED.store(true, Ordering::Release);
+                queued_pts_us = 0;
+            } else if offset_us <= -chunk_dur_us {
+                // Entire chunk occurred before video frame #0; drop until audio reaches `base`.
+                should_push = false;
+            } else if offset_us < 0 {
+                // Chunk straddles video frame #0: trim leading samples before `base`.
+                drain_audio_output_nonblocking(ndk, codec);
+                let skip_us = (-offset_us) as u64;
+                let skip_samples = ((skip_us * sample_rate) / 1_000_000).min(chunk_samples);
+                trim_bytes = (skip_samples as usize) * 4;
+                let rem_samples = chunk_samples - skip_samples;
+                AUDIO_BASE_WALL_US.store(base, Ordering::Release);
+                AUDIO_SAMPLES_QUEUED.store(rem_samples, Ordering::Relaxed);
+                AUDIO_ANCHORED.store(true, Ordering::Release);
+                queued_pts_us = 0;
+                if rem_samples == 0 {
+                    should_push = false;
+                }
+            } else {
+                // Audio starts at or after video frame #0: pad the entire initial lead-in
+                // silence ONCE before chunk #1 so audio syncs with video without chopping.
+                drain_audio_output_nonblocking(ndk, codec);
+                AUDIO_BASE_WALL_US.store(base, Ordering::Release);
+                AUDIO_ANCHORED.store(true, Ordering::Release);
+                if offset_us > 20_000 {
+                    pad_start_pts_us = 0;
+                    pad_samples = ((offset_us as u64) * sample_rate) / 1_000_000;
+                    queued_pts_us = (pad_samples * 1_000_000) / sample_rate;
+                    AUDIO_SAMPLES_QUEUED.store(pad_samples + chunk_samples, Ordering::Relaxed);
+                } else {
+                    queued_pts_us = 0;
+                    AUDIO_SAMPLES_QUEUED.store(chunk_samples, Ordering::Relaxed);
+                }
+            }
         } else {
             let audio_base = AUDIO_BASE_WALL_US.load(Ordering::Acquire);
             let origin = if audio_base != i64::MIN { audio_base } else { base };
@@ -617,27 +655,34 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
             let drift_us = pts_us - expected_wall_us;
             if drift_us < -100_000 {
                 should_push = false;
+            } else if drift_us > 100_000 {
+                let gap_us = (drift_us as u64).min(5_000_000);
+                pad_start_pts_us = (queued * 1_000_000) / sample_rate;
+                pad_samples = (gap_us * sample_rate) / 1_000_000;
+                let new_queued = queued + pad_samples;
+                queued_pts_us = (new_queued * 1_000_000) / sample_rate;
+                AUDIO_SAMPLES_QUEUED.store(new_queued + chunk_samples, Ordering::Relaxed);
             } else {
-                if drift_us > 100_000 {
-                    let gap_us = (drift_us as u64).min(500_000);
-                    pad_start_pts_us = (queued * 1_000_000) / sample_rate;
-                    pad_samples = (gap_us * sample_rate) / 1_000_000;
-                    let new_queued = queued + pad_samples;
-                    AUDIO_SAMPLES_QUEUED.store(new_queued, Ordering::Relaxed);
-                    queued_pts_us = (new_queued * 1_000_000) / sample_rate;
-                    AUDIO_SAMPLES_QUEUED.store(new_queued + chunk_samples, Ordering::Relaxed);
-                } else {
-                    queued_pts_us = (queued * 1_000_000) / sample_rate;
-                    AUDIO_SAMPLES_QUEUED.store(queued + chunk_samples, Ordering::Relaxed);
-                }
+                queued_pts_us = (queued * 1_000_000) / sample_rate;
+                AUDIO_SAMPLES_QUEUED.store(queued + chunk_samples, Ordering::Relaxed);
             }
         }
-    } else if AUDIO_TRACK_READY.load(Ordering::Acquire) {
+    } else if !AUDIO_TRACK_READY.load(Ordering::Acquire) {
+        // Warm up AAC with a single 4KB silence frame to trigger INFO_OUTPUT_FORMAT_CHANGED.
+        warmup_only = true;
+    } else {
         // Audio format already obtained; wait for first video frame before queuing audio.
         should_push = false;
     }
 
     if !should_push {
+        drain_audio_output_nonblocking(ndk, codec);
+        return;
+    }
+
+    if warmup_only {
+        let silence = [0u8; AAC_FRAME_BYTES];
+        queue_pcm_bytes(ndk, codec, &silence, 0, sample_rate);
         drain_audio_output_nonblocking(ndk, codec);
         return;
     }
@@ -663,7 +708,9 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
     }
 
     let slice = std::slice::from_raw_parts(raw_ptr as *const u8, len as usize);
-    queue_pcm_bytes(ndk, codec, slice, queued_pts_us, sample_rate);
+    if trim_bytes < slice.len() {
+        queue_pcm_bytes(ndk, codec, &slice[trim_bytes..], queued_pts_us, sample_rate);
+    }
     drain_audio_output_nonblocking(ndk, codec);
 }
 
@@ -709,7 +756,7 @@ unsafe fn drain_audio_output_nonblocking(ndk: &NdkFns, codec: *mut AMediaCodec) 
                 info.size = 0;
             }
 
-            if info.size > 0 && !buf_ptr.is_null() && BASE_PTS_US.load(Ordering::Acquire) != i64::MIN {
+            if info.size > 0 && !buf_ptr.is_null() && AUDIO_ANCHORED.load(Ordering::Acquire) {
                 let data = std::slice::from_raw_parts(buf_ptr, info.size as usize).to_vec();
                 send_mux_msg(MuxMsg::AudioSample {
                     data,
@@ -785,26 +832,33 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
     }
 
     let has_audio = !ACTIVE_AUDIO_CODEC.load(Ordering::SeqCst).is_null();
-    let mut initial_audio_track: isize = -1;
-    let pending_fmt = PENDING_AUDIO_FORMAT.swap(ptr::null_mut(), Ordering::SeqCst);
-    if !pending_fmt.is_null() {
-        initial_audio_track = (ndk.muxer_add_track)(muxer, pending_fmt);
-        (ndk.format_delete)(pending_fmt);
-    }
-
     let active_sr = AUDIO_SAMPLE_RATE.load(Ordering::Relaxed).max(8_000);
-    BASE_PTS_US.store(i64::MIN, Ordering::Release);
-    AUDIO_BASE_WALL_US.store(i64::MIN, Ordering::Release);
-    AUDIO_SAMPLES_QUEUED.store(0, Ordering::Relaxed);
-    AUDIO_ANCHORED.store(false, Ordering::Release);
-    AUDIO_TRACK_READY.store(initial_audio_track >= 0, Ordering::Release);
-    MUX_WRITE_ERROR.store(false, Ordering::Release);
 
     // Bounded channel caps memory if FUSE/storage stalls at high bitrate while
     // keeping ~4 seconds of buffer at 60 fps.
     let (tx, rx) = mpsc::sync_channel::<MuxMsg>(256);
-    if let Ok(mut guard) = muxer_tx_slot().lock() {
-        *guard = Some(tx);
+
+    let mut initial_audio_track: isize = -1;
+    {
+        // Synchronize with audio thread so PENDING_AUDIO_FORMAT cannot race with muxer_tx setup.
+        let _audio_guard = match audio_codec_lock().lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        if let Ok(mut guard) = muxer_tx_slot().lock() {
+            *guard = Some(tx);
+        }
+        let pending_fmt = PENDING_AUDIO_FORMAT.swap(ptr::null_mut(), Ordering::SeqCst);
+        if !pending_fmt.is_null() {
+            initial_audio_track = (ndk.muxer_add_track)(muxer, pending_fmt);
+            (ndk.format_delete)(pending_fmt);
+        }
+        BASE_PTS_US.store(i64::MIN, Ordering::Release);
+        AUDIO_BASE_WALL_US.store(i64::MIN, Ordering::Release);
+        AUDIO_SAMPLES_QUEUED.store(0, Ordering::Relaxed);
+        AUDIO_ANCHORED.store(false, Ordering::Release);
+        AUDIO_TRACK_READY.store(initial_audio_track >= 0, Ordering::Release);
+        MUX_WRITE_ERROR.store(false, Ordering::Release);
     }
 
     let initial_ms = MuxerState {
