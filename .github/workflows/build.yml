@@ -313,12 +313,30 @@ jobs:
           path: manager/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
+      - name: Rename and Verify GestureHook Companion APK
+        run: |
+          GH_APK_PATH=$(find manager/gesturehook/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$GH_APK_PATH" ] || [ ! -f "$GH_APK_PATH" ]; then
+            echo "Error: GestureHook Companion APK not found!" >&2
+            exit 1
+          fi
+          VERSION=$(tr -d '\n\r ' < version)
+          VERSION_TYPE=$(tr -d '\n\r ' < version_type)
+          VERSION_CODE=$(git rev-list HEAD --count)
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          GH_APK_DIR=$(dirname "$GH_APK_PATH")
+          RENAMED_GH_APK="${GH_APK_DIR}/AZenith-Gesture-${VERSION}-${VERSION_CODE}-${SHORT_SHA}-${VERSION_TYPE}.apk"
+          mv "$GH_APK_PATH" "$RENAMED_GH_APK"
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$RENAMED_GH_APK"
+          ls -lh "$RENAMED_GH_APK"
+
       - name: Upload GestureHook Companion APK Artifact
         uses: actions/upload-artifact@v7.0.1
         with:
           name: azenith-gesturehook-apk
           path: manager/gesturehook/build/outputs/apk/**/*.apk
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Report APK Size
         run: |

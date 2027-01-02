@@ -13,6 +13,7 @@ cd "$GITHUB_WORKSPACE" || {
 }
 
 readonly GRADLE_FILE="manager/app/build.gradle.kts"
+readonly GESTUREHOOK_GRADLE_FILE="manager/gesturehook/build.gradle.kts"
 # Full-version define (à la C #define MODULE_VERSION), rewritten at build time.
 readonly VERSION_RS_FILE="archdaemon/src/version.rs"
 # All Rust binary projects except thermalcore (kept independent).
@@ -39,6 +40,10 @@ echo "Version Code  : $VERSION_CODE"
 # Gradle (manager): versionCode + full versionName.
 sed -i "s/versionCode =.*/versionCode = $VERSION_CODE/" "$GRADLE_FILE"
 sed -i "s/versionName =.*/versionName = \"$FULL_VERSION\"/" "$GRADLE_FILE"
+if [ -f "$GESTUREHOOK_GRADLE_FILE" ]; then
+	sed -i "s/versionCode =.*/versionCode = $VERSION_CODE/" "$GESTUREHOOK_GRADLE_FILE"
+	sed -i "s/versionName =.*/versionName = \"$VERSION\"/" "$GESTUREHOOK_GRADLE_FILE"
+fi
 
 # Every Rust binary crate (except thermalcore): semver from ./version.
 # Checked-in default is 1.0.0; CI injects the real release version here.
@@ -54,6 +59,10 @@ echo "---------------------------------------------------"
 
 grep -H "versionCode" "$GRADLE_FILE"
 grep -H "versionName" "$GRADLE_FILE"
+if [ -f "$GESTUREHOOK_GRADLE_FILE" ]; then
+	grep -H "versionCode" "$GESTUREHOOK_GRADLE_FILE"
+	grep -H "versionName" "$GESTUREHOOK_GRADLE_FILE"
+fi
 for cargo_toml in "${CARGO_TOMLS[@]}"; do
 	grep -H "^version" "$cargo_toml"
 done
