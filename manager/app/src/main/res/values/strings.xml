@@ -111,6 +111,12 @@
     <string name="err_invalid_backup">Backup file is invalid or corrupted (.zx)</string>
     <string name="experimental_empty_desc">Experimental features show up here as they are ready for testing.</string>
     <string name="experimental_empty_title">No experiments yet</string>
+    <string name="experimental_gesture_lock_title">Lock Gesture in Sidepanel</string>
+    <!-- %1$s = comma-separated active LSPosed/Vector hook scopes -->
+    <string name="experimental_gesture_lock_summary_active">Hook active (%1$s). Shows Lock Gesture tile in Sidepanel.</string>
+    <string name="experimental_gesture_lock_summary_inactive">Hook not active yet. Enable AZenith Gesture in Vector/LSPosed (API 101+) for System Framework, System UI, and System Launcher, then reboot.</string>
+    <string name="experimental_gesture_lock_scope_sysfw">System Framework</string>
+    <string name="experimental_gesture_lock_scope_sysui">System UI</string>
     <string name="experimental_menu_desc">Try preview features that are still in development</string>
     <string name="fingerprint">Fingerprint</string>
     <string name="fpsgo_ged">FPSGO &amp; GED Parameters</string>
@@ -1124,6 +1130,8 @@
     <string name="sidepanel_tool_standby_charge">Standby Charge</string>
     <string name="sidepanel_tool_memory_cleanup">Memory cleanup</string>
     <string name="sidepanel_tool_dnd">Do Not Disturb</string>
+    <string name="sidepanel_tool_lock_gesture">Lock Gesture</string>
+    <string name="sidepanel_toast_gesture_lock_failed">Failed to update Lock Gesture</string>
     <string name="sidepanel_memory_cleaned">Memory cleaned</string>
     <!-- %1$d = freed RAM in megabytes -->
     <string name="sidepanel_memory_cleaned_freed">Memory cleaned — freed %1$d MB</string>

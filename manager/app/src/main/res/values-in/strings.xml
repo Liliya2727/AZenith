@@ -108,6 +108,11 @@
     <string name="err_invalid_backup">File cadangan tidak valid atau rusak (.zx)</string>
     <string name="experimental_empty_desc">Fitur eksperimental akan muncul di sini saat siap diuji.</string>
     <string name="experimental_empty_title">Belum ada eksperimen</string>
+    <string name="experimental_gesture_lock_title">Kunci Gestur di Sidepanel</string>
+    <string name="experimental_gesture_lock_summary_active">Hook aktif (%1$s). Menampilkan tombol Kunci Gestur di Sidepanel.</string>
+    <string name="experimental_gesture_lock_summary_inactive">Hook belum aktif. Aktifkan AZenith Gesture di Vector/LSPosed (API 101+) untuk System Framework, System UI, dan System Launcher, lalu reboot.</string>
+    <string name="experimental_gesture_lock_scope_sysfw">System Framework</string>
+    <string name="experimental_gesture_lock_scope_sysui">System UI</string>
     <string name="experimental_menu_desc">Coba fitur pratinjau yang masih dalam pengembangan</string>
     <string name="fingerprint">Sidik jari</string>
     <string name="fps_telemetry_section_thermal_power">Suhu &amp; Daya</string>
@@ -1041,6 +1046,8 @@
     <string name="sidepanel_tool_standby_charge">Standby Charge</string>
     <string name="sidepanel_tool_memory_cleanup">Bersihkan memori</string>
     <string name="sidepanel_tool_dnd">Jangan Ganggu</string>
+    <string name="sidepanel_tool_lock_gesture">Kunci Gestur</string>
+    <string name="sidepanel_toast_gesture_lock_failed">Gagal mengubah Kunci Gestur</string>
     <string name="sidepanel_memory_cleaned">Memori dibersihkan</string>
     <string name="sidepanel_memory_cleaned_freed">Memori dibersihkan — %1$d MB dibebaskan</string>
     <string name="sidepanel_auto_mode_active_toast">Mode Otomatis aktif — ketuk chip Mode Otomatis untuk ganti manual</string>
