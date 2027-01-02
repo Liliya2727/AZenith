@@ -59,6 +59,7 @@ use crate::cli::{
     handle_utility_call,
     handle_prelaunch, handle_verboselog, handle_profile, hidenotifications, print_help,
     printversion, require_daemon_running, restart_service, shownotifications,
+    whitelist_oem_autolaunch,
 };
 use crate::daemon::main_daemon;
 
@@ -255,6 +256,11 @@ fn real_main() -> c_int {
     if is_cmd!(cmd, "--setup-access", "-sa") {
         expose_telemetry_access();
         grant_app_permissions();
+        whitelist_oem_autolaunch();
+        return 0;
+    }
+    if cmd == "--whitelist-oem" {
+        whitelist_oem_autolaunch();
         return 0;
     }
     if is_cmd!(cmd, "--set-brightness", "-sb") {

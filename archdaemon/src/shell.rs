@@ -155,10 +155,11 @@ pub fn capture_tool(program: &str, args: &[&str]) -> Option<String> {
 /// `am broadcast -a <action> -n <component> <extras…>` via native Binder
 /// (`SHELL_COMMAND_TRANSACTION` on `activity`), falling back to spawning `am`.
 pub fn am_broadcast(action: &str, component: &str, extras: &[&str]) -> bool {
-    // Use FLAG_RECEIVER_FOREGROUND (0x01000000) without FLAG_INCLUDE_STOPPED_PACKAGES (0x20)
-    // so force-stopping zx.azenith is respected instead of immediately respawning the app.
+    // Use FLAG_RECEIVER_FOREGROUND (0x10000000) | FLAG_RECEIVER_INCLUDE_BACKGROUND (0x01000000)
+    // without FLAG_INCLUDE_STOPPED_PACKAGES (0x20), so force-stopping zx.azenith is respected
+    // while active/background receiver delivery stays prompt on OEM ROMs.
     let mut args: Vec<&str> = vec![
-        "broadcast", "-a", action, "-n", component, "-f", "0x01000000",
+        "broadcast", "-a", action, "-n", component, "-f", "0x11000000",
     ];
     args.extend_from_slice(extras);
     if crate::rbinder::shell_command("activity", &args) {

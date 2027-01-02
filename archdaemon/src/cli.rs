@@ -762,6 +762,190 @@ pub fn grant_app_permissions() {
     log_info!("cli", "app permissions granted");
 }
 
+const ZTE_AUTOLAUNCH_DB: &str = "/data/system/autoLaunch.db";
+const ZTE_AUTOLAUNCH_CACHES: [&str; 2] = [
+    "/data/system/autolaunch_cache",
+    "/data/system/autolaunch_othertarget_cache",
+];
+
+/// Dynamically loaded SQLite3 C API (Android ships `/system/lib{64,}/libsqlite.so`,
+/// avoiding any dependency on a `/system/bin/sqlite3` CLI binary).
+struct SqliteLib {
+    handle: *mut std::ffi::c_void,
+    open_v2: unsafe extern "C" fn(
+        *const std::os::raw::c_char,
+        *mut *mut std::ffi::c_void,
+        std::os::raw::c_int,
+        *const std::os::raw::c_char,
+    ) -> std::os::raw::c_int,
+    busy_timeout: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        std::os::raw::c_int,
+    ) -> std::os::raw::c_int,
+    exec: unsafe extern "C" fn(
+        *mut std::ffi::c_void,
+        *const std::os::raw::c_char,
+        Option<unsafe extern "C" fn()>,
+        *mut std::ffi::c_void,
+        *mut *mut std::os::raw::c_char,
+    ) -> std::os::raw::c_int,
+    changes: unsafe extern "C" fn(*mut std::ffi::c_void) -> std::os::raw::c_int,
+    free: unsafe extern "C" fn(*mut std::ffi::c_void),
+    close: unsafe extern "C" fn(*mut std::ffi::c_void) -> std::os::raw::c_int,
+}
+
+impl Drop for SqliteLib {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe { libc::dlclose(self.handle) };
+        }
+    }
+}
+
+impl SqliteLib {
+    fn load() -> Option<Self> {
+        use std::ffi::CString;
+        const CANDIDATES: &[&str] = &[
+            "libsqlite.so",
+            "/system/lib64/libsqlite.so",
+            "/system/lib/libsqlite.so",
+            "libsqlite3.so",
+        ];
+        let mut handle = std::ptr::null_mut();
+        for lib in CANDIDATES {
+            let Ok(c) = CString::new(*lib) else { continue };
+            let h = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            if !h.is_null() {
+                handle = h;
+                break;
+            }
+        }
+        if handle.is_null() {
+            return None;
+        }
+        unsafe fn sym(
+            handle: *mut std::ffi::c_void,
+            name: &[u8],
+        ) -> Option<*mut std::ffi::c_void> {
+            let ptr = unsafe { libc::dlsym(handle, name.as_ptr() as *const std::os::raw::c_char) };
+            if ptr.is_null() { None } else { Some(ptr) }
+        }
+        unsafe {
+            let (Some(open_v2), Some(busy_timeout), Some(exec), Some(changes), Some(free), Some(close)) = (
+                sym(handle, b"sqlite3_open_v2\0"),
+                sym(handle, b"sqlite3_busy_timeout\0"),
+                sym(handle, b"sqlite3_exec\0"),
+                sym(handle, b"sqlite3_changes\0"),
+                sym(handle, b"sqlite3_free\0"),
+                sym(handle, b"sqlite3_close\0"),
+            ) else {
+                libc::dlclose(handle);
+                return None;
+            };
+            Some(Self {
+                handle,
+                open_v2: std::mem::transmute(open_v2),
+                busy_timeout: std::mem::transmute(busy_timeout),
+                exec: std::mem::transmute(exec),
+                changes: std::mem::transmute(changes),
+                free: std::mem::transmute(free),
+                close: std::mem::transmute(close),
+            })
+        }
+    }
+}
+
+fn whitelist_zte_autolaunch_at(db_path: &str, cache_paths: &[&str]) -> Result<i32, String> {
+    use std::ffi::{CStr, CString};
+    const SQLITE_OK: i32 = 0;
+    const SQLITE_OPEN_READWRITE: i32 = 0x0000_0002;
+    const SQL: &str =
+        "UPDATE wakup_block SET blocked = 0 WHERE (pkgName = 'zx.azenith' OR callerPkgName = 'zx.azenith') AND blocked != 0;";
+
+    let sqlite = SqliteLib::load().ok_or_else(|| "libsqlite.so unavailable".to_string())?;
+    let c_path = CString::new(db_path).map_err(|_| "invalid db path".to_string())?;
+    let c_sql = CString::new(SQL).map_err(|_| "invalid sql".to_string())?;
+
+    let mut db: *mut std::ffi::c_void = std::ptr::null_mut();
+    let open_rc = unsafe {
+        (sqlite.open_v2)(
+            c_path.as_ptr(),
+            &mut db,
+            SQLITE_OPEN_READWRITE,
+            std::ptr::null(),
+        )
+    };
+    if open_rc != SQLITE_OK || db.is_null() {
+        if !db.is_null() {
+            unsafe { (sqlite.close)(db) };
+        }
+        return Err(format!("sqlite3_open_v2 failed rc={open_rc}"));
+    }
+
+    unsafe { (sqlite.busy_timeout)(db, 1000) };
+
+    let mut errmsg: *mut std::os::raw::c_char = std::ptr::null_mut();
+    let exec_rc = unsafe {
+        (sqlite.exec)(
+            db,
+            c_sql.as_ptr(),
+            None,
+            std::ptr::null_mut(),
+            &mut errmsg,
+        )
+    };
+    let changes = if exec_rc == SQLITE_OK {
+        unsafe { (sqlite.changes)(db) }
+    } else {
+        0
+    };
+    let err_text = if !errmsg.is_null() {
+        let s = unsafe { CStr::from_ptr(errmsg).to_string_lossy().into_owned() };
+        unsafe { (sqlite.free)(errmsg as *mut std::ffi::c_void) };
+        Some(s)
+    } else {
+        None
+    };
+    unsafe { (sqlite.close)(db) };
+
+    if exec_rc != SQLITE_OK {
+        return Err(format!(
+            "sqlite3_exec failed rc={exec_rc} msg={}",
+            err_text.unwrap_or_default()
+        ));
+    }
+
+    if changes > 0 {
+        for cache in cache_paths {
+            let _ = std::fs::remove_file(cache);
+        }
+    }
+    Ok(changes)
+}
+
+/// Whitelist `zx.azenith` in OEM background/autolaunch policies where present.
+///
+/// Currently handles ZTE / nubia MyOS (`AutoLaunchManagerService` / `ZBrPolicy`)
+/// by clearing `wakup_block.blocked` in `/data/system/autoLaunch.db` and removing
+/// its policy caches when rows are updated. Safe no-op on non-ZTE devices.
+pub fn whitelist_oem_autolaunch() {
+    if !std::path::Path::new(ZTE_AUTOLAUNCH_DB).exists() {
+        return;
+    }
+    match whitelist_zte_autolaunch_at(ZTE_AUTOLAUNCH_DB, &ZTE_AUTOLAUNCH_CACHES) {
+        Ok(n) if n > 0 => {
+            log_info!(
+                "cli",
+                "whitelisted zx.azenith in ZTE autoLaunch.db rows_updated={n}"
+            );
+        }
+        Ok(_) => {}
+        Err(e) => {
+            log_warn!("cli", "ZTE autoLaunch.db whitelist skipped: {e}");
+        }
+    }
+}
+
 pub fn set_display_brightness(fraction: f32) -> bool {
     let clamped = fraction.clamp(0.01, 1.0);
     let code = crate::codes::code(crate::codes::Q_DISPLAY_SET_BRIGHTNESS);
@@ -796,5 +980,64 @@ fn chmodg(pattern: &str, mode: u32) {
         if let Ok(path) = entry {
             let _ = chmod(path.to_str().unwrap_or(""), mode);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zte_autolaunch_whitelist_updates_and_is_idempotent() {
+        let Some(sqlite) = SqliteLib::load() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("az_zte_db_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("autoLaunch.db");
+        let cache1 = dir.join("autolaunch_cache");
+        let cache2 = dir.join("autolaunch_othertarget_cache");
+        std::fs::write(&cache1, b"cached").unwrap();
+        std::fs::write(&cache2, b"cached").unwrap();
+
+        let c_path = std::ffi::CString::new(db_path.to_str().unwrap()).unwrap();
+        let init_sql = std::ffi::CString::new(
+            "CREATE TABLE wakup_block (pkgName TEXT, callerPkgName TEXT, blocked INTEGER, ts INTEGER);\
+             INSERT INTO wakup_block VALUES ('zx.azenith', 'zx.azenith', 1, 100);\
+             INSERT INTO wakup_block VALUES ('com.other.app', 'com.other.app', 1, 100);",
+        )
+        .unwrap();
+        let mut db: *mut std::ffi::c_void = std::ptr::null_mut();
+        const SQLITE_OPEN_READWRITE_CREATE: i32 = 0x0000_0006;
+        let rc = unsafe {
+            (sqlite.open_v2)(
+                c_path.as_ptr(),
+                &mut db,
+                SQLITE_OPEN_READWRITE_CREATE,
+                std::ptr::null(),
+            )
+        };
+        assert_eq!(rc, 0);
+        let rc = unsafe {
+            (sqlite.exec)(db, init_sql.as_ptr(), None, std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        unsafe { (sqlite.close)(db) };
+        assert_eq!(rc, 0);
+
+        let caches = [cache1.to_str().unwrap(), cache2.to_str().unwrap()];
+        // First pass: updates 1 row and clears both caches.
+        let updated = whitelist_zte_autolaunch_at(db_path.to_str().unwrap(), &caches).unwrap();
+        assert_eq!(updated, 1);
+        assert!(!cache1.exists());
+        assert!(!cache2.exists());
+
+        // Second pass: idempotent (0 rows changed), leaves newly written caches intact.
+        std::fs::write(&cache1, b"rebuilt").unwrap();
+        let updated_again = whitelist_zte_autolaunch_at(db_path.to_str().unwrap(), &caches).unwrap();
+        assert_eq!(updated_again, 0);
+        assert!(cache1.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
