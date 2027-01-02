@@ -140,7 +140,7 @@ fun ExperimentalScreen(navController: NavController) {
                                 ExpressiveSwitchItem(
                                     icon = Icons.Rounded.Lock,
                                     title = "Lock Gesture in Sidepanel",
-                                    summary = "Show Lock Gesture tile in Sidepanel. Enable AZenith Gesture Lock in LSPosed for SystemUI & System Framework.",
+                                    summary = "Show Lock Gesture tile in Sidepanel. Enable AZenith Gesture in LSPosed for SystemUI & System Framework.",
                                     checked = gestureLockEnabled,
                                     onCheckedChange = { checked ->
                                         gestureLockEnabled = checked
