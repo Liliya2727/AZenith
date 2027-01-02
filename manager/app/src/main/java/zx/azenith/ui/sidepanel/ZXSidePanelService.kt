@@ -2923,34 +2923,64 @@ class ZXSidePanelService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             attachMediaSessionsListener()
         }
 
-        val controller = activeMediaController
-        if (controller != null) {
-            runCatching {
-                when (action) {
-                    "prev" -> controller.transportControls.skipToPrevious()
-                    "play_pause" -> {
-                        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
-                        if (playing) controller.transportControls.pause()
-                        else controller.transportControls.play()
-                    }
-                    "next" -> controller.transportControls.skipToNext()
-                }
-            }
-            return
-        }
-
         val keyCode = when (action) {
             "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             "play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             else -> return
         }
-        val am = audioManager ?: return
-        runCatching {
+
+        fun dispatchViaControllerOrAudio(ctrl: MediaController?) {
             val now = android.os.SystemClock.uptimeMillis()
-            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+            val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+            val handledByController = ctrl != null && runCatching {
+                ctrl.dispatchMediaButtonEvent(down) && ctrl.dispatchMediaButtonEvent(up)
+            }.getOrDefault(false)
+            if (!handledByController) {
+                val am = audioManager ?: return
+                runCatching {
+                    am.dispatchMediaKeyEvent(down)
+                    am.dispatchMediaKeyEvent(up)
+                }
+            }
         }
+
+        val controller = activeMediaController
+        if (controller != null) {
+            val beforeState = controller.playbackState?.state ?: PlaybackState.STATE_NONE
+            val wasPlaying = beforeState == PlaybackState.STATE_PLAYING ||
+                beforeState == PlaybackState.STATE_BUFFERING
+            val invoked = runCatching {
+                when (action) {
+                    "prev" -> controller.transportControls.skipToPrevious()
+                    "play_pause" -> {
+                        if (wasPlaying) controller.transportControls.pause()
+                        else controller.transportControls.play()
+                    }
+                    "next" -> controller.transportControls.skipToNext()
+                }
+                true
+            }.getOrDefault(false)
+
+            if (!invoked) {
+                dispatchViaControllerOrAudio(controller)
+            } else if (action == "play_pause") {
+                serviceScope.launch(Dispatchers.Main) {
+                    delay(220L)
+                    val curCtrl = activeMediaController ?: controller
+                    val afterState = curCtrl.playbackState?.state ?: PlaybackState.STATE_NONE
+                    val stillSame = (afterState == PlaybackState.STATE_PLAYING ||
+                        afterState == PlaybackState.STATE_BUFFERING) == wasPlaying
+                    if (stillSame) {
+                        dispatchViaControllerOrAudio(curCtrl)
+                    }
+                }
+            }
+            return
+        }
+
+        dispatchViaControllerOrAudio(null)
     }
 
     private fun handleMediaSeek(posMs: Long) {
