@@ -296,6 +296,7 @@ static ACTIVE_WINDOW: AtomicPtr<ANativeWindow> = AtomicPtr::new(ptr::null_mut())
 
 // Lock-free timeline state shared between video drain loop and audio thread.
 static BASE_PTS_US: AtomicI64 = AtomicI64::new(i64::MIN);
+static AUDIO_BASE_WALL_US: AtomicI64 = AtomicI64::new(i64::MIN);
 static AUDIO_SAMPLES_QUEUED: AtomicU64 = AtomicU64::new(0);
 static AUDIO_TRACK_READY: AtomicBool = AtomicBool::new(false);
 static AUDIO_ANCHORED: AtomicBool = AtomicBool::new(false);
@@ -601,13 +602,18 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativePushAudio
     let base = BASE_PTS_US.load(Ordering::Acquire);
     if base != i64::MIN {
         if !AUDIO_ANCHORED.swap(true, Ordering::AcqRel) {
-            // Anchor cleanly to the first post-video audio chunk (avoid multi-second startup pad).
+            // Anchor audio's own wall-clock origin to the first post-video chunk
+            // so a clock offset between SurfaceFlinger video PTS and AudioRecord
+            // wall-clock does not trigger repeated 500ms silence injections at startup.
+            AUDIO_BASE_WALL_US.store(pts_us, Ordering::Release);
             AUDIO_SAMPLES_QUEUED.store(chunk_samples, Ordering::Relaxed);
             queued_pts_us = 0;
         } else {
+            let audio_base = AUDIO_BASE_WALL_US.load(Ordering::Acquire);
+            let origin = if audio_base != i64::MIN { audio_base } else { base };
             let queued = AUDIO_SAMPLES_QUEUED.load(Ordering::Relaxed);
             let expected_wall_us =
-                base + ((queued * 1_000_000) / sample_rate) as i64;
+                origin + ((queued * 1_000_000) / sample_rate) as i64;
             let drift_us = pts_us - expected_wall_us;
             if drift_us < -100_000 {
                 should_push = false;
@@ -788,6 +794,7 @@ pub unsafe extern "C" fn Java_zx_azenith_screenrec_ScreenRecMain_nativeDrainLoop
 
     let active_sr = AUDIO_SAMPLE_RATE.load(Ordering::Relaxed).max(8_000);
     BASE_PTS_US.store(i64::MIN, Ordering::Release);
+    AUDIO_BASE_WALL_US.store(i64::MIN, Ordering::Release);
     AUDIO_SAMPLES_QUEUED.store(0, Ordering::Relaxed);
     AUDIO_ANCHORED.store(false, Ordering::Release);
     AUDIO_TRACK_READY.store(initial_audio_track >= 0, Ordering::Release);
