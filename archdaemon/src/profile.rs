@@ -31,8 +31,39 @@ use crate::preload::GamePreload;
 use crate::util::{notify, toast};
 
 use std::ffi::CString;
-use std::sync::atomic::{AtomicI8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use std::thread;
+
+/// Tracks whether the Sidepanel Lock Gesture toggle wrote `zx_gaming_gesture_lock=1`
+/// during the current session so game exit / idle always clears it cleanly.
+static SESSION_GESTURE_LOCK_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_gesture_lock_setting(enabled: bool) -> bool {
+    let val = if enabled { "1" } else { "0" };
+    let ok = crate::rbinder::shell_command(
+        "settings",
+        &["put", "secure", "zx_gaming_gesture_lock", val],
+    ) || crate::shell::run_tool(
+        "settings",
+        &["put", "secure", "zx_gaming_gesture_lock", val],
+    );
+    if ok {
+        SESSION_GESTURE_LOCK_ACTIVE.store(enabled, Ordering::Release);
+    }
+    ok
+}
+
+fn clear_session_gesture_lock_if_needed(force_boot_clear: bool) {
+    if SESSION_GESTURE_LOCK_ACTIVE.swap(false, Ordering::AcqRel) || force_boot_clear {
+        let _ = crate::rbinder::shell_command(
+            "settings",
+            &["put", "secure", "zx_gaming_gesture_lock", "0"],
+        ) || crate::shell::run_tool(
+            "settings",
+            &["put", "secure", "zx_gaming_gesture_lock", "0"],
+        );
+    }
+}
 
 /// Tracks manual DND toggles sent via `TX_SET_DND` (e.g. SidePanel) during a
 /// game session: `-1` = none, `0` = user turned OFF, `1` = user turned ON.
@@ -320,6 +351,7 @@ pub fn restore_per_app_overrides(ctx: &mut DaemonContext) {
     }
 
     let had_dnd = restore_dnd_state(ctx);
+    clear_session_gesture_lock_if_needed(false);
 
     restore_saved_renderer(ctx);
 
@@ -377,6 +409,7 @@ pub fn apply_eco_profile(ctx: &mut DaemonContext) {
     }
 
     restore_dnd_state(ctx);
+    clear_session_gesture_lock_if_needed(!ctx.is_initialize_complete);
 
     restore_saved_renderer(ctx);
 
@@ -414,6 +447,7 @@ pub fn apply_balanced_profile(ctx: &mut DaemonContext) {
     }
 
     restore_dnd_state(ctx);
+    clear_session_gesture_lock_if_needed(!ctx.is_initialize_complete);
 
     restore_saved_renderer(ctx);
 

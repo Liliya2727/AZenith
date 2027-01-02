@@ -138,6 +138,7 @@ const TX_STOP_FLOATING_DISPLAY: TransactionCode = rsbinder::FIRST_CALL_TRANSACTI
 const TX_RERUN_DAEMON: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 67;
 const TX_UNINSTALL_MODULE: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 68;
 const TX_GET_BLUETOOTH_MANAGER_DUMP: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 69;
+const TX_SET_GESTURE_LOCK: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION + 70;
 
 // IAZenithCallback oneway transaction codes (must match AZenithIpcClient.kt).
 const CB_ON_SNAPSHOT: TransactionCode = rsbinder::FIRST_CALL_TRANSACTION;
@@ -828,6 +829,13 @@ impl Remotable for DaemonStub {
                     .unwrap_or_default();
                 reply.write(&Status::ok())?;
                 reply.write(dump.as_str())?;
+                Ok(())
+            }
+            TX_SET_GESTURE_LOCK => {
+                let enabled = reader.read_i32()? != 0;
+                let ok = crate::profile::set_gesture_lock_setting(enabled);
+                reply.write(&Status::ok())?;
+                reply.write_i32(if ok { 1 } else { 0 })?;
                 Ok(())
             }
             _ => Err(StatusCode::UnknownTransaction),
