@@ -1,13 +1,13 @@
 ## AZenith 5.6.1
 ### • Changelog
-- Experimental: Added a Lock Gesture feature in Sidepanel via the standalone AZenith Gesture LSPosed companion module
-- Added full AIDL / Binder IPC support across Manager, Game Space, Sidepanel, and Floating Apps (removed `libsu` and Manager root access requirement)
-- Added restored Profile and Standby Charge Quick Settings tiles with Material 3 Expressive dialogs
+- Switch to full AIDL / Binder IPC support across Manager, Game Space, Sidepanel, and Floating Apps — **AZenith Manager no longer requires root access**
+- Re-added Profile and Standby Charge Quick Settings tiles
 - Added automatic applist sync to auto-add newly installed games and auto-remove uninstalled games
 - Added MediaTek GPUFreqV2, Cobra, FPSGO, and GED tuning
 - Added Android 17 (API 37) DEX 041 and ART VDEX support
-- Improved Sidepanel RAM Cleaner with a native 3-stage cleaner and more accurate freed-RAM readout
-- Improved Sidepanel edge handle pull-out, OOM respawn protection, and FPS/refresh rate handling
+- Improved Sidepanel RAM Cleaner
+- Improved Sidepanel edge handle pull-out
+- Fixed an issue where Sidepanel got killed by LMK
 - Fixed an issue where Screen Recorder audio stuttered at startup or went out of sync with video
 - Fixed an issue where Sidepanel media play/pause failed to toggle playback on some devices
 - Fixed an issue where Floating Apps failed to open in release builds
@@ -18,6 +18,7 @@
 - Fixed an issue where missing gamelists could stall daemon startup on boot
 - Fixed an issue where Sidepanel still showed Standby Charge when unsupported or unconfigured
 - Fixed an issue where ThermalCore misread bogus SoC thermal zones or left cooling active on exit
+- Experimental: Added a Lock Gesture feature in Sidepanel via the standalone AZenith Gesture LSPosed companion module
 
 
 ## AZenith 5.6.0
