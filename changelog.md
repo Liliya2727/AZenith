@@ -7,8 +7,9 @@
 - Added Android 17 (API 37) DEX 041 and ART VDEX support
 - Improved Sidepanel RAM Cleaner
 - Improved Sidepanel edge handle pull-out
-- Fixed an issue where Sidepanel got killed by LMK
+- Fixed an issue where Sidepanel got killed by LMK or blocked by ZTE / nubia MyOS autolaunch policy during gameplay
 - Fixed an issue where Screen Recorder audio stuttered at startup or went out of sync with video
+- Fixed an issue where Screen Recorder failed to start or missed internal audio on Android 10–13 devices
 - Fixed an issue where Sidepanel media play/pause failed to toggle playback on some devices
 - Fixed an issue where Floating Apps failed to open in release builds
 - Fixed an issue where in-game elapsed time showed stale or incorrect values
@@ -18,6 +19,7 @@
 - Fixed an issue where missing gamelists could stall daemon startup on boot
 - Fixed an issue where Sidepanel still showed Standby Charge when unsupported or unconfigured
 - Fixed an issue where ThermalCore misread bogus SoC thermal zones or left cooling active on exit
+- Fixed an issue where MediaTek Balanced/Eco profiles could overwrite stock FPSGO thermal thresholds or DVFSRC governors
 - Experimental: Added a Lock Gesture feature in Sidepanel via the standalone AZenith Gesture LSPosed companion module
 
 
