@@ -625,6 +625,44 @@ public final class ScreenRecMain {
         activeAudioThread = mixReader;
     }
 
+    private static class ShellContextBase extends ContextWrapper {
+        ShellContextBase(Context base) {
+            super(base);
+        }
+
+        @Override
+        public String getPackageName() {
+            return "com.android.shell";
+        }
+
+        @Override
+        public String getOpPackageName() {
+            return "com.android.shell";
+        }
+
+        @Override
+        public Context getApplicationContext() {
+            return this;
+        }
+    }
+
+    /**
+     * Separate API 31+ subclass so Android 10–11 (API 29–30) never attempts to
+     * resolve android.content.AttributionSource when loading ShellContextBase.
+     */
+    private static final class ShellContextApi31 extends ShellContextBase {
+        ShellContextApi31(Context base) {
+            super(base);
+        }
+
+        @Override
+        public AttributionSource getAttributionSource() {
+            return new AttributionSource.Builder(Process.myUid())
+                    .setPackageName("com.android.shell")
+                    .build();
+        }
+    }
+
     private static Context createShellContext() {
         if (cachedShellContext != null) {
             return cachedShellContext;
@@ -658,29 +696,9 @@ public final class ScreenRecMain {
                 System.err.println("ScreenRecMain: fillAppInfo failed: " + t.getMessage());
             }
 
-            Context shellCtx = new ContextWrapper(sysCtx) {
-                @Override
-                public String getPackageName() {
-                    return "com.android.shell";
-                }
-
-                @Override
-                public String getOpPackageName() {
-                    return "com.android.shell";
-                }
-
-                @Override
-                public AttributionSource getAttributionSource() {
-                    return new AttributionSource.Builder(Process.myUid())
-                            .setPackageName("com.android.shell")
-                            .build();
-                }
-
-                @Override
-                public Context getApplicationContext() {
-                    return this;
-                }
-            };
+            Context shellCtx = (Build.VERSION.SDK_INT >= 31)
+                    ? new ShellContextApi31(sysCtx)
+                    : new ShellContextBase(sysCtx);
 
             try {
                 Application app = Instrumentation.newApplication(Application.class, shellCtx);
